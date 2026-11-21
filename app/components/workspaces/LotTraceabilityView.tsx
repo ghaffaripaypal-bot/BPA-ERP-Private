@@ -251,7 +251,7 @@ export function LotTraceabilityView() {
                 <h4>{traceText(event.title)}</h4><p>{traceText(event.detail)}</p>
                 <p className="muted">{formatNumber(event.quantity)} {event.unit} · Lot: <b dir="ltr">{event.lot||"—"}</b> · {event.user||"نامشخص"}</p>
                 {event.id.startsWith("qc-")&&<a className="text-button" href={`/?view=transfer&release=${encodeURIComponent(event.id.slice(3))}`}>بازکردن بچ مرتبط ←</a>}
-                {event.id.startsWith("order-")&&<a className="text-button" href={`/?view=production-orders&task=${encodeURIComponent(event.id.slice(6))}`}>بازکردن برنامهٔ اجرایی مرتبط ←</a>}
+                {event.id.startsWith("order-")&&<a className="text-button" href={`/?view=work-orders&task=${encodeURIComponent(event.id.slice(6))}`}>بازکردن برنامهٔ اجرایی مرتبط ←</a>}
                 {event.id.startsWith("inspection-")&&<a className="text-button" href={`/?view=qc-inspections&qc=release&lot=${encodeURIComponent(event.lot)}`}>سوابق QC این Lot ←</a>}
                 </div>
               </li>)}

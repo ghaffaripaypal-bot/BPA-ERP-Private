@@ -4,6 +4,11 @@ import { isProductionManager, requireRolePermission, requireSessionUser } from "
 import { storePrivateAttachment } from "../../../db/files";
 
 type ConversationType = "direct" | "group" | "channel";
+function chatTimestamp(date=new Date()){
+  const pad=(n:number,w=2)=>String(n).padStart(w,"0");
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth()+1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}.${pad(date.getUTCMilliseconds(),3)}`;
+}
+
 let schemaReady: Promise<D1Database> | null = null;
 
 async function ensureSchema() {
@@ -187,11 +192,12 @@ export async function POST(request: Request) {
       if (body.length > 4000) return Response.json({ error: "پیام حداکثر ۴۰۰۰ نویسه می‌تواند باشد." }, { status: 400 });
       if (attachmentData && (!attachmentName || (!attachmentData.startsWith("data:") && !attachmentData.startsWith("r2:")) || (attachmentData.startsWith("data:") && attachmentData.length > 2_800_000))) return Response.json({ error: "پیوست معتبر نیست." }, { status: 400 });
       const messageId = `MSG-${crypto.randomUUID()}`;
+      const sentAt = chatTimestamp();
       const storedAttachment = attachmentData ? await storePrivateAttachment({ kind: "chat", ownerUserId: user.id, conversationId }, attachmentName, attachmentType, attachmentData) : "";
       await d1.batch([
         d1.prepare(`INSERT INTO conversation_messages
-          (id, conversation_id, sender_user_id, sender_name, body, attachment_name, attachment_type, attachment_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(messageId, conversationId, user.id, user.displayName, body, attachmentName, attachmentType, storedAttachment),
+          (id, conversation_id, sender_user_id, sender_name, body, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(messageId, conversationId, user.id, user.displayName, body, attachmentName, attachmentType, storedAttachment, sentAt),
         d1.prepare("UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(conversationId),
         d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
           SELECT 'NTF-'||?||'-'||m.user_id,'chat-room:'||?||':'||?||':'||m.user_id,m.user_id,?,?,'chat'
@@ -206,7 +212,8 @@ export async function POST(request: Request) {
       if (action === "edit-message") {
         const body = String(payload.body || "").trim();
         if (!body) return Response.json({ error: "متن پیام خالی است." }, { status: 400 });
-        await d1.prepare("UPDATE conversation_messages SET body = ?, edited_at = CURRENT_TIMESTAMP WHERE id = ?").bind(body.slice(0, 4000), messageId).run();
+        if (body.length > 4000) return Response.json({ error: "پیام حداکثر ۴۰۰۰ نویسه می‌تواند باشد." }, { status: 400 });
+        await d1.prepare("UPDATE conversation_messages SET body = ?, edited_at = CURRENT_TIMESTAMP WHERE id = ?").bind(body, messageId).run();
       } else {
         await d1.prepare("UPDATE conversation_messages SET body = '', deleted_at = CURRENT_TIMESTAMP WHERE id = ?").bind(messageId).run();
       }
@@ -217,7 +224,7 @@ export async function POST(request: Request) {
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
       FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 50`).bind(conversationId).all();
-    await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?").bind(conversationId, user.id).run();
+    await d1.prepare("UPDATE conversation_members SET last_read_at = MAX(last_read_at, ?) WHERE conversation_id = ? AND user_id = ?").bind(chatTimestamp(), conversationId, user.id).run();
     return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";

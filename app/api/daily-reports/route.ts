@@ -6,6 +6,7 @@ import {requireSessionUser,requireRolePermission,hasRolePermission} from '../../
 import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily-work-reports';
 import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyAuthorScope,dailyReportCopyReceipt,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
+import {approvedReportLeaveAvailable,approvedReportLeaveSql,ensureReportPenaltySchema,penaltyJalaliDate} from '../../lib/daily-report-penalties.mjs';
 import {buildReportPerformance,performanceDateRange} from '../../lib/report-performance.mjs';
 import {canReceiveAllDailyReports,receivingDailyReportsSql} from '../../lib/daily-report-recipient.mjs';
 
@@ -19,6 +20,16 @@ const fields=`id,user_id as userId,report_date as reportDate,author_name as auth
 type Report={id:string;userId:string;reportDate:string;status:string;submittedAt:string;attachments:string;revision:number};
 function unpack(row:Report){return {...row,attachments:JSON.parse(row.attachments)};}
 const failure=(error:unknown)=>{const text=error instanceof Error?error.message:'';const status=text==='AUTH_REQUIRED'?401:text==='ROLE_PERMISSION_DENIED'?403:500;return Response.json({error:status===401?'ابتدا وارد سامانه شوید.':status===403?'اجازهٔ این عملیات را ندارید.':'عملیات گزارش انجام نشد؛ پیش از ارسال دوباره، سابقه را بررسی کنید.'},{status});};
+async function approvedLeaveUserIds(db:D1Database,userIds:string[],date:string){
+  const ids=[...new Set(userIds.filter(Boolean))];
+  if(!ids.length||!await approvedReportLeaveAvailable(db))return new Set<string>();
+  await ensureReportPenaltySchema(db);
+  const day=penaltyJalaliDate(date);
+  const rows=await db.prepare(`SELECT ln.user_id AS userId FROM daily_report_penalty_links ln
+    WHERE ln.user_id IN (${ids.map(()=>'?').join(',')}) AND ${approvedReportLeaveSql('ln.personnel_id','?')}`).bind(...ids,day,day).all<{userId:string}>();
+  return new Set(rows.results.map(row=>row.userId));
+}
+
 async function discussionReport(db:D1Database,id:string,userId:string){
  return db.prepare(`SELECT id,user_id AS userId,recipient_user_id AS recipientUserId,report_date AS reportDate,
  EXISTS(SELECT 1 FROM daily_report_approvals a WHERE a.report_id=r.id) AS approved
@@ -85,8 +96,10 @@ export async function GET(request:Request) {
         FROM factory_users u LEFT JOIN daily_report_workdays w ON w.user_id=u.id AND w.report_date=?
         LEFT JOIN daily_work_reports r ON r.user_id=u.id AND r.report_date=? LEFT JOIN daily_report_breaches b ON b.user_id=u.id AND b.report_date=?
         WHERE u.is_active=1 AND u.id<>? ORDER BY u.display_name`).bind(date,date,date,DAILY_REPORT_RECIPIENT).all<{id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}>();
-      users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));roster=(users as typeof all.results).map(row=>({...row,dutyStatus:reportDutyStatus(row,row)}));
+      users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));
     }
+    const leaveIds=await approvedLeaveUserIds(db,[user.id,...(users as {id:string}[]).map(row=>row.id)],date);
+    if(manager)roster=(users as {id:string}[]).map(row=>({...row,dutyStatus:reportDutyStatus(row,row,new Date(),{onApprovedLeave:leaveIds.has(row.id)})}));
     const visibleReports=[...rows.results.slice(0,50),...(mine?[mine]:[]),...(focused?[focused]:[])],reportIds=[...new Set(visibleReports.map(r=>r.id))];
     const unread=reportIds.length?(await db.prepare(`SELECT m.report_id AS reportId,COUNT(*) AS count FROM daily_report_messages m
       JOIN daily_report_approvals a ON a.report_id=m.report_id
@@ -97,7 +110,7 @@ export async function GET(request:Request) {
       if((copyRecipient||receiveAll)&&row.userId!==user.id)return {...dto,seenAt:'',reviewScore:null,reviewScoreBand:null,reviewApproved:false,reviewRevision:0,reviewedByName:'',reviewedAt:'',discussionUnreadCount:0};
       return performanceOnly?reportWireRows([dto],['createdAt','updatedAt','submittedAt','seenAt','reviewedAt'])[0]:dto;
     };
-    return Response.json({userId:user.id,isManager:manager,canApprove:manager&&await hasRolePermission(user,'daily-reports','record')&&await hasRolePermission(user,'daily-reports','approve'),date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpackUnread(mine):null,focused:focused?unpackUnread(focused):null,duty:performanceOnly?reportWireRows([duty],['deadlineAt'])[0]:duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpackUnread),nextOffset:rows.results.length>50?offset+50:null,roster:performanceOnly?reportWireRows(roster as Record<string,unknown>[],['submittedAt','deadlineAt']):roster,users:performanceOnly?reportWireRows(users as Record<string,unknown>[],['submittedAt','deadlineAt']):users,authors,performance,effectiveFilters:{period,from:period==='day'?date:period==='all'?'':from,to:period==='day'?date:period==='all'?'':to},penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
+    return Response.json({userId:user.id,isManager:manager,canApprove:manager&&await hasRolePermission(user,'daily-reports','record')&&await hasRolePermission(user,'daily-reports','approve'),date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpackUnread(mine):null,focused:focused?unpackUnread(focused):null,duty:performanceOnly?reportWireRows([duty],['deadlineAt'])[0]:duty,dutyStatus:reportDutyStatus(duty,mine,new Date(),{onApprovedLeave:leaveIds.has(user.id)}),reports:rows.results.slice(0,50).map(unpackUnread),nextOffset:rows.results.length>50?offset+50:null,roster:performanceOnly?reportWireRows(roster as Record<string,unknown>[],['submittedAt','deadlineAt']):roster,users:performanceOnly?reportWireRows(users as Record<string,unknown>[],['submittedAt','deadlineAt']):users,authors,performance,effectiveFilters:{period,from:period==='day'?date:period==='all'?'':from,to:period==='day'?date:period==='all'?'':to},penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
   }catch(error){if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(error);}
 }
 export async function POST(request:Request) {

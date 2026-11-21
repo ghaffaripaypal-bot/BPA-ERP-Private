@@ -80,7 +80,7 @@ export async function GET(request: Request) {
         created_at as createdAt FROM sterile_dispatches WHERE lot_number IN (${marks}) ORDER BY created_at`)
         .bind(JSON.stringify(lots)).all<Record<string, unknown>>(),
       d1.prepare(`SELECT i.current_qty as currentQty,i.catalog_item_id as catalogItemId FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number;catalogItemId:string }>(),
+        WHERE w.is_active=1 AND (w.warehouse_type='finished' OR w.code IN ('WH-FIN','WH-FP')) AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number;catalogItemId:string }>(),
       d1.prepare(`SELECT id, inspection_no as inspectionNo, template_name as templateName, stage, product_name as productName,
         lot_number as lotNumber, received_qty as receivedQty, sample_size as sampleSize, accepted_qty as acceptedQty,
         rejected_qty as rejectedQty, result, inspected_by_name as inspectedByName, inspected_at as inspectedAt

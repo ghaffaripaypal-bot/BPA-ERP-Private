@@ -38,7 +38,9 @@ export async function POST(request: Request) {
     if (!isManager && original.createdByUserId !== user.id) return Response.json({ error: "فقط ثبت‌کننده فرم یا مدیر تولید می‌تواند اصلاحیه ثبت کند." }, { status: 403 });
     const correctionData = typeof payload.correctionData === "object" && payload.correctionData ? JSON.stringify(payload.correctionData) : "{}";
     await d1.prepare("INSERT INTO form_corrections (id, source_type, source_id, reason, correction_data, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(`COR-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, sourceType, sourceId, reason, correctionData, user.id, user.displayName).run();
-    const rows = await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all();
+    const rows = canViewManagementReports(user)
+      ? await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all()
+      : await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections WHERE created_by_user_id = ? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
     return Response.json({ corrections: rows.results }, { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 }); return Response.json({ error: error instanceof Error ? error.message : "ثبت اصلاحیه انجام نشد." }, { status: 500 }); }

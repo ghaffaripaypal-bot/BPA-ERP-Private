@@ -26,7 +26,7 @@ function fixture(){
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
- const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/daily-report-recipient.mjs':recipients,'../../lib/operation-payload.mjs':hashes};
+ const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/daily-report-recipient.mjs':recipients,'../../lib/operation-payload.mjs':hashes,'../../lib/daily-report-penalties.mjs':penalties};
  let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
@@ -540,5 +540,26 @@ test('the report scheduler sends neither a reminder nor a breach for an approved
   await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-19T16:31:30.000Z'));
   assert.equal(f.db.prepare("SELECT COUNT(*) n FROM daily_report_breaches WHERE user_id='usr-a'").get().n,0);
   assert.equal(f.db.prepare("SELECT COUNT(*) n FROM daily_report_breaches WHERE user_id='usr-b'").get().n,1);
+ }finally{f.db.close();}
+});
+
+
+test('approved full-day leave is not shown as a missing report or penalty warning',async()=>{
+ const f=fixture();
+ try{
+  await f.daily.ensureDailyReportSchema(f.adapter);
+  f.db.exec(`CREATE TABLE personnel (id TEXT PRIMARY KEY);
+   CREATE TABLE personnel_leaves(id TEXT PRIMARY KEY,personnel_id TEXT,leave_type TEXT,leave_category TEXT,leave_date TEXT,leave_end_date TEXT,covered_dates TEXT,status TEXT);
+   INSERT INTO personnel VALUES('PERSON-A');
+   INSERT INTO personnel_leaves VALUES('L','PERSON-A','daily','sick','1405/07/27','1405/07/27','["1405/07/27"]','registered');
+   INSERT INTO daily_report_workdays VALUES('usr-a','2026-10-19',1,'2026-10-19T16:30:00.000Z','manager','now'),('usr-b','2026-10-19',1,'2026-10-19T16:30:00.000Z','manager','now');`);
+  await penalties.ensureReportPenaltySchema(f.adapter);
+  f.db.exec("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('usr-a','PERSON-A','verified-local')");
+  const mine=await(await f.get('?date=2026-10-19')).json();
+  assert.equal(mine.dutyStatus,'on-leave');
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+  const manager=await(await f.get('?date=2026-10-19')).json();
+  assert.equal(manager.roster.find(u=>u.id==='usr-a').dutyStatus,'on-leave');
+  assert.equal(manager.roster.find(u=>u.id==='usr-b').dutyStatus,'missing');
  }finally{f.db.close();}
 });

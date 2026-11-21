@@ -37,12 +37,13 @@ export function parseReportDate(value) {
   }
   return '';
 }
-export function reportDutyStatus(duty,report,now=new Date()) {
+export function reportDutyStatus(duty,report,now=new Date(),options={}) {
+  if(options.onApprovedLeave)return 'on-leave';
   if(!duty?.isRequired)return 'not-required';
   if(report?.status==='submitted')return report.submittedAt> duty.deadlineAt?'late':'on-time';
   return now.toISOString()>duty.deadlineAt?'missing':'due';
 }
-export const reportDutyLabels={'not-required':'روز مشمول الزام تعیین نشده',due:dailyReportPolicy.dueLabel,missing:'ثبت‌نشده پس از مهلت',late:'ارسال با تأخیر','on-time':'ارسال در مهلت'};
+export const reportDutyLabels={'not-required':'روز مشمول الزام تعیین نشده',due:dailyReportPolicy.dueLabel,missing:'ثبت‌نشده پس از مهلت','on-leave':'مرخصی تمام‌روز تأییدشده',late:'ارسال با تأخیر','on-time':'ارسال در مهلت'};
 export function normalizeDailyReport(payload) {
   const title=String(payload.title||'').trim(),body=String(payload.body||'').trim();
   if(title.length>180||body.length>12000)throw Error('عنوان حداکثر ۱۸۰ و شرح حداکثر ۱۲۰۰۰ نویسه باشد.');

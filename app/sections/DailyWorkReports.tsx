@@ -141,7 +141,7 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
     {notice&&<div className="dr-notice" role="status">{notice}</div>}
     {loading&&<div role="status" aria-label="در حال دریافت گزارش‌ها" data-report-skeleton className="dr-card"><p>در حال دریافت گزارش‌ها…</p>{[1,2,3].map(row=><div key={row} aria-hidden="true" style={{height:24,marginBlock:12,borderRadius:8,background:'var(--border, #e5e7eb)',opacity:0.55,width:`${100-row*12}%`}}/>)}</div>}
     {!loading&&dataOwner===owner&&data?.userId===user.id&&data.isManager===manager&&<>
-      {tab==='today'&&<p className="dr-notice">مهلت ارسال در روز کاری ساعت ۲۰ است؛ عدم ارسال در مهلت مشمول جریمهٔ انضباطی همان ماه است: بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر. پنجشنبه، جمعه و تعطیلات رسمی مستثنا هستند.</p>}
+      {tab==='today'&&data.dutyStatus!=='on-leave'&&<p className="dr-notice">مهلت ارسال در روز کاری ساعت ۲۰ است؛ عدم ارسال در مهلت مشمول جریمهٔ انضباطی همان ماه است: بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر. پنجشنبه، جمعه و تعطیلات رسمی مستثنا هستند.</p>}
       {tab==='today'&&<div className="dr-grid"><DraftForm draftId={`daily-report:${date}`} ref={form} className="dr-card dr-form" data-bpa-unsaved={dirty?'true':'false'} onSubmit={e=>{e.preventDefault();void save('submit');}}>
         <input type="hidden" name="reportAttachments" value={JSON.stringify(files)}/>
         <div className="dr-card-title"><h2>{readOnly?'گزارش ارسال‌شده':'امروز چه کارهایی انجام دادی؟'}</h2><span className="dr-badge">{readOnly?data.mine?.seenAt?'دیده‌شده':'ارسال‌شده':'پیش‌نویس'}</span></div>
