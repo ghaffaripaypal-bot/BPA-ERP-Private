@@ -2,6 +2,7 @@ import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 import { parseBomQuantity } from "../../lib/bom-quantity.mjs";
+import { materialNeedQuantity } from "../../lib/material-need-quantity.mjs";
 import { el009VarianceAmount } from "../../lib/el009-variance-policy.mjs";
 import { isFactoryManager } from "../../lib/system-access.mjs";
 import { permissionAllows } from "../../lib/access-policy.mjs";
@@ -106,7 +107,9 @@ export async function GET(request: Request) {
       const isEl009=line.catalogCode?.toUpperCase()==='EL009'||line.itemCode?.toUpperCase()==='EL009';
       const verified=isEl009&&line.catalogCode?.toUpperCase()==='EL009'&&line.catalogItemId&&line.baseUnit?el009VarianceAmount({line:{...line,productName:order.productName},catalog:{id:line.catalogItemId,code:line.catalogCode,baseUnit:line.baseUnit},policy:policy?.policy,cutover:policy?.cutover,activity:[...activities.results.filter(a=>a.lineId===line.id),...bases.results.filter(a=>a.stage===stage)]}):null;
       const unitMismatch=Boolean(actual&&(actual.unit!==line.baseUnit||actual.minUnit!==line.baseUnit));
-      const parsedQuantity = isEl009?(verified?.valid&&!unitMismatch?{ok:true,value:verified.amount,error:''}:{ok:false,value:0,error:unitMismatch?'واحد مصرف واقعی با واحد انبار منطبق نیست.':verified?.reason||'هویت یا مبنای لیبل قابل اثبات نیست.'}):parseBomQuantity(line.quantity, line.unit || actual?.unit || "");
+      const catalog=line.catalogItemId&&line.catalogCode&&line.baseUnit?{id:line.catalogItemId,code:line.catalogCode,baseUnit:line.baseUnit}:null;
+      const approvedQty=!isEl009&&catalog?materialNeedQuantity({...line,itemCode:line.itemCode||line.catalogCode},catalog):null;
+      const parsedQuantity = isEl009?(verified?.valid&&!unitMismatch?{ok:true,value:verified.amount,error:''}:{ok:false,value:0,error:unitMismatch?'واحد مصرف واقعی با واحد انبار منطبق نیست.':verified?.reason||'هویت یا مبنای لیبل قابل اثبات نیست.'}):approvedQty!==null?{ok:true,value:approvedQty,error:''}:parseBomQuantity(line.quantity, line.unit || actual?.unit || "");
       const perUnitQty = parsedQuantity.ok ? parsedQuantity.value : 0;
       const quantityError = parsedQuantity.ok ? "" : parsedQuantity.error;
       const standardQty = parsedQuantity.ok ? rounded(perUnitQty * basisQty) : null;
@@ -114,7 +117,7 @@ export async function GET(request: Request) {
       const variancePercent = standardQty!==null&&varianceQty!==null&&standardQty > 0 ? Math.round((varianceQty / standardQty) * 1000) / 10 : null;
       const status = !parsedQuantity.ok ? "unconfigured" : basisQty <= 0 ? "no_basis" : perUnitQty <= 0 ? "unconfigured" : actualQty === 0 && (standardQty||0) > 0 ? "missing_actual" : (varianceQty||0) > 0.0001 ? "over" : (varianceQty||0) < -0.0001 ? "under" : "balanced";
       return { bomLineId: line.id, stage, section: line.section, itemName: line.itemName, itemCode: line.itemCode,
-        bomQuantity: line.quantity, unit: (isEl009?line.baseUnit:line.unit) || actual?.unit || "واحد", quantityError, perUnitQty, basisQty,
+        bomQuantity: line.quantity, unit: (isEl009||approvedQty!==null&&catalog?line.baseUnit:line.unit) || actual?.unit || "واحد", quantityError, perUnitQty, basisQty,
         standardQty, actualQty, varianceQty, variancePercent, actualItemName: actual?.itemName || "", status };
     });
     const excludedRows = bomLines.results.filter((line) => stageFor(line) === "excluded").map((line) => ({

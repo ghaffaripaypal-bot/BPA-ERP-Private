@@ -7,6 +7,7 @@ import { apiStorage, recordApiRequest, takeApiLease, type ApiRequestEvent } from
 import { phase2Resources, purchaseHistory } from "./_phase2-resources";
 import { phase3Resources } from "./_phase3-resources";
 import { resourcePredicate } from "./_source-policy";
+import { materialNeedQuantity } from "../../lib/material-need-quantity.mjs";
 
 export type Resource = {
   table: string | ((principal: ApiPrincipal, values: unknown[], url: URL) => string); fields: string[]; scope: ApiReadScope; views: string[];
@@ -157,10 +158,21 @@ export async function phase1Request(request: Request): Promise<Response> {
         if (!revisionId || !Number.isSafeInteger(targetCount) || targetCount <= 0 || targetCount > 1_000_000_000) throw new ApiError(400, "REVISION_AND_TARGET_REQUIRED");
         await requireRevision(revisionId);
         body = await readRows(url, reader, bomLines, undefined, revisionId, ["bomRevisionId", "targetCount"]);
-        body = { ...body, data: (body.data as Record<string, unknown>[]).map((line) => {
-          const perUnitQty = bomQuantity(line.quantity, line.unit);
+        const needLines = body.data as Record<string, unknown>[];
+        const catalogIds = [...new Set(needLines.map((line) => String(line.catalogItemId || "")).filter(Boolean))];
+        const catalogCodes = [...new Set(needLines.map((line) => String(line.itemCode || "")).filter(Boolean))];
+        const catalogs = new Map<string, { id: string; code: string; name: string; baseUnit: string }>();
+        if (catalogIds.length || catalogCodes.length) {
+          const found = (await getRuntimeD1().prepare(`SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog
+            WHERE is_active = 1 AND (id IN (SELECT value FROM json_each(?)) OR upper(code) IN (SELECT upper(value) FROM json_each(?)))`)
+            .bind(JSON.stringify(catalogIds), JSON.stringify(catalogCodes)).all<{ id: string; code: string; name: string; baseUnit: string }>()).results;
+          for (const row of found) { catalogs.set(row.id, row); catalogs.set(String(row.code).toUpperCase(), row); }
+        }
+        body = { ...body, data: needLines.map((line) => {
+          const catalog = catalogs.get(String(line.catalogItemId || "")) || catalogs.get(String(line.itemCode || "").toUpperCase());
+          const perUnitQty = catalog ? materialNeedQuantity(line, catalog) : bomQuantity(line.quantity, line.unit);
           const reason = perUnitQty === null ? "INVALID_BOM_QUANTITY" : !String(line.unit ?? "").trim() ? "MISSING_UNIT" : null;
-          return { ...line, targetCount, perUnitQty, requiredQty: reason ? null : perUnitQty! * targetCount, reason };
+          return { ...line, targetCount, perUnitQty, requiredQty: reason ? null : perUnitQty! * targetCount, reason, ...(catalog && perUnitQty !== null && catalog.baseUnit ? { unit: catalog.baseUnit } : {}) };
         }) };
       } else {
         if (isHistory) {
