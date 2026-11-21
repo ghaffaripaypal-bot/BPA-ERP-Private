@@ -11,7 +11,7 @@ const fileInput=columns=>{const workbook=XLSX.utils.book_new();XLSX.utils.book_a
 test('complete downloadable input template binary roundtrip and absent fields at desktop/mobile',{timeout:180000},async()=>{
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']}),browser=await chromium.launch({channel:'msedge',headless:true});
  try{
-  const page=await browser.newPage(),errors=[];page.setDefaultTimeout(60000);page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});await fs.mkdir('output/payroll-mapping97/screenshots',{recursive:true});
+  const page=await browser.newPage(),errors=[];page.setDefaultTimeout(60000);page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});await fs.mkdir('output/payroll-mapping97/screenshots',{recursive:true});await fs.mkdir('output/production-package-20261027',{recursive:true});
   for(const width of [1440,390]){
    await page.setViewportSize({width,height:1000});await page.goto(server.url+'/tests/fixtures/payroll-mapping97.html',{waitUntil:'domcontentloaded',timeout:60000});
    await page.locator('[data-advance-period] label:nth-child(2) select').selectOption('7');await page.locator('#payroll-entry-form').waitFor();

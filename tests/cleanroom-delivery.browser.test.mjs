@@ -146,6 +146,7 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
     assert.equal(await evaluate(client, `document.querySelector('.cleanroom-request-rows') === null`),true);
     await pointerClick(client, '.cleanroom-request-card summary');
     assert.equal(await evaluate(client, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('ثبت تحویل به مونتاژ')).disabled`),true);
+    await evaluate(client, setValueExpression('select[aria-label="قلم تحویلی چسب"]', 'I-1'));
     await evaluate(client, setValueExpression('input[aria-label^="تعداد واقعی تحویل"]', '7'));
     await screenshot(client, `cleanroom-keeper-${width}.png`);
     await evaluate(client, clickTextExpression("ثبت تحویل به مونتاژ"));
