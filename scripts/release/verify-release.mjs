@@ -64,32 +64,58 @@ function printSummary(counts) {
 // browser test files the gate selected (or gate-allowed release paths). Build and typecheck always rerun.
 // Unit results are reused only if that run's focused-unit.tap passed; browser files are reused only if they
 // passed and their source hash is unchanged. Every other selected browser file is rerun.
+// Narrow exception: deleting an unreferenced drizzle SQL file (never shipped in release-migrations).
+// The unit tests that touch the tables named in that SQL, or are named after it, always rerun.
+async function deletedDrizzleRerunUnits(repo, resumeFrom, name, inventory) {
+  const base = path.basename(name);
+  if (!/^drizzle\/[^/]+\.sql$/.test(name)) return null;
+  try { git(repo, 'cat-file', '-e', 'HEAD:' + name); return null; } catch { /* deleted at HEAD */ }
+  let referenced = '';
+  try { referenced = git(repo, 'grep', '-l', '-F', base.replace(/\.sql$/, ''), 'HEAD', '--', 'tests', 'scripts', 'deployment', 'app', 'db'); } catch { referenced = ''; }
+  if (referenced.trim()) throw Error('RESUME_DELETED_MIGRATION_STILL_REFERENCED');
+  const sql = git(repo, 'show', resumeFrom + ':' + name);
+  const tables = [...sql.matchAll(/(?:ALTER|CREATE)\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"]?([A-Za-z0-9_]+)/gi)].map(match => match[1]);
+  const slug = base.replace(/^\d+_/, '').replace(/\.sql$/, '').replaceAll('_', '-');
+  const files = [];
+  for (const file of inventory.unit) {
+    const text = await fs.readFile(path.join(repo, 'tests', file), 'utf8');
+    if (file.includes(slug) || tables.some(table => text.includes(table))) files.push(file);
+  }
+  return files;
+}
+
 async function loadResume(repo, resumeFrom, selected, since, inventory) {
-  const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
-  if (JSON.stringify(previous) !== JSON.stringify(selected)) throw Error('RESUME_SELECTION_CHANGED');
   const changed = git(repo, 'diff', '--name-only', '--no-renames', resumeFrom, 'HEAD').split(/\r?\n/).filter(Boolean);
   const browserSet = new Set(selected.browser);
   const changedBrowser = new Set();
+  const rerunUnit = new Set();
   for (const name of changed) {
     const match = name.match(/^tests\/([^/]+\.browser\.test\.mjs)$/);
-    if (match && browserSet.has(match[1])) changedBrowser.add(match[1]);
-    else if (!gatePathAllowed(name)) throw Error('RESUME_CHANGE_NOT_ALLOWED');
+    if (match && browserSet.has(match[1])) { changedBrowser.add(match[1]); continue; }
+    if (gatePathAllowed(name)) continue;
+    const units = await deletedDrizzleRerunUnits(repo, resumeFrom, name, inventory);
+    if (!units) throw Error('RESUME_CHANGE_NOT_ALLOWED');
+    for (const file of units) rerunUnit.add(file);
   }
+  const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
+  const subset = (now, before) => now.every(file => before.includes(file));
+  const sameSelection = JSON.stringify(previous) === JSON.stringify(selected);
+  if (!sameSelection && !(rerunUnit.size && subset(selected.unit, previous.unit) && subset(selected.browser, previous.browser))) throw Error('RESUME_SELECTION_CHANGED');
   let unitCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
   if (selected.unit.length) {
     unitCounts = parseTapCounts(await fs.readFile(path.join(repo, 'output/release-gate/focused-unit.tap'), 'utf8'));
     if (unitCounts.tests <= 0 || unitCounts.fail !== 0 || unitCounts.cancelled !== 0) throw Error('RESUME_UNIT_RESULTS_INVALID');
   }
   const summary = JSON.parse(await fs.readFile(path.join(repo, 'output/release-gate/focused-browser/summary.json'), 'utf8'));
-  if (JSON.stringify([...(summary.files || [])].sort()) !== JSON.stringify([...selected.browser].sort())) throw Error('RESUME_BROWSER_SELECTION_CHANGED');
+  if (!selected.browser.every(file => (summary.files || []).includes(file)) || JSON.stringify([...(summary.files || [])].sort()) !== JSON.stringify([...previous.browser].sort())) throw Error('RESUME_BROWSER_SELECTION_CHANGED');
   const kept = [];
   for (const row of summary.tests || []) {
-    if (!row.passed || changedBrowser.has(row.file)) continue;
+    if (!row.passed || changedBrowser.has(row.file) || !browserSet.has(row.file)) continue;
     const current = createHash('sha256').update(await fs.readFile(path.join(repo, 'tests', row.file))).digest('hex');
     if (current === row.sourceSha256) kept.push(row);
   }
   const keptFiles = new Set(kept.map(row => row.file));
-  return {resumeFrom, unitCounts, kept, rerun: selected.browser.filter(file => !keptFiles.has(file))};
+  return {resumeFrom, unitCounts, kept, rerun: selected.browser.filter(file => !keptFiles.has(file)), rerunUnit: [...rerunUnit].sort()};
 }
 
 function browserRowCounts(rows) {
@@ -132,7 +158,7 @@ async function writeGateReceipt(repo, node, counts, resume = null) {
       skipped: counts.skipped,
     },
     completedAt: new Date().toISOString(),
-    ...(resume ? {resumedFrom: resume.resumeFrom, rerunBrowserFiles: resume.rerun, reusedBrowserFiles: resume.kept.length} : {}),
+    ...(resume ? {resumedFrom: resume.resumeFrom, rerunBrowserFiles: resume.rerun, reusedBrowserFiles: resume.kept.length, rerunUnitFiles: resume.rerunUnit, rerunUnitCounts: resume.rerunUnitCounts || null} : {}),
   };
   const directory = process.env.BPA_RELEASE_GATE_DIR || path.join(repo, 'output/release-gate');
   await fs.mkdir(directory, {recursive: true});
@@ -170,9 +196,16 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
   console.log('typecheck ok, starting focused tests');
 
   const resume = options.resumeFrom ? await loadResume(repo, options.resumeFrom, selected, since, inventory) : null;
-  if (resume) console.log(JSON.stringify({resumedFrom: resume.resumeFrom, reusedBrowserFiles: resume.kept.length, rerunBrowserFiles: resume.rerun}));
+  if (resume) console.log(JSON.stringify({resumedFrom: resume.resumeFrom, reusedBrowserFiles: resume.kept.length, rerunBrowserFiles: resume.rerun, rerunUnitFiles: resume.rerunUnit}));
   let counts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
   if (resume) counts = addCounts(counts, resume.unitCounts);
+  if (resume?.rerunUnit.length) {
+    const tapFile = path.join(repo, 'output/release-gate/resume-unit.tap');
+    run(node, ['--test', '--test-reporter=spec', '--test-reporter=tap', '--test-reporter-destination', 'stdout', '--test-reporter-destination', tapFile, ...resume.rerunUnit.map(file => path.join('tests', file))], repo, env);
+    const rerunCounts = parseTapCounts(await fs.readFile(tapFile, 'utf8'));
+    if (rerunCounts.tests <= 0 || rerunCounts.fail !== 0 || rerunCounts.cancelled !== 0) throw Error('RESUME_UNIT_RERUN_FAILED');
+    resume.rerunUnitCounts = rerunCounts;
+  }
   else if (selected.unit.length) {
     const tapDirectory = path.join(repo, 'output/release-gate');
     await fs.mkdir(tapDirectory, {recursive: true});
