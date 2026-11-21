@@ -18,3 +18,6 @@ export function loadManagerProductionDetails(fetcher:typeof fetch,options:{perio
 export function projectManagerOverview(sources:{production?:unknown;materials?:unknown;tasks?:unknown;productionError?:unknown;materialsError?:unknown;tasksError?:unknown},options:ManagerOptions):ManagerOverview;
 export function managerSourceQuantity(value:unknown):number|null;
 export function matchesManagerProductionSnapshot(row:ManagerProductionRow,details:ManagerProductionDetails):boolean;
+export type ManagerAttentionItem = {kind:'production'|'material'|'unknown'|'task'|'more';key:string;title?:string;code?:string;remaining?:number|null;achievement?:number|null;shortage?:number|null;unit?:string;deadlineAt?:string|null;count?:number;filter?:string;reportMode?:'production'|'obstacles';row?:ManagerProductionRow|ManagerMaterialRow|ManagerTaskRow};
+export function managerAttentionItems(overview:ManagerOverview|null|undefined):ManagerAttentionItem[];
+export function managerAttentionIsEmpty(overview:ManagerOverview|null|undefined,items?:ManagerAttentionItem[]):boolean;

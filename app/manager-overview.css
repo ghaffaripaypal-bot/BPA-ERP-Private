@@ -26,7 +26,7 @@
 .manager-heading{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:24px}
 .manager-eyebrow{font-size:12px;font-weight:700;color:var(--manager-muted);display:block;margin-bottom:4px}
 .manager-heading h1{font-size:30px;line-height:1.5;font-weight:800;color:var(--manager-ink);margin-bottom:6px}
-.manager-heading h1:focus{outline:none}
+.manager-heading h1:focus,.manager-heading h1:focus-visible{outline:3px solid var(--manager-brand);outline-offset:3px}
 .manager-heading p:not(.manager-eyebrow){font-size:14px;color:var(--manager-muted);line-height:1.9}
 .manager-heading-actions{display:flex;gap:10px;flex-wrap:wrap}
 .manager-overview :is(.manager-secondary,.manager-row-button,.manager-primary){min-height:40px;padding:8px 14px;border:1px solid var(--manager-control);background:var(--manager-surface);color:var(--manager-brand);border-radius:8px;font-size:13px;font-weight:700;text-decoration:none}
@@ -48,7 +48,12 @@
 .manager-kpi strong{font-size:36px;line-height:1.5;font-weight:800;overflow-wrap:anywhere}
 .manager-kpi strong small{font-size:12px;font-weight:400}
 .manager-kpi>small{font-size:12px;color:var(--manager-muted);line-height:1.9}
-.manager-cta{font-size:12px;color:var(--manager-brand);display:flex;justify-content:space-between;margin-top:10px;font-weight:700}
+.manager-cta{font-size:12px;color:var(--manager-brand);display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-weight:700}
+.manager-cta-arrow{display:inline-flex;align-items:center;justify-content:center;inline-size:22px;block-size:22px;border-radius:999px;background:var(--manager-brand);color:#fff;font-size:13px;line-height:1;flex:none}
+.manager-kpi-achievement{display:flex;align-items:baseline;gap:6px;font-size:20px;font-weight:800;color:var(--manager-ink);line-height:1.4}
+.manager-kpi-achievement small{font-size:11px;font-weight:600;color:var(--manager-muted)}
+.manager-kpi .label-short{display:none}
+.manager-attention-more{padding:8px 0 0;justify-content:flex-end}
 .manager-home-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}
 .manager-panel{padding:24px;background:var(--manager-surface);border:1px solid var(--manager-line);border-radius:12px;box-shadow:0 5px 18px #17263f09;min-width:0;margin-bottom:20px}
 .manager-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
@@ -142,3 +147,47 @@ html[data-bpa-theme=dark] .manager-report-entry button{color:#ffb376}
  .manager-overview .manager-table{font-size:12px;min-width:650px}.manager-overview .manager-table :is(th,td){padding:13px 11px}.manager-overview .manager-table th{font-size:11px}.manager-overview .manager-table td b{font-size:13px}.manager-overview .manager-table td :is(bdi,small){font-size:11px}.manager-overview .table-sort-controls{font-size:11px;gap:6px}.manager-overview .table-sort-controls :is(select,button){font-size:11px}.manager-source,.manager-notice{font-size:11px}.manager-notice>span{min-width:0;flex-basis:100%}.manager-badge{font-size:11px}.manager-loading{padding:18px;font-size:12px}.manager-loading>div{grid-template-columns:1fr;gap:10px}.manager-loading i{height:80px}.manager-facts{grid-template-columns:1fr;gap:10px}.manager-fact{padding:12px}.manager-fact>span{font-size:11px}.manager-fact>:is(b,bdi){font-size:13px}.manager-report-entry{display:grid;font-size:12px;padding:12px 16px;gap:8px}.manager-overview{margin-bottom:24px}
 }
 @media print{.manager-overview :is(button,nav,.manager-filter,.manager-scope){display:none!important}.manager-kpis{grid-template-columns:repeat(3,1fr)}.manager-table-wrap{overflow:visible}.manager-overview .manager-table{min-width:0}.manager-panel{break-inside:avoid;box-shadow:none}.manager-overview{--manager-bg:#eef0f3;--manager-surface:#fff;--manager-ink:#19283e;--manager-muted:#505e70;--manager-line:#cbd1da;--manager-brand:#a83b13}}
+
+@media(max-width:480px){
+ .manager-heading{margin-bottom:8px}
+ .manager-heading h1{font-size:20px;line-height:1.3}
+ .manager-heading p:not(.manager-eyebrow){display:none}
+ .manager-eyebrow{font-size:10px;margin-bottom:2px}
+ .manager-heading-actions{margin-top:6px;gap:6px}
+ .manager-overview .manager-secondary{min-height:32px;font-size:12px}
+ .manager-tabs{margin-bottom:6px}
+ .manager-scope{padding:6px 8px;gap:6px;margin-bottom:8px}
+ .manager-scope label{font-size:11px}
+ .manager-scope select{min-height:34px;font-size:12px;padding:4px 8px}
+ .manager-scope p{display:none}
+ .manager-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px}
+ .manager-kpi{display:flex;flex-direction:column;grid-template-columns:none;gap:2px;min-height:0;padding:6px 6px 4px;border-radius:10px}
+ .manager-kpi-icon{display:none}
+ .manager-kpi-label{font-size:10px;line-height:1.35;padding:0;grid-column:auto;grid-row:auto}
+ .manager-kpi .label-full{display:none}
+ .manager-kpi .label-short{display:inline}
+ .manager-kpi strong{font-size:16px;line-height:1.25;grid-column:auto;grid-row:auto;align-self:auto}
+ .manager-kpi strong small{font-size:10px}
+ .manager-kpi>small{display:none}
+ .manager-kpi-achievement{font-size:11px;gap:3px}
+ .manager-kpi-achievement small{font-size:9px}
+ .manager-cta{grid-column:auto;grid-row:auto;font-size:0;margin-top:0;justify-content:flex-end}
+ .manager-cta-arrow{inline-size:18px;block-size:18px;font-size:11px}
+ .manager-filter{padding:6px 8px;gap:6px;margin-bottom:6px}
+ .manager-filter input,.manager-filter select{min-height:34px;font-size:12px}
+ .manager-footnote{font-size:11px;margin:4px 0 6px}
+ .manager-panel{padding:12px 10px;margin-bottom:10px}
+ .manager-panel-heading{margin-bottom:8px}
+ .manager-panel-heading h2{font-size:16px}
+ .manager-overview.is-report .manager-body{display:flex;flex-direction:column}
+ .manager-overview.is-report .manager-kpis{order:4}
+ .manager-overview.is-report .manager-filter{order:1}
+ .manager-overview.is-report .manager-body>.manager-footnote{order:3}
+ .manager-overview.is-report .manager-panel{order:2}
+ .manager-overview.is-report .manager-source{order:5}
+}
+@media(prefers-reduced-motion:reduce){
+ .manager-overview,.manager-overview *,.app-shell.manager-suite .manager-kpis,.app-shell.manager-suite .manager-kpi{
+  animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important;
+ }
+}

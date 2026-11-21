@@ -150,3 +150,48 @@ export function matchesManagerProductionSnapshot(row,details){
  if(!row||!snapshot||row.id!==details.planId||!['id','productId','period','target','produced','producedInPeriod'].every(key=>row[key]===snapshot[key]))return false;
  return Array.isArray(row.declarationIds)&&Array.isArray(snapshot.declarationIds)&&row.declarationIds.length===snapshot.declarationIds.length&&row.declarationIds.every(id=>snapshot.declarationIds.includes(id));
 }
+
+const ATTENTION_LIMIT=3;
+const usableSection=status=>status&&status!=='error'&&status!=='denied';
+function takeLimited(rows,kind,filter,reportMode){
+ const limited=rows.slice(0,ATTENTION_LIMIT);
+ const extra=rows.length-limited.length;
+ return {limited,more:extra>0?{kind:'more',key:kind+'-more',count:extra,filter,reportMode}:null};
+}
+
+/** Concrete home "needs attention" rows: no zero-count summaries, never built from failed sections. */
+export function managerAttentionItems(overview){
+ const items=[];
+ if(!overview)return items;
+ if(usableSection(overview.production?.status)){
+  const rows=(overview.production.rows||[]).filter(row=>row.remaining===null||row.remaining>0||row.achievement===null||row.achievement<100);
+  const {limited,more}=takeLimited(rows,'production','remaining','production');
+  for(const row of limited)items.push({kind:'production',key:'production:'+row.id,title:row.productName||'هویت محصول نامشخص',code:row.code||row.id,remaining:row.remaining,achievement:row.achievement,row});
+  if(more)items.push(more);
+ }
+ if(usableSection(overview.materials?.status)){
+  const shortages=(overview.materials.rows||[]).filter(row=>!row.unknown&&row.shortage!==null&&row.shortage>0);
+  const unknowns=(overview.materials.rows||[]).filter(row=>row.unknown);
+  const shortagePack=takeLimited(shortages,'shortage','shortage','obstacles');
+  for(const row of shortagePack.limited)items.push({kind:'material',key:'material:'+row.id,title:row.name,code:row.code||row.catalogItemId||'',shortage:row.shortage,unit:row.unit,row});
+  if(shortagePack.more)items.push(shortagePack.more);
+  const unknownPack=takeLimited(unknowns,'unknown','unknown','obstacles');
+  for(const row of unknownPack.limited)items.push({kind:'unknown',key:'unknown:'+row.id,title:row.name,code:row.code||row.catalogItemId||'',unit:row.unit,row});
+  if(unknownPack.more)items.push(unknownPack.more);
+ }
+ if(usableSection(overview.tasks?.status)){
+  const rows=(overview.tasks.rows||[]).filter(row=>row.overdue);
+  const {limited,more}=takeLimited(rows,'overdue','overdue','obstacles');
+  for(const row of limited)items.push({kind:'task',key:'task:'+row.groupId+':'+row.id,title:row.label,deadlineAt:row.deadlineAt||null,row});
+  if(more)items.push(more);
+ }
+ return items;
+}
+
+/** Empty state is only for successful sections with no concrete follow-ups; errors stay unknown, not "all clear". */
+export function managerAttentionIsEmpty(overview,items=managerAttentionItems(overview)){
+ if(!overview||items.length)return false;
+ const statuses=['production','materials','tasks'].map(key=>overview[key]?.status);
+ if(statuses.some(status=>status==='error'||status==='denied'))return false;
+ return statuses.some(status=>status==='ready'||status==='partial');
+}
