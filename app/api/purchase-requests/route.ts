@@ -143,6 +143,21 @@ function readItems(value: string,forCreate=false): PurchaseItem[] {
   } catch { return []; }
 }
 
+function restoreOmittedItemAttachments(items: PurchaseItem[], previousItems: PurchaseItem[]): PurchaseItem[] {
+  return items.map((item, index) => {
+    const prior = (item.lineId && previousItems.find((row) => row.lineId === item.lineId)) || previousItems[index];
+    if (!prior) return item;
+    const next = { ...item };
+    if (!next.attachmentData && prior.attachmentData) {
+      next.attachmentData = prior.attachmentData;
+      if (!next.attachmentName) next.attachmentName = prior.attachmentName;
+      if (!next.attachmentType) next.attachmentType = prior.attachmentType;
+    }
+    if (!next.attachmentUrl && prior.attachmentUrl) next.attachmentUrl = prior.attachmentUrl;
+    return next;
+  });
+}
+
 function todayJalali() {
   const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const value = (type: string) => parts.find((part) => part.type === type)?.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))) || "";
@@ -309,7 +324,7 @@ export async function POST(request: Request) {
         if(raw.some(item=>item&&typeof item==='object'&&['actualPurchaseVersion','purchasedQuantity','purchasedOrderQuantities','purchasedUnallocatedQuantity'].some(key=>Object.hasOwn(item,key))))return Response.json({error:'مقدار واقعی خرید فقط در مرحلهٔ اتمام خرید توسط مسئول خرید ثبت می‌شود.'},{status:400});
         const previousItems=current?readItems(current.items):[];
         if(raw.some((item,index)=>{const prior=item?.lineId?previousItems.find(row=>row.lineId===item.lineId):previousItems[index];return !item?.catalogItemId&&(action==='create'||!prior||prior.freeTextVersion===1)&&(!String(item?.itemName??'').trim()||!String(item?.unit??'').trim());}))return Response.json({error:'نام و واحد کالا را صریح وارد کنید.'},{status:400});
-        const items=readItems(JSON.stringify(raw),action==='create');
+        const items=restoreOmittedItemAttachments(readItems(JSON.stringify(raw),action==='create'),previousItems);
         if(!items.length||items.length!==raw.length||items.some(item=>!item.warehouseId||!Number.isFinite(item.quantity)))return Response.json({error:'برای همه اقلام، کالا و مقدار معتبر و انبار مقصد را ثبت کنید.'},{status:400});
         statements.push(...await canonicalPurchaseItems(d1,items,previousItems));
         if(action==='create'){
