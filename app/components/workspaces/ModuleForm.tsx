@@ -97,7 +97,7 @@ export function ModuleForm({
   const [activityType, setActivityType] = useDraftState<"production" | "support">(moduleDraftId, "activityType", "production");
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
-  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode,includeReadyObservations:!statisticsOnly});
+  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode});
   const [leakCounts,setLeakCounts]=useDraftState(moduleDraftId, "leakCounts", {canula:0,ultrasonic:0});
   const [leakTotals,setLeakTotals]=useDraftState(moduleDraftId, "leakTotals", {canula:0,ultrasonic:0});
   const [disassemblySize,setDisassemblySize]=useDraftState(moduleDraftId, "disassemblySize", "");
@@ -388,7 +388,7 @@ export function ModuleForm({
       const saved = JSON.parse(localStorage.getItem(moduleDraftKey) || "null");
       if(operationalOnly&&saved?.recordMode!=='operational')throw new Error('این پیش‌نویس مربوط به ثبت آمار است و به گردش انبار تبدیل نمی‌شود. ثبت عملیاتی تازه را جداگانه انجام دهید.');
       const savedMode=operationalOnly?'operational':productionRecordModeForUser(currentUser,saved?.recordMode);
-      if (!saved || typeof saved !== "object" || !activityProducts(products,{recordMode:savedMode,includeReadyObservations:savedMode==='operational'}).some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
+      if (!saved || typeof saved !== "object" || !activityProducts(products,{recordMode:savedMode}).some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
       if(canChoosePhysicalMode)setPhysicalMode(savedMode==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       pendingDraftFields.current={product:saved.productName,module:String(saved.module||''),values:Object.fromEntries(Object.entries(saved.values||{}).filter(([name])=>name.startsWith('trace')||name.startsWith('moduleReference:')||name==='reusableHolderItemId'))};
