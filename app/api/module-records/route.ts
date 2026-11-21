@@ -12,6 +12,7 @@ import {optionalConsumptionStatements,readConsumption as readLegacyConsumption,v
 import {readModuleListConsumptions} from '../../lib/module-list-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
 import {performanceStandards} from '../../lib/production-standards.mjs';
+import {nextPerformanceState} from '../../lib/assembly-performance-review.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
@@ -712,7 +713,7 @@ export async function POST(request: Request) {
       isSupportActivity ? "[]" : encodeModuleDetails(previousModuleReturnDetails, wasteRows),
       isSupportActivity || helperRows.length ? 0 : number("performanceMinPerHour"),
       isSupportActivity || helperRows.length ? 0 : number("performanceMaxPerHour"),
-      !isSupportActivity && !helperRows.length && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
+      nextPerformanceState({activityType: isSupportActivity ? "support" : "production", helperCount: helperRows.length, maxPerHour: number("performanceMaxPerHour")}),
       text("notes"),
       statistics ? RECORD_MODE_STATISTICS : 'operational',
     );

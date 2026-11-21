@@ -6,6 +6,7 @@ import { el009VarianceAmount } from "../../lib/el009-variance-policy.mjs";
 import { isFactoryManager } from "../../lib/system-access.mjs";
 import { permissionAllows } from "../../lib/access-policy.mjs";
 import { existingWarehouseReadIds } from '../../lib/warehouse-settings.mjs';
+import { mergeAssemblyVarianceActuals, readModuleReceiptVarianceActuals } from '../../lib/consumption-variance-actuals.mjs';
 
 function canView(user: AuthUser) {
   return isProductionManager(user) || ((isFactoryManager(user)||existingWarehouseReadIds(user).length>0)&&permissionAllows(user,'consumption-variance','view')) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle);
@@ -91,7 +92,8 @@ export async function GET(request: Request) {
         WHERE w.work_order_code = ? AND COALESCE(w.result,'') <> 'cancelled' GROUP BY c.bom_line_id`).bind(order.orderCode)
         .all<{ bomLineId: string; itemName: string; minUnit:string; unit: string; actualQty: number }>(),
     ]);
-    const assemblyByLine = new Map(assemblyActual.results.map((row) => [row.bomLineId, row]));
+    const receiptActual = await readModuleReceiptVarianceActuals(d1, order);
+    const assemblyByLine = mergeAssemblyVarianceActuals(assemblyActual.results, receiptActual);
     const packagingByLine = new Map(packagingActual.results.map((row) => [row.bomLineId, row]));
     const el009Rows=bomLines.results.filter(line=>line.catalogCode?.toUpperCase()==='EL009'||line.itemCode?.toUpperCase()==='EL009');
     const policy=el009Rows.length?await d1.prepare("SELECT p.policy,c.applied_at as cutover FROM el009_order_policy p CROSS JOIN el009_policy_cutover c WHERE p.order_id=? AND c.id='owner-500-v1'").bind(order.id).first<{policy:string;cutover:string}>():null;

@@ -913,12 +913,14 @@ export type Nonconformity = {
 export type NcrPerson = { id: string; displayName: string; roleTitle: string };
 
 export type MonthlyReportRow = {
-  recordCounts?:{plans:number;production:number;injection:number;packaging:number;packagingScrap:number;finalReceived:number;materialEntries:number};
+  recordCounts?:{plans:number;production:number;injection:number;packaging:number;packagingScrap:number;finalReceived:number;modules?:number;materialEntries:number};
   productName: string;
   target: number;
   production: number;
   productionScrap: number;
   forcepsProductDefects?: number;
+  moduleHealthy?: number;
+  modulePartScrap?: number;
   injectionAccepted: number;
   injectionScrap: number;
   packed: number;
@@ -946,6 +948,8 @@ export type MonthlyReport = {
     packed: number;
     finalReceived: number;
     scrap: number;
+    moduleHealthy?: number;
+    modulePartScrap?: number;
   };
   blockers: { pendingReceipt?: number; pendingQc: number; openNcr: number; openCleanroom: number; openInjection?: number; unresolvedSources?: number; pendingOutput?: number };
   warnings: { lowStock: number; openPurchases: number; invalidForcepsDefectReceipts?: number };

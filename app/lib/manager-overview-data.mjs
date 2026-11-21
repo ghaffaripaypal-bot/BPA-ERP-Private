@@ -40,7 +40,7 @@ export function projectManagerOverview(sources,options){
    rows:report.plans.map(p=>({id:p.id,code:p.plan_code||p.id,productName:p.product_name,productId:p.product_id,period:p.period,target:p.target,produced:p.produced,producedInPeriod:p.produced_in_period,
     remaining:scopeRemaining(p.target,p.produced),achievement:scopeAchievement(p.target,p.produced),declarationIds:p.declaration_ids,issues:report.issues.filter(i=>i.plan_id===p.id)})),
    products:report.product_options,stats:{planCount:report.cohort_complete?report.plan_count:null,target:report.cohort_complete?report.target:null,produced:report.cohort_complete?report.produced:null,
-    remaining:scopeRemaining(report.target,report.produced,report.cohort_complete),achievement:scopeAchievement(report.target,report.produced,report.cohort_complete)},definitions:report.definitions,issues:report.issues};
+    remaining:scopeRemaining(report.target,report.produced,report.cohort_complete),achievement:scopeAchievement(report.target,report.produced,report.cohort_complete)},unlinkedPeriodProduction:report.unlinked_period_production||null,definitions:report.definitions,issues:report.issues};
  }
  if(sources.materials&&options.capabilities.materials){
   const data=sources.materials;

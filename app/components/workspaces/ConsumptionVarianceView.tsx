@@ -342,13 +342,14 @@ export function ConsumptionVarianceView() {
                         </td>
                         <td>{formatNumber(row.basisQty)} عدد</td>
                         <td>
-                          {row.status === "unconfigured" ||
-                          row.status === "no_basis"
+                          {row.status === "no_basis"
+                            ? "بدون خروجی دستور"
+                            : row.status === "unconfigured"
                             ? "—"
                             : `${formatNumber(row.standardQty ?? 0)} ${row.unit}`}
                         </td>
                         <td>
-                          {row.actualQty===null?'نامشخص':`${formatNumber(row.actualQty)} ${row.unit}`}
+                          {row.actualQty===null?'نامشخص':row.status==='missing_actual'?'مصرف ثبت نشده':`${formatNumber(row.actualQty)} ${row.unit}`}
                         </td>
                         <td
                           className={
@@ -359,7 +360,9 @@ export function ConsumptionVarianceView() {
                                 : ""
                           }
                         >
-                          {row.status === "no_basis" || row.status === "unconfigured"
+                          {row.status === "no_basis"
+                            ? "بدون خروجی دستور"
+                            : row.status === "unconfigured"
                             ? "—"
                             : formatNumber(row.varianceQty ?? 0)}
                         </td>

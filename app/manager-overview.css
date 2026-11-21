@@ -55,6 +55,15 @@
 .manager-kpi .label-short{display:none}
 .manager-attention-more{padding:8px 0 0;justify-content:flex-end}
 .manager-home-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}
+
+.manager-period-stats{margin:-8px 0 24px;padding:16px 20px;background:var(--manager-surface);border:1px solid var(--manager-line);border-radius:12px}
+.manager-period-stats .manager-eyebrow{color:var(--manager-navy)}
+.manager-period-stats-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:8px 0 12px}
+.manager-period-stats-grid strong{display:block;font-size:28px;line-height:1.2;font-weight:800;font-variant-numeric:tabular-nums;color:var(--manager-navy)}
+.manager-period-stats-grid span{display:block;margin-top:4px;color:var(--manager-muted);font-size:13px;line-height:1.8}
+.manager-period-stats .manager-footnote{color:var(--manager-muted);font-size:12px;line-height:1.9}
+@media (max-width:768px){.manager-period-stats-grid{grid-template-columns:1fr}}
+
 .manager-panel{padding:24px;background:var(--manager-surface);border:1px solid var(--manager-line);border-radius:12px;box-shadow:0 5px 18px #17263f09;min-width:0;margin-bottom:20px}
 .manager-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
 .manager-panel-heading h2{font-size:20px;font-weight:800;line-height:1.7}
