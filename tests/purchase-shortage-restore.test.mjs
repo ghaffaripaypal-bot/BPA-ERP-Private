@@ -33,7 +33,7 @@ test('restore failure and concurrent claim changes preserve complete current gro
 });
 const mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 test('maintenance backup includes purchase group and failed reset rolls all three back',async()=>{
- const {db,d1}=fixture();globalThis.__purchaseReset={d1};let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8')
+ const {db,d1}=fixture();globalThis.__purchaseReset={d1};let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8').replace('"../../../lib/maintenance-reset-snapshot.mjs"',JSON.stringify(new URL('../app/lib/maintenance-reset-snapshot.mjs',import.meta.url).href))
  .replace('"../../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__purchaseReset.d1;')))
  .replace('"../../../../db/auth"',JSON.stringify(mod("export const requireSessionUser=async()=>({id:'TEST',displayName:'TEST'});export const hasRolePermission=async()=>true;")))
  .replace('"../../../../db/audit"',JSON.stringify(mod('export const writeAudit=async()=>{};')))

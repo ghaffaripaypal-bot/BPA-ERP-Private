@@ -8,7 +8,7 @@ test('privileged reset backup includes sidecar and reset rolls both finance tabl
  const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE finance_transactions(id TEXT PRIMARY KEY);CREATE TABLE finance_transaction_cancellations(transaction_id TEXT PRIMARY KEY);INSERT INTO finance_transactions VALUES('T');INSERT INTO finance_transaction_cancellations VALUES('T')");
  const d1={prepare(sql){let args=[];return{bind(...a){args=a;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},async run(){return{meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(ss){db.exec('BEGIN');try{const r=[];for(const s of ss)r.push(await s.run());db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
  globalThis.__financeReset={d1};
- let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8')
+ let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8').replace('"../../../lib/maintenance-reset-snapshot.mjs"',JSON.stringify(new URL('../app/lib/maintenance-reset-snapshot.mjs',import.meta.url).href))
  .replace('"../../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__financeReset.d1;')))
  .replace('"../../../../db/auth"',JSON.stringify(mod("export const requireSessionUser=async()=>({id:'TEST',displayName:'TEST'});export const hasRolePermission=async()=>true;")))
  .replace('"../../../../db/audit"',JSON.stringify(mod('export const writeAudit=async()=>{};')))
