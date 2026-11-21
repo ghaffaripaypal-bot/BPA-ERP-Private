@@ -9,6 +9,7 @@ import { getRuntimeD1, RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from 
 import {reportWireRows,reportInstantIso} from '../../lib/report-time.mjs';
 import {canExposeModulePersonCodes} from '../../lib/module-labor-report-policy.mjs';
 import {optionalConsumptionStatements,readConsumption as readLegacyConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
+import {readModuleListConsumptions} from '../../lib/module-list-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
@@ -411,10 +412,17 @@ export async function GET(request: Request) {
     const candidateIds=includePersonnelCodes?[...new Set([...records.results.map(record=>String(record.operatorUserId||'')),...helpers.results.map(helper=>String(helper.personnelId||''))].filter(Boolean))]:[];
     const personnelIds=candidateIds.length?(await d1.prepare('SELECT id, personnel_no AS personnelNo FROM personnel WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(candidateIds)).all()).results:[];
     const verifiedIds=new Map(personnelIds.map(row=>[String(row.id),String(row.personnelNo||'')]));
-    const visibleRecords = await Promise.all(records.results.map(async record => {
+    const preparedRecords = records.results.map(record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
       let operationDetails=String(record.operationDetails||'{}');try{const operation=JSON.parse(operationDetails);if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};operationDetails=JSON.stringify(operation);}catch{operationDetails='{}';}
-      return { ...record, ...(includePersonnelCodes?{operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null,operatorPersonnelNumber:verifiedIds.get(String(record.operatorUserId||''))||null}:{}), operationDetails, consumption:await readConsumption(d1,String(record.id)), helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>includePersonnelCodes?{...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null}:helper), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+      return { ...record, operationDetails, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+    });
+    const consumptions=await readModuleListConsumptions(d1,preparedRecords);
+    const visibleRecords = preparedRecords.map(record => ({
+      ...record,
+      ...(includePersonnelCodes?{operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null,operatorPersonnelNumber:verifiedIds.get(String(record.operatorUserId||''))||null}:{}),
+      consumption:consumptions.get(String(record.id))||null,
+      helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>includePersonnelCodes?{...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null}:helper),
     }));
     return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});

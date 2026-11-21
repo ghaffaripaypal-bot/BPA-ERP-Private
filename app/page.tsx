@@ -1903,6 +1903,9 @@ export default function Home() {
   );
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
+  const [recordsLoadingMore, setRecordsLoadingMore] = useState(false);
+  const [recordsHasMore, setRecordsHasMore] = useState(false);
+  const recordsCursorRef = useRef<string | null>(null);
   const [recordsLoadError, setRecordsLoadError] = useState("");
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
   const [productionOrders, setProductionOrders] = useState<ProductionOrder[]>(
@@ -2105,25 +2108,42 @@ export default function Home() {
     if (response.ok) setUsers(data.users ?? []);
   }, []);
 
-  const refreshRecords = useCallback(async () => {
-    setRecordsLoading(true);
-    setRecordsLoadError("");
+  const refreshRecords = useCallback(async (background = false, options: {append?: boolean; complete?: boolean} = {}) => {
+    const append=Boolean(options.append), complete=Boolean(options.complete);
+    if(append && !recordsCursorRef.current && !complete)return;
+    if(!background && !append)setRecordsLoading(true);
+    if(append)setRecordsLoadingMore(true);
+    if(!append)setRecordsLoadError("");
     try {
-      const allRecords: ModuleRecord[] = [];
-      let cursor: string | null = null;
-      const seenCursors = new Set<string>();
-      do {
-        const response = await fetch(`/api/module-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
-        const data = await response.json() as { records?: ModuleRecord[]; nextCursor?: string | null; error?: string };
-        if (!response.ok) throw new Error(data.error || "دریافت آمار ماژول انجام نشد.");
-        allRecords.push(...(data.records || []));
-        cursor = data.nextCursor || null;
-        if (cursor && seenCursors.has(cursor)) throw new Error("بارگذاری تمام سوابق کامل نشد؛ دوباره تلاش کنید.");
-        if (cursor) seenCursors.add(cursor);
-      } while (cursor);
-      setRecords(allRecords);
+      if(complete){
+        const allRecords: ModuleRecord[] = [];
+        let cursor: string | null = null;
+        const seenCursors = new Set<string>();
+        do {
+          const response = await fetch(`/api/module-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
+          const data = await response.json() as { records?: ModuleRecord[]; nextCursor?: string | null; error?: string };
+          if (!response.ok) throw new Error(data.error || "دریافت آمار ماژول انجام نشد.");
+          allRecords.push(...(data.records || []));
+          cursor = data.nextCursor || null;
+          if (cursor && seenCursors.has(cursor)) throw new Error("بارگذاری تمام سوابق کامل نشد؛ دوباره تلاش کنید.");
+          if (cursor) seenCursors.add(cursor);
+        } while (cursor);
+        recordsCursorRef.current=null;
+        setRecordsHasMore(false);
+        setRecords(allRecords);
+        return;
+      }
+      const cursor=append?recordsCursorRef.current:null;
+      const response = await fetch(`/api/module-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
+      const data = await response.json() as { records?: ModuleRecord[]; nextCursor?: string | null; error?: string };
+      if (!response.ok) throw new Error(data.error || "دریافت آمار ماژول انجام نشد.");
+      const page=data.records || [];
+      recordsCursorRef.current=data.nextCursor || null;
+      setRecordsHasMore(Boolean(data.nextCursor));
+      setRecords(previous=>append?mergeOperationalRows(previous,page):page);
     } catch (error) { setRecordsLoadError(error instanceof Error ? error.message : "دریافت آمار ماژول انجام نشد."); } finally {
-      setRecordsLoading(false);
+      if(!background && !append)setRecordsLoading(false);
+      if(append)setRecordsLoadingMore(false);
     }
   }, []);
 
@@ -2586,7 +2606,9 @@ export default function Home() {
     const deferred = window.setTimeout(() => {
       if (view === "material-needs") return; // The scoped workspace owns all MRP inputs.
       if (view === "qc-inspections") void refreshCatalog();
-      if (["module", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
+      if (view === "module" && userVisibleViews(currentUser).has("module")) void refreshRecords();
+      if (view === "performance" && userVisibleViews(currentUser).has("module")) void refreshRecords(false,{complete:true});
+      if (view === "module") void refreshCatalog();
       if (
         [
           "ppc",
@@ -2594,7 +2616,6 @@ export default function Home() {
           "work-orders",
           "production-dossier",
           "forms",
-          "module",
           "bom",
           "cleanroom-requests",
         ].includes(view)
@@ -2606,17 +2627,12 @@ export default function Home() {
           refreshCleanroomRequests(),
         ]);
       }
-      if (
-        [
-          "warehouse",
-          "purchase",
-          "transfer",
-          "packaging",
-          "sterile-dispatch",
-        ].includes(view)
-      ) {
+      if (view === "purchase") void refreshPurchaseRequests();
+      if (view === "transfer") void refreshWarehouseTransfers();
+      if (view === "packaging") void refreshPackaging();
+      if (view === "sterile-dispatch") void refreshSterileDispatches();
+      if (view === "warehouse") {
         void Promise.all([
-          refreshPurchaseRequests(),
           refreshWarehouseTransfers(),
           refreshQualityReleases(),
           refreshPackaging(),
@@ -3166,6 +3182,9 @@ export default function Home() {
         historyLoading={recordsLoading}
         historyError={recordsLoadError}
         records={records}
+        hasMore={recordsHasMore}
+        loadingMore={recordsLoadingMore}
+        onLoadMore={() => void refreshRecords(false,{append:true})}
         currentUser={currentUser}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -3552,7 +3571,7 @@ export default function Home() {
         recordsLoadError={recordsLoadError}
         canLoadRecords={userVisibleViews(currentUser).has("module")}
         currentUser={currentUser}
-        onChanged={refreshRecords}
+        onChanged={() => refreshRecords(false,{complete:true})}
       />
     ),
     "system-alerts": (

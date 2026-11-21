@@ -25,7 +25,8 @@
 .lg-auth{background:var(--lg-panel);display:flex;flex-direction:column;padding:clamp(20px,4vw,48px);min-inline-size:0}
 .lg-main{flex:1;display:flex;align-items:center;justify-content:center;padding-block:clamp(24px,5vh,48px)}
 .lg-card{inline-size:100%;max-inline-size:420px}
-.lg-title{margin:0;text-align:center;font-size:32px;line-height:1.3;font-weight:800;color:var(--lg-ink)}
+.lg-title,.lg-lede,.lg h1,.lg h2,.lg h3,.lg p,.lg label{font-family:var(--lg-font)!important}
+.lg-title{margin:0;text-align:center;font-size:32px;line-height:1.3;font-weight:800;color:var(--lg-ink);font-synthesis:none}
 .lg-lede{margin:10px auto 0;text-align:center;max-inline-size:44ch;color:var(--lg-muted);font-size:16px;line-height:1.85;text-wrap:pretty}
 .lg-notice{margin:18px 0 0;padding:12px 14px;border-radius:8px;background:#fff7e0;border:1px solid #d9b44a;color:#4d3a00;font-size:14px;line-height:1.8}
 
@@ -44,6 +45,14 @@
 .lg-control{position:relative}
 .lg input{inline-size:100%;min-block-size:52px;margin:0;border:1px solid var(--lg-line);border-radius:8px;background:var(--lg-surface);padding:0 16px;font-size:16px;font-weight:400;color:var(--lg-ink);text-align:start;box-shadow:none;transition:border-color .15s,box-shadow .15s}
 .lg input[dir="ltr"]{text-align:left}
+/* Password value may stay LTR, but the field placement follows the RTL form:
+   label on the inline-start (right) and reveal icon on the inline-end (left). */
+.lg .lg-control input[dir="ltr"],
+.lg .lg-control input[inputmode="numeric"]{
+  text-align:right;
+  padding-inline:16px;
+  padding-left:52px;
+}
 .lg input::placeholder{color:#5f6f7e;opacity:1}
 .lg input:hover:not(:disabled){border-color:#5f6f7e}
 .lg input:focus,.lg input:focus-visible{outline:none;border-color:var(--lg-teal-600);box-shadow:0 0 0 3px rgba(22,115,134,.28)}

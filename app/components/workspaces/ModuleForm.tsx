@@ -61,6 +61,9 @@ export function ModuleForm({
   historyError = "",
   onSaved,
   records,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   currentUser,
   products,
   revisions,
@@ -71,12 +74,16 @@ export function ModuleForm({
   historyError?: string;
   onSaved: () => Promise<void>;
   records: ModuleRecord[];
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   currentUser: FactoryUser;
   products: CatalogProduct[];
   revisions: BomRevision[];
   bomLines: BomLine[];
   canRecord: boolean;
 }) {
+  const loadMoreButton=hasMore&&onLoadMore?(<div className="form-actions"><button type="button" className="secondary" disabled={loadingMore||historyLoading} onClick={onLoadMore}>{loadingMore?"در حال دریافت صفحهٔ بعد…":"دریافت صفحهٔ بعد"}</button></div>):null;
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
   const returnReasonOptions = activeDefinitions("scrap_reason").map(
@@ -555,7 +562,7 @@ export function ModuleForm({
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">{userCan(currentUser,'module','edit')?'گزارش و ویرایش سوابق ماژول':'ثبت آمار ماژول · فقط مشاهده'}</p><h1>گزارش آمار ماژول</h1><p className="muted">{userCan(currentUser,'module','edit')?'ویرایش سوابق با حفظ تاریخچه فعال است؛ ثبت تازه برای این نقش غیرفعال است.':'نقش شما فقط اجازهٔ مشاهده دارد؛ ثبت و ویرایش برای این نقش غیرفعال است.'}</p></div><span className="draft-chip">{userCan(currentUser,'module','edit')?'● ویرایش با مجوز':'● فقط مشاهده'}</span></div>
       <div className="notice"><div className="pulse" /><span>ثبت تازه برای این نقش بسته است؛ ویرایش سوابق فقط با مجوز ویرایش همین بخش فعال است.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th>{userCan(currentUser,'module','edit')&&<th>ویرایش / سابقه</th>}</tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td>{userCan(currentUser,'module','edit')&&<td data-label="ویرایش / سابقه"><ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,qualityPersonnel,shifts}}/><ProductionEditHistory record={record}/></td>}</tr>) : <tr><td colSpan={userCan(currentUser,'module','edit')?8:7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th>{userCan(currentUser,'module','edit')&&<th>ویرایش / سابقه</th>}</tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td>{userCan(currentUser,'module','edit')&&<td data-label="ویرایش / سابقه"><ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,qualityPersonnel,shifts}}/><ProductionEditHistory record={record}/></td>}</tr>) : <tr><td colSpan={userCan(currentUser,'module','edit')?8:7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div>{loadMoreButton}</article>
       {dialogNode}
     </section>
   );
@@ -1128,6 +1135,7 @@ export function ModuleForm({
             </tbody>
           </SortableTable>
         </div>
+        {loadMoreButton}
       </article>
       <OperationFeedback
         message={savedId ? "فرم با موفقیت ثبت شد" : ""}

@@ -8,9 +8,13 @@ async function fixtureApi(){
 test('purchase detail pages return complete authorized rows and all old pages remain reachable',async()=>{
  const f=await fixtureApi();f.fixture();const db=f.sql();
  try{
-  for(let i=0;i<7;i++)db.prepare("INSERT INTO purchase_requests(id,request_no,status,subject,items,requested_by_user_id,requested_by_name) VALUES(?,?,'pending','synthetic','[]','usr-milad-zamani','synthetic')").run('PAGE-'+i,'PAGE-'+i);
-  let ids=[];for(let page=1;page<=3;page++){const r=await f.api.GET(new Request('http://test.invalid/api/purchase-requests?detailPage=1&pageSize=3&page='+page));assert.equal(r.status,200,await r.clone().text());const data=await r.json();assert.ok(data.requests.length<=3);assert.ok(data.requests.every(row=>'items' in row));assert.equal(data.pagination.hasMore,page<3);ids.push(...data.requests.map(row=>row.id));}
+  for(let i=0;i<7;i++)db.prepare("INSERT INTO purchase_requests(id,request_no,status,subject,items,attachment_data,requested_by_user_id,requested_by_name) VALUES(?,?,'pending','synthetic',?,'data:text/plain;base64,QQ==','usr-milad-zamani','synthetic')").run('PAGE-'+i,'PAGE-'+i,JSON.stringify([{itemName:'قطعه',attachmentData:'data:text/plain;base64,QQ=='}]));
+  let ids=[];for(let page=1;page<=3;page++){const r=await f.api.GET(new Request('http://test.invalid/api/purchase-requests?detailPage=1&pageSize=3&page='+page));assert.equal(r.status,200,await r.clone().text());const data=await r.json();assert.ok(data.requests.length<=3);assert.ok(data.requests.every(row=>'items' in row && !('attachmentData' in row) && !JSON.stringify(row.items).includes('data:text/plain')));assert.equal(data.pagination.hasMore,page<3);ids.push(...data.requests.map(row=>row.id));}
   assert.equal(new Set(ids).size,7);
+  const detail=await f.api.GET(new Request('http://test.invalid/api/purchase-requests?requestId='+encodeURIComponent(ids[0])));
+  assert.equal(detail.status,200,await detail.clone().text());
+  const detailed=(await detail.json()).requests[0];
+  assert.equal(detailed.attachmentData,'data:text/plain;base64,QQ==');
   f.setActor({id:'OTHER',roleTitle:'operator',accessResolved:true,permissions:[]});globalThis.__shortagePurchase.allow=(v,a)=>!['edit','approve'].includes(a);
   const before=db.prepare('SELECT total_changes() AS n').get().n,denied=await f.api.GET(new Request('http://test.invalid/api/purchase-requests?detailPage=1&pageSize=3'));assert.equal(denied.status,403);assert.equal(db.prepare('SELECT total_changes() AS n').get().n,before);
   f.setActor({id:'OTHER',roleTitle:'operator',accessResolved:true,permissions:[{viewId:'purchase',canView:1}]});const r=await f.api.GET(new Request('http://test.invalid/api/purchase-requests?detailPage=1&pageSize=3'));assert.equal(r.status,200);assert.equal((await r.json()).requests.length,0);

@@ -38,6 +38,32 @@ const selectFields = `SELECT id, request_no as requestNo, status, subject, wareh
   buyer_user_id as buyerUserId, buyer_name as buyerName, purchased_at as purchasedAt,
   received_at as receivedAt, receipt_tracking_version as receiptTrackingVersion, created_at as createdAt FROM purchase_requests`;
 
+const listSelectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
+  supplier_name as supplierName, priority, items, notes, approval_comment as approvalComment, attachment_url as attachmentUrl,
+  attachment_name as attachmentName, attachment_type as attachmentType,
+  requested_by_user_id as requestedByUserId, requested_by_name as requestedByName,
+  approved_by_user_id as approvedByUserId, approved_by_name as approvedByName, approved_at as approvedAt,
+  buyer_user_id as buyerUserId, buyer_name as buyerName, purchased_at as purchasedAt,
+  received_at as receivedAt, receipt_tracking_version as receiptTrackingVersion, created_at as createdAt FROM purchase_requests`;
+
+function redactPurchaseListAttachments(row: Record<string, any>) {
+  const copy={...row};
+  delete copy.attachmentData;
+  if(typeof copy.attachmentUrl==='string' && copy.attachmentUrl.startsWith('data:')) copy.attachmentUrl='';
+  try{
+    const items=typeof copy.items==='string'?JSON.parse(copy.items):copy.items;
+    if(Array.isArray(items)){
+      copy.items=JSON.stringify(items.map(item=>{
+        if(!item||typeof item!=='object')return item;
+        const next={...item};
+        if(typeof next.attachmentData==='string' && next.attachmentData.startsWith('data:')) next.attachmentData='';
+        return next;
+      }));
+    }
+  }catch{ /* keep original items if the stored JSON is not a list */ }
+  return copy;
+}
+
 function purchaseSmsParameters(requestNo: string, actorName: string, subject = "") {
   const stamp = workflowSmsDateTime();
   const [date = stamp, time = ""] = stamp.split("،").map((part) => part.trim());
@@ -176,8 +202,10 @@ export async function GET(request: Request) {
       return Response.json({requests:reportParams.get('report')==='1'?reportWireRows(requests,['createdAt']):requests,nextCursor:rows.results.length>size&&last?JSON.stringify([last.createdAt,last.id]):null});
     }
     let page;try{page=reportParams.get('detailPage')==='1'&&!requestId&&!traceArgs.length?operationalPage(reportParams):null;}catch(error){return Response.json({error:(error as Error).message},{status:400});}
-    const requests=await d1.prepare(`${selectFields} WHERE ${scope.sql}${sectionSql}${requestId ? " AND id = ?" : ""}${traceSql} ORDER BY created_at DESC,id DESC${page?operationalLimit(page):` LIMIT ${requestId||traceArgs.length ? 1 : 200}`}`).bind(...scope.args,...sectionArgs,...(requestId ? [requestId] : []),...traceArgs).all();
+    const detail=Boolean(requestId||traceArgs.length);
+    const requests=await d1.prepare(`${detail?selectFields:listSelectFields} WHERE ${scope.sql}${sectionSql}${requestId ? " AND id = ?" : ""}${traceSql} ORDER BY created_at DESC,id DESC${page?operationalLimit(page):` LIMIT ${requestId||traceArgs.length ? 1 : 200}`}`).bind(...scope.args,...sectionArgs,...(requestId ? [requestId] : []),...traceArgs).all();
     const pageResult=pageRows(requests.results,page);requests.results=pageResult.rows;
+    if(!detail)requests.results=requests.results.map((row:Record<string, any>)=>redactPurchaseListAttachments(row));
     const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);
     const history = visibleIds.length ? await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
       before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt
