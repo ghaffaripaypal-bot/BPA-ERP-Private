@@ -40,7 +40,7 @@ Safety:
   Bare \`node scripts/release/cli.mjs\` still prints this help and does not dispatch.
   Requires a clean master checkout, a bumped package version, and the designated Liara account.
   Baseline is the latest READY Liara release message: BPA<version-without-dots> <40-char-commit>.
-  A valid output/release-gate receipt is reused; otherwise run pnpm verify:release first.
+  A valid output/release-gate receipt is reused; otherwise run pnpm verify:release first (build, typecheck, and focused unit/browser tests since the Live tag). Full unit and browser suites belong to the 1 AM nightly routine.
   Encrypted backup always runs. scratch-restore and rehearse run only when the seal lists new startup migrations versus the Live baseline.
   Tokens and backup keys are never written to receipts.
 `;

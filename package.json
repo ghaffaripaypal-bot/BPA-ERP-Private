@@ -14,7 +14,7 @@
     "test:unit": "node scripts/test-unit.mjs",
     "test:browser": "node scripts/test-browser.mjs",
     "test:node-host": "node scripts/test-unit.mjs --node-host-only",
-    "verify:release": "pnpm run typecheck && pnpm run build && pnpm run test:unit",
+    "verify:release": "node scripts/release/verify-release.mjs",
     "deploy:production": "node scripts/release/cli.mjs deploy",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
