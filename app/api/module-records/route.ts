@@ -417,7 +417,7 @@ export async function GET(request: Request) {
       let operationDetails=String(record.operationDetails||'{}');try{const operation=JSON.parse(operationDetails);if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};operationDetails=JSON.stringify(operation);}catch{operationDetails='{}';}
       return { operationDetails, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
     });
-    const consumptions=await readModuleListConsumptions(d1,records.results.map((record,index)=>({...record,...preparedRecords[index]})));
+    const consumptions=await readModuleListConsumptions(d1,records.results);
     const visibleRecords = records.results.map((record,index) => ({
       ...record,
       ...preparedRecords[index],
