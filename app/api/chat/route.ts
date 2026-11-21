@@ -2,8 +2,10 @@ import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { storePrivateAttachment } from "../../../db/files";
+import { isFactoryManager, isSystemOwner } from "../../lib/system-access.mjs";
+import { ensureTaskSchema, recordChatMentions, taskContext } from "../../lib/task-store.mjs";
 
-type ConversationType = "direct" | "group" | "channel";
+type ConversationType = "direct" | "group" | "channel" | "task";
 function chatTimestamp(date=new Date()){
   const pad=(n:number,w=2)=>String(n).padStart(w,"0");
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth()+1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}.${pad(date.getUTCMilliseconds(),3)}`;
@@ -169,6 +171,7 @@ export async function POST(request: Request) {
     }
 
     const conversationId = String(payload.conversationId || "");
+    let mentioned = 0, mentionWarning = "";
     const member = await membership(d1, conversationId, user.id);
     if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
     if (action === "mark-read") {
@@ -204,6 +207,17 @@ export async function POST(request: Request) {
           FROM conversation_members m JOIN factory_users u ON u.id=m.user_id AND u.is_active=1
           WHERE m.conversation_id=? AND m.user_id<>?`).bind(messageId,conversationId,messageId,`پیام جدید از ${user.displayName}`,member.title||'گفت‌وگوی شخصی',conversationId,user.id),
       ]);
+      // @mentions (positions or people) feed the «دستیار BPA» cards. The message is already saved, so a
+      // mention failure is reported back instead of failing the send.
+      if (Array.isArray(payload.mentions) && payload.mentions.length) {
+        try {
+          const tasksDb = await ensureTaskSchema(d1);
+          const context = await taskContext(tasksDb, user, { oversight: isSystemOwner(user) || isFactoryManager(user) });
+          mentioned = await recordChatMentions(tasksDb, context, { conversationId, messageId, body, mentions: payload.mentions.slice(0, 20) });
+        } catch (mentionError) {
+          mentionWarning = mentionError instanceof Error && /[\u0600-\u06FF]/.test(mentionError.message) ? mentionError.message : "پیام ارسال شد اما منشن‌ها ثبت نشد.";
+        }
+      }
     } else if (action === "edit-message" || action === "delete-message") {
       const messageId = String(payload.messageId || "");
       const message = await d1.prepare("SELECT sender_user_id as senderUserId, body FROM conversation_messages WHERE id = ? AND conversation_id = ?")
@@ -225,7 +239,7 @@ export async function POST(request: Request) {
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
       FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 50`).bind(conversationId).all();
     await d1.prepare("UPDATE conversation_members SET last_read_at = MAX(last_read_at, ?) WHERE conversation_id = ? AND user_id = ?").bind(chatTimestamp(), conversationId, user.id).run();
-    return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)) });
+    return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)), ...(action === "send" ? { mentioned, mentionWarning } : {}) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;

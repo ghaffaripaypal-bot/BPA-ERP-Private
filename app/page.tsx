@@ -1752,7 +1752,7 @@ export default function Home() {
   const [managerReport,setManagerReport]=useState(false);
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
   const [chatNotificationFocus,setChatNotificationFocus]=useState({id:'',token:0});
-  const [taskFocus,setTaskFocus]=useState({taskId:'',token:0});
+  const [taskFocus,setTaskFocus]=useState<{taskId:string;reportId?:string;token:number}>({taskId:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [productionExecutors, setProductionExecutors] = useState<FactoryUser[]>(
@@ -3162,13 +3162,16 @@ export default function Home() {
           initialMode={chatSection}
           initialConversationId={chatNotificationFocus.id}
           focusToken={chatNotificationFocus.token}
+          tasksEnabled={allowedViews.has("tasks")}
+          onOpenTask={(taskId,reportId)=>{setTaskFocus(current=>({taskId,reportId,token:current.token+1}));void navigateTo("tasks");}}
+          onOpenTasks={()=>void navigateTo("tasks")}
         />
       </Suspense>
     ),
     tasks: (
       <Suspense fallback={sectionLoading}>
         <LazyTasksView currentUser={currentUser} focus={taskFocus.taskId?taskFocus:undefined}
-          onOpenConversation={conversationId=>{if(conversationId!=='assistant')setChatNotificationFocus(current=>({id:conversationId,token:current.token+1}));void navigateTo("chat");}} />
+          onOpenConversation={conversationId=>{setChatNotificationFocus(current=>({id:conversationId,token:current.token+1}));void navigateTo("chat");}} />
       </Suspense>
     ),
     ppc: (

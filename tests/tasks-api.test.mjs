@@ -241,3 +241,38 @@ test('task bell notifications open the exact task or conversation', async()=>{
  assert.equal(dates.jalaliToIso('1405/13/01'),'');
  assert.equal(dates.dueLabel('2026-11-21','2026-11-22'),'۱ روز از مهلت گذشته');
 });
+
+test('chat send records @position mentions for the assistant inbox without failing the message',async()=>{
+ const chatUrl=new URL('app/api/chat/route.ts',root);
+ const chatSource=readFileSync(chatUrl,'utf8')
+  .replace('"../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__tasks.adapter;')))
+  .replace('"../../../db/auth"',JSON.stringify(moduleUrl("export const isProductionManager=()=>false;export const requireSessionUser=async()=>globalThis.__tasks.user;export const requireRolePermission=async(u,v,a='view')=>{if(!globalThis.__tasks.can(v,a))throw Error('ROLE_PERMISSION_DENIED');};")))
+  .replace('"../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async()=>{};')))
+  .replace('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async()=>"";')))
+  .replace('"../../lib/system-access.mjs"',JSON.stringify(moduleUrl('export const isSystemOwner=()=>false;export const isFactoryManager=u=>Boolean(u?.factoryManager);')))
+  .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,path)=>JSON.stringify(new URL(path,chatUrl).href));
+ const chat=await import(moduleUrl(ts.transpileModule(chatSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
+ const send=async payload=>{const response=await chat.POST(new Request('http://local.invalid/api/chat',{method:'POST',body:JSON.stringify({action:'send',...payload})}));return {status:response.status,body:await response.json()};};
+ setup();const {taskId}=await seedTask();
+ const conversationId=db.prepare('SELECT conversation_id c FROM tasks WHERE id=?').get(taskId).c;
+ as('pm');
+ const sent=await send({conversationId,body:'@سرپرست تولید لطفاً پیگیری شود',mentions:[{kind:'position',id:'POS-SUP'},{kind:'user',id:'u-missing'}]});
+ assert.equal(sent.status,200,JSON.stringify(sent.body));assert.equal(sent.body.mentioned,1);assert.equal(sent.body.mentionWarning,'');
+ as('sup');
+ const inboxed=(await get({scope:'inbox'})).body;
+ assert.equal(inboxed.unseenMentions,1);
+ const mention=inboxed.mentions[0];
+ assert.equal(mention.conversationId,conversationId);assert.equal(mention.taskId,taskId);assert.equal(mention.viaPositionTitle,'سرپرست تولید');
+ assert.equal(mention.messageId,sent.body.messages.at(-1).id);
+ const key=db.prepare("SELECT dedupe_key k,target_view v FROM user_notifications WHERE user_id='u-sup' AND dedupe_key LIKE 'task-mention:%'").get();
+ assert.equal(key.v,'chat');
+ const {assignmentRecordIdFromNotificationKey:target}=await import('../app/lib/notification-target.mjs');
+ assert.equal(target(key.k,'u-sup'),conversationId);
+ assert.equal((await post({action:'mentions-seen',mentionIds:[mention.id]})).status,200);
+ assert.equal((await get({scope:'inbox',unseen:'1'})).body.mentions.length,0);
+ // A broken mention list never loses the message.
+ as('pm');
+ const plain=await send({conversationId,body:'بدون منشن'});assert.equal(plain.status,200);assert.equal(plain.body.mentioned,0);
+ const bad=await send({conversationId,body:'منشن خراب',mentions:Array.from({length:30},(_,i)=>({kind:'user',id:'x'+i}))});
+ assert.equal(bad.status,200);assert.ok(db.prepare("SELECT COUNT(*) n FROM conversation_messages WHERE body='منشن خراب'").get().n===1);
+});

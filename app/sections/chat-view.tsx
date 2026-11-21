@@ -5,6 +5,7 @@ import {formatEventTime} from '../lib/locale-format.mjs';
 import {reportInstantIso} from '../lib/report-time.mjs';
 
 import './chat-minimal.css';
+import { ASSISTANT_CONVERSATION_ID, AssistantRoom, MentionPicker, activeMentionQuery, loadTaskInbox, mentionOptions, type InboxMention, type MentionDirectory, type MentionOption, type MentionToken, type TaskInbox } from './chat-assistant';
 
 import { containDialogFocus } from "../lib/dialog-focus.mjs";
 import { mergeChatMessages } from "../lib/chat-message-page.mjs";
@@ -17,7 +18,7 @@ type FactoryUser = {
   avatarKey?: string;
 };
 
-type ChatMode = "direct" | "group" | "channel";
+type ChatMode = "direct" | "group" | "channel" | "task";
 type ChatMember = { userId: string; displayName: string; roleTitle: string; role: string; lastSeenAt: string; avatarKey?: string };
 type ChatConversation = { id: string; type: ChatMode; title: string; description: string; currentRole: string; lastMessage: string; lastSender: string; unreadCount: number; updatedAt: string; members: ChatMember[] };
 type ChatMessage = { id: string; conversationId: string; senderUserId: string; senderName: string; body: string; attachmentName: string; attachmentType: string; attachmentData: string; editedAt: string; deletedAt: string; createdAt: string };
@@ -126,7 +127,7 @@ function useActionDialog() {
   return { openDialog, dialogNode };
 }
 
-export default function ChatView({ currentUser, users, initialMode,initialConversationId,focusToken }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode;initialConversationId?:string;focusToken?:number }) {
+export default function ChatView({ currentUser, users, initialMode,initialConversationId,focusToken,tasksEnabled=false,onOpenTask,onOpenTasks }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode;initialConversationId?:string;focusToken?:number;tasksEnabled?:boolean;onOpenTask?:(taskId:string,reportId?:string)=>void;onOpenTasks?:()=>void }) {
   const { openDialog, dialogNode } = useActionDialog();
   const workspace=useRef<HTMLElement>(null),[workspaceHeight,setWorkspaceHeight]=useState(600);
   useLayoutEffect(()=>{const resize=()=>{const panel=workspace.current?.querySelector('.chat-layout');if(panel)setWorkspaceHeight(Math.max(220,window.innerHeight-panel.getBoundingClientRect().top-(window.innerWidth<=760?84:16)));};resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
@@ -138,6 +139,8 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   useEffect(()=>{
     const token=`${initialConversationId||''}:${focusToken||0}`;
     if(!initialConversationId||appliedFocus.current===token)return;
+    // eslint-disable-next-line react-hooks/immutability -- same deferred handler as below
+    if(initialConversationId===ASSISTANT_CONVERSATION_ID){appliedFocus.current=token;setSelectedId(ASSISTANT_CONVERSATION_ID);setMobileRoomOpen(true);return;}
     const conversation=conversations.find(row=>row.id===initialConversationId);
     if(!conversation)return;
     // eslint-disable-next-line react-hooks/immutability -- false positive: handler runs after render and only touches a later-declared setter/DOM node, no render-time mutation
@@ -160,6 +163,17 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const composeDraft=useDraftActions(`chat-compose:${selectedId}`),spaceDraft=useDraftActions('chat-create');
   const [search, setSearch] = useState("");
   const [unreadOnly,setUnreadOnly]=useState(false);
+  const [mentionsOnly,setMentionsOnly]=useState(false);
+  const [inbox,setInbox]=useState<TaskInbox|null>(null);
+  const [jump,setJump]=useState<{conversationId:string;messageId:string;attempts:number}|null>(null);
+  const [highlightId,setHighlightId]=useState("");
+  const [jumpNotice,setJumpNotice]=useState("");
+  const [cameFromAssistant,setCameFromAssistant]=useState(false);
+  const [mentionQuery,setMentionQuery]=useState<{start:number;query:string}|null>(null);
+  const [mentionActive,setMentionActive]=useState(0);
+  const [mentionTokens,setMentionTokens]=useState<MentionToken[]>([]);
+  const [mentionDirectory,setMentionDirectory]=useState<MentionDirectory|null>(null);
+  const directoryRequested=useRef(false);
   const [showCreate, setShowCreate] = useState(false);
   const [directSearch, setDirectSearch] = useState("");
   const [spaceTitle, setSpaceTitle] = useDraftState('chat-create', "spaceTitle", "");
@@ -181,8 +195,13 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const [lastSeenClock, setLastSeenClock] = useState(0);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const directSearchScrollY = useRef(0);
-  const labels: Record<ChatMode, string> = { direct: "چت شخصی", group: "گروه‌ها", channel: "کانال‌ها" };
-  const filtered = conversations.filter((item) => item.type === mode && (!unreadOnly || Number(item.unreadCount)>0) && (!search.trim() || conversationTitle(item).includes(search.trim())));
+  const labels: Record<ChatMode, string> = { direct: "چت شخصی", group: "گروه‌ها", channel: "کانال‌ها", task: "وظایف" };
+  const mentionedConversations = new Set((inbox?.mentions||[]).filter(row=>!row.seen&&row.conversationId).map(row=>row.conversationId));
+  const filtered = conversations.filter((item) => (mentionsOnly ? mentionedConversations.has(item.id) : item.type === mode) && (!unreadOnly || Number(item.unreadCount)>0) && (!search.trim() || conversationTitle(item).includes(search.trim())));
+  const modes: ChatMode[] = tasksEnabled || conversations.some(item=>item.type==="task") ? ["direct","group","channel","task"] : ["direct","group","channel"];
+  const assistantSelected = selectedId === ASSISTANT_CONVERSATION_ID;
+  const assistantBadge = (inbox?.unseenMentions||0) + (inbox?.openReminders||0);
+  const options: MentionOption[] = mentionQuery ? mentionOptions(mentionDirectory, mentionQuery.query, currentUser.id) : [];
   const normalizedDirectSearch = directSearch.trim().replace(/\s+/g, " ").toLocaleLowerCase("fa-IR");
   const directCandidates = availableUsers.filter((user) => user.id !== currentUser.id && (
     !normalizedDirectSearch || `${user.displayName} ${user.roleTitle}`.toLocaleLowerCase("fa-IR").includes(normalizedDirectSearch)
@@ -300,9 +319,53 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     window.addEventListener("focus", refresh);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [loadList]);
+  const refreshInbox = useCallback(async () => { if (!tasksEnabled) return; const next = await loadTaskInbox(); if (next) setInbox(next); }, [tasksEnabled]);
   useEffect(() => {
-    if (selectedId && !conversations.some((item) => item.id === selectedId && item.type === mode)) setSelectedId("");
-  }, [conversations, mode, selectedId]);
+    if (!tasksEnabled) return;
+    const refresh = () => { if (document.visibilityState === "visible") void refreshInbox(); };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [tasksEnabled, refreshInbox]);
+  const ensureMentionDirectory = useCallback(() => {
+    if (directoryRequested.current) return;
+    directoryRequested.current = true;
+    const people = () => setMentionDirectory({ users: availableUsers.map(user => ({ id: user.id, name: user.displayName, roleTitle: user.roleTitle })), positions: [] });
+    if (!tasksEnabled) { people(); return; }
+    void fetch("/api/tasks?scope=directory", { cache: "no-store" }).then(async response => { if (!response.ok) throw new Error(); setMentionDirectory(await response.json() as MentionDirectory); }).catch(people);
+  }, [tasksEnabled, availableUsers]);
+  // Jump from a mention card to the exact message: load older pages (up to 5) until it is on screen.
+  useEffect(() => {
+    if (!jump || selectedId !== jump.conversationId || messageLoading || olderLoading) return;
+    if (!messages.some(message => message.conversationId === jump.conversationId)) return;
+    const target = messagesContainerRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(jump.messageId)}"]`);
+    if (target) { target.scrollIntoView({ block: "center" }); setHighlightId(jump.messageId); setJump(null); return; }
+    if (nextCursor && jump.attempts < 5) { setJump({ ...jump, attempts: jump.attempts + 1 }); void loadOlderMessages(); return; }
+    setJumpNotice("این پیام در سوابق بارگذاری‌شده پیدا نشد؛ ممکن است حذف شده باشد.");
+    setJump(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loadOlderMessages is recreated each render; the state it reads is listed
+  }, [jump, selectedId, messages, messageLoading, olderLoading, nextCursor]);
+  useEffect(() => { if (!highlightId) return; const timer = window.setTimeout(() => setHighlightId(""), 6000); return () => window.clearTimeout(timer); }, [highlightId]);
+  const openMention = (mention: InboxMention) => {
+    const conversation = conversations.find(row => row.id === mention.conversationId);
+    if (!conversation) { setJumpNotice("به این گفت‌وگو دیگر دسترسی ندارید."); return; }
+    setMentionsOnly(false); setMode(conversation.type); setSelectedId(conversation.id); setMobileRoomOpen(true);
+    setJumpNotice(""); setCameFromAssistant(true); setJump({ conversationId: conversation.id, messageId: mention.messageId, attempts: 0 });
+  };
+  const backToAssistant = () => { setCameFromAssistant(false); setHighlightId(""); setSelectedId(ASSISTANT_CONVERSATION_ID); setMobileRoomOpen(true); };
+  const chooseMention = (option: MentionOption) => {
+    const input = composerRef.current; if (!mentionQuery) return;
+    const caret = input?.selectionStart ?? draft.length;
+    const insert = `@${option.label} `;
+    const next = draft.slice(0, mentionQuery.start) + insert + draft.slice(caret);
+    setDraft(next); setMentionQuery(null); setMentionActive(0);
+    setMentionTokens(current => current.some(token => token.kind === option.kind && token.id === option.id) ? current : [...current, { kind: option.kind, id: option.id, label: option.label }]);
+    window.requestAnimationFrame(() => { const position = mentionQuery.start + insert.length; input?.focus(); input?.setSelectionRange(position, position); });
+  };
+  useEffect(() => {
+    if (selectedId && selectedId !== ASSISTANT_CONVERSATION_ID && !conversations.some((item) => item.id === selectedId && (item.type === mode || mentionsOnly))) setSelectedId("");
+  }, [conversations, mode, selectedId, mentionsOnly]);
   useEffect(() => {
     roomGeneration.current += 1;
     restoreOlderScroll.current = null;
@@ -312,7 +375,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     setNextCursor(undefined);
     setOlderError("");
     setOlderLoading(false);
-    if (!selectedId) return;
+    if (!selectedId || selectedId === ASSISTANT_CONVERSATION_ID) return;
     void loadMessages(selectedId);
     const timer = window.setInterval(() => void loadMessages(selectedId, true), 5000);
     return () => window.clearInterval(timer);
@@ -336,7 +399,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   useEffect(() => {
     const handleEnter = (event: KeyboardEvent) => {
       const target = event.target as HTMLTextAreaElement | null;
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && target?.closest(".chat-compose")) { event.preventDefault(); target.form?.requestSubmit(); }
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !event.defaultPrevented && target?.closest(".chat-compose")) { event.preventDefault(); target.form?.requestSubmit(); }
     };
     document.addEventListener("keydown", handleEnter);
     return () => document.removeEventListener("keydown", handleEnter);
@@ -387,8 +450,9 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     setSaving(true); setError("");
     try {
       const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const data = await chatResponse<{ conversations?: ChatConversation[]; messages?: ChatMessage[]; conversationId?: string }>(response);
+      const data = await chatResponse<{ conversations?: ChatConversation[]; messages?: ChatMessage[]; conversationId?: string; mentionWarning?: string }>(response);
       if (!response.ok) throw new Error(data.error || "عملیات گفت‌وگو انجام نشد.");
+      if (data.mentionWarning) setError(data.mentionWarning);
       if (data.conversations) setConversations(data.conversations);
       if (data.messages && body.conversationId === activeConversation.current) {
         if (body.action === "send") scrollToLatest.current = true;
@@ -419,7 +483,8 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   };
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (saving || uploadingAttachment || !selectedId || (!draft.trim() && !attachment)) return;
-    if (await post({ action: "send", conversationId: selectedId, body: draft, attachment })) { composeDraft.commit();setDraft(""); setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; if(activeConversation.current===selectedId) await loadMessages(selectedId, true); }
+    const mentions = mentionTokens.filter(token => draft.includes(`@${token.label}`)).map(({ kind, id }) => ({ kind, id }));
+    if (await post({ action: "send", conversationId: selectedId, body: draft, attachment, ...(mentions.length ? { mentions } : {}) })) { composeDraft.commit();setDraft(""); setAttachment(null); setMentionTokens([]); setMentionQuery(null); if (mentions.length) void refreshInbox(); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; if(activeConversation.current===selectedId) await loadMessages(selectedId, true); }
   };
   const createDirect = async (userId: string) => {
     if (!userId) return;
@@ -449,25 +514,27 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const readOnly = selected?.type === "channel" && !["owner","admin"].includes(selected.currentRole);
   const openRoom = (id:string) => {setSelectedId(id);setMobileRoomOpen(true);};
   return <section ref={workspace} className="chat-page chat-minimal" style={{"--chat-workspace-height":`${workspaceHeight}px`,"--chat-room-top":`${roomViewport.top}px`,"--chat-room-height":`${roomViewport.height}px`} as CSSProperties}>
-    <header className="chat-page-heading"><div><span className="chat-heading-icon"><ChatIcon name="chat" /></span><div><h1>گفت‌وگو</h1><p>پیام‌ها، فایل‌ها و هماهنگی‌های تیم، یک‌جا</p></div></div><div className="chat-heading-actions"><button type="button" className="primary chat-create-button" onClick={()=>setShowCreate(true)}><ChatIcon name="plus" /><span>{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</span></button></div></header>
+    <header className="chat-page-heading"><div><span className="chat-heading-icon"><ChatIcon name="chat" /></span><div><h1>گفت‌وگو</h1><p>پیام‌ها، فایل‌ها و هماهنگی‌های تیم، یک‌جا</p></div></div><div className="chat-heading-actions">{mode === "task" ? onOpenTasks && <button type="button" className="secondary chat-create-button" onClick={onOpenTasks}><span>وظایف و پروژه‌ها</span></button> : <button type="button" className="primary chat-create-button" onClick={()=>setShowCreate(true)}><ChatIcon name="plus" /><span>{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</span></button>}</div></header>
     {showCreate && <div className="chat-create-backdrop" role="presentation" onClick={event=>{if(event.target===event.currentTarget)setShowCreate(false);}}><article ref={createPanelRef} className="panel chat-create-panel" role="dialog" aria-modal="true" aria-labelledby="chat-create-title"><header><h2 id="chat-create-title">{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</h2><button type="button" className="chat-icon-button" aria-label="بستن گفت‌وگوی جدید" onClick={()=>setShowCreate(false)}><ChatIcon name="close" /></button></header>{mode === "direct" ? <div className="fields two"><div className="chat-direct-picker"><label>جست‌وجوی همکار<input type="search" value={directSearch} onChange={(event) => setDirectSearch(event.target.value)} placeholder="نام یا سمت همکار…" autoComplete="off" /></label><div className="chat-direct-results" role="listbox" aria-label="نتیجه جست‌وجوی همکار">{directCandidates.length ? directCandidates.map((user) => <button type="button" role="option" aria-selected="false" key={user.id} onClick={() => void createDirect(user.id)} disabled={saving}><UserAvatar name={user.displayName} avatarKey={user.avatarKey} /><span><b>{user.displayName}</b><small>{user.roleTitle}</small></span></button>) : <p>همکاری با این مشخصات پیدا نشد.</p>}</div></div><div className="chat-create-help"><b>چت شخصی</b><span>نام یا سمت همکار را جست‌وجو و انتخاب کنید؛ اگر گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <DraftForm draftId={'chat-create'} onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></DraftForm>}</article></div>}
     {error && <div className="form-error" role="alert">{error}</div>}
     <div className={`chat-layout panel ${mobileRoomOpen ? "mobile-room-open" : ""}`}>
       <aside className="chat-list" aria-label="فهرست گفت‌وگوها">
-        <div className="chat-list-controls"><div className="chat-list-heading"><h2>پیام‌ها</h2><span>{formatNumber(conversations.filter(c=>c.type===mode).length)} گفت‌وگو</span></div><div className="chat-mode-tabs" role="group" aria-label="نوع گفت‌وگو">{(["direct","group","channel"] as ChatMode[]).map(item=><button type="button" aria-pressed={mode===item} className={mode===item?"active":""} key={item} onClick={()=>{setMode(item);setMobileRoomOpen(false);setShowCreate(false);setSearch("");}}>{item === "direct" ? "شخصی" : labels[item]}<small>{formatNumber(conversations.filter(c=>c.type===item).length)}</small></button>)}</div><label className="chat-search"><ChatIcon name="search" /><span className="chat-visually-hidden">جست‌وجوی گفت‌وگو</span><input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="جست‌وجوی نام یا گفت‌وگو…" /></label><div className="chat-inbox-filters" role="group" aria-label="فیلتر خواندن پیام‌ها"><button type="button" aria-pressed={!unreadOnly} onClick={()=>setUnreadOnly(false)}>همه</button><button type="button" aria-pressed={unreadOnly} onClick={()=>setUnreadOnly(true)}>خوانده‌نشده <span>{formatNumber(conversations.filter(c=>c.type===mode&&Number(c.unreadCount)>0).length)}</span></button></div></div>
-        <div className="chat-conversations">{filtered.length ? filtered.map(conversation=><button type="button" aria-current={selectedId===conversation.id ? "true" : undefined} className={`${selectedId===conversation.id?"active":""} ${Number(conversation.unreadCount)>0?"has-unread":""}`} key={conversation.id} onClick={()=>openRoom(conversation.id)}><UserAvatar name={conversationTitle(conversation)} avatarKey={conversationAvatarKey(conversation)} /><span className="chat-conversation-copy"><b>{Number(conversation.unreadCount)>0 && <span className="chat-unread-dot" aria-hidden="true" />}{conversationTitle(conversation)}</b><small>{conversation.lastMessage ? `${conversation.lastSender === currentUser.displayName ? "شما: " : conversation.type !== "direct" && conversation.lastSender ? conversation.lastSender+": " : ""}${conversation.lastMessage}` : conversation.description || (conversation.type==="direct" ? conversation.members.find(m=>m.userId!==currentUser.id)?.roleTitle : "گفت‌وگو را شروع کنید")}</small></span><span className="chat-conversation-meta"><time title={normalizeJalaliDate(conversation.updatedAt||"")}>{chatTime(conversation.updatedAt||"")}</time>{Number(conversation.unreadCount)>0 && <i aria-label={`${formatNumber(conversation.unreadCount)} پیام خوانده‌نشده`}>{formatNumber(conversation.unreadCount)}</i>}</span></button>) : <div className="chat-empty"><ChatIcon name="chat" /><b>{unreadOnly ? "پیام خوانده‌نشده‌ای ندارید" : search ? "گفت‌وگویی پیدا نشد" : "هنوز گفت‌وگویی ندارید"}</b><span>{unreadOnly ? "برای دیدن سوابق، فیلتر همه را انتخاب کنید." : search ? "نام دیگری جست‌وجو کنید." : "از دکمهٔ گفت‌وگوی جدید شروع کنید."}</span></div>}</div>
+        <div className="chat-list-controls"><div className="chat-list-heading"><h2>پیام‌ها</h2><span>{formatNumber(conversations.filter(c=>c.type===mode).length)} گفت‌وگو</span></div><div className="chat-mode-tabs" role="group" aria-label="نوع گفت‌وگو">{modes.map(item=>{const unread=conversations.filter(c=>c.type===item).reduce((sum,c)=>sum+Number(c.unreadCount||0),0);return <button type="button" aria-pressed={mode===item&&!mentionsOnly} className={mode===item&&!mentionsOnly?"active":""} key={item} onClick={()=>{setMode(item);setMentionsOnly(false);setMobileRoomOpen(false);setShowCreate(false);setSearch("");}}>{item === "direct" ? "شخصی" : labels[item]}{item==="task"&&unread>0?<small className="chat-tab-unread" aria-label={`${formatNumber(unread)} پیام خوانده‌نشده`}>{formatNumber(unread)}</small>:<small>{formatNumber(conversations.filter(c=>c.type===item).length)}</small>}</button>;})}</div><label className="chat-search"><ChatIcon name="search" /><span className="chat-visually-hidden">جست‌وجوی گفت‌وگو</span><input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="جست‌وجوی نام یا گفت‌وگو…" /></label><div className="chat-inbox-filters" role="group" aria-label="فیلتر خواندن پیام‌ها"><button type="button" aria-pressed={!unreadOnly} onClick={()=>setUnreadOnly(false)}>همه</button><button type="button" aria-pressed={unreadOnly} onClick={()=>setUnreadOnly(true)}>خوانده‌نشده <span>{formatNumber(conversations.filter(c=>c.type===mode&&Number(c.unreadCount)>0).length)}</span></button>{tasksEnabled&&<button type="button" aria-pressed={mentionsOnly} onClick={()=>{setMentionsOnly(v=>!v);setUnreadOnly(false);}}>منشن‌ها <span>{formatNumber(mentionedConversations.size)}</span></button>}</div></div>
+        <div className="chat-conversations">{tasksEnabled && <div className="chat-pinned"><button type="button" className={`chat-assistant-item ${assistantSelected?"active":""} ${assistantBadge>0?"has-unread":""}`} aria-current={assistantSelected?"true":undefined} onClick={()=>{setCameFromAssistant(false);openRoom(ASSISTANT_CONVERSATION_ID);}}><span className="bot-ico" aria-hidden="true">BPA</span><span className="chat-conversation-copy"><b>دستیار BPA <span className="pin">· سنجاق‌شده</span></b><small>{inbox ? `${formatNumber(inbox.unseenMentions)} منشن دیده‌نشده · ${formatNumber(inbox.openReminders)} یادآوری` : "منشن‌ها و یادآوری‌های وظایف"}</small></span><span className="chat-conversation-meta">{assistantBadge>0 && <i aria-label={`${formatNumber(assistantBadge)} مورد دیده‌نشده`}>{formatNumber(assistantBadge)}</i>}</span></button></div>}{filtered.length ? filtered.map(conversation=><button type="button" aria-current={selectedId===conversation.id ? "true" : undefined} className={`${selectedId===conversation.id?"active":""} ${Number(conversation.unreadCount)>0?"has-unread":""}`} key={conversation.id} onClick={()=>openRoom(conversation.id)}><UserAvatar name={conversationTitle(conversation)} avatarKey={conversationAvatarKey(conversation)} /><span className="chat-conversation-copy"><b>{Number(conversation.unreadCount)>0 && <span className="chat-unread-dot" aria-hidden="true" />}{conversationTitle(conversation)}</b><small>{conversation.lastMessage ? `${conversation.lastSender === currentUser.displayName ? "شما: " : conversation.type !== "direct" && conversation.lastSender ? conversation.lastSender+": " : ""}${conversation.lastMessage}` : conversation.description || (conversation.type==="direct" ? conversation.members.find(m=>m.userId!==currentUser.id)?.roleTitle : "گفت‌وگو را شروع کنید")}</small></span><span className="chat-conversation-meta"><time title={normalizeJalaliDate(conversation.updatedAt||"")}>{chatTime(conversation.updatedAt||"")}</time>{Number(conversation.unreadCount)>0 && <i aria-label={`${formatNumber(conversation.unreadCount)} پیام خوانده‌نشده`}>{formatNumber(conversation.unreadCount)}</i>}</span></button>) : <div className="chat-empty"><ChatIcon name="chat" /><b>{mentionsOnly ? "منشن دیده‌نشده‌ای ندارید" : unreadOnly ? "پیام خوانده‌نشده‌ای ندارید" : search ? "گفت‌وگویی پیدا نشد" : mode === "task" ? "گفت‌وگوی وظیفه‌ای ندارید" : "هنوز گفت‌وگویی ندارید"}</b><span>{unreadOnly ? "برای دیدن سوابق، فیلتر همه را انتخاب کنید." : search ? "نام دیگری جست‌وجو کنید." : "از دکمهٔ گفت‌وگوی جدید شروع کنید."}</span></div>}</div>
       </aside>
-      <div className="chat-room">{selected ? <>
-        <header><button type="button" className="chat-mobile-back chat-icon-button" aria-label="بازگشت به فهرست گفت‌وگوها" onClick={()=>setMobileRoomOpen(false)}><ChatIcon name="back" /></button><div className="chat-room-person"><UserAvatar name={conversationTitle(selected)} avatarKey={conversationAvatarKey(selected)} large /><span><b>{conversationTitle(selected)}</b><small>{selected.type==="direct" ? directLastSeen(selected) : `${formatNumber(selected.members.length)} عضو · ${selected.type==="channel"?"کانال اطلاع‌رسانی":"گروه کاری"}`}</small></span></div><button type="button" className="chat-icon-button" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showMessageSearch} onClick={()=>{setShowMessageSearch(v=>!v);setMessageSearch("");}}><ChatIcon name="search" /></button></header>
+      <div className="chat-room">{assistantSelected ? <AssistantRoom inbox={inbox} onBack={()=>setMobileRoomOpen(false)} onRefresh={refreshInbox} onOpenMessage={openMention} onOpenTask={(taskId,reportId)=>onOpenTask?.(taskId,reportId)} /> : selected ? <>
+        {cameFromAssistant && <button type="button" className="backpill" onClick={backToAssistant}>‹ بازگشت به منشن‌ها{inbox?.unseenMentions ? <b>{formatNumber(inbox.unseenMentions)}</b> : null}</button>}
+        <header><button type="button" className="chat-mobile-back chat-icon-button" aria-label="بازگشت به فهرست گفت‌وگوها" onClick={()=>setMobileRoomOpen(false)}><ChatIcon name="back" /></button><div className="chat-room-person"><UserAvatar name={conversationTitle(selected)} avatarKey={conversationAvatarKey(selected)} large /><span><b>{conversationTitle(selected)}</b><small>{selected.type==="direct" ? directLastSeen(selected) : `${formatNumber(selected.members.length)} عضو · ${selected.type==="channel"?"کانال اطلاع‌رسانی":selected.type==="task"?"گفت‌وگوی وظیفه":"گروه کاری"}`}</small></span></div>{selected.type==="task" && onOpenTask && <span className="chat-room-task"><button type="button" className="go" onClick={()=>onOpenTask(selected.id.replace(/^CNV-TASK-/,""))}>مشاهده وظیفه</button></span>}<button type="button" className="chat-icon-button" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showMessageSearch} onClick={()=>{setShowMessageSearch(v=>!v);setMessageSearch("");}}><ChatIcon name="search" /></button></header>
         {/* eslint-disable-next-line jsx-a11y/no-autofocus -- intentional focus on a newly opened dialog/search field */}
         {showMessageSearch && <label className="chat-message-search"><span>جست‌وجو در پیام‌های بارگذاری‌شده</span><input type="search" autoFocus value={messageSearch} onChange={event=>setMessageSearch(event.target.value)} placeholder="متن، نام فرستنده یا فایل…" /><small>{formatNumber(visibleMessages.length)} پیام پیدا شد؛ برای جست‌وجوی سوابق قدیمی، آن‌ها را بارگذاری کنید.</small></label>}
+        {jumpNotice && <p className="chat-jump-notice" role="status">{jumpNotice}</p>}
         <div ref={messagesContainerRef} className="chat-messages" role="region" aria-label="پیام‌های گفت‌وگو" aria-busy={messageLoading}>
           {nextCursor && <div className="chat-history-more"><button type="button" className="secondary" disabled={olderLoading} onClick={()=>void loadOlderMessages()}>{olderLoading?"در حال دریافت پیام‌های قدیمی…":"نمایش پیام‌های قدیمی‌تر"}</button>{olderError && <span role="alert">{olderError}</span>}</div>}
           {messageLoading && !messages.length ? <div className="chat-welcome" role="status"><ChatIcon name="chat" /><b>در حال دریافت پیام‌ها…</b></div> : visibleMessages.length ? visibleMessages.map((message,index)=>{
             const mine=message.senderUserId===currentUser.id;
             const attachmentHref=message.attachmentData.startsWith("r2:")?`/api/files?key=${encodeURIComponent(message.attachmentData.slice(3))}`:message.attachmentData;
             const day=chatDay(message.createdAt);
-            return <Fragment key={message.id}>{(index===0 || day!==chatDay(visibleMessages[index-1].createdAt)) && <div className="chat-date-divider"><span>{day}</span></div>}<div className={`chat-bubble ${mine?"mine":""} ${message.deletedAt?"deleted":""}`}>
+            return <Fragment key={message.id}>{(index===0 || day!==chatDay(visibleMessages[index-1].createdAt)) && <div className="chat-date-divider"><span>{day}</span></div>}<div data-message-id={message.id} className={`chat-bubble ${mine?"mine":""} ${message.deletedAt?"deleted":""} ${highlightId===message.id?"mention-hl":""}`}>
               {!mine && selected.type!=="direct" && <b className="chat-sender">{message.senderName}</b>}
               {message.deletedAt ? <p>این پیام حذف شده است.</p> : <MessageText body={message.body} />}
               {!message.deletedAt && message.attachmentData && <a className="chat-attachment" href={attachmentHref} download={message.attachmentName||"پیوست"}><ChatIcon name="file" /><span><b>{message.attachmentName||"پیوست"}</b><small>دریافت فایل</small></span></a>}
@@ -479,7 +546,12 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
           {uploadingAttachment ? <span className="chat-attachment-preview" role="status">در حال بارگذاری فایل…</span> : attachment && <span className="chat-attachment-preview"><ChatIcon name="file" /><span>{attachment.name}</span><button type="button" aria-label="حذف پیوست پیش از ارسال" onClick={()=>{setAttachment(null);if(attachmentInputRef.current)attachmentInputRef.current.value="";}}><ChatIcon name="close" /></button></span>}
           <input ref={attachmentInputRef} className="chat-file-input" type="file" onChange={event=>void chooseAttachment(event.target.files?.[0])} disabled={uploadingAttachment||saving} />
           <button type="button" className="chat-attachment-button chat-icon-button" aria-label="پیوست فایل تا ۵۰ مگابایت" onClick={()=>attachmentInputRef.current?.click()} disabled={uploadingAttachment||saving}><ChatIcon name="file" /></button>
-          <textarea ref={composerRef} aria-label="متن پیام" value={draft} onChange={event=>setDraft(event.target.value)} placeholder="پیام خود را بنویسید…" rows={1} />
+          {mentionQuery && <span id="chat-mention-help" className="chat-visually-hidden">با کلیدهای بالا و پایین انتخاب کنید و Enter بزنید.</span>}{mentionQuery && <MentionPicker options={options} active={Math.min(mentionActive,Math.max(options.length-1,0))} onChoose={chooseMention} loading={!mentionDirectory} />}
+          <textarea ref={composerRef} aria-label="متن پیام" value={draft} aria-describedby={mentionQuery?"chat-mention-help":undefined}
+            onChange={event=>{setDraft(event.target.value);const query=activeMentionQuery(event.target.value,event.target.selectionStart??event.target.value.length);setMentionQuery(query);if(query){setMentionActive(0);ensureMentionDirectory();}}}
+            onKeyDown={event=>{if(!mentionQuery||event.nativeEvent.isComposing)return;if(event.key==="ArrowDown"){event.preventDefault();setMentionActive(i=>Math.min(i+1,options.length-1));}else if(event.key==="ArrowUp"){event.preventDefault();setMentionActive(i=>Math.max(i-1,0));}else if((event.key==="Enter"||event.key==="Tab")&&options.length){event.preventDefault();chooseMention(options[Math.min(mentionActive,options.length-1)]);}else if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setMentionQuery(null);}}}
+            onBlur={()=>window.setTimeout(()=>setMentionQuery(null),150)}
+            placeholder={tasksEnabled?"پیام خود را بنویسید… (برای منشن @ بزنید)":"پیام خود را بنویسید…"} rows={1} />
           <button className="primary chat-send-button" aria-label={saving?"در حال ارسال پیام":"ارسال پیام"} disabled={saving||uploadingAttachment||(!draft.trim()&&!attachment)}><ChatIcon name="send" /><span>{saving?"در حال ارسال…":"ارسال"}</span></button>
           <small className="chat-compose-hint">Enter برای ارسال · Shift+Enter برای خط جدید</small>
         </DraftForm>}
