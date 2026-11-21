@@ -9,6 +9,7 @@ export function createOperationClient() {
   const storageFor = storage => { if (storage) return storage; try { return globalThis.sessionStorage; } catch { return undefined; } };
   const scopeFor = (url,userId,action='create') => canonicalPayload([userId,url,action]);
   const slotFor = async scope => 'bpa-operation:' + await payloadHash(scope);
+  const documentIdFrom = payload => String(payload?.requestId ?? payload?.id ?? payload?.documentId ?? '').trim();
   const read = (slot,storage) => {
     let entry = pending.get(slot);
     try { entry ||= JSON.parse(storage?.getItem(slot) || 'null'); } catch { /* Invalid local entry. */ }
@@ -32,7 +33,8 @@ export function createOperationClient() {
       let entry = read(slot,storage);
       const resumed = Boolean(entry);
       if (entry && entry.hash !== hash) throw Error('نتیجه ثبت قبلی هنوز مشخص نیست. از بخش «نتیجه ثبت قبلی» نتیجه را بررسی کنید یا درخواست ناتمام را ببندید.');
-      entry ||= {key:crypto.randomUUID(),hash};
+      entry ||= {key:crypto.randomUUID(),hash,documentId:documentIdFrom(payload)};
+      if (entry.documentId === undefined) entry.documentId = documentIdFrom(payload);
       pending.set(slot,entry);
       try { storage?.setItem(slot,JSON.stringify(entry)); } catch { /* Memory fallback. */ }
       notify();

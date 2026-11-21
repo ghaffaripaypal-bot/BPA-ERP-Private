@@ -139,3 +139,11 @@ test('recovery and document submission cannot run concurrently for the same form
  release();await recovering;assert.equal(store.values.size,0);
 });
 test('packaging counted receipt recovers its separate packaging receive operation',async()=>{const store=storage(),client=createOperationClient(),url='/api/packaging-batches',body={method:'POST',body:JSON.stringify({action:'receive',sourceReleaseId:'Q',receivedQty:97,discrepancyReason:'PRIVATE'})};await assert.rejects(client(url,body,'usr-danesh',async()=>{throw Error('lost');},store));const reloaded=createOperationClient();const result=await reloaded.resolvePending(url,'usr-danesh',false,async target=>{const identity=Object.fromEntries(new URL(target,'http://local').searchParams);assert.equal(identity.scope,'packaging:receive');return Response.json({operation:{...identity,status:'committed',documentId:'Q'}});},store,'receive');assert.equal(result.documentId,'Q');assert.equal(await reloaded.getPending(url,'usr-danesh',store,'receive'),null);});
+
+test('cleanroom update pending records the request id so another document can ignore that recovery', async () => {
+  const store=storage(),client=createOperationClient(),url='/api/cleanroom-material-requests';
+  await assert.rejects(client(url,{method:'POST',body:JSON.stringify({action:'update',requestId:'REQ-1'})},'U',async()=>{throw Error('lost');},store));
+  const pending=await client.getPending(url,'U',store,'update');
+  assert.equal(pending.documentId,'REQ-1');
+  assert.notEqual(pending.documentId,'REQ-2');
+});

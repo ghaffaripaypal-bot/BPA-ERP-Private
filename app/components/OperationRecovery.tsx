@@ -2,9 +2,9 @@
 import {useEffect, useRef, useState} from 'react';
 import {operationFetch} from '../lib/operation-request.mjs';
 
-export function OperationRecovery({endpoint,userId,onResolved,client=operationFetch,canCancel=true,action='create',title='نتیجه ثبت قبلی'}: {
+export function OperationRecovery({endpoint,userId,onResolved,client=operationFetch,canCancel=true,action='create',title='نتیجه ثبت قبلی',documentId}: {
   endpoint:string; userId:string; onResolved:(result:{status:string;documentId:string})=>void | Promise<void>; client?:typeof operationFetch; canCancel?:boolean;
-  action?:string; title?:string;
+  action?:string; title?:string; documentId?:string;
 }) {
   const [pending,setPending] = useState<{key:string;hash:string;inFlight:boolean}|null>(null);
   const [busy,setBusy] = useState(false), [message,setMessage] = useState(''), [error,setError] = useState('');
@@ -13,11 +13,11 @@ export function OperationRecovery({endpoint,userId,onResolved,client=operationFe
     let active=true, sequence=0;
     context.current++;
     setPending(null);setMessage('');setError('');setBusy(false);
-    const refresh = async () => { const revision=++sequence; const result=await client.getPending(endpoint,userId,undefined,action); if(active && revision===sequence)setPending(result); };
+    const refresh = async () => { const revision=++sequence; const result=await client.getPending(endpoint,userId,undefined,action); if(active && revision===sequence)setPending(documentId && result?.documentId && result.documentId!==documentId?null:result); };
     void refresh();
     const unsubscribe=client.subscribe(()=>{void refresh();});
     return () => { active=false;context.current++;unsubscribe(); };
-  },[endpoint,userId,client,action]);
+  },[endpoint,userId,client,action,documentId]);
   useEffect(()=>{if(pending?.key){setMessage('');setError('');}},[pending?.key]);
   const resolve = async (cancel:boolean) => {
     const revision=context.current;
