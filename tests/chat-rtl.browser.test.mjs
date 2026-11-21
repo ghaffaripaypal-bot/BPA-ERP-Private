@@ -57,8 +57,9 @@ test('RTL chat keeps own bubbles right and received bubbles left across the CSS 
         });
         const context = `${width}px ${order}: ${JSON.stringify(layout)}`;
         assert.equal(layout.direction, 'rtl', context);
-        assert.equal(layout.own.align, 'flex-start', context);
-        assert.equal(layout.other.align, 'flex-end', context);
+        // Chrome reports align-self:flex-start/flex-end as flow-start/flow-end.
+        assert.match(layout.own.align, /^(?:flex|flow)-start$/, context);
+        assert.match(layout.other.align, /^(?:flex|flow)-end$/, context);
         assert.ok(Math.abs(layout.own.right - layout.right) <= 1, context);
         assert.ok(Math.abs(layout.other.left - layout.left) <= 1, context);
         assert.ok(layout.own.left > layout.other.left && layout.own.right > layout.other.right, context);
