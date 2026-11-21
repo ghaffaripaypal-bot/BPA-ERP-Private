@@ -60,7 +60,9 @@ export async function rehearseMigrations(repo) {
     const expectedMarkers = proof.startupMigrationIds || [];
     assert(after.integrity === 'ok' && !after.foreignKeyViolations && same(first.applied, expectedMarkers) && same(after.migrations, [...before.migrations, ...expectedMarkers]), 'ADDITIVE_SCHEMA_REHEARSAL_FAILED');
     const beforeEntries = Object.entries(before.fingerprints);
-    const changedTables = beforeEntries.filter(([name, value]) => !same(value, after.fingerprints[name])).map(([name]) => name);
+    // The expected host_schema_updates marker is already verified above.
+    // It is release bookkeeping, not a business table.
+    const changedTables = beforeEntries.filter(([name, value]) => name !== 'host_schema_updates' && !same(value, after.fingerprints[name])).map(([name]) => name);
     const addedTables = Object.keys(after.fingerprints).filter(name => !Object.hasOwn(before.fingerprints, name)).sort();
     assert(changedTables.every(name => addedTables.includes(name)) && changedTables.length === 0, 'REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES');
     assert(same((await applyAdditiveReleaseMigrations(database, options)).applied, []) && same(schemaState(database, hash), after), 'ADDITIVE_SCHEMA_REPLAY_FAILED');
