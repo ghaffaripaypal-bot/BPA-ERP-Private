@@ -10,6 +10,7 @@ export const gateAllowedPaths = Object.freeze([
 
 export const gateAllowedPatterns = Object.freeze([
   /^tests\/deploy-[^/]+\.guard\.test\.ps1$/,
+  /^tests\/release-tool\.test\.mjs$/,
   /^docs\//,
   /^scripts\/release\//,
 ]);

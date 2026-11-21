@@ -35,6 +35,7 @@ test('gate receipts accept only the documented shape and allowed path drift', ()
   assert.equal(gatePathAllowed('scripts/release/cli.mjs'), true);
   assert.equal(gatePathAllowed('docs/operations/development-and-deployment.md'), true);
   assert.equal(gatePathAllowed('scripts/deploy-liara-current.ps1'), true);
+  assert.equal(gatePathAllowed('tests/release-tool.test.mjs'), true);
   assert.equal(gatePathAllowed('app/page.tsx'), false);
   assert.equal(currentNodeMajor('v24.11.0'), '24');
 });
