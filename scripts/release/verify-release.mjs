@@ -100,8 +100,8 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
     if (!units) throw Error('RESUME_CHANGE_NOT_ALLOWED');
     for (const file of units) rerunUnit.add(file);
   }
-  // A changed unit test is accepted only when this resume reruns it.
-  if (changedUnit.some(file => !rerunUnit.has(file))) throw Error('RESUME_CHANGE_NOT_ALLOWED');
+  // A changed unit test file is always rerun.
+  for (const file of changedUnit) if (inventory.unit.includes(file)) rerunUnit.add(file);
   const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
   const subset = (now, before) => now.every(file => before.includes(file));
   const sameSelection = JSON.stringify(previous) === JSON.stringify(selected);
