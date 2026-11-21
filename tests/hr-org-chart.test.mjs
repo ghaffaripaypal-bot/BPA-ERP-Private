@@ -59,8 +59,26 @@ test('0139 migration creates grant and work-approval tables and can run twice',(
  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='hr_register_grants'").get()?.name,'hr_register_grants');
  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='personnel_work_approvals'").get()?.name,'personnel_work_approvals');
  const again=readFileSync(new URL('drizzle/0139_hr_org_tree.sql',root),'utf8');
+ assert.doesNotMatch(again,/\bINSERT\b/i);
+ assert.doesNotMatch(again,/personnel_leave_supervisors/);
  db.exec(again);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM hr_register_grants").get().n,0);
+});
+
+test('empty grants keep overtime registrars on self only and the org tree stays usable',async()=>{
+ schema();seedPeople();
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM hr_register_grants").get().n,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leave_supervisors").get().n,0);
+ const tree=await (await get('org-chart')).json();
+ assert.ok(Array.isArray(tree.people)&&tree.people.length>0);
+ assert.ok(tree.people.every(person=>Array.isArray(person.grants)&&person.grants.length===0));
+ assert.equal(tree.unassigned.length,tree.people.length);
+ actor=user('usr-abdoli');
+ assert.equal((await post(work('PER-HR-007'),'work')).status,403);
+ assert.equal((await post(leave('PER-HR-002'))).status,200);
+ actor=user('usr-milad-zamani','ممیز جامع سامانه');
+ const globalLeave=await post(leave('FOREIGN'));
+ assert.equal(globalLeave.status,200,await globalLeave.clone().text());
 });
 
 test('legacy overtime team ids become overtime grants only, never a hard-coded runtime list, and leave stays own-only until granted',async()=>{

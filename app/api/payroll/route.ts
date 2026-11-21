@@ -17,7 +17,7 @@ import {ensureLeaveEntitlementSchema,prepareLeaveAllocation,leaveEntitlementSumm
 import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/manual-attendance.mjs";
 
 import {leavePending,leaveSupervisors,leaveReviewContext,canReviewLeave,leaveApprovalFields,leaveReviewAuthorityFence,leaveDecisionStatement,saveLeaveSupervisor,leaveReviewNotice,isAssignedLeaveSupervisor} from "../../lib/leave-approval.mjs";
-import {hrOrgSchemaStatements,backfillHrOrgDefaults,orgTreeData,saveOrgNode} from "../../lib/hr-org.mjs";
+import {hrOrgSchemaStatements,orgTreeData,saveOrgNode} from "../../lib/hr-org.mjs";
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 
@@ -267,7 +267,6 @@ async function ensureSchema() {
   await ensureReportPenaltySchema(d1);
   await ensureLeaveEntitlementSchema(d1);
   await d1.batch(hrOrgSchemaStatements(d1));
-  await backfillHrOrgDefaults(d1);
   return d1;
 }
 
