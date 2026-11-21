@@ -19,6 +19,7 @@ export function PurchaseCatalogPicker({onSelect,freeName}:{onSelect:(item:Item)=
     const response=await fetch('/api/purchase-catalog?'+new URLSearchParams({q:query}),{signal:controller.signal});
     const data=await response.json();
     if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');
+    if(!Array.isArray(data.items))throw Error(data.error||'جستجو انجام نشد.');
     if(token!==generation.current)return;
     setItems(data.items);
     setCursor(data.nextCursor);
@@ -33,7 +34,7 @@ export function PurchaseCatalogPicker({onSelect,freeName}:{onSelect:(item:Item)=
  },[query]);
  const closeSuggestions=()=>{++generation.current;setItems([]);setCursor(null);setActive(-1);setError('');setBusy(false);setSearched(false);};
  const choose=(item:Item)=>{closeSuggestions();onSelect(item);setSearch('');};
- const more=async()=>{if(!cursor||busy)return;const token=generation.current;setBusy(true);try{const response=await fetch('/api/purchase-catalog?'+new URLSearchParams({q:query,cursor}));const data=await response.json();if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');if(token===generation.current){setItems(old=>[...old,...data.items]);setCursor(data.nextCursor);}}catch(cause){if(token===generation.current)setError(cause instanceof Error?cause.message:'جستجو انجام نشد.');}finally{if(token===generation.current)setBusy(false);}};
+ const more=async()=>{if(!cursor||busy)return;const token=generation.current;setBusy(true);try{const response=await fetch('/api/purchase-catalog?'+new URLSearchParams({q:query,cursor}));const data=await response.json();if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');if(!Array.isArray(data.items))throw Error(data.error||'جستجو انجام نشد.');if(token===generation.current){setItems(old=>[...old,...data.items]);setCursor(data.nextCursor);}}catch(cause){if(token===generation.current)setError(cause instanceof Error?cause.message:'جستجو انجام نشد.');}finally{if(token===generation.current)setBusy(false);}};
  const canSubmitName='نام واردشده قابل ثبت است.';
  let status=error|| (searched&&!items.length?'نتیجه‌ای یافت نشد.':'');
  if(freeName&&error)status=`پیشنهادهای کاتالوگ فعلاً در دسترس نیستند. ${canSubmitName}`;
