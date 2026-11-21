@@ -105,7 +105,9 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
   const previous = selectFocusedTests({changedFiles: listChangedFiles(repo, since, resumeFrom), unitTests: inventory.unit, browserTests: inventory.browser});
   const subset = (now, before) => now.every(file => before.includes(file));
   const sameSelection = JSON.stringify(previous) === JSON.stringify(selected);
-  if (!sameSelection && !(rerunUnit.size && subset(selected.unit, [...previous.unit, ...rerunUnit]))) throw Error('RESUME_SELECTION_CHANGED');
+  // Unit files that are newly selected have no reusable result, so they always run too.
+  if (!sameSelection) for (const file of selected.unit) if (!previous.unit.includes(file)) rerunUnit.add(file);
+  if (!subset(selected.unit, [...previous.unit, ...rerunUnit])) throw Error('RESUME_SELECTION_CHANGED');
   // Browser files that are newly selected have no reusable result and always run.
   let unitCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
   if (selected.unit.length) {
