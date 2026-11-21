@@ -669,7 +669,8 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(page, /catalogLinkDrafts\[row\.id\]\s*\?\?\s*row\.catalogItemId/);
   assert.match(page, /＋ BOM جدید/);
   assert.match(page, /افزودن ردیف به همین BOM/);
-  assert.match(page, /"forms",\s*"module",\s*"bom"/);
+  assert.match(page, /"forms",\s*"bom",\s*"cleanroom-requests"/);
+  assert.doesNotMatch(page, /"forms",\s*"module",\s*"bom"/);
   assert.match(page, /view === "ppc" \|\| view === "bom"/);
   assert.match(page, /<MaterialNeedsWorkspace canCreatePurchase=/);
   assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(true\), refreshWarehouses\(true\)/);

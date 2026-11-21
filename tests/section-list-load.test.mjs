@@ -11,6 +11,8 @@ test('opening a section loads that section list, not sibling operational snapsho
  assert.match(page,/if \(view === "module" && userVisibleViews\(currentUser\)\.has\("module"\)\) void refreshRecords\(\);/);
  assert.match(page,/if \(view === "performance" && userVisibleViews\(currentUser\)\.has\("module"\)\) void refreshRecords\(false,\{complete:true\}\);/);
  assert.doesNotMatch(page,/if \(\s*\[\s*"warehouse",\s*"purchase",\s*"transfer",\s*"packaging",\s*"sterile-dispatch",\s*\]\.includes\(view\)\s*\) \{\s*void Promise\.all\(\[\s*refreshPurchaseRequests\(\)/);
+ assert.match(page, /"forms",\s*"bom",\s*"cleanroom-requests"/);
+ assert.doesNotMatch(page, /"forms",\s*"module",\s*"bom"/);
 });
 
 test('module records get one page first and batch consumption instead of N+1',()=>{

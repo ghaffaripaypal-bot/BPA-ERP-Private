@@ -160,10 +160,20 @@ for(const missing of [...legacyColumns.map(name=>[name]),legacyColumns,['attachm
   fixture();const item=await sourceLine();assert.equal((await linked(item)).status,201);
   db.exec("UPDATE purchase_requests SET approval_comment='approval sentinel',attachment_name='name sentinel',attachment_type='type sentinel',attachment_data='data sentinel'");
   for(const name of missing)db.exec('ALTER TABLE purchase_requests DROP COLUMN '+name);
-  const before=snapshot(),log=observeSql();const responses=await Promise.all([read(),read()]);
-  await assertStatuses(responses,missing.length?[503,503]:[200,200]);
-  if(missing.length)for(const response of responses)assert.match((await response.json()).error,/^RUNTIME_SCHEMA_MISSING:/);
+  const before=snapshot(),log=observeSql();
+  const listBlocked=missing.some(name=>name!=='attachment_data');
+  const responses=await Promise.all([read(),read()]);
+  await assertStatuses(responses,listBlocked?[503,503]:[200,200]);
+  if(listBlocked)for(const response of responses)assert.match((await response.json()).error,/^RUNTIME_SCHEMA_MISSING:/);
+  else for(const response of responses){const body=await response.json();assert.ok(Array.isArray(body.requests));assert.equal(body.requests[0]?.attachmentData,undefined);}
   assert.deepEqual(snapshot(),before);noDdl(log.statements);
+  if(missing.includes('attachment_data')){
+   const id=before.tables.purchase_requests[0].id;
+   const detail=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+encodeURIComponent(id)));
+   assert.equal(detail.status,503);
+   assert.match((await detail.json()).error,/^RUNTIME_SCHEMA_MISSING:/);
+   assert.deepEqual(snapshot(),before);noDdl(log.statements);
+  }
   if(missing.length){
    const failed=await linked(item);assert.equal(failed.status,500,'POST retains its existing unformatted schema failure');
    assert.deepEqual(snapshot(),before);noDdl(log.statements);
