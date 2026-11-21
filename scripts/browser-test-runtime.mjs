@@ -24,7 +24,9 @@ if (!channel && process.platform === 'win32') {
 if (channel) process.env.BPA_BROWSER_CHANNEL = channel;
 const { chromium } = playwright;
 const launch = chromium.launch.bind(chromium);
+const connect = chromium.connect.bind(chromium);
 const artifacts = process.env.BPA_BROWSER_ARTIFACT_ROOT && path.resolve(process.env.BPA_BROWSER_ARTIFACT_ROOT);
+const sharedEndpoint = process.env.BPA_BROWSER_WS_ENDPOINT;
 // Vite's dev client reports a closed HMR WebSocket when a fixture server runs
 // without HMR. That is fixture noise, never an application error, so listeners
 // for page errors and console messages do not see it.
@@ -52,8 +54,7 @@ function wrapPage(page) {
   };
   return page;
 }
-chromium.launch = async (options = {}) => {
-  const browser = await launch({ ...(channel && !options.executablePath ? { channel } : {}), ...options });
+function wrapBrowser(browser) {
   const newPage = browser.newPage.bind(browser), newContext = browser.newContext.bind(browser);
   browser.newPage = async (...args) => wrapPage(await newPage(...args));
   browser.newContext = async (...args) => {
@@ -62,4 +63,13 @@ chromium.launch = async (options = {}) => {
     return context;
   };
   return browser;
+}
+chromium.launch = async (options = {}) => {
+  // A shared Playwright server keeps one browser process for the whole run.
+  // browser.close() on a connected client only drops that connection.
+  if (sharedEndpoint) {
+    return wrapBrowser(await connect(sharedEndpoint, options.timeout ? { timeout: options.timeout } : {}));
+  }
+  return wrapBrowser(await launch({ ...(channel && !options.executablePath ? { channel } : {}), ...options }));
 };
+export { channel, sharedEndpoint };

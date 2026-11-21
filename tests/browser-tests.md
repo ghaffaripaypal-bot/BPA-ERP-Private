@@ -7,6 +7,26 @@ pnpm test:browser
 pnpm test:browser --files chat-history.browser.test.mjs --output output/browser-smoke
 ```
 
+Focused area runs, changed-file selection, shared browser reuse, and parallel
+workers are available on the same runner:
+
+```powershell
+pnpm test:browser:area -- leave
+pnpm test:browser -- --changed
+pnpm test:browser -- --changed v0.47.0 --jobs 3
+pnpm test:browser -- --files chat-history.browser.test.mjs --no-shared-browser --jobs 1
+```
+
+`--area leave` runs tests whose file name is or starts with that area
+(`leave-*.browser.test.mjs`). `--changed` uses the same mapping as the release
+gate, including working-tree and untracked files, against `master` unless a ref
+is given. The runner starts one shared Chromium server and reuses it across
+files; `--no-shared-browser` or `BPA_BROWSER_SHARED=0` restores a fresh browser
+per file. Up to two files run in parallel by default (`--jobs` or
+`BPA_BROWSER_JOBS`). Each file still runs in its own process. Special fixtures
+that bind a fixed port stay isolated by that port; use `--jobs 1` if a run
+contends for a local resource.
+
 The runner owns local fixture previews on `127.0.0.1:4185` and `63337`. It fails
 if either port is already in use. Stop the previous preview through its owning
 terminal before starting another run. Special fixtures such as report-plan-scope
@@ -16,10 +36,10 @@ not replace that server with a generic preview.
 Playwright must be installed, or `BPA_PLAYWRIGHT_MODULE` must name its importable
 module. The Codex desktop runtime is discovered when available. On Windows,
 tests without an explicit browser use installed Edge, then Chrome;
-`BPA_BROWSER_CHANNEL` can select another installed channel. Tests with an explicit
-channel retain it. Historical raw-CDP tests also require installed Chrome.
+`BPA_BROWSER_CHANNEL` can select another installed channel. With --no-shared-browser, tests with an explicit channel retain it;
+shared-browser runs use the runner's detected channel. Historical raw-CDP tests also require installed Chrome.
 
-Each file runs in a separate process, sequentially. Its declared test timeouts
+Each file runs in a separate process. By default up to two files run in parallel and share one Chromium server. Its declared test timeouts
 are preserved. The default lifecycle watchdog is at least 15 minutes and is
 extended beyond the sum of numeric declared timeouts, including the 30-minute
 Azizi acceptance. `--timeout-ms` increases that minimum. A timeout, skipped test,

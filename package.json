@@ -13,6 +13,7 @@
     "test": "pnpm run build && pnpm run typecheck && node scripts/test-all.mjs",
     "test:unit": "node scripts/test-unit.mjs",
     "test:browser": "node scripts/test-browser.mjs",
+    "test:browser:area": "node scripts/test-browser.mjs --area",
     "test:node-host": "node scripts/test-unit.mjs --node-host-only",
     "verify:release": "node scripts/release/verify-release.mjs",
     "deploy:production": "node scripts/release/cli.mjs deploy",
