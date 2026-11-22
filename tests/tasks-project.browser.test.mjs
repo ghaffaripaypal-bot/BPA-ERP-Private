@@ -16,6 +16,10 @@ test('project: «گروه پروژه» is the regular chat room inside the proje
    const messages=room.getByRole('region',{name:'پیام‌های گفت‌وگو'});
    await messages.getByText('مواد اولیه آماده است').waitFor();
    assert.match(await room.innerText(),/گروه پروژه/);
+   // A mention-join shows as a centred system line, not a bubble with edit actions.
+   const system=messages.getByRole('note').filter({hasText:'را با منشن به پروژه و این گروه افزود'});
+   await system.waitFor();assert.equal(await system.locator('.chat-actions-menu').count(),0);
+   await page.waitForFunction(()=>window.tasksFixture.chatWrites.some(w=>w.action==='mark-read'&&w.conversationId==='CNV-PROJECT-PRJ-1'));
    assert.equal(await room.getByRole('complementary',{name:'فهرست گفت‌وگوها'}).count(),0,'room-only: no conversation list');
    assert.equal(await page.locator('.chat-layout.mobile-room-open').count(),0,'embedded room never goes full-screen');
    await room.getByRole('textbox',{name:'متن پیام'}).fill('قالب ساعت ۸ روی دستگاه بسته می‌شود.');
@@ -26,23 +30,76 @@ test('project: «گروه پروژه» is the regular chat room inside the proje
    assert.ok(await page.evaluate(()=>window.tasksFixture.writes.some(w=>w.action==='project-chat'&&w.projectId==='PRJ-1')));
    const side=page.getByRole('complementary',{name:'خلاصهٔ پروژه'});
    assert.match(await side.innerText(),/کارهای من در این پروژه/);
-   await page.screenshot({path:`output/tasks-e/project-chat-${width}.png`,fullPage:width>760});
+   await page.screenshot({path:`output/tasks-f/project-chat-${width}.png`,fullPage:width>760});
    // Task report log, opened from «کارهای من در این پروژه».
    await side.getByRole('button',{name:/تنظیم قالب درپوش/}).click();
    const drawer=page.getByRole('dialog',{name:'تنظیم قالب درپوش ۲۸ میلی‌متری'});await drawer.waitFor();
    const log=drawer.getByRole('list',{name:'گزارش‌های ثبت‌شده'});
-   assert.equal(await log.getByRole('listitem').count(),2);
-   const first=await log.getByRole('listitem').first().innerText();
+   const entries=log.locator(':scope > li');
+   assert.equal(await entries.count(),2);
+   const first=await entries.first().innerText();
    assert.match(first,/همکار ج/);assert.match(first,/(قبل|دیروز)/);assert.match(first,/پیشرفت ۶۰٪/);
+   // Existing thread: reply nested under R2; R1 has a file and an edit action for its author only.
+   assert.match(await log.getByRole('list',{name:'پاسخ‌ها به گزارش همکار ج'}).innerText(),/فردا ساعت ۸ پولیش می‌کنم/);
+   const mine=entries.filter({hasText:'قالب باز شد'});
+   assert.equal(await mine.getByRole('link',{name:/عکس-حفره‌ها\.jpg/}).getAttribute('href'),'/api/files?key=attachments%2Ftask%2F2026%2Ff1.jpg');
+   assert.equal(await entries.first().getByRole('button',{name:'ویرایش'}).count(),0,'only the author can edit');
+   await mine.getByRole('button',{name:'ویرایش'}).click();
+   await mine.getByRole('textbox',{name:'ویرایش متن گزارش'}).fill('قالب باز شد؛ دو حفره پولیش لازم دارد (بازدید دوم).');
+   await mine.getByRole('button',{name:'ذخیرهٔ ویرایش'}).click();
+   await mine.getByText('ویرایش‌شده').waitFor();
+   await mine.getByText('نسخه‌های قبلی (۱)').click();
+   await mine.getByText('قالب باز شد؛ دو حفره نیاز به پولیش دارد.').waitFor();
+   // Reply with an attachment under R2.
+   await entries.first().getByRole('button',{name:/^پاسخ/}).click();
+   await entries.first().getByRole('textbox',{name:'پاسخ به گزارش همکار ج'}).fill('پلیسه را با فرز دستی می‌گیریم.');
+   await entries.first().locator('input[type=file]').setInputFiles({name:'برگه-بازرسی.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 fictional')});
+   await entries.first().getByText('برگه-بازرسی.pdf').waitFor();
+   await entries.first().getByRole('button',{name:'ثبت پاسخ'}).click();
+   await log.getByRole('list',{name:'پاسخ‌ها به گزارش همکار ج'}).getByText('پلیسه را با فرز دستی می‌گیریم.').waitFor();
+   const replyWrite=await page.evaluate(()=>window.tasksFixture.writes.find(w=>w.action==='add-report'&&w.parentReportId));
+   assert.equal(replyWrite.parentReportId,'R2');assert.equal(replyWrite.attachments[0].name,'برگه-بازرسی.pdf');
+   assert.deepEqual(await page.evaluate(()=>window.tasksFixture.uploads.map(u=>[u.kind,u.taskId])),[['task','T-1']]);
    await drawer.getByRole('textbox',{name:'متن گزارش'}).fill('پلیسه برطرف شد و ۵۰ عدد تست شد.');
    await drawer.getByRole('combobox',{name:'پیشرفت'}).selectOption('80');
    await drawer.getByRole('button',{name:'ثبت گزارش'}).click();
    await log.getByText('پلیسه برطرف شد و ۵۰ عدد تست شد.').waitFor();
-   assert.equal(await log.getByRole('listitem').count(),3);
-   const report=await page.evaluate(()=>window.tasksFixture.writes.find(w=>w.action==='add-report'));
+   assert.equal(await entries.count(),3);
+   const report=await page.evaluate(()=>window.tasksFixture.writes.find(w=>w.action==='add-report'&&!w.parentReportId));
    assert.equal(report.addToDaily,true);assert.equal(report.progressPercent,80);
-   await drawer.locator('.rlog').scrollIntoViewIfNeeded();
-   await page.screenshot({path:`output/tasks-e/task-report-log-${width}.png`});
+   await entries.nth(1).scrollIntoViewIfNeeded();
+   await page.screenshot({path:`output/tasks-f/task-report-log-${width}.png`});
+   assert.deepEqual(errors,[]);
+   await page.close();
+  }
+ }finally{await browser?.close();}
+});
+
+test('project: unread «گروه پروژه» messages show on the projects tab, the card and the room button, and clear once read',async()=>{
+ let browser;
+ try{
+  browser=await chromium.launch({channel:'chrome',headless:true});
+  for(const width of [390,1440]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   const errors=[];page.on('pageerror',error=>errors.push(error.message));
+   await page.goto(`${previewUrl}/tests/fixtures/tasks-project.html?start=projects`);
+   const tab=page.getByRole('tab',{name:/پروژه‌ها/});await tab.waitFor();
+   assert.match(await tab.innerText(),/۳/);
+   await tab.click();
+   const badge=page.getByRole('button',{name:'۳ پیام تازه در گروه پروژهٔ راه‌اندازی خط تزریق ۲'});
+   await badge.waitFor();
+   await page.screenshot({path:`output/tasks-f/project-unread-${width}.png`,fullPage:width>760});
+   // The card's project title still opens the board, where the room button carries the count.
+   await page.getByRole('button',{name:'راه‌اندازی خط تزریق ۲',exact:true}).click();
+   const roomButton=page.getByRole('button',{name:/^گروه پروژه/});
+   await roomButton.getByText('۳').waitFor();
+   assert.equal(await roomButton.getByLabel('۳ پیام خوانده‌نشده').count(),1);
+   await roomButton.click();
+   await page.waitForFunction(()=>window.tasksFixture.chatWrites.some(w=>w.action==='mark-read'));
+   await page.getByRole('button',{name:'‹ همهٔ پروژه‌ها'}).click();
+   await page.getByRole('button',{name:'راه‌اندازی خط تزریق ۲',exact:true}).waitFor();
+   await page.waitForFunction(()=>!document.querySelector('.pj-chat-unread'));
+   assert.doesNotMatch(await page.getByRole('tab',{name:/پروژه‌ها/}).innerText(),/۳/);
    assert.deepEqual(errors,[]);
    await page.close();
   }

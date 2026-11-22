@@ -8,6 +8,14 @@ import {canReceiveAllDailyReports} from '../../lib/daily-report-recipient.mjs';
 import {ensureDailyReportSchema} from '../../../db/daily-work-reports';
 import {resolveSterileWarehouseAccess} from '../../lib/sterile-case.mjs';
 
+// Task-report files: the tasks store is loaded only for this kind, so other uploads keep their small dependency set.
+async function taskFileContext(user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  await requireRolePermission(user, 'dashboard:tasks', 'view');
+  const [store, access] = await Promise.all([import('../../lib/task-store.mjs'), import('../../lib/system-access.mjs')]);
+  const db = await store.ensureTaskSchema(getD1());
+  return { store, db, context: await store.taskContext(db, user, { oversight: access.isSystemOwner(user) || access.isFactoryManager(user) }) };
+}
+
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
 function safeName(name: string) {
@@ -21,7 +29,8 @@ export async function POST(request: Request) {
     const kind = url.searchParams.get("kind");
     const conversationId = url.searchParams.get("conversationId") || "";
     const dispatchId=url.searchParams.get('dispatchId')||'';
-    if (kind !== "chat" && kind !== "purchase" && kind !== "daily-report" && kind !== 'sterile') return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
+    const taskId=kind==='task'?(url.searchParams.get('taskId')||'').slice(0,100):'';
+    if (kind !== "chat" && kind !== "purchase" && kind !== "daily-report" && kind !== 'sterile' && kind !== 'task') return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
     const size = Number(request.headers.get("content-length") || 0);
     if (!Number.isFinite(size) || size <= 0 || size > MAX_ATTACHMENT_BYTES) {
       return Response.json({ error: "حجم پیوست باید حداکثر ۵۰ مگابایت باشد." }, { status: 413 });
@@ -42,6 +51,10 @@ export async function POST(request: Request) {
       if(item.status!=='dispatched_open')return Response.json({error:'پرونده بسته شده و مدارک آن قابل تغییر نیست.'},{status:409});
     } else if(kind==='daily-report') {
       await requireRolePermission(user,'daily-reports','record');
+    } else if(kind==='task') {
+      // Task report files: anyone who may write a report on this task (assignee, follower, project member, managers above).
+      const {store,db,context}=await taskFileContext(user);
+      if(!taskId||!await store.canUploadTaskAttachment(db,context,taskId))return Response.json({error:'اجازهٔ افزودن پیوست به این وظیفه را ندارید.'},{status:403});
     } else {
       await requireRolePermission(user, "purchase", "record");
       if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید برای این حساب مجاز نیست." }, { status: 403 });
@@ -53,7 +66,7 @@ export async function POST(request: Request) {
     // The Worker and DOM declarations describe the same native stream differently.
     await files.put(key, request.body as Parameters<R2Bucket["put"]>[1], {
       httpMetadata: { contentType, contentDisposition: `attachment; filename="${safeName(originalName)}"` },
-      customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", dispatchId, originalName, size: String(size) },
+      customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", dispatchId, ...(taskId ? { taskId } : {}), originalName, size: String(size) },
     });
     return Response.json({ attachment: { name: originalName, type: contentType, data: `r2:${key}`, size } }, { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
@@ -100,6 +113,9 @@ export async function GET(request: Request) {
           AND EXISTS(SELECT 1 FROM json_each(attachments) f WHERE json_extract(f.value,'$.data')=?) LIMIT 1`).bind(receiveAll?DAILY_REPORT_RECIPIENT:user.id,`r2:${key}`).first();
         if(!linked)return Response.json({error:'این پیوست هنوز در گزارش ارسالی قرار ندارد.'},{status:403});
       }
+    } else if(metadata.kind==='task'&&key.startsWith('attachments/task/')) {
+      const {store,db,context}=await taskFileContext(user);
+      if(!await store.canReadTaskAttachment(db,context,{taskId:metadata.taskId||'',reference:`r2:${key}`,ownerUserId:metadata.ownerUserId||''}))return Response.json({error:'به پیوست این وظیفه دسترسی ندارید.'},{status:403});
     } else if (metadata.kind === "purchase" && key.startsWith('attachments/purchase/')) {
       await requireRolePermission(user,'purchase','view');
       const scope=await purchaseReadScope(user,'p');

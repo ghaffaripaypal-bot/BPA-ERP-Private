@@ -242,3 +242,37 @@
 @media(max-width:900px){.pj-chat{grid-template-columns:1fr}.pj-chat-side{position:static}}
 @media(max-width:760px){.chat-minimal.chat-embedded .chat-layout.panel{height:min(72dvh,600px);min-height:340px}.rlog{padding:10px}.rlog-entry{padding:10px}}
 .rlog-compose .r>label:first-child{white-space:nowrap}
+/* Unread «گروه پروژه» messages: a blue badge, distinct from open (green) and overdue (red). */
+.nav-badge.msg{background:var(--blue,#2563eb);color:var(--surface,#fff)}
+.tasks-layout button .nav-badge{margin-inline-start:6px;min-width:18px;height:18px;font-size:10.5px}
+.tasks-tabs .nav-badge.msg{margin-inline-start:4px}
+.pj-top{display:flex;align-items:center;gap:8px}.pj-top h3{flex:1;min-width:0}
+.pj-chat-unread{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:2px 9px;border:1px solid color-mix(in srgb,var(--blue,#2563eb) 35%,transparent);border-radius:999px;background:color-mix(in srgb,var(--blue,#2563eb) 10%,var(--surface));color:var(--blue,#2563eb);font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.pj-chat-unread svg{width:14px;height:14px}.pj-chat-unread:hover{background:color-mix(in srgb,var(--blue,#2563eb) 18%,var(--surface))}
+.pj-chat-unread:focus-visible,.rlog-attach-btn:focus-within{outline:2px solid var(--blue,#2563eb);outline-offset:2px}
+/* System lines in a room (e.g. «X را با منشن به پروژه افزود»). */
+.chat-system-line{display:flex;justify-content:center;align-items:center;gap:8px;margin:6px auto;max-inline-size:min(92%,520px);padding:5px 12px;border-radius:999px;background:var(--bg);border:1px dashed var(--line);color:var(--muted);font-size:12px;text-align:center}
+.chat-system-line time{font-size:11px;opacity:.8}
+/* Report log: attachments, edits, replies. */
+.rlog-attach{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.rlog-attach-btn{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 10px;border:1px dashed var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-weight:700;cursor:pointer}
+.rlog-attach-btn svg,.rlog-files svg,.rlog-pending svg{width:14px;height:14px;flex:none}
+.rlog-attach-btn.off{opacity:.6;cursor:progress}
+.rlog-pending{max-inline-size:220px}.rlog-pending span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rlog-files{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.rlog-files a{display:inline-flex;align-items:center;gap:6px;max-inline-size:280px;padding:5px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);text-decoration:none;font-size:12px}
+.rlog-files a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}.rlog-files a small{color:var(--muted);white-space:nowrap}
+.rlog-files a:hover{border-color:var(--navy)}
+.rlog-edited{font-size:11px;color:var(--muted);font-style:italic}
+.rlog-actions{display:flex;gap:4px;margin-top:4px}
+.rlog-actions .ghost{min-height:30px;padding:2px 10px;font-size:12px}
+.rlog-history{margin-top:4px;font-size:12px;color:var(--muted)}.rlog-history summary{cursor:pointer;width:max-content}
+.rlog-history ol{margin:6px 0 0;padding-inline-start:18px;display:grid;gap:6px}.rlog-history p{margin:2px 0 0;font-size:12.5px;color:var(--ink);opacity:.8}
+.rlog-edit{display:grid;gap:6px;margin-top:6px}.rlog-edit textarea{width:100%;font:inherit;resize:vertical}
+.rlog-edit .r{display:flex;justify-content:flex-end;gap:6px}
+.rlog-thread{margin-top:8px;padding-inline-start:12px;border-inline-start:2px solid var(--line);display:grid;gap:8px}
+.rlog-replies{list-style:none;margin:0;padding:0;display:grid}
+.rlog-entry.rlog-reply{padding:8px 0;grid-template-columns:auto minmax(0,1fr)}
+.rlog-entry.rlog-reply .avatar-dot{width:24px;height:24px;min-width:24px;font-size:11px}
+.rlog-compose.reply{background:var(--surface)}
+@media(max-width:760px){.rlog-thread{padding-inline-start:8px}.rlog-files a{max-inline-size:100%}}

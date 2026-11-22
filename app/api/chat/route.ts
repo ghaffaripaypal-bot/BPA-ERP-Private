@@ -110,14 +110,16 @@ export async function GET(request: Request) {
     if (Boolean(beforeAt) !== Boolean(beforeId) || beforeAt.length > 50 || beforeId.length > 100)
       return Response.json({ error: "درخواست پیام‌های قدیمی معتبر نیست." }, { status: 400 });
     const cursorFilter = beforeAt ? "AND (created_at < ? OR (created_at = ? AND id < ?))" : "";
+    // Larger pages only for older history (the jump-to-message search); the first page stays 50.
+    const pageSize = beforeAt ? Math.min(Math.max(Number(query.get("limit")) || 50, 1), 200) : 50;
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
-      FROM conversation_messages WHERE conversation_id = ? ${cursorFilter} ORDER BY created_at DESC, id DESC LIMIT 51`)
-      .bind(...(beforeAt ? [conversationId, beforeAt, beforeAt, beforeId] : [conversationId])).all<Record<string, unknown>>();
-    const page = messages.results.slice(0, 50);
+      FROM conversation_messages WHERE conversation_id = ? ${cursorFilter} ORDER BY created_at DESC, id DESC LIMIT ?`)
+      .bind(...(beforeAt ? [conversationId, beforeAt, beforeAt, beforeId] : [conversationId]), pageSize + 1).all<Record<string, unknown>>();
+    const page = messages.results.slice(0, pageSize);
     const oldest = page.at(-1);
     return Response.json({ messages: page.reverse(), conversation: member,
-      nextCursor: messages.results.length > 50 && oldest ? { createdAt: String(oldest.createdAt), id: String(oldest.id) } : null });
+      nextCursor: messages.results.length > pageSize && oldest ? { createdAt: String(oldest.createdAt), id: String(oldest.id) } : null });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
@@ -222,7 +224,7 @@ export async function POST(request: Request) {
       const messageId = String(payload.messageId || "");
       const message = await d1.prepare("SELECT sender_user_id as senderUserId, body FROM conversation_messages WHERE id = ? AND conversation_id = ?")
         .bind(messageId, conversationId).first<{ senderUserId: string; body: string }>();
-      if (!message || (message.senderUserId !== user.id && !isProductionManager(user))) return Response.json({ error: "اجازه تغییر این پیام را ندارید." }, { status: 403 });
+      if (!message || message.senderUserId === "system" || (message.senderUserId !== user.id && !isProductionManager(user))) return Response.json({ error: "اجازه تغییر این پیام را ندارید." }, { status: 403 });
       if (action === "edit-message") {
         const body = String(payload.body || "").trim();
         if (!body) return Response.json({ error: "متن پیام خالی است." }, { status: 400 });

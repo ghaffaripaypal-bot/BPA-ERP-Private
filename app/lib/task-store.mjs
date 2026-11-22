@@ -1,6 +1,6 @@
 // Tasks & projects store (phase 1). Works on any D1-compatible binding
 // (Cloudflare D1, the Node host SQLite binding, or a test adapter).
-import {TASK_SCHEMA_STATEMENTS} from './task-schema.mjs';
+import {TASK_SCHEMA_STATEMENTS,TASK_REPORT_SCHEMA_STATEMENTS} from './task-schema.mjs';
 import {all,first,descendants,supervisorUserIdsForPerson,resolvableFinalApproverUserIds,hasPositionTables} from './hr-position-tree.mjs';
 import {tehranDay} from './daily-work-report.mjs';
 
@@ -14,7 +14,7 @@ export const DEFAULT_ESCALATION=Object.freeze([
  Object.freeze({target:'manager',afterDays:3}),
  Object.freeze({target:'factory-manager',afterDays:5}),
 ]);
-export const TASK_LIMITS=Object.freeze({title:200,description:4000,report:4000,checklist:300,waitingOn:300,linkRef:120,linkLabel:200,mentions:20,followers:40,members:80,checklistItems:100});
+export const TASK_LIMITS=Object.freeze({title:200,description:4000,report:4000,checklist:300,waitingOn:300,linkRef:120,linkLabel:200,mentions:20,followers:40,members:80,checklistItems:100,attachments:5});
 
 export class TaskError extends Error{
  constructor(status,message,code='TASK_ERROR'){super(message);this.status=status;this.code=code;}
@@ -70,7 +70,7 @@ export function normalizeEscalation(value){
 let schemaReady=new WeakMap();
 export async function ensureTaskSchema(db){
  if(schemaReady.get(db))return schemaReady.get(db);
- const ready=(async()=>{await db.batch(TASK_SCHEMA_STATEMENTS.map(sql=>db.prepare(sql)));return db;})().catch(error=>{schemaReady.delete(db);throw error;});
+ const ready=(async()=>{await db.batch([...TASK_SCHEMA_STATEMENTS,...TASK_REPORT_SCHEMA_STATEMENTS].map(sql=>db.prepare(sql)));return db;})().catch(error=>{schemaReady.delete(db);throw error;});
  schemaReady.set(db,ready);return ready;
 }
 export function resetTaskSchemaCache(){schemaReady=new WeakMap();}
@@ -233,13 +233,14 @@ export async function openProjectChat(db,context,payload){
  return syncProjectConversation(db,project.id,context.user,{extraUserIds:extra});
 }
 // Like Mizito, whoever is given a task inside a project becomes a project member (and joins its room).
-async function joinProjectStatements(db,projectId,userIds,actor,title){
+export const SYSTEM_SENDER='system';
+async function joinProjectStatements(db,projectId,userIds,actor,title,{via='task'}={}){
  if(!projectId)return {statements:[],added:[]};
  const current=new Set((await all(db,'SELECT user_id AS id FROM task_project_members WHERE project_id=?',[projectId])).map(row=>String(row.id)));
  const added=[...new Set(userIds)].filter(id=>id&&!current.has(id));
  return {added,statements:added.flatMap(userId=>[
   db.prepare(`INSERT OR IGNORE INTO task_project_members(project_id,user_id,role,added_by_user_id) SELECT ?,u.id,'member',? FROM factory_users u WHERE u.id=? AND u.is_active=1`).bind(projectId,actor.id,userId),
-  notifyStatement(db,{key:`task-project:${projectId}:${userId}`,userId,title:`عضو پروژهٔ «${title}» شدید`,detail:`با سپردن وظیفه توسط ${actor.displayName}`}),
+  notifyStatement(db,{key:`task-project:${projectId}:${userId}`,userId,title:`عضو پروژهٔ «${title}» شدید`,detail:via==='mention'?`با منشن ${actor.displayName} در گروه پروژه`:`با سپردن وظیفه توسط ${actor.displayName}`}),
  ])};
 }
 
@@ -302,12 +303,15 @@ export async function listProjects(db,context,{includeArchived=false}={}){
   (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id AND t.status='done') AS doneTasks,
   (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id AND t.status<>'done' AND t.due_date<>'' AND t.due_date<?) AS overdueTasks,
   (SELECT COUNT(*) FROM task_events e WHERE e.project_id=p.id AND e.actor_user_id<>? AND e.created_at>COALESCE((SELECT last_seen_at FROM task_project_members m WHERE m.project_id=p.id AND m.user_id=?),'')) AS unreadCount,
-  (SELECT role FROM task_project_members m WHERE m.project_id=p.id AND m.user_id=?) AS myRole
+  (SELECT role FROM task_project_members m WHERE m.project_id=p.id AND m.user_id=?) AS myRole,
+  (SELECT COUNT(*) FROM conversation_messages x JOIN conversation_members cm ON cm.conversation_id=x.conversation_id AND cm.user_id=?
+    WHERE x.conversation_id='CNV-PROJECT-'||p.id AND x.deleted_at='' AND x.sender_user_id<>? AND (cm.last_read_at='' OR x.created_at>cm.last_read_at)) AS chatUnread
   FROM task_projects p WHERE ${where} ${includeArchived?'':"AND p.status='active'"} ORDER BY p.updated_at DESC LIMIT 200`,
-  context.oversight?[today,me,me,me]:[today,me,me,me,me]);
+  context.oversight?[today,me,me,me,me,me]:[today,me,me,me,me,me,me]);
  const members=rows.length?await all(db,`SELECT m.project_id AS projectId,m.user_id AS userId,m.role,u.display_name AS name,u.avatar_key AS avatarKey
   FROM task_project_members m JOIN factory_users u ON u.id=m.user_id WHERE m.project_id IN (SELECT value FROM json_each(?)) ORDER BY m.role DESC,u.display_name`,[JSON.stringify(rows.map(row=>row.id))]):[];
  return rows.map(row=>({...row,escalation:safeEscalation(row.escalationJson),escalationJson:undefined,
+  chatUnread:Number(row.chatUnread||0),
   progress:Number(row.totalTasks)?Math.round(Number(row.doneTasks)*100/Number(row.totalTasks)):0,
   members:members.filter(member=>member.projectId===row.id).map(({projectId:_,...member})=>member)}));
 }
@@ -522,29 +526,81 @@ export function mentionStatements(db,{recipients,actor,source,conversationId='',
  }
  return statements;
 }
+const TASK_ATTACHMENT_PREFIX='r2:attachments/task/';
+// Files are uploaded first through /api/files?kind=task (the shared R2 upload path); reports only keep references.
+export function normalizeTaskAttachments(value){
+ const list=Array.isArray(value)?value:[];
+ if(list.length>TASK_LIMITS.attachments)fail(400,`حداکثر ${TASK_LIMITS.attachments.toLocaleString('fa-IR')} پیوست برای هر گزارش مجاز است.`,'TASK_TOO_MANY');
+ return list.map(item=>{
+  const name=String(item?.name||'').trim().slice(0,180),type=String(item?.type||'').trim().slice(0,120),data=String(item?.data||''),size=Number(item?.size||0);
+  if(!name||!data.startsWith(TASK_ATTACHMENT_PREFIX)||data.length>400||!/^r2:attachments\/task\/[\w./-]+$/.test(data)||!Number.isFinite(size)||size<0)fail(400,'پیوست گزارش معتبر نیست.','TASK_ATTACHMENT_INVALID');
+  return {name,type,data,size:Math.round(size)};
+ });
+}
+function attachmentStatements(db,{reportId,taskId,attachments,actor}){
+ return attachments.map(file=>db.prepare(`INSERT INTO task_report_attachments(id,report_id,task_id,name,type,data,size,created_by_user_id) VALUES(?,?,?,?,?,?,?,?)`)
+  .bind(newId('TRA'),reportId,taskId,file.name,file.type,file.data,file.size,actor.id));
+}
 export async function addTaskReport(db,context,payload){
  const {task}=await requireTask(db,context,payload.taskId,'participate');
  const actor=context.user;
- const body=text(payload.body,TASK_LIMITS.report,'متن گزارش',true);
+ const attachments=normalizeTaskAttachments(payload.attachments);
+ const body=text(payload.body,TASK_LIMITS.report,'متن گزارش',!attachments.length);
+ // Replies are one level deep (like Mizito): they hang under a top-level report of the same task.
+ const parentId=String(payload.parentReportId||'');
+ let parent=null;
+ if(parentId){
+  parent=await first(db,`SELECT r.id,r.author_user_id AS authorUserId,r.body FROM task_reports r WHERE r.id=? AND r.task_id=? AND NOT EXISTS(SELECT 1 FROM task_report_replies x WHERE x.report_id=r.id)`,[parentId,task.id]);
+  if(!parent)fail(404,'گزارشی که به آن پاسخ می‌دهید پیدا نشد.','TASK_REPORT_NOT_FOUND');
+ }
  let progress=-1;
- if(payload.progressPercent!==undefined&&payload.progressPercent!==null&&payload.progressPercent!==''){
+ if(!parent&&payload.progressPercent!==undefined&&payload.progressPercent!==null&&payload.progressPercent!==''){
   progress=Number(latin(payload.progressPercent));
   if(!Number.isInteger(progress)||progress<0||progress>100)fail(400,'درصد پیشرفت باید عددی بین ۰ تا ۱۰۰ باشد.','TASK_FIELD_INVALID');
  }
- const addToDaily=payload.addToDaily===undefined?true:Boolean(payload.addToDaily);
+ const addToDaily=parent?false:payload.addToDaily===undefined?true:Boolean(payload.addToDaily);
  const id=newId('TRP');
  const recipients=await resolveMentionRecipients(db,payload.mentions,actor.id);
  const statements=[
   db.prepare(`INSERT INTO task_reports(id,task_id,author_user_id,author_name,body,progress_percent,add_to_daily,report_date) VALUES(?,?,?,?,?,?,?,?)`)
    .bind(id,task.id,actor.id,actor.displayName,body,progress,addToDaily?1:0,tehranDay()),
+  ...(parent?[db.prepare('INSERT INTO task_report_replies(report_id,parent_report_id,task_id) VALUES(?,?,?)').bind(id,parent.id,task.id)]:[]),
+  ...attachmentStatements(db,{reportId:id,taskId:task.id,attachments,actor}),
   db.prepare('UPDATE tasks SET updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(task.id),
-  eventStatement(db,{taskId:task.id,projectId:task.project_id,actor,action:'report',detail:progress>=0?`${progress}%`:''}),
+  eventStatement(db,{taskId:task.id,projectId:task.project_id,actor,action:parent?'reply':'report',detail:progress>=0?`${progress}%`:''}),
   ...[...recipients.keys()].map(userId=>followerStatement(db,task.id,userId,'mention',actor.id)),
   ...mentionStatements(db,{recipients,actor,source:'task-report',taskId:task.id,reportId:id,excerpt:body,title:task.title}),
  ];
+ if(parent&&parent.authorUserId!==actor.id&&!recipients.has(parent.authorUserId))
+  statements.push(notifyStatement(db,{key:`task-report-reply:${id}:${parent.authorUserId}`,userId:parent.authorUserId,title:`${actor.displayName} به گزارش شما پاسخ داد`,detail:task.title,view:'tasks'}));
  await db.batch(statements);
  if(recipients.size)await syncTaskConversation(db,task.id,actor);
  return id;
+}
+// Only the author edits a report; each earlier text is kept in task_report_edits.
+export async function editTaskReport(db,context,payload){
+ const report=await first(db,'SELECT id,task_id AS taskId,author_user_id AS authorUserId,body FROM task_reports WHERE id=?',[String(payload.reportId||'')]);
+ if(!report)fail(404,'گزارش پیدا نشد.','TASK_REPORT_NOT_FOUND');
+ const {task}=await requireTask(db,context,report.taskId,'participate');
+ if(report.authorUserId!==context.user.id)fail(403,'فقط نویسندهٔ گزارش می‌تواند آن را ویرایش کند.','TASK_REPORT_NOT_AUTHOR');
+ const hasFiles=await first(db,'SELECT 1 AS x FROM task_report_attachments WHERE report_id=? LIMIT 1',[report.id]);
+ const body=text(payload.body,TASK_LIMITS.report,'متن گزارش',!hasFiles);
+ if(body===report.body)return report.id;
+ await db.batch([
+  db.prepare('INSERT INTO task_report_edits(id,report_id,task_id,previous_body,editor_user_id,editor_name) VALUES(?,?,?,?,?,?)').bind(newId('TRE'),report.id,task.id,report.body,context.user.id,context.user.displayName),
+  db.prepare('UPDATE task_reports SET body=? WHERE id=?').bind(body,report.id),
+  eventStatement(db,{taskId:task.id,projectId:task.project_id,actor:context.user,action:'report-edit',detail:''}),
+ ]);
+ return report.id;
+}
+// /api/files asks here before serving a task-report file: the reader must see the task and the file must be on one of its reports.
+export async function canReadTaskAttachment(db,context,{taskId,reference,ownerUserId}){
+ try{await requireTask(db,context,taskId,'view');}catch(error){if(error instanceof TaskError)return false;throw error;}
+ if(ownerUserId===context.user.id)return true;
+ return Boolean(await first(db,'SELECT 1 AS x FROM task_report_attachments WHERE task_id=? AND data=? LIMIT 1',[String(taskId),String(reference)]));
+}
+export async function canUploadTaskAttachment(db,context,taskId){
+ try{await requireTask(db,context,taskId,'participate');return true;}catch(error){if(error instanceof TaskError)return false;throw error;}
 }
 export async function recordChatMentions(db,context,{conversationId,messageId,body,mentions}){
  const actor=context.user;
@@ -554,17 +610,34 @@ export async function recordChatMentions(db,context,{conversationId,messageId,bo
  if(!recipients.size)return 0;
  const members=new Set((await all(db,'SELECT user_id AS id FROM conversation_members WHERE conversation_id=?',[conversationId])).map(row=>String(row.id)));
  const taskId=conversation.type==='task'?String(conversation.id).replace(/^CNV-TASK-/,''):'';
+ const projectId=conversation.type==='project'?String(conversation.id).replace(/^CNV-PROJECT-/,''):'';
  const allowed=new Map();
- const statements=[];
+ const statements=[],joined=[];
  for(const [userId,positionId] of recipients){
   if(members.has(userId)){allowed.set(userId,positionId);continue;}
-  // A task conversation pulls a mentioned colleague in as a follower; other rooms never widen membership.
+  // A task conversation pulls a mentioned colleague in as a follower; a project room adds them to the
+  // project (Mizito-like). Other rooms never widen membership.
   if(taskId){allowed.set(userId,positionId);statements.push(followerStatement(db,taskId,userId,'mention',actor.id));}
+  else if(projectId){allowed.set(userId,positionId);joined.push(userId);}
  }
  if(!allowed.size)return 0;
+ if(joined.length){
+  const project=await first(db,'SELECT id,title FROM task_projects WHERE id=?',[projectId]);
+  if(!project)return 0;
+  const join=await joinProjectStatements(db,project.id,joined,actor,project.title,{via:'mention'});
+  statements.push(...join.statements);
+  if(join.added.length){
+   const names=(await all(db,'SELECT display_name AS name FROM factory_users WHERE id IN (SELECT value FROM json_each(?)) ORDER BY display_name',[JSON.stringify(join.added)])).map(row=>`«${row.name}»`);
+   // A visible system line in the room, like Mizito's "X added Y" notice, sorted right after the mention.
+   statements.push(db.prepare(`INSERT INTO conversation_messages(id,conversation_id,sender_user_id,sender_name,body,created_at)
+    SELECT ?,?,?,?,?,COALESCE((SELECT created_at FROM conversation_messages WHERE id=?),strftime('%Y-%m-%d %H:%M:%f','now'))||'1'`)
+    .bind(newId('MSG'),conversation.id,SYSTEM_SENDER,'سامانه',`${actor.displayName} ${names.join('، ')} را با منشن به پروژه و این گروه افزود.`,String(messageId||'')));
+  }
+ }
  statements.push(...mentionStatements(db,{recipients:allowed,actor,source:'chat',conversationId,messageId,taskId,excerpt:body,title:conversation.title}));
  await db.batch(statements);
  if(taskId&&statements.length)await syncTaskConversation(db,taskId,actor);
+ if(joined.length)await syncProjectConversation(db,projectId,actor);
  return allowed.size;
 }
 export async function markMentionsSeen(db,userId,ids){
@@ -636,12 +709,21 @@ export async function taskDetail(db,context,taskId){
  const list=await listTasks(db,{...context,oversight:true},{taskId:task.id,limit:1});
  const followers=await all(db,`SELECT f.user_id AS userId,f.reason,u.display_name AS name,u.role_title AS roleTitle,u.avatar_key AS avatarKey FROM task_followers f JOIN factory_users u ON u.id=f.user_id WHERE f.task_id=? ORDER BY u.display_name`,[task.id]);
  const checklist=await all(db,`SELECT c.id,c.title,c.assignee_user_id AS assigneeUserId,(SELECT display_name FROM factory_users WHERE id=c.assignee_user_id) AS assigneeName,c.due_date AS dueDate,c.is_done AS isDone,c.done_by_name AS doneByName,c.done_at AS doneAt FROM task_checklist_items c WHERE c.task_id=? ORDER BY c.sort_order,c.created_at`,[task.id]);
- const reports=await all(db,`SELECT id,author_user_id AS authorUserId,author_name AS authorName,body,progress_percent AS progressPercent,add_to_daily AS addToDaily,report_date AS reportDate,created_at AS createdAt FROM task_reports WHERE task_id=? ORDER BY created_at DESC,id DESC LIMIT 100`,[task.id]);
+ const reportRows=await all(db,`SELECT r.id,r.author_user_id AS authorUserId,r.author_name AS authorName,r.body,r.progress_percent AS progressPercent,r.add_to_daily AS addToDaily,r.report_date AS reportDate,r.created_at AS createdAt,
+  COALESCE((SELECT parent_report_id FROM task_report_replies x WHERE x.report_id=r.id),'') AS parentReportId
+  FROM task_reports r WHERE r.task_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 300`,[task.id]);
+ const files=await all(db,'SELECT id,report_id AS reportId,name,type,data,size FROM task_report_attachments WHERE task_id=? ORDER BY created_at,id',[task.id]);
+ const edits=await all(db,'SELECT report_id AS reportId,previous_body AS previousBody,editor_name AS editorName,edited_at AS editedAt FROM task_report_edits WHERE task_id=? ORDER BY edited_at,id',[task.id]);
+ const shapeReport=row=>{const history=edits.filter(edit=>edit.reportId===row.id);return {...row,addToDaily:Boolean(Number(row.addToDaily)),
+  attachments:files.filter(file=>file.reportId===row.id).map(({reportId:_,...file})=>({...file,size:Number(file.size||0)})),
+  editedAt:history.at(-1)?.editedAt||'',history:history.map(({reportId:_,...edit})=>edit),canEdit:row.authorUserId===context.user.id&&access.participate};};
+ const replies=reportRows.filter(row=>row.parentReportId).map(shapeReport).reverse();
+ const reports=reportRows.filter(row=>!row.parentReportId).slice(0,100).map(row=>({...shapeReport(row),replies:replies.filter(reply=>reply.parentReportId===row.id)}));
  const events=await all(db,`SELECT actor_name AS actorName,action,detail,created_at AS createdAt FROM task_events WHERE task_id=? ORDER BY created_at DESC,id DESC LIMIT 50`,[task.id]);
  const project=task.project_id?await first(db,'SELECT id,title,escalation_json AS escalationJson FROM task_projects WHERE id=?',[task.project_id]):null;
  const escalation=project?safeEscalation(project.escalationJson):DEFAULT_ESCALATION.map(step=>({...step}));
  return {task:list[0],access:{edit:access.edit,participate:access.participate,assignee:access.assignee},
-  followers,checklist:checklist.map(row=>({...row,isDone:Boolean(Number(row.isDone))})),reports:reports.map(row=>({...row,addToDaily:Boolean(Number(row.addToDaily))})),events,escalation};
+  followers,checklist:checklist.map(row=>({...row,isDone:Boolean(Number(row.isDone))})),reports,events,escalation};
 }
 export async function inbox(db,context,{unseenOnly=false}={}){
  const me=context.user.id,today=tehranDay();
@@ -667,9 +749,11 @@ export async function taskCounters(db,context){
   (SELECT COUNT(*) FROM tasks t JOIN task_followers f ON f.task_id=t.id AND f.user_id=? WHERE t.status<>'done' AND t.escalation_level>0 AND NOT ${mine}) AS escalatedToMe,
   (SELECT COUNT(*) FROM task_mentions WHERE user_id=? AND seen_at='') AS unseenMentions,
   (SELECT COUNT(*) FROM task_reminders r JOIN tasks t ON t.id=r.task_id WHERE r.user_id=? AND t.status<>'done' AND (r.status='open' OR (r.status='snoozed' AND r.snooze_until<?))) AS openReminders,
-  (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.type='task'
-    WHERE m.deleted_at='' AND m.sender_user_id<>? AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)) AS unreadTaskMessages`,
-  [me,positions,today,me,positions,today,me,positions,me,positions,me,me,positions,me,me,positions,me,me,today,me,me]);
+  (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.type IN ('task','project')
+    WHERE m.deleted_at='' AND m.sender_user_id<>? AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)) AS unreadTaskMessages,
+  (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.type='project'
+    WHERE m.deleted_at='' AND m.sender_user_id<>? AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)) AS unreadProjectMessages`,
+  [me,positions,today,me,positions,today,me,positions,me,positions,me,me,positions,me,me,positions,me,me,today,me,me,me,me]);
  return Object.fromEntries(Object.entries(row||{}).map(([key,value])=>[key,Number(value||0)]));
 }
 export async function directory(db){

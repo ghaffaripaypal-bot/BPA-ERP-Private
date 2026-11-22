@@ -263,14 +263,14 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     finally { if (activeConversation.current === conversationId && requestId === messageRequest.current) setMessageLoading(false); }
   }, [loadList]);
 
-  const loadOlderMessages = async () => {
+  const loadOlderMessages = async (pageSize = 50) => {
     if (!selectedId || !nextCursor || olderLoading) return;
     const conversationId = selectedId;
     const generation = roomGeneration.current;
     setOlderLoading(true);
     setOlderError("");
     try {
-      const query = new URLSearchParams({ conversationId, beforeAt: nextCursor.createdAt, beforeId: nextCursor.id });
+      const query = new URLSearchParams({ conversationId, beforeAt: nextCursor.createdAt, beforeId: nextCursor.id, ...(pageSize !== 50 ? { limit: String(pageSize) } : {}) });
       const response = await fetch(`/api/chat?${query.toString()}`, { cache: "no-store" });
       const data = await chatResponse<{ messages?: ChatMessage[]; nextCursor?: MessageCursor | null }>(response);
       if (roomGeneration.current !== generation || activeConversation.current !== conversationId) return;
@@ -341,13 +341,14 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     if (!tasksEnabled) { people(); return; }
     void fetch("/api/tasks?scope=directory", { cache: "no-store" }).then(async response => { if (!response.ok) throw new Error(); setMentionDirectory(await response.json() as MentionDirectory); }).catch(people);
   }, [tasksEnabled, availableUsers]);
-  // Jump from a mention card to the exact message: load older pages (up to 5) until it is on screen.
+  // Jump from a mention card to the exact message: keep loading older pages (large ones after the first few)
+  // until it is on screen or the history ends; a hard cap only guards against a runaway loop.
   useEffect(() => {
     if (!jump || selectedId !== jump.conversationId || messageLoading || olderLoading) return;
     if (!messages.some(message => message.conversationId === jump.conversationId)) return;
     const target = messagesContainerRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(jump.messageId)}"]`);
     if (target) { target.scrollIntoView({ block: "center" }); setHighlightId(jump.messageId); setJump(null); return; }
-    if (nextCursor && jump.attempts < 5) { setJump({ ...jump, attempts: jump.attempts + 1 }); void loadOlderMessages(); return; }
+    if (nextCursor && jump.attempts < 400) { setJump({ ...jump, attempts: jump.attempts + 1 }); void loadOlderMessages(jump.attempts < 3 ? 50 : 200); return; }
     setJumpNotice("این پیام در سوابق بارگذاری‌شده پیدا نشد؛ ممکن است حذف شده باشد.");
     setJump(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- loadOlderMessages is recreated each render; the state it reads is listed
@@ -389,19 +390,19 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   useEffect(() => {
     if (!selectedId || !messages.length) return;
     const acknowledge = () => {
-      if (document.visibilityState !== "visible" || (window.innerWidth <= 760 && !mobileRoomOpen)) return;
+      if (document.visibilityState !== "visible" || (!embedded && window.innerWidth <= 760 && !mobileRoomOpen)) return;
       const lastMessage = messages.filter((message) => message.conversationId === selectedId).at(-1);
       if (!lastMessage) return;
       const lastMessageId = lastMessage.id;
       void fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "mark-read", conversationId: selectedId, lastMessageId }) })
-        .then(response => { if (response.ok) return loadList(); })
+        .then(response => { if (!response.ok) return; window.dispatchEvent(new CustomEvent("bpa:chat-read", { detail: { conversationId: selectedId } })); return loadList(); })
         .catch(() => {});
     };
     acknowledge();
     window.addEventListener("focus", acknowledge);
     document.addEventListener("visibilitychange", acknowledge);
     return () => { window.removeEventListener("focus", acknowledge); document.removeEventListener("visibilitychange", acknowledge); };
-  }, [messages, selectedId, mobileRoomOpen, loadList]);
+  }, [messages, selectedId, mobileRoomOpen, loadList, embedded]);
   useEffect(() => {
     const handleEnter = (event: KeyboardEvent) => {
       const target = event.target as HTMLTextAreaElement | null;
@@ -534,13 +535,16 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
         {/* eslint-disable-next-line jsx-a11y/no-autofocus -- intentional focus on a newly opened dialog/search field */}
         {showMessageSearch && <label className="chat-message-search"><span>جست‌وجو در پیام‌های بارگذاری‌شده</span><input type="search" autoFocus value={messageSearch} onChange={event=>setMessageSearch(event.target.value)} placeholder="متن، نام فرستنده یا فایل…" /><small>{formatNumber(visibleMessages.length)} پیام پیدا شد؛ برای جست‌وجوی سوابق قدیمی، آن‌ها را بارگذاری کنید.</small></label>}
         {jumpNotice && <p className="chat-jump-notice" role="status">{jumpNotice}</p>}
+        {jump && jump.conversationId===selectedId && jump.attempts>0 && <p className="chat-jump-notice" role="status">در حال جست‌وجوی پیام در سوابق قدیمی‌تر… ({formatNumber(messages.filter(message=>message.conversationId===selectedId).length)} پیام بررسی شد)</p>}
         <div ref={messagesContainerRef} className="chat-messages" role="region" aria-label="پیام‌های گفت‌وگو" aria-busy={messageLoading}>
           {nextCursor && <div className="chat-history-more"><button type="button" className="secondary" disabled={olderLoading} onClick={()=>void loadOlderMessages()}>{olderLoading?"در حال دریافت پیام‌های قدیمی…":"نمایش پیام‌های قدیمی‌تر"}</button>{olderError && <span role="alert">{olderError}</span>}</div>}
           {messageLoading && !messages.length ? <div className="chat-welcome" role="status"><ChatIcon name="chat" /><b>در حال دریافت پیام‌ها…</b></div> : visibleMessages.length ? visibleMessages.map((message,index)=>{
             const mine=message.senderUserId===currentUser.id;
             const attachmentHref=message.attachmentData.startsWith("r2:")?`/api/files?key=${encodeURIComponent(message.attachmentData.slice(3))}`:message.attachmentData;
             const day=chatDay(message.createdAt);
-            return <Fragment key={message.id}>{(index===0 || day!==chatDay(visibleMessages[index-1].createdAt)) && <div className="chat-date-divider"><span>{day}</span></div>}<div data-message-id={message.id} className={`chat-bubble ${mine?"mine":""} ${message.deletedAt?"deleted":""} ${highlightId===message.id?"mention-hl":""}`}>
+            const divider=(index===0 || day!==chatDay(visibleMessages[index-1].createdAt)) && <div className="chat-date-divider"><span>{day}</span></div>;
+            if (message.senderUserId==="system") return <Fragment key={message.id}>{divider}<p data-message-id={message.id} className="chat-system-line" role="note"><span>{message.body}</span><time dateTime={message.createdAt}>{chatTime(message.createdAt)}</time></p></Fragment>;
+            return <Fragment key={message.id}>{divider}<div data-message-id={message.id} className={`chat-bubble ${mine?"mine":""} ${message.deletedAt?"deleted":""} ${highlightId===message.id?"mention-hl":""}`}>
               {!mine && selected.type!=="direct" && <b className="chat-sender">{message.senderName}</b>}
               {message.deletedAt ? <p>این پیام حذف شده است.</p> : <MessageText body={message.body} />}
               {!message.deletedAt && message.attachmentData && <a className="chat-attachment" href={attachmentHref} download={message.attachmentName||"پیوست"}><ChatIcon name="file" /><span><b>{message.attachmentName||"پیوست"}</b><small>دریافت فایل</small></span></a>}

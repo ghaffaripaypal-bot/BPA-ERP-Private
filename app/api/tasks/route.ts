@@ -1,10 +1,11 @@
+import { env } from "cloudflare:workers";
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
 import { requireRolePermission, requireSessionUser, type AuthUser } from "../../../db/auth";
 import { isFactoryManager, isSystemOwner } from "../../lib/system-access.mjs";
 import { tehranDay } from "../../lib/daily-work-report.mjs";
 import {
-  TaskError, actOnReminder, openProjectChat, addChecklistItem, addTaskLink, addTaskReport, createProject, createTask, dailyTaskProgress, directory,
+  TaskError, actOnReminder, openProjectChat, addChecklistItem, editTaskReport, normalizeTaskAttachments, addTaskLink, addTaskReport, createProject, createTask, dailyTaskProgress, directory,
   ensureTaskSchema, inbox, listProjects, listTasks, markMentionsSeen, markProjectSeen, moveTask, removeTaskLink, setFollowers,
   taskContext, taskCounters, taskDetail, toggleChecklistItem, updateProject, updateTask,
 } from "../../lib/task-store.mjs";
@@ -85,6 +86,7 @@ const writeActions: Record<string, (db: D1Database, context: Awaited<ReturnType<
   "add-link": addTaskLink,
   "remove-link": removeTaskLink,
   "add-report": addTaskReport,
+  "edit-report": editTaskReport,
   "reminder-act": actOnReminder,
   "mentions-seen": (db, context, payload) => markMentionsSeen(db, context.user.id, payload.mentionIds as string[]),
 };
@@ -101,6 +103,7 @@ export async function POST(request: Request) {
     const action = String(payload.action || "");
     const handler = writeActions[action];
     if (!handler) return Response.json({ error: "عملیات وظایف معتبر نیست." }, { status: 400 });
+    if (action === "add-report") await verifyTaskAttachments(user.id, String(payload.taskId || ""), payload.attachments);
     const result = await handler(db, context, payload);
     if (!quietActions.has(action)) await audit(user, action, payload, result);
     return Response.json({ ok: true, result });
@@ -115,8 +118,22 @@ async function audit(user: AuthUser, action: string, payload: Payload, result: u
     "create-project": "پروژهٔ تازه ساخته شد", "update-project": "پروژه ویرایش شد", "create-task": "وظیفهٔ تازه ثبت شد",
     "update-task": "وظیفه ویرایش شد", "move-task": "وضعیت وظیفه تغییر کرد", "set-followers": "پیگیری‌کننده‌های وظیفه تغییر کرد",
     "add-checklist": "مورد چک‌لیست افزوده شد", "toggle-checklist": "مورد چک‌لیست تیک خورد", "add-link": "سند مرتبط به وظیفه پیوند شد",
-    "remove-link": "پیوند سند از وظیفه برداشته شد", "add-report": "گزارش پیشرفت وظیفه ثبت شد", "reminder-act": "یادآوری وظیفه پاسخ گرفت",
+    "remove-link": "پیوند سند از وظیفه برداشته شد", "add-report": "گزارش پیشرفت وظیفه ثبت شد", "edit-report": "گزارش وظیفه ویرایش شد", "reminder-act": "یادآوری وظیفه پاسخ گرفت",
   } as Record<string, string>)[action] || "تغییر در وظایف";
   const { action: _action, ...after } = payload;
   await writeAudit(user, { area: "tasks", action, entityType: action.includes("project") ? "task-project" : "task", entityId, summary, after });
+}
+
+// Report files go through /api/files?kind=task first; only the uploader's own objects for this task may be attached.
+async function verifyTaskAttachments(userId: string, taskId: string, value: unknown) {
+  const list = normalizeTaskAttachments(value) as Array<{ data: string }>;
+  if (!list.length) return;
+  const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
+  if (!files) throw new TaskError(503, "فضای فایل هنوز فعال نیست.", "TASK_FILES_UNAVAILABLE");
+  for (const file of list) {
+    const object = await files.head(file.data.slice(3));
+    const metadata = object?.customMetadata || {};
+    if (!object || metadata.kind !== "task" || metadata.ownerUserId !== userId || metadata.taskId !== taskId)
+      throw new TaskError(403, "این پیوست متعلق به گزارش شما در این وظیفه نیست.", "TASK_ATTACHMENT_FORBIDDEN");
+  }
 }

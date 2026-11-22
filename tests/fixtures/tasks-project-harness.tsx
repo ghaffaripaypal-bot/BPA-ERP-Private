@@ -19,25 +19,35 @@ const tasks:any[]=[
  {...base,id:'T-4',title:'کالیبراسیون ترازو',status:'done',dueDate:'2026-11-18'},
 ];
 const checklist:any[]=[{id:'C1',title:'بازکردن قالب',assigneeUserId:'',assigneeName:'',dueDate:'',isDone:true,doneByName:'همکار الف',doneAt:'2026-11-21 06:30:00'},{id:'C2',title:'پولیش حفره‌ها',assigneeUserId:'',assigneeName:'',dueDate:'',isDone:false,doneByName:'',doneAt:''},{id:'C3',title:'تست ۵۰ عدد',assigneeUserId:'',assigneeName:'',dueDate:'',isDone:false,doneByName:'',doneAt:''}];
-const reports:any[]=[{id:'R2',authorName:'همکار ج',body:'تست اولیه انجام شد؛ یک حفره هنوز پلیسه دارد و فردا دوباره بررسی می‌شود.',progressPercent:60,addToDaily:false,createdAt:'2026-11-21 13:40:00'},{id:'R1',authorName:'همکار الف',body:'قالب باز شد؛ دو حفره نیاز به پولیش دارد.',progressPercent:30,addToDaily:true,createdAt:'2026-11-15 06:22:00'}];
+const rep=(r:any)=>({attachments:[],editedAt:'',history:[],canEdit:false,replies:[],authorUserId:'',...r});
+const reports:any[]=[
+ rep({id:'R2',authorUserId:'U-C',authorName:'همکار ج',body:'تست اولیه انجام شد؛ یک حفره هنوز پلیسه دارد و فردا دوباره بررسی می‌شود.',progressPercent:60,addToDaily:false,createdAt:'2026-11-21 13:40:00',
+  replies:[rep({id:'R2-1',authorUserId:'U-A',authorName:'همکار الف',body:'فردا ساعت ۸ پولیش می‌کنم.',progressPercent:-1,addToDaily:false,createdAt:'2026-11-21 14:05:00',parentReportId:'R2'})]}),
+ rep({id:'R1',authorUserId:'U-ME',authorName:'کاربر آزمون',body:'قالب باز شد؛ دو حفره نیاز به پولیش دارد.',progressPercent:30,addToDaily:true,createdAt:'2026-11-15 06:22:00',canEdit:true,
+  attachments:[{id:'F1',name:'عکس-حفره‌ها.jpg',type:'image/jpeg',data:'r2:attachments/task/2026/f1.jpg',size:348160}]}),
+];
+let chatUnread=3;
 const writes:any[]=[];
 const dayDiff=(a:string,b:string)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
 const shaped=()=>tasks.map(t=>{const overdue=t.dueDate&&t.status!=='done'?Math.max(0,dayDiff(t.dueDate,today)):0;return {...t,overdueDays:overdue,isOverdue:overdue>0,dueToday:t.dueDate===today&&t.status!=='done',checklistTotal:t.id==='T-1'?checklist.length:t.checklistTotal,checklistDone:t.id==='T-1'?checklist.filter(c=>c.isDone).length:t.checklistDone};});
 const counters=()=>{const s=shaped();return {open:s.filter(t=>t.mine&&t.status!=='done').length,overdue:s.filter(t=>t.mine&&t.isOverdue).length,dueToday:s.filter(t=>t.mine&&t.dueToday).length,waiting:s.filter(t=>t.status==='waiting').length,following:s.filter(t=>!t.mine&&t.status!=='done').length,escalatedToMe:1,unseenMentions:3,openReminders:1,unreadTaskMessages:2};};
-const project=()=>{const s=shaped();return {id:'PRJ-1',title:'راه‌اندازی خط تزریق ۲',description:'',ownerUserId:'U-ME',ownerName:'کاربر آزمون',status:'active',dueDate:'2026-12-20',totalTasks:s.length,doneTasks:s.filter(t=>t.status==='done').length,overdueTasks:s.filter(t=>t.isOverdue).length,unreadCount:4,progress:Math.round(s.filter(t=>t.status==='done').length*100/s.length),myRole:'owner',escalation:[{target:'supervisor',afterDays:1},{target:'manager',afterDays:3},{target:'factory-manager',afterDays:5}],members:users.slice(0,3).map((u,i)=>({userId:u.id,role:i?'member':'owner',name:u.name,avatarKey:''}))};};
+const project=()=>{const s=shaped();return {id:'PRJ-1',title:'راه‌اندازی خط تزریق ۲',description:'',ownerUserId:'U-ME',ownerName:'کاربر آزمون',status:'active',dueDate:'2026-12-20',totalTasks:s.length,doneTasks:s.filter(t=>t.status==='done').length,overdueTasks:s.filter(t=>t.isOverdue).length,unreadCount:4,chatUnread,progress:Math.round(s.filter(t=>t.status==='done').length*100/s.length),myRole:'owner',escalation:[{target:'supervisor',afterDays:1},{target:'manager',afterDays:3},{target:'factory-manager',afterDays:5}],members:users.slice(0,3).map((u,i)=>({userId:u.id,role:i?'member':'owner',name:u.name,avatarKey:''}))};};
 const chatWrites:any[]=[];
 const room='CNV-PROJECT-PRJ-1';
 const msg=(id:string,sender:any,body:string,createdAt:string)=>({id,conversationId:room,senderUserId:sender.id,senderName:sender.name,body,attachmentName:'',attachmentType:'',attachmentData:'',editedAt:'',deletedAt:'',createdAt});
-const chatMessages:any[]=[msg('M1',users[3],'سلام؛ برنامهٔ تست قالب درپوش برای فردا صبح قطعی شد.','2026-11-21 05:10:00'),msg('M2',users[1],'مواد اولیه آماده است؛ فقط منتظر تأیید QC هستیم.','2026-11-21 06:02:00'),msg('M3',users[0],'@همکار الف لطفاً نتیجهٔ تست را در گزارش وظیفه هم ثبت کن.','2026-11-22 04:45:00')];
+const chatMessages:any[]=[msg('M1',users[3],'سلام؛ برنامهٔ تست قالب درپوش برای فردا صبح قطعی شد.','2026-11-21 05:10:00'),msg('M2',users[1],'مواد اولیه آماده است؛ فقط منتظر تأیید QC هستیم.','2026-11-21 06:02:00'),msg('M3',users[0],'@همکار ب لطفاً نتیجهٔ تست را در گزارش وظیفه هم ثبت کن.','2026-11-22 04:45:00'),msg('M4',{id:'system',name:'سامانه'},'کاربر آزمون «همکار ب» را با منشن به پروژه و این گروه افزود.','2026-11-22 04:45:00.0001')];
 const chatConversation=()=>({id:room,type:'project',title:'راه‌اندازی خط تزریق ۲',description:'گروه پروژه',currentRole:'owner',lastMessage:chatMessages.at(-1).body,lastSender:chatMessages.at(-1).senderName,unreadCount:0,updatedAt:'2026-11-22 04:45:00',members:users.slice(0,4).map(u=>({conversationId:room,userId:u.id,role:u.id==='U-ME'?'owner':'member',displayName:u.name,roleTitle:u.roleTitle,lastSeenAt:'',avatarKey:''}))});
-Object.assign(window,{tasksFixture:{writes,chatWrites}});
+const uploads:any[]=[];
+Object.assign(window,{tasksFixture:{writes,chatWrites,uploads}});
 window.fetch=async(input,options)=>{
  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.origin);
  if(url.pathname==='/api/chat'){
-  if(options?.method==='POST'){const body=JSON.parse(String(options.body));chatWrites.push(body);if(body.action==='send')chatMessages.push(msg('M'+(chatMessages.length+1),{id:me.id,name:me.displayName},body.body,'2026-11-22 06:00:00'));return Response.json({ok:true,messages:chatMessages,conversations:[chatConversation()],users:[]});}
+  if(options?.method==='POST'){const body=JSON.parse(String(options.body));chatWrites.push(body);if(body.action==='mark-read')chatUnread=0;if(body.action==='send')chatMessages.push(msg('M'+(chatMessages.length+1),{id:me.id,name:me.displayName},body.body,'2026-11-22 06:00:00'));return Response.json({ok:true,messages:chatMessages,conversations:[chatConversation()],users:[]});}
   if(url.searchParams.get('conversationId'))return Response.json({messages:chatMessages,conversation:{role:'owner',type:'project',title:'راه‌اندازی خط تزریق ۲',isActive:1},nextCursor:null});
   return Response.json({conversations:[chatConversation()],users:users.map(u=>({id:u.id,username:u.id,displayName:u.name,roleTitle:u.roleTitle,avatarKey:''}))});
  }
+ if(url.pathname==='/api/files'&&options?.method==='POST'){const name=decodeURIComponent(String((options.headers as any)?.['X-File-Name']||'file'));uploads.push({kind:url.searchParams.get('kind'),taskId:url.searchParams.get('taskId'),name});
+  return Response.json({attachment:{name,type:String((options.headers as any)?.['Content-Type']||''),data:'r2:attachments/task/2026/'+uploads.length+'.bin',size:(options.body as Blob)?.size||0}},{status:201});}
  if(url.pathname!=='/api/tasks')return Response.json({error:'Fixture only'},{status:404});
  if(options?.method==='POST'){
   const body=JSON.parse(String(options.body));writes.push(body);
@@ -47,7 +57,9 @@ window.fetch=async(input,options)=>{
   if(body.action==='create-task'){const id='T-'+(tasks.length+1);const position=positions.find(p=>p.id===body.assigneePositionId);const user=users.find(u=>u.id===body.assigneeUserId);
    tasks.push({...base,id,title:body.title,status:body.status||'todo',dueDate:body.dueDate||'',priority:body.priority,projectId:body.projectId,projectTitle:body.projectId?'راه‌اندازی خط تزریق ۲':'',assigneeUserId:user?.id||'',assigneeName:user?.name||'',assigneePositionId:position?.id||'',assigneePositionTitle:position?.title||'',mine:user?.id==='U-ME',checklistTotal:(body.checklist||[]).length});return Response.json({ok:true,result:id});}
   if(body.action==='toggle-checklist'){const item=checklist.find(c=>c.id===body.itemId)!;item.isDone=body.done;item.doneByName=body.done?me.displayName:'';item.doneAt=body.done?'2026-11-22 09:00:00':'';return Response.json({ok:true,result:true});}
-  if(body.action==='add-report'){reports.unshift({id:'R'+(reports.length+1),authorName:me.displayName,body:body.body,progressPercent:body.progressPercent??-1,addToDaily:body.addToDaily,createdAt:'2026-11-22 09:30:00'});return Response.json({ok:true,result:'R'});}
+  if(body.action==='add-report'){const row=rep({id:'R'+(writes.length+10),authorUserId:me.id,authorName:me.displayName,body:body.body,progressPercent:body.parentReportId?-1:body.progressPercent??-1,addToDaily:body.parentReportId?false:body.addToDaily,createdAt:'2026-11-22 09:30:00',canEdit:true,attachments:body.attachments||[]});
+   if(body.parentReportId)reports.find(r=>r.id===body.parentReportId).replies.push({...row,parentReportId:body.parentReportId});else reports.unshift(row);return Response.json({ok:true,result:row.id});}
+  if(body.action==='edit-report'){const row=[...reports,...reports.flatMap(r=>r.replies)].find(r=>r.id===body.reportId);row.history=[...row.history,{previousBody:row.body,editorName:me.displayName,editedAt:'2026-11-22 09:40:00'}];row.body=body.body;row.editedAt='2026-11-22 09:40:00';return Response.json({ok:true,result:row.id});}
   if(body.action==='project-chat')return Response.json({ok:true,result:room});
   return Response.json({ok:true,result:null});
  }
@@ -62,4 +74,6 @@ window.fetch=async(input,options)=>{
   events:[{actorName:'همکار ج',action:'ساخت وظیفه',detail:'',createdAt:'2026-11-15 05:00:00'}],escalation:project().escalation});}
  return Response.json({error:'scope'},{status:400});
 };
-createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><TasksView currentUser={{id:me.id,displayName:me.displayName}} focus={{taskId:'',projectId:'PRJ-1',token:1}} onOpenConversation={id=>{(window as any).openedConversation=id;}}/></main>);
+// ?start=projects opens the projects list (to see unread badges) instead of jumping into the room.
+const start=new URLSearchParams(location.search).get('start');
+createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><TasksView currentUser={{id:me.id,displayName:me.displayName}} focus={start==='projects'?undefined:{taskId:'',projectId:'PRJ-1',token:1}} onOpenConversation={id=>{(window as any).openedConversation=id;}}/></main>);

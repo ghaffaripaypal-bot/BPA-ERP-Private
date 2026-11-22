@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {TASK_SCHEMA_STATEMENTS,taskMigrationSql} from '../app/lib/task-schema.mjs';
+import {TASK_SCHEMA_STATEMENTS,taskMigrationSql,TASK_REPORT_SCHEMA_STATEMENTS,taskReportMigrationSql} from '../app/lib/task-schema.mjs';
 import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
@@ -12,9 +12,12 @@ let db,actor,denied,audits;
 const placeholders=sql=>(sql.replace(/'[^']*'/g,'').match(/\?/g)||[]).length;
 const adapter={prepare(sql){let args=[];return {sql,bind(...values){if(placeholders(sql)!==values.length)throw new Error(`Wrong number of parameter bindings: ${placeholders(sql)} vs ${values.length} in ${sql.slice(0,80)}`);args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},
  async batch(statements){db.exec('BEGIN');try{const results=[];for(const row of statements)results.push(/^\s*(SELECT|PRAGMA)/i.test(row.sql)?await row.all():await row.run());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}}};
-globalThis.__tasks={adapter,get user(){return actor;},can:(view,action)=>!denied.has(view+':'+action),audit:event=>audits.push(event)};
+const r2Objects=new Map();
+globalThis.__tasks={adapter,get user(){return actor;},can:(view,action)=>!denied.has(view+':'+action),audit:event=>audits.push(event),
+ env:{BPA_FILES:{head:async key=>r2Objects.has(key)?{customMetadata:r2Objects.get(key)}:null}}};
 const routeUrl=new URL('app/api/tasks/route.ts',root);
 const source=readFileSync(routeUrl,'utf8')
+ .replace('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env=globalThis.__tasks.env;')))
  .replace('"../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__tasks.adapter;')))
  .replace('"../../../db/auth"',JSON.stringify(moduleUrl("export const requireSessionUser=async()=>{if(!globalThis.__tasks.user)throw Error('AUTH_REQUIRED');return globalThis.__tasks.user;};export const requireRolePermission=async(u,v,a='view')=>{if(!globalThis.__tasks.can(v,a))throw Error('ROLE_PERMISSION_DENIED');};")))
  .replace('"../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async(u,e)=>globalThis.__tasks.audit(e);')))
@@ -29,7 +32,7 @@ const get=async query=>{const response=await api.GET(new Request('http://local.i
 const post=async payload=>{const response=await api.POST(new Request('http://local.invalid/api/tasks',{method:'POST',body:JSON.stringify(payload)}));return {status:response.status,body:await response.json()};};
 
 function setup(){
- db?.close();db=new DatabaseSync(':memory:');denied=new Set();audits=[];store.resetTaskSchemaCache();
+ db?.close();db=new DatabaseSync(':memory:');denied=new Set();audits=[];r2Objects.clear();store.resetTaskSchemaCache();
  for(const file of readdirSync(new URL('drizzle/',root)).filter(file=>/^\d{4}_.+\.sql$/.test(file)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES
   ('u-fm','fm','مدیر کارخانه','مدیر کارخانه',1),('u-pm','pm','مدیر تولید','مدیر تولید',1),('u-sup','sup','سرپرست تولید','سرپرست تولید',1),
@@ -166,7 +169,7 @@ test('progress reports feed the daily report and position mentions reach holders
  assert.equal((await get({scope:'task',taskId})).body.task.progress,50);
 });
 
-test('chat mentions widen only task conversations',async()=>{
+test('chat mentions widen task conversations (and project rooms), never other rooms',async()=>{
  setup();
  const {taskId}=await seedTask();
  const conversationId=db.prepare('SELECT conversation_id id FROM tasks WHERE id=?').get(taskId).id;
@@ -349,4 +352,89 @@ test('each project has one «گروه پروژه» room in the existing chat tab
  assert.equal((await post({action:'project-chat',projectId})).status,200,'oversight may join the room');
  assert.ok(members().includes('u-fm'));
  assert.equal(audits.some(event=>event.action==='project-chat'),false);
+});
+
+test('0142 report threads migration is additive, registered and matches the runtime schema',()=>{
+ const lf=value=>value.replace(/\r\n/g,'\n'),sql=lf(readFileSync(new URL('drizzle/0142_task_report_threads.sql',root),'utf8'));
+ assert.equal(sql,taskReportMigrationSql());
+ assert.equal(lf(readFileSync(new URL('deployment/node-host/release-migrations/0142_task_report_threads.sql',root),'utf8')),sql);
+ assert.deepEqual(releaseMigrations.find(row=>row.id==='0142-task-report-threads'),{id:'0142-task-report-threads',file:'0142_task_report_threads.sql',mode:'additive'});
+ for(const statement of TASK_REPORT_SCHEMA_STATEMENTS)assert.match(statement,/^CREATE (TABLE|INDEX) IF NOT EXISTS (task_report|idx_task_report)/);
+ assert.doesNotMatch(sql,/\b(ALTER|DROP|DELETE|UPDATE|INSERT)\b/i);
+ setup();
+ const before=db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'task_report_%' AND name NOT LIKE 'idx_task_report_%' ORDER BY name").all();
+ db.exec(sql);db.exec(sql);
+ assert.deepEqual(db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'task_report_%' AND name NOT LIKE 'idx_task_report_%' ORDER BY name").all(),before);
+});
+
+test('«ثبت گزارش» keeps attachments, author-only edits with history, and one-level replies',async()=>{
+ setup();
+ const {taskId}=await seedTask({assigneeUserId:'u-op',assigneePositionId:''});
+ const file=(owner,task=taskId,name='photo.jpg')=>{const key=`attachments/task/2026/${owner}-${name}`;r2Objects.set(key,{kind:'task',ownerUserId:owner,taskId:task});return {name,type:'image/jpeg',data:'r2:'+key,size:2048};};
+ as('op');
+ const mine=file('u-op');
+ const first=await post({action:'add-report',taskId,body:'قالب نصب شد.',progressPercent:30,attachments:[mine]});
+ assert.equal(first.status,200,JSON.stringify(first.body));
+ // A report may be only files, but someone else's upload (or one for another task) is refused.
+ assert.equal((await post({action:'add-report',taskId,body:'',attachments:[file('u-sup')]})).status,403);
+ assert.equal((await post({action:'add-report',taskId,body:'x',attachments:[file('u-op','TSK-other','b.pdf')]})).status,403);
+ assert.equal((await post({action:'add-report',taskId,body:'x',attachments:[{name:'a',data:'r2:attachments/chat/x',size:1}]})).status,400);
+ assert.equal((await post({action:'add-report',taskId,body:'x',attachments:Array.from({length:6},(_,i)=>file('u-op',taskId,`f${i}.png`))})).status,400);
+ const onlyFile=await post({action:'add-report',taskId,body:'',attachments:[file('u-op',taskId,'sheet.pdf')]});
+ assert.equal(onlyFile.status,200,JSON.stringify(onlyFile.body));
+ // Edits: author only, history kept, edited marker.
+ assert.equal((await post({action:'edit-report',reportId:first.body.result,body:'قالب نصب و تست شد.'})).status,200);
+ as('pm');
+ assert.equal((await post({action:'edit-report',reportId:first.body.result,body:'تغییر مدیر'})).status,403);
+ // Replies hang under a top-level report, notify its author and never feed the daily report.
+ const reply=await post({action:'add-report',taskId,body:'عالی؛ عکس را دیدم.',parentReportId:first.body.result,progressPercent:90});
+ assert.equal(reply.status,200,JSON.stringify(reply.body));
+ assert.equal((await post({action:'add-report',taskId,body:'پاسخ به پاسخ',parentReportId:reply.body.result})).status,404);
+ assert.ok(db.prepare("SELECT 1 FROM user_notifications WHERE user_id='u-op' AND dedupe_key LIKE 'task-report-reply:%'").get());
+ const detail=(await get({scope:'task',taskId})).body;
+ assert.equal(detail.reports.length,2,'replies are nested, not top-level');
+ const top=detail.reports.find(row=>row.id===first.body.result);
+ assert.equal(top.body,'قالب نصب و تست شد.');assert.ok(top.editedAt);
+ assert.deepEqual(top.history.map(row=>row.previousBody),['قالب نصب شد.']);
+ assert.deepEqual(top.attachments.map(row=>row.name),['photo.jpg']);
+ assert.equal(top.canEdit,false,'only the author sees the edit action');
+ assert.deepEqual(top.replies.map(row=>[row.authorName,row.body,row.progressPercent,row.addToDaily]),[['مدیر تولید','عالی؛ عکس را دیدم.',-1,false]]);
+ assert.equal(detail.task.progress,30,'a reply never moves progress');
+ const daily=(await get({scope:'daily',userId:'u-pm'})).body.items;
+ assert.equal(daily.length,0,'replies stay out of the daily report');
+ // File access follows task visibility and the report link.
+ const contextOut=await store.taskContext(adapter,users.out),contextPm=await store.taskContext(adapter,users.pm);
+ assert.equal(await store.canReadTaskAttachment(adapter,contextPm,{taskId,reference:mine.data,ownerUserId:'u-op'}),true);
+ assert.equal(await store.canReadTaskAttachment(adapter,contextOut,{taskId,reference:mine.data,ownerUserId:'u-op'}),false);
+ assert.equal(await store.canReadTaskAttachment(adapter,contextPm,{taskId,reference:'r2:attachments/task/2026/not-linked',ownerUserId:'u-op'}),false);
+ assert.equal(await store.canUploadTaskAttachment(adapter,contextOut,taskId),false);
+ assert.equal(await store.canUploadTaskAttachment(adapter,contextPm,taskId),true);
+});
+
+test('an @mention in «گروه پروژه» adds the colleague to the project and room with a system line; unread counts follow the room',async()=>{
+ setup();
+ const {projectId}=await seedTask();
+ const roomId='CNV-PROJECT-'+projectId;
+ db.exec(`INSERT INTO conversation_messages(id,conversation_id,sender_user_id,sender_name,body,created_at) VALUES('MSG-A','${roomId}','u-pm','مدیر تولید','@بیرونی لطفاً موجودی را بشمار','2026-11-22 08:00:00.000')`);
+ const context=await store.taskContext(adapter,users.pm);
+ assert.equal(await store.recordChatMentions(adapter,context,{conversationId:roomId,messageId:'MSG-A',body:'@بیرونی',mentions:[{kind:'user',id:'u-out'}]}),1);
+ assert.ok(db.prepare("SELECT 1 FROM task_project_members WHERE project_id=? AND user_id='u-out' AND role='member'").get(projectId));
+ assert.ok(db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id=? AND user_id='u-out'").get(roomId));
+ const system=db.prepare("SELECT body,created_at FROM conversation_messages WHERE conversation_id=? AND sender_user_id='system'").get(roomId);
+ assert.match(system.body,/مدیر تولید «بیرونی» را با منشن به پروژه/);
+ assert.ok(system.created_at>'2026-11-22 08:00:00.000','the system line sorts right after the mention');
+ assert.ok(db.prepare("SELECT 1 FROM user_notifications WHERE user_id='u-out' AND title LIKE 'عضو پروژهٔ%'").get());
+ // Mentioning an existing member adds nobody and writes no second system line.
+ await store.recordChatMentions(adapter,context,{conversationId:roomId,messageId:'MSG-B',body:'@اپراتور',mentions:[{kind:'user',id:'u-op'}]});
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM conversation_messages WHERE conversation_id=? AND sender_user_id='system'").get(roomId).n,1);
+ // Unread: the new member sees both lines in the project card, counters and sidebar source.
+ as('out');
+ const overview=(await get({})).body;
+ assert.equal(overview.projects.find(row=>row.id===projectId).chatUnread,2);
+ assert.equal(overview.counters.unreadProjectMessages,2);
+ assert.equal(overview.counters.unreadTaskMessages,2,'the sidebar badge counts task and project rooms');
+ db.prepare("UPDATE conversation_members SET last_read_at='2099-01-01 00:00:00.000' WHERE conversation_id=? AND user_id='u-out'").run(roomId);
+ const after=(await get({scope:'counters'})).body.counters;
+ assert.equal(after.unreadProjectMessages,0);
+ assert.equal((await get({})).body.projects.find(row=>row.id===projectId).chatUnread,0);
 });

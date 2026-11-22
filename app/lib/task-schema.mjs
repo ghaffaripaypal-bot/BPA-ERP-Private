@@ -147,3 +147,39 @@ export const TASK_SCHEMA_STATEMENTS=Object.freeze([
 `CREATE INDEX IF NOT EXISTS idx_task_reminders_user ON task_reminders(user_id, status, created_at)`,
 ]);
 export const taskMigrationSql=()=>TASK_SCHEMA_STATEMENTS.join(';\n')+';\n';
+
+// Task report log, phase 2 (drizzle/0142_task_report_threads.sql): attachments, author edits with history,
+// and one-level replies. New tables only, so the 0141 tables stay untouched.
+export const TASK_REPORT_SCHEMA_STATEMENTS=Object.freeze([
+`CREATE TABLE IF NOT EXISTS task_report_attachments (
+ id TEXT PRIMARY KEY NOT NULL,
+ report_id TEXT NOT NULL,
+ task_id TEXT NOT NULL,
+ name TEXT NOT NULL,
+ type TEXT NOT NULL DEFAULT '',
+ data TEXT NOT NULL,
+ size INTEGER NOT NULL DEFAULT 0,
+ created_by_user_id TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+`CREATE INDEX IF NOT EXISTS idx_task_report_attachments_report ON task_report_attachments(report_id)`,
+`CREATE INDEX IF NOT EXISTS idx_task_report_attachments_data ON task_report_attachments(data)`,
+`CREATE TABLE IF NOT EXISTS task_report_edits (
+ id TEXT PRIMARY KEY NOT NULL,
+ report_id TEXT NOT NULL,
+ task_id TEXT NOT NULL,
+ previous_body TEXT NOT NULL,
+ editor_user_id TEXT NOT NULL,
+ editor_name TEXT NOT NULL,
+ edited_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+`CREATE INDEX IF NOT EXISTS idx_task_report_edits_report ON task_report_edits(report_id, edited_at)`,
+`CREATE TABLE IF NOT EXISTS task_report_replies (
+ report_id TEXT PRIMARY KEY NOT NULL,
+ parent_report_id TEXT NOT NULL,
+ task_id TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+`CREATE INDEX IF NOT EXISTS idx_task_report_replies_parent ON task_report_replies(parent_report_id, created_at)`,
+]);
+export const taskReportMigrationSql=()=>TASK_REPORT_SCHEMA_STATEMENTS.join(';\n')+';\n';
