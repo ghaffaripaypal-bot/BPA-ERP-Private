@@ -4,7 +4,7 @@ import {createHash as sha} from 'node:crypto';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {git, hash, loadCandidate, manifest} from './lib/identity.mjs';
-import {candidateMigrationDelta, expectedRuntimeChanges} from './lib/migrations.mjs';
+import {candidateMigrationDelta, expectedRuntimeChanges, splitLineEndingOnlyMigrations} from './lib/migrations.mjs';
 import {readJson, writeExclusive, same} from './lib/io.mjs';
 
 export async function sealCandidate(repo) {
@@ -30,8 +30,12 @@ export async function sealCandidate(repo) {
     await tar.c({cwd: preflight.baseline.stage, file: baselineArchive, gzip: true, portable: true, strict: true}, Object.keys(previous));
   }
   const baselineArchiveSha256 = hash(await fs.readFile(baselineArchive));
-  const changedRuntime = Object.keys({...previous, ...files}).filter(name => !name.startsWith('public/') && previous[name] !== files[name]).sort();
+  const rawChangedRuntime = Object.keys({...previous, ...files}).filter(name => !name.startsWith('public/') && previous[name] !== files[name]).sort();
   const delta = await candidateMigrationDelta(repo, preflight.baseline.stage, path.join(stage, 'release-migrations.mjs'));
+  const split = await splitLineEndingOnlyMigrations({changed: rawChangedRuntime, registered: delta.prior.map(row => row.file), newFiles: delta.files, previous, current: files,
+    readPrevious: name => fs.readFile(path.join(preflight.baseline.stage, name)), readCurrent: name => fs.readFile(path.join(stage, name))});
+  const changedRuntime = split.runtime, lineEndingOnlyMigrations = split.lineEndingOnly;
+  if (lineEndingOnlyMigrations.length) process.stderr.write('seal: registered migration files differing only by CRLF->LF (content unchanged): ' + lineEndingOnlyMigrations.join(', ') + '\n');
   if (delta.publisher.length) throw Error('NEW_PUBLISHER_MIGRATION_NOT_REHEARSABLE');
   const expected = expectedRuntimeChanges(delta);
   if (changedRuntime.some(name => !expected.allowed.has(name)) || expected.required.some(name => !changedRuntime.includes(name) || !files[name])) {
@@ -100,6 +104,7 @@ export async function sealCandidate(repo) {
       privateMetadata: privateAssets.length,
     },
     changedRuntime,
+    lineEndingOnlyMigrations,
     privateAssets,
     startupMigrationIds: delta.ids,
     migrationFiles: delta.files,
@@ -116,5 +121,5 @@ export async function sealCandidate(repo) {
   const seal = {id: hash(JSON.stringify(proof)), proof};
   const receipt = path.join(candidate.out, 'candidate-seal-' + candidate.commit + '.json');
   await writeExclusive(receipt, seal);
-  return {sealed: true, id: seal.id, receipt, archive: proof.archive, archiveSha256: proof.archiveSha256, manifestSha256, counts: proof.counts, changedRuntime, startupMigrationIds: delta.ids, providerWrites: false};
+  return {sealed: true, id: seal.id, receipt, archive: proof.archive, archiveSha256: proof.archiveSha256, manifestSha256, counts: proof.counts, changedRuntime, lineEndingOnlyMigrations, startupMigrationIds: delta.ids, providerWrites: false};
 }

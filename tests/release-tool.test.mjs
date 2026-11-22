@@ -9,7 +9,7 @@ import {releaseCode, releaseMessage, parseReleaseMessage, findGitRoot} from '../
 import {receiptShapeValid, gatePathAllowed, treeDifferencesAllowed, findReusableGateReceipt, currentNodeMajor} from '../scripts/release/lib/gate-receipt.mjs';
 import {isNode24, resolveNode24} from '../scripts/release/lib/node24.mjs';
 import {classifyBackupNames, publicationLockConflict} from '../scripts/release/lib/archive-check.mjs';
-import {migrationDelta, expectedRuntimeChanges} from '../scripts/release/lib/migrations.mjs';
+import {migrationDelta, expectedRuntimeChanges, splitLineEndingOnlyMigrations} from '../scripts/release/lib/migrations.mjs';
 import {exactReadyMetadata} from '../scripts/release/lib/metadata-guard.mjs';
 import {classifyPackageAssets, checkAssetObservation, emptySha256} from '../scripts/release/lib/asset-exposure.mjs';
 import {safeProvider} from '../scripts/release/lib/io.mjs';
@@ -284,4 +284,42 @@ test('archive check accepts only this dispatch\'s matching remote lock', () => {
   assert.equal(publicationLockConflict(lock, {...lock, id: 'c'.repeat(64)}), true);
   assert.equal(publicationLockConflict(lock, {...lock, commit: 'd'.repeat(40)}), true);
   assert.equal(publicationLockConflict(lock, {...lock, version: '0.43.0'}), true);
+});
+
+test('seal treats a registered migration that differs only by CRLF as unchanged and lists it; real changes still stop', async () => {
+  const before = {
+    'release-migrations/a.sql': 'CREATE TABLE IF NOT EXISTS a(id TEXT);\r\nCREATE INDEX IF NOT EXISTS a_i ON a(id);\r\n',
+    'release-migrations/b.sql': 'CREATE TABLE IF NOT EXISTS b(id TEXT);\n',
+    'release-migrations/u.sql': 'CREATE TABLE IF NOT EXISTS u(id TEXT);\r\n',
+    'jobs.mjs': 'export const x=1;\r\n',
+  };
+  const after = {
+    'release-migrations/a.sql': 'CREATE TABLE IF NOT EXISTS a(id TEXT);\nCREATE INDEX IF NOT EXISTS a_i ON a(id);\n',
+    'release-migrations/b.sql': 'CREATE TABLE IF NOT EXISTS b(id TEXT, extra TEXT);\n',
+    'release-migrations/u.sql': 'CREATE TABLE IF NOT EXISTS u(id TEXT);\n',
+    'release-migrations/c.sql': 'CREATE TABLE IF NOT EXISTS c(id TEXT);\n',
+    'jobs.mjs': 'export const x=1;\n',
+  };
+  const digest = text => text.length + ':' + Buffer.from(text).toString('base64');
+  const previous = Object.fromEntries(Object.entries(before).map(([k, v]) => [k, digest(v)]));
+  const current = Object.fromEntries(Object.entries(after).map(([k, v]) => [k, digest(v)]));
+  const changed = Object.keys({...previous, ...current}).filter(name => previous[name] !== current[name]).sort();
+  const result = await splitLineEndingOnlyMigrations({changed, registered: ['a.sql', 'b.sql'], newFiles: ['c.sql'], previous, current,
+    readPrevious: async name => Buffer.from(before[name]), readCurrent: async name => Buffer.from(after[name])});
+  // CRLF-only difference on a registered migration passes and is listed by name.
+  assert.deepEqual(result.lineEndingOnly, ['release-migrations/a.sql']);
+  assert.ok(!result.runtime.includes('release-migrations/a.sql'));
+  // A real content change on a registered migration stays in the delta, so the seal still stops.
+  assert.ok(result.runtime.includes('release-migrations/b.sql'));
+  const expected = expectedRuntimeChanges({files: ['c.sql']});
+  assert.ok(result.runtime.some(name => !expected.allowed.has(name)));
+  // A new migration and an unregistered file are handled exactly as before (never filtered).
+  assert.ok(result.runtime.includes('release-migrations/c.sql'));
+  assert.ok(expected.required.includes('release-migrations/c.sql'));
+  assert.ok(result.runtime.includes('release-migrations/u.sql'));
+  // Non-migration runtime files are never filtered, even for CRLF-only differences.
+  assert.ok(result.runtime.includes('jobs.mjs'));
+  // Without the content change, the same delta is accepted by the allowlist.
+  const clean = result.runtime.filter(name => name !== 'release-migrations/b.sql' && name !== 'release-migrations/u.sql');
+  assert.ok(clean.every(name => expected.allowed.has(name)));
 });

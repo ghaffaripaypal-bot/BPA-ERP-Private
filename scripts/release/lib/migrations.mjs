@@ -32,3 +32,21 @@ export function expectedRuntimeChanges(delta) {
   if (delta.files.length) required.push('release-migrations.mjs');
   return {required, allowed: new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs']))};
 }
+
+// A migration file that the Live baseline already registers counts as unchanged only when its bytes are
+// identical after converting CRLF to LF (a baseline staged from a CRLF checkout). Any other difference,
+// and every new or unregistered file, stays in the runtime delta and is judged exactly as before.
+export async function splitLineEndingOnlyMigrations({changed, registered, newFiles, previous, current, readPrevious, readCurrent}) {
+  const known = new Set(registered.map(name => 'release-migrations/' + name));
+  const fresh = new Set(newFiles.map(name => 'release-migrations/' + name));
+  const lf = bytes => Buffer.from(Buffer.from(bytes).toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+  const runtime = [], lineEndingOnly = [];
+  for (const name of changed) {
+    if (known.has(name) && !fresh.has(name) && previous[name] && current[name]) {
+      const [before, after] = await Promise.all([readPrevious(name), readCurrent(name)]);
+      if (lf(before).equals(lf(after))) { lineEndingOnly.push(name); continue; }
+    }
+    runtime.push(name);
+  }
+  return {runtime, lineEndingOnly};
+}
