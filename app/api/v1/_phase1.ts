@@ -1,5 +1,5 @@
 import { getRuntimeD1 } from "../../../db/runtime-schema";
-import { scopedApiPrincipal, type ApiPrincipal, type ApiReadScope } from "../../../db/api-v1-auth";
+import { recordApiTokenUse, scopedApiPrincipal, type ApiPrincipal, type ApiReadScope } from "../../../db/api-v1-auth";
 import { permissionsForUser } from "../../../db/auth";
 import { permissionAllows } from "../../lib/access-policy.mjs";
 import { existingWarehouseReadIds } from "../../lib/warehouse-settings.mjs";
@@ -198,6 +198,10 @@ export async function phase1Request(request: Request): Promise<Response> {
   event.status = response.status;
   event.durationMs = Math.max(0, Date.now() - started);
   try { await recordApiRequest(event); } catch { response = Response.json({ error: "AUDIT_UNAVAILABLE" }, { status: 503 }); }
+  if (response.ok && event.tokenId) {
+    try { await recordApiTokenUse(event.tokenId); }
+    catch { response = Response.json({ error: "SERVICE_UNAVAILABLE" }, { status: 503 }); }
+  }
   response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("Vary", "Authorization");
   response.headers.set("X-Request-Id", event.requestId);

@@ -26,3 +26,9 @@ export async function scopedApiPrincipal(request: Request): Promise<ApiPrincipal
   if (scopes.length && !row.expiresAt) return null;
   return { tokenId: row.tokenId, userId: row.userId, username: row.username, displayName: row.displayName, roleTitle: row.roleTitle, scopes };
 }
+
+export const apiTokenLastUsedSql = "UPDATE api_access_tokens SET last_used_at = ? WHERE id = ? AND revoked_at = ''";
+
+export async function recordApiTokenUse(tokenId: string) {
+  await getRuntimeD1().prepare(apiTokenLastUsedSql).bind(new Date().toISOString(), tokenId).run();
+}

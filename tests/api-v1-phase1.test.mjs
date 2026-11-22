@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import vm from "node:vm";
 import test from "node:test";
 import ts from "typescript";
+import { apiTokenUseStub } from "./helpers/api-token-last-used.mjs";
 
 const nativeRequire = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -118,6 +119,8 @@ async function fixture({ scopes = ["warehouse:read", "bom:read"], roleView = 1, 
   const d1 = {
     prepare(sql) {
       statements.push(sql);
+      const usage = apiTokenUseStub(sql);
+      if (usage) return usage;
       assert.match(sql, /^\s*SELECT\b/i, "GET attempted a database write or schema action");
       const stmt = db.prepare(sql);
       let bindings = [];

@@ -7,6 +7,7 @@ import vm from "node:vm";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
+import { apiTokenUseStub } from "./helpers/api-token-last-used.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const privateValue = "PRIVATE-PAYROLL-IBAN-FAMILY-PASSWORD-APIKEY";
@@ -126,6 +127,8 @@ async function fixture({ scopes = ["reports:read", "settings:read", "purchase:re
   const statements = [];
   const d1 = { prepare(sql) {
     statements.push(sql);
+    const usage = apiTokenUseStub(sql);
+    if (usage) return usage;
     assert.match(sql, /^\s*SELECT\b/i, "v1 request tried to write or bootstrap DB");
     const statement = db.prepare(sql); let bindings = [];
     return { bind(...values) { bindings = values; return this; }, async first() { return statement.get(...bindings) ?? null; }, async all() { return { results: statement.all(...bindings) }; }, async run() { assert.fail("GET run()"); } };

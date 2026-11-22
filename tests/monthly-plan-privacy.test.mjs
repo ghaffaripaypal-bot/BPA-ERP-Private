@@ -1,4 +1,5 @@
 import {loadReadApiForTest} from './helpers/api-v1-modules.mjs';
+import {apiTokenUseStub} from './helpers/api-token-last-used.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -80,7 +81,7 @@ test('token API uses account scope even when token itself is valid',async(t)=>{
  const directory=await mkdtemp(join(tmpdir(),'bpa-monthly-api-'));
  t.after(()=>rm(directory,{recursive:true,force:true}));
  const queries=[];
- const runtime={getRuntimeD1:()=>({prepare(sql){assert.match(sql,/^\s*SELECT\b/i,'token privacy GET must only read');queries.push(sql);return {bind(){return this;},async first(){return {tokenId:'synthetic-key',userId:globalThis.__monthlyPrivacy.user.id,username:'synthetic',displayName:'Synthetic',roleTitle:'مدیر تولید',scopes:JSON.stringify(['production:read']),expiresAt:'2099-01-01T00:00:00.000Z'};},async all(){return {results:sql.includes('FROM role_permissions')?(globalThis.__monthlyPrivacy.user.id==='usr-abdoli'?[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1,canRecord:0,canEdit:0,canApprove:0}]:[{viewId:'plan',canView:1}]):[]};}};}})};
+ const runtime={getRuntimeD1:()=>({prepare(sql){const usage=apiTokenUseStub(sql);if(usage){queries.push(sql);return usage;}assert.match(sql,/^\s*SELECT\b/i,'token privacy GET must only read');queries.push(sql);return {bind(){return this;},async first(){return {tokenId:'synthetic-key',userId:globalThis.__monthlyPrivacy.user.id,username:'synthetic',displayName:'Synthetic',roleTitle:'مدیر تولید',scopes:JSON.stringify(['production:read']),expiresAt:'2099-01-01T00:00:00.000Z'};},async all(){return {results:sql.includes('FROM role_permissions')?(globalThis.__monthlyPrivacy.user.id==='usr-abdoli'?[{viewId:'plan',canView:1},{viewId:'plan:monthly',canView:1,canRecord:0,canEdit:0,canApprove:0}]:[{viewId:'plan',canView:1}]):[]};}};}})};
  const route=loadReadApiForTest({runtime,storage:new FileBucket(directory)});
  const request=()=>new Request('http://test/api/v1/production-plans',{headers:{authorization:'Bearer bpa_live_'+ 'a'.repeat(48)}});
  globalThis.__monthlyPrivacy.user=monthlyActor('usr-ghavamzadeh')
