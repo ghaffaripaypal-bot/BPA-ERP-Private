@@ -22,6 +22,7 @@ import "../../design-system.css";
 import "../../reports-uiux.css";
 import {CollectionFilterStatus} from '../../components/CollectionFilterStatus';
 import '../../components/collection-filter-status.css';
+import {PayrollTableDisclosure} from '../../components/PayrollTableDisclosure';
 import {SortableTable} from '../../components/SortableTable';
 import {PersonnelWorkRecords} from '../../sections/ProductionEdits';
 import {CollectionTable} from "../../components/CollectionTable";
@@ -1293,6 +1294,7 @@ export function PayrollView({
                 {formatNumber(reconciliationMismatchCount)} مورد نیازمند بررسی
               </span>
             </div>
+            <PayrollTableDisclosure label="مغایرت‌ها">
             <div className="responsive-table">
               <SortableTable>
                 <thead>
@@ -1331,6 +1333,7 @@ export function PayrollView({
                 </tbody>
               </SortableTable>
             </div>
+            </PayrollTableDisclosure>
           </article>
           {payrollComplete&&attendanceOnlyCount > 0 && (
             <p className="payroll-attendance-note">
@@ -1340,6 +1343,7 @@ export function PayrollView({
           {importBatches.length > 0 && (
             <article className="panel table-panel payroll-import-history">
               <div className="panel-head"><div><h3>سابقه ورود فایل‌ها</h3><p>هر بار ورود با تعداد ردیف‌های بی‌تطبیق نگهداری می‌شود.</p></div></div>
+              <PayrollTableDisclosure label="سابقه ورود فایل‌ها">
               <div className="responsive-table">
                 <SortableTable>
                   <thead><tr><th>نوع</th><th>فایل / دوره</th><th>کل</th><th>تطبیق</th><th>بی‌تطبیق</th><th>ثبت‌کننده / زمان</th></tr></thead>
@@ -1355,6 +1359,7 @@ export function PayrollView({
                   ))}</tbody>
                 </SortableTable>
               </div>
+              </PayrollTableDisclosure>
             </article>
           )}
         </>
@@ -1384,6 +1389,7 @@ export function PayrollView({
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"درخواست‌ها و سوابق مرخصی"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <CollectionFilterStatus resultCount={filteredLeaves.length} loadedCount={leaves.filter(leave=>tab==='absences'?leave.leaveCategory==='absence':leave.leaveCategory!=='absence').length} recordLabel={tab==='absences'?'سابقهٔ غیبت':'سابقهٔ مرخصی'} active={!!leaveQuery.trim()||showCancelledLeaves} onClear={()=>{setLeaveQuery('');setShowCancelledLeaves(false);}}/>
+            <PayrollTableDisclosure label="مرخصی و غیبت">
             <div className="responsive-table"><CollectionTable label={tab==="absences"?"سوابق غیبت":"سوابق مرخصی"} pageSize={20} compactMobile searchable={false}><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>مانده فعلی</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
               {filteredLeaves.map((leave,index)=><tr key={leave.id}>
                 <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="بازه">{displayDigits(leave.leaveDate)}{leave.leaveType==="daily"&&leave.leaveEndDate!==leave.leaveDate&&<small className="table-subline">تا {displayDigits(leave.leaveEndDate)}</small>}</td>
@@ -1399,6 +1405,7 @@ export function PayrollView({
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
             </tbody></CollectionTable></div>
+            </PayrollTableDisclosure>
           </article>
         </div>
       )}
@@ -1426,6 +1433,7 @@ export function PayrollView({
             </div>
             <CollectionFilterStatus resultCount={filteredAdvances.length} loadedCount={advances.length} recordLabel="مساعده" active={missingAdvanceOnly||!!advanceQuery.trim()||advanceSearchScope!=='record'} onClear={()=>{setMissingAdvanceOnly(false);setAdvanceQuery('');setAdvanceSearchScope('record');}}/>
             <p className="muted">نام دریافت‌کننده با نام ثبت‌کننده متفاوت است؛ برای یافتن ثبت‌های یک کاربر، «فقط ثبت‌کننده» را انتخاب کنید.</p>
+            <PayrollTableDisclosure label="مساعده‌ها">
             <div className="responsive-table"><SortableTable className="mobile-card-table" rowLimit={advanceVisibleCount}>
               <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ (ریال)</th><th>اقساط (ریال)</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.map((advance,index)=>(
@@ -1447,6 +1455,7 @@ export function PayrollView({
               )):<tr><td colSpan={9} className="empty-cell">{missingAdvanceOnly?"برای دورهٔ انتخاب‌شده موردی باقی نمانده است.":advances.length?"مساعده‌ای با این جست‌وجو پیدا نشد.":"هنوز مساعده‌ای ثبت نشده است."}</td></tr>}</tbody>
             </SortableTable></div>
             {filteredAdvances.length>advanceVisibleCount&&<button type="button" className="secondary" onClick={()=>setAdvanceVisibleCount(count=>count+50)}>نمایش ۵۰ مساعدهٔ بیشتر</button>}
+            </PayrollTableDisclosure>
           </article>
         </>
       )}
@@ -1491,6 +1500,7 @@ export function PayrollView({
             <label className="table-search">جست‌وجو در ریز حضور و غیاب
               <input type="search" value={attendanceQuery} onChange={event => setAttendanceQuery(event.target.value)} placeholder="نام، شناسه، تاریخ یا وضعیت" />
             </label>
+            <PayrollTableDisclosure label="ریز حضور و غیاب">
             <div className="responsive-table">
               <SortableTable>
                 <thead>
@@ -1544,6 +1554,7 @@ export function PayrollView({
               <span role="status">نمایش {formatNumber(displayedAttendance.length)} از {formatNumber(filteredAttendance.length)} رکورد دریافت‌شده؛ جست‌وجو روی همهٔ این رکوردها انجام می‌شود.</span>
               {displayedAttendance.length < filteredAttendance.length && <button type="button" className="secondary" onClick={() => setAttendanceVisibleCount(count => count + attendancePageSize)}>نمایش {formatNumber(attendancePageSize)} رکورد دیگر</button>}
             </div>}
+            </PayrollTableDisclosure>
           </article>
         </>
       )}
@@ -1761,6 +1772,7 @@ export function PayrollView({
                 </p>
               </div>
             </div>
+            <PayrollTableDisclosure label="فهرست پرسنل">
             <div className="responsive-table">
               <CollectionTable label="فهرست پرسنل" pageSize={20} compactMobile>
                 <thead>
@@ -1850,6 +1862,7 @@ export function PayrollView({
                 </tbody>
               </CollectionTable>
             </div>
+            </PayrollTableDisclosure>
           </article>
         </div>
       )}
@@ -1920,6 +1933,7 @@ export function PayrollView({
             </div>
           </DraftForm>
           <article className="panel table-panel">
+            <PayrollTableDisclosure label="شیفت‌ها">
             <div className="responsive-table">
               <SortableTable>
                 <thead>
@@ -1954,6 +1968,7 @@ export function PayrollView({
                 </tbody>
               </SortableTable>
             </div>
+            </PayrollTableDisclosure>
           </article>
         </>
       )}
@@ -1962,6 +1977,7 @@ export function PayrollView({
           <article className="panel table-panel payroll-penalty-ledger">
             <h3>دفتر جرایم گزارش روزانه</h3>
             <p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p>
+            <PayrollTableDisclosure label="جرایم گزارش روزانه">
             {penaltyGroups.map(group=><details key={group.key} className="payroll-penalty-person">
               <summary>{group.name}{!group.linked&&" (نیازمند اتصال به پرسنل)"} · جمع جریمه {formatNumber(group.totalRial)} ریال</summary>
               <div className="table-wrap"><SortableTable className="mobile-card-table">
@@ -1975,6 +1991,7 @@ export function PayrollView({
               </SortableTable></div>
             </details>)}
             {!penaltyGroups.length&&<p>هنوز جریمه‌ای ثبت نشده است.</p>}
+            </PayrollTableDisclosure>
           </article>
           <DraftForm draftId={`payroll-entry:${selectedEntry?.id||'new'}:${periodLabel}`}
             id="payroll-entry-form"
@@ -2232,6 +2249,7 @@ export function PayrollView({
                 {formatNumber(visibleEntries.length)} نفر
               </span>
             </div>
+            <PayrollTableDisclosure label="ریز حقوق دوره">
             <div className="responsive-table">
               <SortableTable>
                 <thead>
@@ -2311,6 +2329,7 @@ export function PayrollView({
                 </tbody>
               </SortableTable>
             </div>
+            </PayrollTableDisclosure>
           </article>
         </>
       )}
