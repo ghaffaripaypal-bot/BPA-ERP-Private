@@ -70,7 +70,8 @@ export function backupRecordCount(snapshot: BackupSnapshot) {
 type BackupKind = "manual" | "daily";
 type BackupReader = D1Database & { iterateBackupRows(table:string): Iterable<unknown> };
 type HostBackupDatabase = D1Database & { withBackupReader?<T>(work:(db:BackupReader)=>Promise<T>):Promise<T> };
-type HostStreamingStore = R2Bucket & {supportsStreamingUploads:true;put(key:string,body:ReadableStream<Uint8Array>,options:R2PutOptions):Promise<unknown>};
+type BackupPutOptions = NonNullable<Parameters<R2Bucket["put"]>[2]>;
+type HostStreamingStore = R2Bucket & {supportsStreamingUploads:true;put(key:string,body:ReadableStream<Uint8Array>,options:BackupPutOptions):Promise<unknown>};
 function streamingStore(files:R2Bucket|undefined):files is HostStreamingStore {
   return Boolean((files as (R2Bucket & {supportsStreamingUploads?:boolean})|undefined)?.supportsStreamingUploads);
 }
@@ -107,7 +108,7 @@ async function putBackup(files:R2Bucket|undefined,snapshot:BackupHeader,kind:Bac
   const day = snapshot.exportedAt.slice(0, 10);
   const suffix = kind === "daily" ? day : `${snapshot.exportedAt.replaceAll(":", "-").replace(".", "-")}-${crypto.randomUUID().slice(0, 8)}`;
   const key = `backups/${kind}/${suffix}.json`;
-  const options:R2PutOptions = {
+  const options:BackupPutOptions = {
     httpMetadata: { contentType: "application/json; charset=utf-8", contentDisposition: `attachment; filename="BPA-ERP-${kind}-${day}.json"` },
     customMetadata: {
       system: "BPA ERP",
