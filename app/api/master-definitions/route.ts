@@ -10,6 +10,7 @@ const seeds: Array<[string, string, string, number]> = [
   ["material", "PC-121R", "پلی‌کربنات PC 121R", 10], ["material", "ABS-757K", "ABS 757K", 20], ["material", "POM-C", "POM Customized", 30],
   ["material", "PE-MG70", "LDPE MG70", 40], ["material", "PP-340R", "PP 340R", 50], ["material", "PPA-HTN51", "PPA HTN51", 60],
   ["material", "PEI-2110", "PEI 2110", 70], ["material", "PEI-2200", "PEI 2200", 80], ["material", "LCP-22H03", "LCP 22H03", 90], ["material", "TPE", "TPE", 100],
+  ["material", "PPA2", "PPA2", 110],
   ["color", "NONE", "بدون رنگ", 10], ["color", "PIG-BLUE", "پیگمنت آبی", 20], ["color", "PIG-RED", "پیگمنت قرمز", 30],
   ["color", "PIG-BLACK", "پیگمنت مشکی", 40], ["color", "PIG-PURPLE", "پیگمنت بنفش", 50], ["color", "PIG-WHITE", "پیگمنت سفید", 60],
   ["color", "PIG-ORANGE", "پیگمنت نارنجی", 70], ["color", "PIG-GOLD", "پیگمنت طلایی", 80], ["color", "MB-BLUE", "مستربچ آبی", 90],

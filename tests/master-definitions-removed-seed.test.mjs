@@ -54,3 +54,18 @@ test('the active injection color list includes grey masterbatch once and keeps i
   assert.deepEqual(await activeGrey(),[]);
  }finally{sql.close();}
 });
+
+test('PPA2 is a distinct active material definition without creating an inventory item or stock movement',async()=>{
+ seedDb();
+ try{
+  const stock=()=>['inventory_catalog','inventory_items','inventory_movements'].map(table=>sql.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
+  const before=stock();
+  for(let i=0;i<2;i++){
+   const response=await api.GET(req());assert.equal(response.status,200);
+   const materials=(await response.json()).definitions.filter(row=>row.category==='material'&&row.isActive);
+   assert.equal(materials.filter(row=>row.name==='PPA2'&&row.code==='PPA2').length,1);
+   assert.ok(materials.some(row=>row.name==='PPA HTN51'));
+  }
+  assert.deepEqual(stock(),before);
+ }finally{sql.close();}
+});

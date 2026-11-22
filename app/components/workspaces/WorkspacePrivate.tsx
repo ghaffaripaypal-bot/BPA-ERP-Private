@@ -205,6 +205,7 @@ export const injectionMaterials = [
   "PEI 2200",
   "LCP 22H03",
   "TPE",
+  "PPA2",
 ];
 
 export const colorOptions = [
