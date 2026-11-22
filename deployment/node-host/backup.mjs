@@ -1,18 +1,44 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {Readable} from 'node:stream';
+import Database from 'better-sqlite3';
 import {SqliteBinding} from './sqlite.mjs';
 import {FileBucket} from './files.mjs';
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const schemaHash=db=>sha(JSON.stringify(db.database.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all()));
+// V1 hashes sorted JSON strings using JavaScript UTF-16 order, with a newline
+// only between rows. Preserve the exact historical bytes when spilling to disk.
+function tableManifest(db,name){
+ const rows=db.database.prepare('SELECT * FROM "'+name.replaceAll('"','""')+'"').safeIntegers().iterate();
+ const buffered=[],hash=createHash('sha256');let bytes=0,count=0,seen=0,sorter,insert;
+ const store=encoded=>insert.run(Buffer.from(encoded,'utf16le').swap16(),seen++);
+ const feed=encoded=>{if(count++)hash.update('\n');hash.update(encoded);};
+ try{
+  for(const row of rows){
+   const encoded=JSON.stringify(row,(_key,value)=>typeof value==='bigint'?{integer:value.toString()}:Buffer.isBuffer(value)?{blob:value.toString('hex')}:value);
+   bytes+=encoded.length*2;
+   if(!sorter&&bytes>1024*1024){
+    sorter=new Database(''); // SQLite private temporary database, removed on close.
+    sorter.pragma('cache_size=-2048');
+    sorter.exec('CREATE TABLE ordered(k BLOB NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(k,seq)) WITHOUT ROWID; BEGIN');
+    insert=sorter.prepare('INSERT INTO ordered(k,seq) VALUES(?,?)');
+    for(const value of buffered)store(value);
+    buffered.length=0;
+   }
+   if(sorter)store(encoded);else buffered.push(encoded);
+  }
+  if(sorter){
+   sorter.exec('COMMIT');
+   for(const {k} of sorter.prepare('SELECT k FROM ordered ORDER BY k,seq').iterate())feed(k.swap16().toString('utf16le'));
+  }else for(const value of buffered.sort())feed(value);
+  return {table:name,rows:count,sha256:hash.digest('hex')};
+ }finally{sorter?.close();}
+}
 function databaseManifest(db){
  if(db.database.pragma('integrity_check',{simple:true})!=='ok'||db.database.pragma('foreign_key_check').length)throw Error('BACKUP_DATABASE_INVALID');
  const tables=db.database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
- return tables.map(({name})=>{
-  const rows=db.database.prepare('SELECT * FROM "'+name.replaceAll('"','""')+'"').safeIntegers().all();
-  const encoded=rows.map(row=>JSON.stringify(row,(_key,value)=>typeof value==='bigint'?{integer:value.toString()}:Buffer.isBuffer(value)?{blob:value.toString('hex')}:value)).sort();
-  return {table:name,rows:rows.length,sha256:sha(encoded.join('\n'))};
- });
+ return tables.map(({name})=>tableManifest(db,name));
 }
 export async function createFullBackup({db,bucket,directory,barrier}){
  if(!barrier?.exclusive)throw Error('BACKUP_WRITE_BARRIER_REQUIRED');
@@ -26,10 +52,11 @@ export async function createFullBackup({db,bucket,directory,barrier}){
   do{
    const page=await bucket.list({limit:1000,cursor,include:['httpMetadata','customMetadata']});
    for(const item of page.objects){
-    const object=await bucket.get(item.key);if(!object)throw Error('BACKUP_OBJECT_MISSING');
-    const bytes=Buffer.from(await object.arrayBuffer());
-    await target.put(item.key,bytes,{httpMetadata:object.httpMetadata,customMetadata:object.customMetadata,importedUploaded:object.uploaded});
-    objects.push({key:item.key,size:bytes.length,sha256:sha(bytes),uploaded:object.uploaded.toISOString(),httpMetadata:object.httpMetadata,customMetadata:object.customMetadata});
+    const object=bucket.openBody?await bucket.openBody(item.key):await bucket.get(item.key);if(!object)throw Error('BACKUP_OBJECT_MISSING');
+    let stored;
+    try{stored=await target.put(item.key,object.body||await object.arrayBuffer(),{httpMetadata:object.httpMetadata,customMetadata:object.customMetadata,importedUploaded:object.uploaded});}
+    finally{if(object.body&&!object.body.locked)await object.body.cancel();}
+    objects.push({key:item.key,size:stored.size,sha256:stored.etag,uploaded:object.uploaded.toISOString(),httpMetadata:object.httpMetadata,customMetadata:object.customMetadata});
    }
    cursor=page.truncated?page.cursor:undefined;
   }while(cursor);
@@ -46,9 +73,10 @@ export async function verifyFullBackup(directory){
  try{if(schemaHash(db)!==manifest.schemaSha256||JSON.stringify(databaseManifest(db))!==JSON.stringify(manifest.tables))throw Error('BACKUP_DATABASE_HASH_MISMATCH');}finally{db.close();}
  const bucket=new FileBucket(path.join(directory,'objects'));
  for(const item of manifest.objects){
-  const object=await bucket.get(item.key);if(!object)throw Error('BACKUP_OBJECT_MISSING');
-  const bytes=Buffer.from(await object.arrayBuffer());
-  if(bytes.length!==item.size||sha(bytes)!==item.sha256||object.uploaded.toISOString()!==item.uploaded||JSON.stringify(object.customMetadata)!==JSON.stringify(item.customMetadata)||JSON.stringify(object.httpMetadata)!==JSON.stringify(item.httpMetadata))throw Error('BACKUP_OBJECT_HASH_MISMATCH');
+  const object=await bucket.openBody(item.key);if(!object)throw Error('BACKUP_OBJECT_MISSING');
+  const digest=createHash('sha256');let size=0;
+  for await(const chunk of Readable.fromWeb(object.body)){digest.update(chunk);size+=chunk.length;}
+  if(size!==item.size||digest.digest('hex')!==item.sha256||object.uploaded.toISOString()!==item.uploaded||JSON.stringify(object.customMetadata)!==JSON.stringify(item.customMetadata)||JSON.stringify(object.httpMetadata)!==JSON.stringify(item.httpMetadata))throw Error('BACKUP_OBJECT_HASH_MISMATCH');
  }
  return {ok:true,tables:manifest.tables.length,objects:manifest.objects.length};
 }

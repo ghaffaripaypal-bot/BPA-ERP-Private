@@ -37,6 +37,14 @@ export class FileBucket {
   return this.object(data);
  }
  object(data){return {...data,uploaded:new Date(data.uploaded),httpEtag:'"'+data.etag+'"',writeHttpMetadata(headers){for(const [key,name] of Object.entries(headerNames))if(data.httpMetadata?.[key])headers.set(name,data.httpMetadata[key]);}};}
+ get supportsStreamingUploads(){return true;}
+ async openBody(key,attempt=0){
+  const metadata=await this.head(key);if(!metadata)return null;
+  let handle;
+  try{handle=await fs.open(path.join(this.directory,'blobs',metadata.blob),'r');}
+  catch(error){if(error.code==='ENOENT'&&attempt<2)return this.openBody(key,attempt+1);throw error;}
+  return {...metadata,body:Readable.toWeb(handle.createReadStream())};
+ }
  async get(key,attempt=0){
   const metadata=await this.head(key);if(!metadata)return null;
   const target=path.join(this.directory,'blobs',metadata.blob);

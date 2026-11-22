@@ -45,6 +45,10 @@ export async function listBackupTables(d1: D1Database) {
   return rows.results.map((row) => row.name).filter((name) => !name.startsWith("_cf_") && !protectedTables.has(name));
 }
 
+type BackupHeader = Omit<BackupSnapshot, 'data'>;
+function backupHeader(tables: string[], exportedBy: string): BackupHeader {
+  return {system:"BPA ERP",format:"bpa-backup-v1",schemaVersion:57,exportedAt:new Date().toISOString(),exportedBy,tables};
+}
 export async function createBackupSnapshot(d1: D1Database, exportedBy: string): Promise<BackupSnapshot> {
   const tables = await listBackupTables(d1);
   const data: Record<string, unknown[]> = {};
@@ -56,19 +60,54 @@ export async function createBackupSnapshot(d1: D1Database, exportedBy: string): 
     console.error("BACKUP_TABLE_BATCH_FAILED", error);
     throw new Error("BACKUP_TABLE_BATCH_FAILED");
   }
-  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 57, exportedAt: new Date().toISOString(), exportedBy, tables, data };
+  return {...backupHeader(tables,exportedBy),data};
 }
 
 export function backupRecordCount(snapshot: BackupSnapshot) {
   return Object.values(snapshot.data).reduce((sum, rows) => sum + rows.length, 0);
 }
 
-export async function storeBackup(files: R2Bucket | undefined, snapshot: BackupSnapshot, kind: "manual" | "daily") {
-  if (!files) throw new Error("BACKUP_R2_UNAVAILABLE");
+type BackupKind = "manual" | "daily";
+type BackupReader = D1Database & { iterateBackupRows(table:string): Iterable<unknown> };
+type HostBackupDatabase = D1Database & { withBackupReader?<T>(work:(db:BackupReader)=>Promise<T>):Promise<T> };
+type HostStreamingStore = R2Bucket & {supportsStreamingUploads:true;put(key:string,body:ReadableStream<Uint8Array>,options:R2PutOptions):Promise<unknown>};
+function streamingStore(files:R2Bucket|undefined):files is HostStreamingStore {
+  return Boolean((files as (R2Bucket & {supportsStreamingUploads?:boolean})|undefined)?.supportsStreamingUploads);
+}
+function* jsonParts(header:BackupHeader,rows:(table:string)=>Iterable<unknown>){
+  yield JSON.stringify(header).slice(0,-1)+',"data":{';
+  for(const [index,name] of header.tables.entries()){
+    yield (index?',':'')+JSON.stringify(name)+':[';
+    let first=true;
+    for(const row of rows(name)){
+      yield (first?'':',')+JSON.stringify(row);
+      first=false;
+    }
+    yield ']';
+  }
+  yield '}}';
+}
+function backupBody(header:BackupHeader,rows:(table:string)=>Iterable<unknown>){
+  const parts=jsonParts(header,rows),encoder=new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    pull(controller){
+      let chunk='';
+      while(chunk.length<32*1024){
+        const next=parts.next();
+        if(next.done){if(chunk)controller.enqueue(encoder.encode(chunk));controller.close();return;}
+        chunk+=next.value;
+      }
+      controller.enqueue(encoder.encode(chunk));
+    },
+    cancel(){parts.return(undefined);}
+  });
+}
+async function putBackup(files:R2Bucket|undefined,snapshot:BackupHeader,kind:BackupKind,recordCount:number,body:ReadableStream<Uint8Array>|string){
+  if(!files)throw Error('BACKUP_R2_UNAVAILABLE');
   const day = snapshot.exportedAt.slice(0, 10);
   const suffix = kind === "daily" ? day : `${snapshot.exportedAt.replaceAll(":", "-").replace(".", "-")}-${crypto.randomUUID().slice(0, 8)}`;
   const key = `backups/${kind}/${suffix}.json`;
-  await files.put(key, JSON.stringify(snapshot), {
+  const options:R2PutOptions = {
     httpMetadata: { contentType: "application/json; charset=utf-8", contentDisposition: `attachment; filename="BPA-ERP-${kind}-${day}.json"` },
     customMetadata: {
       system: "BPA ERP",
@@ -77,10 +116,41 @@ export async function storeBackup(files: R2Bucket | undefined, snapshot: BackupS
       exportedAt: snapshot.exportedAt,
       schemaVersion: String(snapshot.schemaVersion),
       tableCount: String(snapshot.tables.length),
-      recordCount: String(backupRecordCount(snapshot)),
+      recordCount: String(recordCount),
     },
-  });
+  };
+  if(typeof body==='string')await files.put(key,body,options);
+  else if(streamingStore(files)){
+    try{await files.put(key,body,options);}
+    finally{if(!body.locked)await body.cancel();}
+  }
+  else throw Error('BACKUP_STREAM_STORE_UNAVAILABLE');
   return key;
+}
+
+export async function storeBackup(files:R2Bucket|undefined,snapshot:BackupSnapshot,kind:BackupKind){
+  const {data,...header}=snapshot;
+  const body=streamingStore(files)?backupBody(header,name=>data[name]):JSON.stringify(snapshot);
+  return putBackup(files,header,kind,backupRecordCount(snapshot),body);
+}
+
+async function exportDailyJson(bindings:BackupBindings){
+  const db=bindings.DB as HostBackupDatabase,files=bindings.BPA_FILES;
+  if(db.withBackupReader&&streamingStore(files)){
+    return db.withBackupReader(async reader=>{
+      const tables=await listBackupTables(reader),header=backupHeader(tables,"سامانه خودکار");
+      let recordCount=0;
+      for(const name of tables){
+        const row=await reader.prepare(`SELECT COUNT(*) AS n FROM ${quotedIdentifier(name)}`).first<{n:number}>();
+        if(!row)throw Error('BACKUP_COUNT_FAILED');
+        recordCount+=row.n;
+      }
+      const key=await putBackup(files,header,"daily",recordCount,backupBody(header,name=>reader.iterateBackupRows(name)));
+      return {header,recordCount,key};
+    });
+  }
+  const header=await createBackupSnapshot(db,"سامانه خودکار");
+  return {header,recordCount:backupRecordCount(header),key:await storeBackup(files,header,"daily")};
 }
 
 async function listAll(files: R2Bucket, prefix: string) {
@@ -128,13 +198,12 @@ export async function retainLatestBackups(files: R2Bucket, keep = 7, kind: "dail
 
 export async function runDailyBackup(bindings: BackupBindings, failureHistoryId: string = `BKH-${crypto.randomUUID()}`) {
   try {
-  const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
-  const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
+  const {header,recordCount,key}=await exportDailyJson(bindings);
   const retention = await retainLatestDailyBackups(bindings.BPA_FILES!, 7);
   await bindings.DB.prepare(`INSERT INTO maintenance_backup_history
     (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
     VALUES (?, 'auto_export', ?, ?, ?, ?, ?, 'system', 'سامانه خودکار')`)
-    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانهٔ سامانه؛ نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی؛ حذف‌شده: ${retention.deleted}`).run();
+    .bind(`BKH-${crypto.randomUUID()}`, key, header.schemaVersion, header.tables.length, recordCount, `پشتیبان روزانهٔ سامانه؛ نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی؛ حذف‌شده: ${retention.deleted}`).run();
   return { key, ...retention };
   } catch(error) {
     // Never persist an exception string: it can contain private object paths.

@@ -22,6 +22,16 @@ export class SqliteBinding {
   })).immediate();
  }
  async exec(sql){const at=performance.now();this.database.exec(sql);return {count:sql.split(';').filter(s=>s.trim()).length,duration:performance.now()-at};}
+ // A separate read transaction pins one WAL snapshot while the JSON upload applies
+ // backpressure; ordinary writers keep using the original connection.
+ async withBackupReader(work){
+  const reader=new SqliteBinding(this.database.memory?this.database.serialize():this.database.name,{readonly:true});
+  try{reader.database.exec('BEGIN');return await work(reader);}finally{reader.close();}
+ }
+ *iterateBackupRows(table){
+  if(!/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(table))throw Error('BACKUP_TABLE_INVALID');
+  yield* this.database.prepare(`SELECT * FROM "${table}"`).iterate();
+ }
  async snapshot(file){await this.database.backup(file);}
  close(){this.database.close();}
 }

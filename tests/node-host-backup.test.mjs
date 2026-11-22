@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
 import {pushSchema} from '../deployment/node-host/push-schema.mjs';
@@ -62,4 +62,38 @@ test('host full archive restores a synthetic database above the in-app record ca
   assert.equal((await restored.prepare("SELECT COUNT(*) AS n FROM child WHERE parent_id='row-1'").first()).n,childCount);
   assert.equal(restored.database.pragma('foreign_key_check').length,0);
  }finally{restored.close();}
+});
+
+test('large table digests remain byte-compatible with v1 for duplicate, Unicode, blob and int64 rows',{skip:!SqliteBinding},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-digest-v1-')),db=new SqliteBinding(path.join(dir,'source.sqlite'));
+ t.after(async()=>{db.close();await fs.rm(dir,{recursive:true,force:true});});
+ db.database.exec('CREATE TABLE payload(label TEXT,b BLOB,n INTEGER)');
+ const labels=['ملک','😀','\uE000','سطر\nآخر','\"','\u0002'];
+ const insert=db.database.prepare('INSERT INTO payload VALUES(?,?,?)');
+ db.database.transaction(()=>{
+  for(let i=0;i<1200;i++)insert.run(labels[i%labels.length]+'.'.repeat(700),Buffer.from([0,255]),9007199254740993n);
+ })();
+ const original=db.database.prepare('SELECT * FROM payload').safeIntegers().all().map(row=>JSON.stringify(row,(_key,v)=>typeof v==='bigint'?{integer:v.toString()}:Buffer.isBuffer(v)?{blob:v.toString('hex')}:v)).sort().join('\n');
+ const expected=createHash('sha256').update(original).digest('hex');
+ const bucket=new FileBucket(path.join(dir,'files'));await bucket.init();
+ const directory=path.join(dir,'backup');await createFullBackup({db,bucket,directory,barrier:new OperationBarrier()});
+ const manifest=JSON.parse(await fs.readFile(path.join(directory,'manifest.private.json'),'utf8'));
+ assert.deepEqual(manifest.tables,[{table:'payload',rows:1200,sha256:expected}]);
+ assert.equal((await verifyFullBackup(directory)).ok,true);
+});
+
+test('full archive streams private attachments and independently checks their bytes',{skip:!SqliteBinding},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-archive-object-')),db=new SqliteBinding(path.join(dir,'source.sqlite'));
+ t.after(async()=>{db.close();await fs.rm(dir,{recursive:true,force:true});});
+ const bucket=new FileBucket(path.join(dir,'objects'));await bucket.init();
+ const block=new Uint8Array(64*1024).fill(97),digest=createHash('sha256');let remaining=128;
+ await bucket.put('attachment/example',new ReadableStream({pull(controller){
+  if(!remaining){controller.close();return;}
+  digest.update(block);controller.enqueue(block);remaining--;
+ }}));
+ bucket.get=()=>{throw Error('Whole-object read is forbidden during host archive capture');};
+ const directory=path.join(dir,'backup');await createFullBackup({db,bucket,directory,barrier:new OperationBarrier()});
+ const manifest=JSON.parse(await fs.readFile(path.join(directory,'manifest.private.json'),'utf8'));
+ assert.equal(manifest.objects[0].size,8*1024*1024);assert.equal(manifest.objects[0].sha256,digest.digest('hex'));
+ assert.equal((await verifyFullBackup(directory)).ok,true);
 });

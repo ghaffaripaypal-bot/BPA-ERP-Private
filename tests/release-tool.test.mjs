@@ -80,7 +80,8 @@ test('migration delta rejects reorder and treats new publisher migrations as a d
   const expected = expectedRuntimeChanges(delta);
   assert.ok(expected.required.includes('private-config.json'));
   assert.ok(expected.required.includes('release-migrations/b.sql'));
-  assert.ok(expected.allowed.has('routes.mjs'));
+  for(const file of ['routes.mjs','backup.mjs','files.mjs','sqlite.mjs'])assert.ok(expected.allowed.has(file));
+  assert.ok(!expected.allowed.has('unexpected-backup.mjs'));
   assert.deepEqual(expectedRuntimeChanges({files: []}).required, ['private-config.json']);
 });
 

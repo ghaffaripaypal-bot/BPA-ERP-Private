@@ -61,3 +61,30 @@ test('daily job labels an archive failure as its own stage when JSON export also
  const note=await db.prepare('SELECT title,detail FROM user_notifications').first();
  assert.equal(note.detail.includes(secret),false);assert.equal(note.detail.includes('JSON'),false);
 });
+
+test('streamed daily JSON keeps the original WAL snapshot through backpressure and excludes protected tables',async t=>{
+ const {runDailyBackup}=await import('../db/backups.ts');
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-json-stream-')),db=new SqliteBinding(path.join(root,'source.sqlite'));
+ t.after(async()=>{db.close();await fs.rm(root,{recursive:true,force:true});});
+ await db.exec(await fs.readFile(new URL('../drizzle/0142_daily_report_backup_structure.sql',import.meta.url),'utf8'));
+ db.database.exec("CREATE TABLE documents(id INTEGER PRIMARY KEY,note TEXT); CREATE TABLE factory_users(id TEXT)");
+ db.database.transaction(()=>{const s=db.database.prepare('INSERT INTO documents VALUES(?,?)');for(let i=0;i<200;i++)s.run(i,'original'.repeat(200));})();
+ const bucket=new FileBucket(path.join(root,'files'));await bucket.init();
+ const put=bucket.put.bind(bucket);let reads=0;
+ bucket.put=async(key,stream,options)=>{
+  assert.ok(stream instanceof ReadableStream);
+  const reader=stream.getReader();
+  const delayed=new ReadableStream({async pull(controller){
+   const chunk=await reader.read();
+   if(chunk.done){controller.close();return;}
+   if(++reads===1)db.database.prepare("UPDATE documents SET note='changed' WHERE id=199").run();
+   controller.enqueue(chunk.value);
+  }});
+  return put(key,delayed,options);
+ };
+ const {key}=await runDailyBackup({DB:db,BPA_FILES:bucket});
+ const object=await bucket.get(key),snapshot=await object.json();
+ assert.ok(reads>1);assert.equal(snapshot.schemaVersion,57);assert.ok(!snapshot.tables.includes('factory_users'));
+ assert.equal(snapshot.data.documents.length,200);assert.equal(object.customMetadata.recordCount,'200');
+ assert.equal(snapshot.data.documents.at(-1).note,'original'.repeat(200));assert.equal(db.database.prepare('SELECT note FROM documents WHERE id=199').get().note,'changed');
+});

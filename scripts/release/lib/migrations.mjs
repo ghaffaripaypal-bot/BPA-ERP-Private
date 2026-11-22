@@ -30,7 +30,7 @@ export async function candidateMigrationDelta(repo, baselineStage, candidateRegi
 export function expectedRuntimeChanges(delta) {
   const required = ['private-config.json', ...delta.files.map(name => 'release-migrations/' + name)];
   if (delta.files.length) required.push('release-migrations.mjs');
-  return {required, allowed: new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs']))};
+  return {required, allowed: new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs', 'backup.mjs', 'files.mjs', 'sqlite.mjs']))};
 }
 
 // A migration file that the Live baseline already registers counts as unchanged only when its bytes are

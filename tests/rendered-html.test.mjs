@@ -476,7 +476,7 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
   assert.match(backupEngine, /backups\/manual\//);
   assert.match(backupEngine, /retainLatestBackups/);
   assert.match(backupEngine, /tableCount: String\(snapshot\.tables\.length\)/);
-  assert.match(backupEngine, /recordCount: String\(backupRecordCount\(snapshot\)\)/);
+  assert.match(backupEngine, /recordCount: String\(recordCount\)/);
   assert.doesNotMatch(backups, /JSON\.parse\(await stored\.text\(\)\)/);
   assert.match(backups, /storedBackupHistory/);
   assert.doesNotMatch(backups, /schemaVersion: 0,[\s\S]*tableCount: 0,[\s\S]*recordCount: 0/);
