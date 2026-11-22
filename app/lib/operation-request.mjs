@@ -58,7 +58,7 @@ export function createOperationClient() {
     return entry ? {...entry,inFlight:running.get(scope)?.kind==='submit'} : null;
   }
 
-  async function resolvePending(url,userId,cancel=false,fetcher=fetch,storage,action='create') {
+  async function resolvePending(url,userId,cancel=false,fetcher=fetch,storage,action='create',expectedDocumentId='') {
     const definition=operationDefinition(url,action);
     if (!userId || !definition) throw Error('مسیر بررسی درخواست معتبر نیست.');
     const scope = scopeFor(url,userId,action);
@@ -66,7 +66,9 @@ export function createOperationClient() {
     storage = storageFor(storage);
     const promise = (async () => {
       const slot = await slotFor(scope), entry = read(slot,storage);
-      if (!entry) return null;
+      if (!entry || expectedDocumentId && entry.documentId && entry.documentId!==expectedDocumentId) return null;
+      // Older entries have no document id. Only the receipt can identify them, before cancellation.
+      if(cancel && expectedDocumentId && !entry.documentId) return null;
       const identity = {scope:definition.scope,requestKey:entry.key,payloadHash:entry.hash};
       const response = await fetcher('/api/operation-requests' + (cancel ? '' : '?' + new URLSearchParams(identity)),{
         method:cancel?'POST':'GET',cache:'no-store',headers:{'Content-Type':'application/json'},
@@ -77,6 +79,7 @@ export function createOperationClient() {
       const result = data.operation;
       if (!result || result.scope!==identity.scope || result.requestKey!==entry.key || result.payloadHash!==entry.hash
         || !['committed','cancelled','unknown'].includes(result.status) || result.status==='committed' && !result.documentId) throw Error('پاسخ بررسی کامل نیست؛ دوباره تلاش کنید.');
+      if(expectedDocumentId && result.status==='committed' && result.documentId!==expectedDocumentId) return null;
       if (result.status !== 'unknown') clear(slot,storage);
       return result;
     })();

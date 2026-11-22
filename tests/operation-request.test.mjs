@@ -147,3 +147,12 @@ test('cleanroom update pending records the request id so another document can ig
   assert.equal(pending.documentId,'REQ-1');
   assert.notEqual(pending.documentId,'REQ-2');
 });
+test('production edit recovery stays with the matching record, including after a reload',async()=>{
+ const store=storage(),client=createOperationClient(),url='/api/module-records';
+ await assert.rejects(client(url,{method:'POST',body:JSON.stringify({id:'record-A',action:'update'})},'U',async()=>{throw Error('lost');},store));
+ const reloaded=createOperationClient();
+ const receipt=async target=>Response.json({operation:{...Object.fromEntries(new URL(target,'http://local').searchParams),status:'committed',documentId:'record-A'}});
+ assert.equal(await reloaded.resolvePending(url,'U',false,()=>assert.fail('unrelated receipt requested'),store,'update','record-B'),null);
+ assert.ok(await reloaded.getPending(url,'U',store,'update'));
+ assert.equal((await reloaded.resolvePending(url,'U',false,receipt,store,'update','record-A')).documentId,'record-A');
+});

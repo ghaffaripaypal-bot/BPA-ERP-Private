@@ -17,6 +17,18 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
+    const query=new URL(request.url).searchParams;
+    if(query.has("sourceType") || query.has("sourceId")) {
+      const sourceType=query.get("sourceType") || "", sourceId=query.get("sourceId")?.trim() || "";
+      if(!allowedSourceTypes.has(sourceType) || !sourceId) return Response.json({error:"فرم مرجع معتبر نیست."},{status:400});
+      const manager=canViewManagementReports(user);
+      const statement=d1.prepare(`SELECT id, source_type as sourceType, source_id as sourceId, reason,
+        correction_data as correctionData, created_by_name as createdByName, created_at as createdAt
+        FROM form_corrections WHERE source_type=? AND source_id=? ${manager?"":"AND created_by_user_id=?"}
+        ORDER BY created_at DESC,id DESC`);
+      const rows=await statement.bind(sourceType,sourceId,...(manager?[]:[user.id])).all();
+      return Response.json({corrections:rows.results},{headers:{"Cache-Control":"private, no-store"}});
+    }
     const rows = canViewManagementReports(user)
       ? await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all()
       : await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections WHERE created_by_user_id = ? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();

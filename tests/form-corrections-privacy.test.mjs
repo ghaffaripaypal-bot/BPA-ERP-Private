@@ -27,4 +27,11 @@ test('a regular submitter does not receive other users’ form corrections after
  const body=await r.json();
  assert.equal(body.corrections.some(row=>row.reason==='شرح دیگران'),false);
  assert.equal(body.corrections.some(row=>row.reason==='اصلاح خودم'),true);
+ const put=db.prepare("INSERT INTO form_corrections(id,source_type,source_id,reason,created_by_user_id,created_by_name,created_at) VALUES(?, 'workflow', ?, 'توضیح', ?, 'ثبت‌کننده',?)");
+ put.run('A-OLD','OLD','usr-a','2024');
+ put.run('B-OLD','OLD','usr-b','2024');
+ for(let i=0;i<110;i++)put.run('RECENT-'+i,'OTHER','usr-a','2026');
+ const scoped=await api.GET(new Request('http://test.invalid/api/form-corrections?sourceType=workflow&sourceId=OLD'));
+ assert.equal(scoped.status,200);assert.deepEqual((await scoped.json()).corrections.map(row=>row.id),['A-OLD']);
+ assert.equal((await api.GET(new Request('http://test.invalid/api/form-corrections?sourceId=OLD'))).status,400);
 });
