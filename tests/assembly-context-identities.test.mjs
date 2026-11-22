@@ -4,7 +4,7 @@ import {setup} from './helpers/production-supply-db.mjs';
 import {assemblyConversionStatements} from '../app/lib/assembly-flow.mjs';
 import {optionalConsumptionStatements,reviseConsumptionStatements,readConsumption} from '../app/lib/production-optional-consumption.mjs';
 const user={id:'usr-azizi',displayName:'آزمون محلی'};
-const cases=[['ET034','سیلیکون کانولا','پرس کانولا سایز 10'],['ET020','فنر کف کوتاه','ماندرن سایز 10'],['ET020','فنر کف بلند','ماندرن پلی کربنات سایز 5'],...['ماندرن پلی کربنات سایز 5','ماندرن استیل سایز 5','ماندرن سایز 10','ماندرن استیل سایز 10','ماندرن سایز 12','ماندرن استیل سایز 12'].map(name=>['ET022','فنر کلید',name])];
+const cases=[['ET034','سیلیکون کانولا','پرس کانولا سایز 10'],['ET020','فنر کف کوتاه','ماندرن سایز 10'],['ET020','فنر کف بلند','ماندرن پلی کربنات سایز 5'],['ET020','فنر کف بلند','ماندرن استیل سایز 5'],...['ماندرن پلی کربنات سایز 5','ماندرن استیل سایز 5','ماندرن سایز 10','ماندرن استیل سایز 10','ماندرن سایز 12','ماندرن استیل سایز 12'].map(name=>['ET022','فنر کلید',name])];
 function fixture(code,name,moduleName,{conflict=false}={}){
  const f=setup({itemCode:code});
  f.sql.exec("UPDATE inventory_items SET warehouse_id='assembly' WHERE id='S'");

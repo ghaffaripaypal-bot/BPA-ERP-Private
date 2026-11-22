@@ -57,14 +57,14 @@ test('direct raw inputs use the linked assembly route identity without confusing
  }
 });
 test('mandrel direct plans use the approved spring identity and do not consume same-name legacy stock',async()=>{
- fixture();const approved=catalogStock('ET022','فنر کلید سایز 5-10-12','فنر کلید',9),wrong=catalogStock('ITM-55B210CF','فنر کلید','فنر کلید',9),bottom=catalogStock('ET020','فنر وسط سایز 5-10-12','فنر وسط',5);
+ fixture();const approved=catalogStock('ET022','فنر کلید سایز 5-10-12','فنر کلید',9),wrong=catalogStock('ITM-55B210CF','فنر کلید','فنر کلید',9),bottom=catalogStock('ET020','فنر وسط سایز 5-10-12','فنر وسط',8);
  const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);
- for(const name of ['ماندرن پلی کربنات سایز 5','ماندرن استیل سایز 5','ماندرن سایز 10','ماندرن استیل سایز 10','ماندرن سایز 12','ماندرن استیل سایز 12'])modules.find(m=>m.name===name).inputs=[{name:'فنر کلید',quantity:1,unit:'عدد',source:'manual'},...(name==='ماندرن پلی کربنات سایز 5'?[{name:'فنر کف بلند',quantity:1,unit:'عدد',source:'manual'}]:[])];
+ for(const name of ['ماندرن پلی کربنات سایز 5','ماندرن استیل سایز 5','ماندرن سایز 10','ماندرن استیل سایز 10','ماندرن سایز 12','ماندرن استیل سایز 12'])modules.find(m=>m.name===name).inputs=[{name:'فنر کلید',quantity:1,unit:'عدد',source:'manual'},{name:name.endsWith('5')?'فنر کف بلند':'فنر کف کوتاه',quantity:1,unit:'عدد',source:'manual'}];
  sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').run('MANDREL-FIXTURE',state.revisionId,JSON.stringify(modules),'آزمون هویت فنر مصوب',user.id,user.displayName);
  sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'MANDREL-FIXTURE')");
  for(const [size,name] of [[5,'ماندرن پلی کربنات سایز 5'],[5,'ماندرن استیل سایز 5'],[10,'ماندرن سایز 10'],[10,'ماندرن استیل سایز 10'],[12,'ماندرن سایز 12'],[12,'ماندرن استیل سایز 12']]){
   const p=await params(name,1,{productName:'تروکار '+size+' دوقلو'+(name.includes('استیل')?' استیل':'')}),plan=await planModuleExecution(db,user,p);assert.equal(plan.receipt.allocations.find(a=>a.name==='فنر کلید').itemId,approved.itemId);
-  if(name==='ماندرن پلی کربنات سایز 5')assert.equal(plan.receipt.allocations.find(a=>a.name==='فنر کف بلند').itemId,bottom.itemId);
+  assert.equal(plan.receipt.allocations.find(a=>a.name===(size===5?'فنر کف بلند':'فنر کف کوتاه')).itemId,bottom.itemId);
   await db.batch(plan.statements);
  }
  assert.equal(sql.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(wrong.itemId).n,9);

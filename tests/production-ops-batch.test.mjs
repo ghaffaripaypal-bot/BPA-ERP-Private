@@ -16,7 +16,8 @@ test('owner approved mandrel springs use exact catalog identities only in approv
  for(const parentKey of ['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5','trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12']){assert.equal(resolveApprovedAssemblyIdentity(key,cat,{parentKey}).catalog_id,'KEY');assert.equal(resolveApprovedAssemblyIdentity({...key,unit:'رول'},cat,{parentKey}).stock_status,'unit_or_code_missing');}
  assert.equal(resolveApprovedAssemblyIdentity(bottom,cat,{parentKey:'trocar:ماندرن پلی کربنات سایز 5'}).catalog_id,'BOTTOM');
  assert.equal(resolveApprovedAssemblyIdentity({...bottom,unit:'رول'},cat,{parentKey:'trocar:ماندرن پلی کربنات سایز 5'}).stock_status,'unit_or_code_missing');
- assert.equal(resolveApprovedAssemblyIdentity(bottom,cat,{parentKey:'trocar:ماندرن استیل سایز 5'}).stock_status,'unit_or_code_missing');
+ assert.equal(resolveApprovedAssemblyIdentity(bottom,cat,{parentKey:'trocar:ماندرن استیل سایز 5'}).catalog_id,'BOTTOM');
+ assert.equal(resolveApprovedAssemblyIdentity(bottom,cat,{parentKey:'trocar:ماندرن استیل سایز 5',legacyRevision:true}).stock_status,'unit_or_code_missing');
  assert.equal(resolveApprovedAssemblyIdentity(key,cat,{parentKey:'trocar:مسیر دیگر'}).catalog_id,'OLD');
  assert.equal(resolveApprovedAssemblyIdentity(key,cat,{parentKey:'trocar:ماندرن سایز 10',legacyRevision:true}).catalog_id,'OLD');
  assert.equal(resolveApprovedAssemblyIdentity({...key,catalog_id:'FUTURE',catalog_code:'ET999'},cat,{parentKey:'trocar:ماندرن سایز 10'}).catalog_id,'FUTURE');

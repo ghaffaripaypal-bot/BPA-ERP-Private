@@ -4,7 +4,7 @@ import {readNailExtension,nailInputs,nailExtensionStatements} from './assembly-n
 import {STAPLER_WIP_ITEMS,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
 import {reservationStock} from './production-supply.mjs';
-import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
+import {longBottomSpringParents,resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
 const error=message=>{throw Error(message);};
@@ -130,7 +130,7 @@ export async function assemblyConversionStatements(db,p){
   const priorBladeIdentity=bladeCatalog.length===1&&p.captureInputs&&p.restored&&p.priorSpringCatalogIds?.includes(bladeCatalog[0].id);
   if(frozenBlade&&(bladeCatalog.length!==1||bladeCatalog[0].id!==frozenBlade))throw Object.assign(Error('هویت تیغ ثبت قبلی با کاتالوگ فعال تطابق ندارد؛ اصلاح خودکار متوقف شد.'),{status:409});
   const mandrelParents=['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5','trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12'];
-  const targetSpring=(e.entity_key==='trocar:فنر کلید'&&mandrelParents.includes(route.entity_key)&&((!e.catalog_id&&!e.catalog_code)||e.catalog_code==='ITM-55B210CF'))||(e.entity_key==='trocar:فنر کف بلند'&&route.entity_key==='trocar:ماندرن پلی کربنات سایز 5'&&!e.catalog_id&&!e.catalog_code);
+  const targetSpring=(e.entity_key==='trocar:فنر کلید'&&mandrelParents.includes(route.entity_key)&&((!e.catalog_id&&!e.catalog_code)||e.catalog_code==='ITM-55B210CF'))||(e.entity_key==='trocar:فنر کف بلند'&&longBottomSpringParents.includes(route.entity_key)&&!e.catalog_id&&!e.catalog_code);
   if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
   return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity&&!frozenBlade&&!priorBladeIdentity)});
  }):[];

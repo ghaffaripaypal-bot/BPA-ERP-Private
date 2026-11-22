@@ -10,10 +10,11 @@ export const assemblySourceApprovals=Object.freeze([
 ]);
 // Owner answers identify these two otherwise unlinked legacy inputs only in
 // the named operations. They do not override a future explicit recipe link.
+export const longBottomSpringParents=Object.freeze(['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5']);
 export const contextualAssemblySourceApprovals=Object.freeze([
  Object.freeze({key:'trocar:سیلیکون کانولا',family:'trocar',name:'سیلیکون کانولا',code:'ET034',parents:Object.freeze(['trocar:پرس کانولا سایز 10']),source:'تأیید مالک در گفت‌وگوی جاری ۱۴۰۵/۰۸/۱۲: «بله، همان ET034 است»؛ سیلیکون کانولا در پرس کانولا ۱۰ همان سیلیکون ۱۰–۱۲ (ولو ۱) است'}),
  Object.freeze({key:'trocar:فنر کف کوتاه',family:'trocar',name:'فنر کف کوتاه',code:'ET020',parents:Object.freeze(['trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12']),source:'تأیید مالک در گفت‌وگوی جاری ۱۴۰۵/۰۸/۱۲: «بله، همان ET020 است»؛ فنر کف کوتاه در ماژول ۲ همان فنر وسط سایز ۵–۱۰–۱۲ است'}),
- Object.freeze({key:'trocar:فنر کف بلند',family:'trocar',name:'فنر کف بلند',code:'ET020',parents:Object.freeze(['trocar:ماندرن پلی کربنات سایز 5']),source:'تأیید میلاد ۱۴۰۵/۰۸/۱۸: فنر کف بلند ماندرن پلی‌کربنات ۵ همان فنر وسط ET020 است'}),
+ Object.freeze({key:'trocar:فنر کف بلند',family:'trocar',name:'فنر کف بلند',code:'ET020',parents:longBottomSpringParents,source:'تأیید مالک: فنر کف بلند ماندرن سایز ۵، پلی‌کربنات (۱۴۰۵/۰۸/۱۸) و استیل (۱۴۰۵/۰۹/۰۱، ردیف ۲۷)، یک عدد ET020 است'}),
 ]);
 const mandrelSpringParents=Object.freeze(['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5','trocar:ماندرن سایز 10','trocar:ماندرن استیل سایز 10','trocar:ماندرن سایز 12','trocar:ماندرن استیل سایز 12']);
 export function resolveApprovedAssemblyIdentity(entity,catalogItems,{parentKey,legacyRevision=false}={}){
@@ -33,7 +34,7 @@ export function resolveApprovedAssemblyIdentity(entity,catalogItems,{parentKey,l
   if(matches.length===1&&matches[0].base_unit==='عدد'){catalog=matches[0];resolved={...entity,catalog_id:catalog.id,catalog_code:catalog.code,unit:'عدد',stock_status:'linked',ownerSpringApproval:true,ownerSpringRequired:true,identityApproval:{source:'تأیید میلاد ۱۴۰۵/۰۸/۱۸: فنر کلید ماندرن سایز ۵، ۱۰ و ۱۲ همان ET022 است'}};}
   else return {...entity,stock_status:'unit_or_code_missing',ownerSpringRequired:true};
  }
- if(!legacyRevision&&parentKey==='trocar:ماندرن پلی کربنات سایز 5'&&entity.entity_key==='trocar:فنر کف بلند'&&entity.family==='trocar'&&entity.kind==='raw'&&entity.name==='فنر کف بلند'&&!entity.catalog_id&&!entity.catalog_code&&entity.unit&&entity.unit!=='عدد')return {...entity,stock_status:'unit_or_code_missing',ownerSpringRequired:true};
+ if(!legacyRevision&&longBottomSpringParents.includes(parentKey)&&entity.entity_key==='trocar:فنر کف بلند'&&entity.family==='trocar'&&entity.kind==='raw'&&entity.name==='فنر کف بلند'&&!entity.catalog_id&&!entity.catalog_code&&entity.unit&&entity.unit!=='عدد')return {...entity,stock_status:'unit_or_code_missing',ownerSpringRequired:true};
  // The owner identified the actual one-piece valve on 1405/08/03. This
  // correction applies to this legacy recipe only, never its separate opening
  // ledger or the global product master.
