@@ -376,8 +376,8 @@ export async function GET(request: Request) {
     const searchParams=new URL(request.url).searchParams;
     if(searchParams.get('scope')==='org-chart'){
       const d1=await ensureSchema();
-      const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
-      if(!(canEdit||await hasRolePermission(user,'leave','view')))return Response.json({error:'دسترسی مشاهده چارت سازمانی فعال نیست.'},{status:403});
+      const canEdit=await hasRolePermission(user,'org-chart','edit');
+      if(!await hasRolePermission(user,'org-chart','view'))return Response.json({error:'دسترسی مشاهده چارت سازمانی فعال نیست.'},{status:403});
       return Response.json(await orgTreeData(d1,user,canEdit));
     }
     if(searchParams.get('scope')==='work'){
@@ -422,7 +422,7 @@ export async function POST(request: Request) {
     const action = text(payload, "action");
     if(action==='save-org-node'){
       const d1=await ensureSchema();
-      const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
+      const canEdit=await hasRolePermission(user,'org-chart','edit');
       if(!canEdit)return Response.json({error:'دسترسی ویرایش چارت سازمانی فعال نیست.'},{status:403});
       const result=await saveOrgNode(d1,user,payload);
       if(!result.ok)return Response.json({error:result.error},{status:result.status});
@@ -430,7 +430,7 @@ export async function POST(request: Request) {
     }
     if(action==='save-org-position'){
       const d1=await ensureSchema();
-      const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
+      const canEdit=await hasRolePermission(user,'org-chart','edit');
       if(!canEdit)return Response.json({error:'دسترسی ویرایش چارت سازمانی فعال نیست.'},{status:403});
       const result=await saveOrgPosition(d1,user,payload);
       if(!result.ok){const failed=result as {error?:string;status?:number};return Response.json({error:failed.error},{status:failed.status});}
@@ -440,7 +440,7 @@ export async function POST(request: Request) {
     }
     if(action==='archive-org-position'){
       const d1=await ensureSchema();
-      const canEdit=await hasRolePermission(user,'payroll','edit')||canManageAllLeaves(user);
+      const canEdit=await hasRolePermission(user,'org-chart','edit');
       if(!canEdit)return Response.json({error:'دسترسی ویرایش چارت سازمانی فعال نیست.'},{status:403});
       const result=await archiveOrgPosition(d1,user,payload.positionId);
       if(!result.ok)return Response.json({error:result.error},{status:result.status});

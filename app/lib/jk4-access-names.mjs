@@ -121,3 +121,6 @@ export const provisionalAccessNames = {
   ],
   pendingOwnerApproval: false,
 };
+
+// Existing account-scoped authority over leave entitlements and corrections.
+export const legacyLeaveManagerId = id => ['usr-milad-zamani','usr-0a582200-0'].includes(id);

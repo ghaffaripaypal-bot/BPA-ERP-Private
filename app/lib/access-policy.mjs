@@ -1,11 +1,11 @@
 import {operationFields,pettyCashLedgerExportScope,supportedOperation} from './access-operations.mjs';
 import {roleAllowsView} from './role-policy.mjs';
 import {dailyReportReceiveAllScope,dailyReportReceiveAllLabel,warehouseManageSettingsScope,warehouseManageSettingsLabel,warehouseExistingNetworkReadScope,warehouseExistingNetworkReadLabel,warehousePackingLegacyMovementScope,warehousePackingLegacyMovementLabel,warehousePackingAccessAdminScope,warehousePackingAccessAdminLabel,warehouseCatalogIdentityEditScope,warehouseCatalogIdentityEditLabel,warehouseHistoricalOperationsScope,warehouseHistoricalOperationsLabel} from './jk4-access-names.mjs';
-import {systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,systemOwnerLabel,cleanroomCustodyLabel,materialsCustodyLabel,assemblyCustodyLabel,dailyReportCopyAuthorLabel,dailyReportCopyRecipientLabel,leaveManageAllLabel,leaveWorkforceLabel,leaveRegistrationWorkforceLabel,leaveDirectTeamLabel,assemblyWashLabel,bomOwnerLabel} from './jk4-access-names.mjs';
+import {legacyLeaveManagerId,systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,systemOwnerLabel,cleanroomCustodyLabel,materialsCustodyLabel,assemblyCustodyLabel,dailyReportCopyAuthorLabel,dailyReportCopyRecipientLabel,leaveManageAllLabel,leaveWorkforceLabel,leaveRegistrationWorkforceLabel,leaveDirectTeamLabel,assemblyWashLabel,bomOwnerLabel} from './jk4-access-names.mjs';
 
 export const accessFields = ['canView','canRecord','canEdit','canApprove','canDelete','canExport','canPrint'];
 export const mainAccessViews = ['dashboard','daily-reports','chat','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup'];
-export const extraAccessViews = [factoryManagerScope];
+export const extraAccessViews = [factoryManagerScope,'org-chart'];
 export const accessSections = {
  warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها'],['custody-cleanroom',cleanroomCustodyLabel],['custody-materials',materialsCustodyLabel],['custody-assembly',assemblyCustodyLabel],['manage-settings',warehouseManageSettingsLabel],['existing-network-read',warehouseExistingNetworkReadLabel],['packing-legacy-movement',warehousePackingLegacyMovementLabel],['packing-access-admin',warehousePackingAccessAdminLabel],['catalog-identity-legacy-edit',warehouseCatalogIdentityEditLabel],['historical-operations',warehouseHistoricalOperationsLabel]],
  packaging: [['batches','ثبت بسته‌بندی محصول نهایی'],['authenticity','درخواست و چاپ برچسب اصالت'],['physical-custody','مسئولیت دریافت بسته‌بندی']],
@@ -51,6 +51,7 @@ function scopeBase(rows,id) {
  return {...root,canView:Number(Boolean(root?.canView||forms?.canView)),canRecord:Number(Boolean((root?.canView&&root?.canRecord)||(forms?.canView&&forms?.canRecord)))};
 }
 export function scopeFields(id) {
+ if(id==='org-chart')return ['canView','canEdit'];
  if(id===pettyCashLedgerExportScope)return ['canView','canExport'];
  if(id===monthlyPlanScope)return ['canView','canRecord','canEdit','canApprove'];
  if(id===warehouseManageSettingsScope)return ['canView','canRecord','canEdit'];
@@ -79,14 +80,22 @@ export function permissionAllows(user,id,action='view') {
  const root=scopeBase(rows,id);
  const row=rows.find(r=>r.viewId===id)||(isProtectedAccessScope(id)?emptyAccess:root);
  const field={view:'canView',record:'canRecord',edit:'canEdit',approve:'canApprove',...operationFields}[action];
- if(!field||(isProtectedAccessScope(id)&&!scopeFields(id).includes(field))||(operationFields[action]&&!supportedOperation(id,action)))return false;
+ if(!field||((id==='org-chart'||isProtectedAccessScope(id))&&!scopeFields(id).includes(field))||(operationFields[action]&&!supportedOperation(id,action)))return false;
  return Boolean(root?.canView && row?.canView && root?.[field] && row?.[field]);
 }
 // An absent subsection inherits its parent; an absent main view stays closed.
 // Explicit user overrides are applied last, then intersected with the parent.
-export function resolveAccess(roleTitle,base,overrides=[]) {
+export function resolveAccess(roleTitle,base,overrides=[],userId='') {
  const source=new Map(base.map(r=>[r.viewId,r]));
  for(const row of overrides)if(!isRoleOnlyAccessScope(row.viewId)||!row.canView)source.set(row.viewId,row);
+ // Without an explicit chart grant, retain the original HR authorization.
+ // An inherited baseline may be re-resolved after a user changes leave or payroll.
+ const chart=source.get('org-chart');
+ if(!chart||(chart.inheritedOrgChart&&!overrides.some(row=>row.viewId==='org-chart'))){
+   const payroll=source.get('payroll');
+   const edit=Boolean(payroll?.canView&&payroll.canEdit)||legacyLeaveManagerId(userId);
+   source.set('org-chart',{viewId:'org-chart',canView:Number(edit||Boolean(source.get('leave')?.canView)),canEdit:Number(edit),inheritedOrgChart:true});
+ }
  const roots=[...mainAccessViews,...extraAccessViews].map(viewId=>({roleTitle,viewId,...emptyAccess,...source.get(viewId)}));
  return [...roots,...accessScopeIds.filter(id=>id.includes(':')).map(viewId=>{
    const root=scopeBase(roots,viewId);
@@ -106,7 +115,7 @@ export function validateAccessRows(rows) {
    if(!row||!accessScopeIds.includes(row.viewId)||seen.has(row.viewId))throw new Error('بخش تکراری یا نامعتبر در فهرست دسترسی است.');
    seen.add(row.viewId);
    if(accessFields.some(f=>![0,1,true,false].includes(row[f]??(Object.values(operationFields).includes(f)?0:undefined))))throw new Error('مقدار مجوز باید فعال یا غیرفعال باشد.');
-  const restrictedFields=isProtectedAccessScope(row.viewId)?accessFields:Object.values(operationFields);
+  const restrictedFields=(row.viewId==='org-chart'||isProtectedAccessScope(row.viewId))?accessFields:Object.values(operationFields);
   if(restrictedFields.some(field=>row[field]&&!scopeFields(row.viewId).includes(field)))throw new Error('این عملیات در بخش انتخابی وجود ندارد.');
    const next={viewId:row.viewId,...Object.fromEntries(accessFields.map(f=>[f,Number(Boolean(row[f]))]))};
    if(!next.canView)Object.assign(next,emptyAccess);

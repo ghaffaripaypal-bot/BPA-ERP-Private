@@ -16,7 +16,7 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [changes,setChanges]=useDraftState<Record<string,Partial<Omit<Row,'viewId'>>|null>>(draftId,'fieldChanges',{});
  const [warehouseStockPrepared,setWarehouseStockPrepared]=useState(false);
- const freshEffective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?snapshot?.rows||[]:snapshot?.baseline||[],kind==='user'?snapshot?.rows||[]:[]) as Row[];
+ const freshEffective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?snapshot?.rows||[]:snapshot?.baseline||[],kind==='user'?snapshot?.rows||[]:[],kind==='user'?id:'') as Row[];
  const warehouseStockDraft=kind==='user'&&snapshot?prepareWarehouseStockView(freshEffective):{};
  const rows=projectAccessDraft(snapshot?.rows||[],freshEffective,warehouseStockPrepared?warehouseStockDraft:changes) as Row[];
  const dirty=warehouseStockPrepared||Object.keys(changes).length>0;
@@ -31,7 +31,7 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  useEffect(()=>{void load();},[load]);
  useEffect(()=>{formRef.current?.dispatchEvent(new CustomEvent(dirty?'bpa:form-unsaved':'bpa:form-saved',{bubbles:true}));},[dirty]);
  const normalize=(s:string)=>s.replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim();
- const effective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?rows:snapshot?.baseline||[],kind==='user'?rows:[]) as Row[];
+ const effective=resolveAccess(snapshot?.roleTitle||'',kind==='role'?rows:snapshot?.baseline||[],kind==='user'?rows:[],kind==='user'?id:'') as Row[];
  const catalog=[...items,{id:factoryManagerScope,label:factoryManagerLabel,group:'مدیریت'}].flatMap(item=>[{...item,parent:''},...((accessSections as Record<string,string[][]>)[item.id]||[]).map(([section,label])=>({id:item.id+':'+section,label,group:item.group,parent:item.id}))]);
  const visible=catalog.filter(item=>normalize(item.label+' '+item.group+' '+(item.parent?items.find(p=>p.id===item.parent)?.label:'' )).includes(normalize(query)));
  const groups=[...new Set(visible.map(item=>item.group))];

@@ -8,7 +8,7 @@ import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import { isFactoryManager, isSystemOwner, isProductionManager, isProductionPlanner } from "../app/lib/system-access.mjs";
-import { systemOwnerScope } from "../app/lib/jk4-access-names.mjs";
+import { legacyLeaveManagerId, systemOwnerScope } from "../app/lib/jk4-access-names.mjs";
 import { apiReadScopeViews, isApiReadScope } from "./api-v1-auth";
 
 export type AuthUser = {
@@ -32,6 +32,7 @@ export type RolePermission = {
   canEdit: number;
   canApprove: number;
   canDelete?:number;canExport?:number;canPrint?:number;
+  inheritedOrgChart?:boolean;
 };
 
 export type PermissionAction = "view" | "record" | "edit" | "approve" | "delete" | "export" | "print";
@@ -107,7 +108,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const base = mergeOperationRows(assignedWithExport,await operationRows(getRuntimeD1(),'role',user.roleTitle));
   // Owner report, daily-log, and injection stages come from role_permissions (0129), not an account id.
     const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
-  const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base)) as RolePermission[];
+  const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base),useAccountDefaults?user.id:'') as RolePermission[];
   // Parent monthly-plan flags follow the explicit plan:monthly grant, never an account id.
   const monthly=result.find(row=>row.viewId==='plan:monthly');
   const factoryManager=isFactoryManager({...user,permissions:result});
@@ -119,6 +120,12 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
       canEdit:Number(Boolean(monthly?.canEdit && row.canEdit)),
       canApprove:Number(Boolean(monthly?.canApprove && row.canApprove))}:row;
     if(!factoryManager)return effective;
+    if(row.viewId==='org-chart'){
+      if(!row.inheritedOrgChart)return row;
+      // Factory managers have no general payroll edit, but legacy HR managers keep chart edits.
+      const edit=useAccountDefaults&&legacyLeaveManagerId(user.id);
+      return {...row,canView:Number(edit||Boolean(result.find(permission=>permission.viewId==='leave')?.canView)),canEdit:Number(edit)};
+    }
     const hidden=['admin','backup','finance','payroll'].includes(parent)||['purchase:buy','purchase:receive'].includes(row.viewId);
     return {...effective,canView:hidden?0:effective.canView,
       canRecord:['leave','daily-reports'].includes(row.viewId)?effective.canRecord:0,

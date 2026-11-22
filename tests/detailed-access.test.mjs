@@ -317,3 +317,36 @@ test('personal leave overrides honor view-only and denial while absent rows inhe
   assert.equal(await f.auth.hasRolePermission(await f.user('usr-danesh'),'leave','record'),true);
  }finally{f.sql.close();}
 });
+
+test('org chart user overrides persist independently of payroll and inherit current HR authority when removed',async()=>{
+ const f=await fixture();
+ try{
+  const scope='org-chart',id='limited',editor=await f.user('peer');
+  assert.equal(await f.auth.hasRolePermission(editor,'admin:users','edit'),true);
+  const can=async(action)=>f.auth.hasRolePermission(await f.user(id),scope,action);
+  const save=async(rows)=>{const s=await f.access.readDetailedAccess(editor,'user',id);return f.access.saveDetailedAccess(editor,{kind:'user',id,revision:s.revision,rows});};
+  const chart=(view,edit)=>({...policy.emptyAccess,viewId:scope,canView:view,canEdit:edit});
+  assert.equal(await can('view'),true); // Existing personal leave entry point.
+  assert.equal(await can('edit'),false);
+  await save([chart(1,1)]);
+  assert.equal(await can('edit'),true);
+  assert.equal(await f.auth.hasRolePermission(await f.user(id),'payroll','view'),false);
+  assert.equal((await f.access.readDetailedAccess(f.owner,'user',id)).effective.find(r=>r.viewId===scope).canEdit,1);
+  await save([chart(1,0)]);assert.equal(await can('view'),true);assert.equal(await can('edit'),false);
+  await save([chart(0,0)]);assert.equal(await can('view'),false);
+  await save([]);assert.equal(await can('view'),true);
+  const old={roleTitle:'آزمون',id:'usr-milad-zamani'};
+  const resolved=(base,overrides)=>({...old,permissions:policy.resolveAccess(old.roleTitle,base,overrides,old.id)});
+  assert.equal(policy.permissionAllows(resolved([],[]),scope,'edit'),true);
+  assert.equal(policy.permissionAllows(resolved([],[chart(0,0)]),scope,'edit'),false);
+  const base=[grant('payroll'),chart(0,0)];
+  assert.equal(policy.permissionAllows(resolved(base,[]),scope),false);
+  assert.equal(policy.permissionAllows(resolved(base,[chart(1,1)]),scope,'edit'),true);
+  const managerGrants=[grant('factory-manager'),grant('payroll')];
+  const manager=(id)=>({id,displayName:'آزمون',roleTitle:'مدیر کارخانه'});
+  const ordinary=await f.auth.permissionsForUser(manager('ordinary-manager'),managerGrants);
+  assert.equal(ordinary.find(r=>r.viewId===scope).canEdit,0);
+  const legacy=await f.auth.permissionsForUser(manager(old.id),managerGrants);
+  assert.equal(legacy.find(r=>r.viewId===scope).canEdit,1);
+ }finally{f.sql.close();}
+});

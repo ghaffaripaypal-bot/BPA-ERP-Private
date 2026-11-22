@@ -1,11 +1,11 @@
 import {permissionAllows} from './access-policy.mjs';
-import {leaveManageAllScope} from './jk4-access-names.mjs';
+import {leaveManageAllScope,legacyLeaveManagerId} from './jk4-access-names.mjs';
 import {grantedPersonnelIds,visibleOrgPersonnelIds} from './hr-org.mjs';
 
 // Existing account-scoped entitlement settings and correction authority.
 // Rostami's actual account ID was verified read-only against factory_users on
 // 2026-10-22; usr-rostami is a legacy alias, not an authorized account identity.
-export const canManageAllLeaves = user => ['usr-milad-zamani', 'usr-0a582200-0'].includes(user?.id);
+export const canManageAllLeaves = user => legacyLeaveManagerId(user?.id);
 export const hasAllPersonnelHrScope = user => Boolean(user && permissionAllows(user,leaveManageAllScope,'view'));
 export const canRegisterAllPersonnelHr = user => hasAllPersonnelHrScope(user)
   && permissionAllows(user,'leave','record') && permissionAllows(user,'leave','approve');

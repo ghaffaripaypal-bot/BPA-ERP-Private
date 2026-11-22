@@ -606,7 +606,6 @@ export function userVisibleViews(user: FactoryUser): Set<View> {
     if(permissionAllows(user,"dashboard:tasks"))views.add("tasks");
     if(views.has("inventory-counts") && permissionAllows(user,"inventory-counts","approve"))views.add("inventory-adjustments");
     if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");
-    if(views.has("leave")||views.has("payroll"))views.add("org-chart");
     return views;
   }
   // Missing permission data must fail closed. Dashboard and profile are the

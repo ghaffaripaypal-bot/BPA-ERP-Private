@@ -233,3 +233,15 @@ test('a supervisor cannot be assigned to themselves and stale tree writes confli
  assert.equal(first.status,200,await first.clone().text());
  assert.equal((await post({action:'save-org-node',personnelId:'FOREIGN',supervisorUserId:'usr-karimi',expectedSupervisorUserId:'',grants:[]},'org-chart')).status,409);
 });
+test('org chart screens and all writes use the dedicated grant even when payroll edits remain available',async()=>{
+ schema();seedPeople();denied.add('org-chart:view');denied.add('org-chart:edit');
+ assert.equal((await get('org-chart')).status,403);
+ for(const action of ['save-org-node','save-org-position','archive-org-position']){
+  assert.equal((await post({action},'org-chart')).status,403);
+ }
+ denied.delete('org-chart:view');
+ const read=await get('org-chart');assert.equal(read.status,200);assert.equal((await read.json()).permissions.canEdit,false);
+ denied.add('payroll:edit');denied.add('leave:view');denied.delete('org-chart:edit');
+ assert.equal((await(await get('org-chart')).json()).permissions.canEdit,true);
+ assert.equal((await post({action:'save-org-position',title:'جایگاه آزمایشی',holderIds:[]},'org-chart')).status,200);
+});

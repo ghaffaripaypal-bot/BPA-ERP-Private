@@ -36,7 +36,7 @@ export async function readDetailedAccess(manager:AuthUser,kind:string,id:string)
  const revision=Number((batch[1].results[0] as {revision?:number}|undefined)?.revision||0);
 
  return {subject,roleTitle:kind==='role'?id:user!.roleTitle,displayName:kind==='role'?id:user!.displayName,rows,revision,
-  baseline,effective:resolveAccess(kind==='role'?id:user!.roleTitle,kind==='role'?rows:baseline,kind==='role'?[]:rows),scopeIds:accessScopeIds,
+  baseline,effective:resolveAccess(kind==='role'?id:user!.roleTitle,kind==='role'?rows:baseline,kind==='role'?[]:rows,kind==='user'?id:''),scopeIds:accessScopeIds,
   canManageProtectedGrants:isSystemOwner(manager)};
 }
 export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown;id?:unknown;rows?:unknown;revision?:unknown;reason?:unknown}) {
@@ -48,12 +48,12 @@ export async function saveDetailedAccess(manager:AuthUser,payload:{kind?:unknown
  const before=await readDetailedAccess(manager,kind,id);
  if(before.revision!==payload.revision)throw new Error('ACCESS_CHANGED');
  const protectedGrants=(entries:AccessRow[])=>JSON.stringify(entries.filter(row=>isProtectedAccessScope(row.viewId)).map(row=>[row.viewId,...scopeFields(row.viewId).map(field=>Number(Boolean(row[field as keyof AccessRow])))]).sort());
- const nextEffective=resolveAccess(before.roleTitle,kind==='role'?rows:before.baseline,kind==='role'?[]:rows) as AccessRow[];
+ const nextEffective=resolveAccess(before.roleTitle,kind==='role'?rows:before.baseline,kind==='role'?[]:rows,kind==='user'?id:'') as AccessRow[];
  if(!before.canManageProtectedGrants&&(protectedGrants(rows)!==protectedGrants(before.rows)||protectedGrants(nextEffective)!==protectedGrants(before.effective)))throw new Error('FORBIDDEN');
  const d1=getRuntimeD1();
  const ownTarget=kind==='user'?id===manager.id:id===manager.roleTitle;
  if(ownTarget) {
-  const next=kind==='role'?await permissionsForUser(manager,rows.map(r=>({...r,roleTitle:id}))):resolveAccess(manager.roleTitle,await permissionsForUser(manager,undefined,false),rows);
+  const next=kind==='role'?await permissionsForUser(manager,rows.map(r=>({...r,roleTitle:id}))):resolveAccess(manager.roleTitle,await permissionsForUser(manager,undefined,false),rows,manager.id);
   if(!['admin','admin:roles','admin:users'].every(scope=>permissionAllows({...manager,permissions:next},scope,'edit')))throw new Error('دسترسی مدیریت خودتان را نمی‌توانید ببندید.');
   if(isSystemOwner(manager)&&!isSystemOwner({...manager,permissions:next}))throw new Error('دسترسی مالک حساب خود را نمی‌توانید ببندید.');
  }
