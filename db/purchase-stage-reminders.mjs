@@ -23,19 +23,20 @@ export function purchaseStageClock(stamp,now=new Date()){
 // Only actual, audited transitions start an episode. rowid distinguishes two
 // approvals in the same second; canonical timestamps must agree with history.
 // Approve counts when the history actor and approved_by are the same non-empty
-// user, and that factory_users row is usr-milad-zamani, has role title
-// مدیر کارخانه, or a role/user grant of purchase:decision view or purchase
-// can_approve. Historical approvers need not stay active. Mark-purchased still
-// requires usr-saghian.
+// user. Use evidence recorded with the committed decision first. Older records
+// without a decision marker or operation receipt retain their legacy checks.
 const episodeSql=`SELECT h.id FROM purchase_request_history h WHERE h.purchase_request_id=p.id
  AND h.rowid=(SELECT MAX(n.rowid) FROM purchase_request_history n WHERE n.purchase_request_id=p.id AND n.action IN ('approve','reject','under-review','mark-purchased'))
  AND json_valid(h.before_data) AND json_valid(h.after_data)
  AND ((p.status IN ('approved','purchasing','awaiting_confirmation') AND h.action='approve'
  AND h.created_by_user_id=p.approved_by_user_id AND p.approved_by_user_id<>'' AND p.approved_at=h.created_at
  AND json_extract(h.before_data,'$.status') IN ('pending','under_review') AND json_extract(h.after_data,'$.status')='approved'
- AND EXISTS(SELECT 1 FROM factory_users u WHERE u.id=p.approved_by_user_id AND (u.id='usr-milad-zamani' OR u.role_title='مدیر کارخانه'
+ AND (json_extract(h.after_data,'$.decisionAuthorized')=1
+  OR EXISTS(SELECT 1 FROM operation_requests op WHERE op.user_id=h.created_by_user_id AND op.scope='purchase:approve'
+    AND op.entity_id=h.purchase_request_id AND op.created_at=h.created_at)
+  OR EXISTS(SELECT 1 FROM factory_users u WHERE u.id=p.approved_by_user_id AND (u.id='usr-milad-zamani' OR u.role_title='مدیر کارخانه'
   OR EXISTS(SELECT 1 FROM role_permissions r WHERE r.role_title=u.role_title AND ((r.view_id='purchase:decision' AND r.can_view=1) OR (r.view_id='purchase' AND r.can_approve=1)))
-  OR EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND ((o.view_id='purchase:decision' AND o.can_view=1) OR (o.view_id='purchase' AND o.can_approve=1))))))
+  OR EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND ((o.view_id='purchase:decision' AND o.can_view=1) OR (o.view_id='purchase' AND o.can_approve=1)))))))
  OR (p.status IN ('purchased','partially_received') AND h.action='mark-purchased' AND h.created_by_user_id='usr-saghian'
  AND p.buyer_user_id='usr-saghian' AND p.purchased_at=h.created_at
  AND json_extract(h.before_data,'$.status') IN ('purchasing','awaiting_confirmation') AND json_extract(h.after_data,'$.status')='purchased'))`;

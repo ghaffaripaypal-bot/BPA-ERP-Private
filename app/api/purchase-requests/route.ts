@@ -323,7 +323,7 @@ export async function POST(request: Request) {
       const history=(name:string,comment:string)=>{
         const historyId=`PRH-${crypto.randomUUID()}`;
         statements.push(d1.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name)
-          SELECT ?,id,request_no,?,?,?,json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?,? FROM purchase_requests WHERE id=?`).bind(historyId,name,comment,JSON.stringify(current||{}),user.id,user.displayName,id));
+          SELECT ?,id,request_no,?,?,?,json_patch(json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?),?,? FROM purchase_requests WHERE id=?`).bind(historyId,name,comment,JSON.stringify(current||{}),name==='approve'?'{"decisionAuthorized":true}':'{}',user.id,user.displayName,id));
         return historyId;
       };
       const buyerAction=['start-purchase','await-confirmation','mark-purchased'].includes(action);

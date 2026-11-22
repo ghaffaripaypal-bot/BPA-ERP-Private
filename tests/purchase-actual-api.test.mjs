@@ -231,3 +231,19 @@ test('purchase receipt cannot merge into a protected injection target and reject
 test('purchase receipts still credit ordinary legacy injection stock and create separate unprotected rows',async()=>{
  for(const existing of [false,true]){const doc=await purchased([{...line,quantity:2}]);db.exec("UPDATE warehouses SET code='WH-INJECTION' WHERE id='W'");if(existing)db.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('LEGACY','W','C','قطعه','عدد',8,'LOT-0')");const r=await receive(doc,[2]);assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).purchaseRequest.status,'received');assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE warehouse_id='W'").get().current_qty,existing?10:2);assert.equal(n('inventory_movements'),1);}
 });
+
+test('an approved decision remains a reminder episode after the approver changes role',async()=>{
+ fixture();const doc=await create();
+ actor={id:'former-manager',displayName:'fixture',roleTitle:'مدیر کارخانه'};assignStage('decision',actor.id);
+ db.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(actor.id,actor.id,'fixture',actor.roleTitle);
+ const response=await post({action:'approve',id:doc.id});assert.equal(response.status,200,await response.text());
+ db.prepare("UPDATE factory_users SET role_title='former-role',is_active=0 WHERE id=?").run(actor.id);
+ const {purchaseStageEpisodeSql}=await import('../db/purchase-stage-reminders.mjs');
+ const read=()=>db.prepare('SELECT ('+purchaseStageEpisodeSql+') AS episode FROM purchase_requests p WHERE id=?').get(doc.id).episode;
+ const history=db.prepare("SELECT id FROM purchase_request_history WHERE purchase_request_id=? AND action='approve'").get(doc.id).id;
+ assert.equal(read(),history);
+ db.prepare("UPDATE purchase_request_history SET after_data=json_remove(after_data,'$.decisionAuthorized') WHERE id=?").run(history);
+ assert.equal(read(),history,'existing approvals can use their matching operation receipt');
+ db.prepare("UPDATE purchase_request_history SET created_by_user_id='unrelated' WHERE id=?").run(history);
+ assert.equal(read(),null);
+});
