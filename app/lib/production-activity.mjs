@@ -1,5 +1,6 @@
 import {normalizeModuleText} from './module-context.mjs';
 import {isReadyProduct} from './ready-product-identity.mjs';
+import {isForcepsStatisticsProduct} from './ready-packaging-statistics.mjs';
 export const productionSupervisorAccount = user => ['usr-azizi','usr-yazdan'].includes(user?.id);
 // An activity identity is deliberately never a Product Master / stock identity.
 export function sharedTrocarName(value) {
@@ -9,8 +10,8 @@ export function sharedTrocarName(value) {
  return size?`تروکار ${size}`:'';
 }
 export const isSharedTrocar = name => sharedTrocarName(name)===normalizeModuleText(name);
-export function activityProducts(products,{recordMode,includeReadyObservations=false}={}) {
- products=products.filter(p=>!isReadyProduct(p)||recordMode==='statistics_only'||includeReadyObservations);
+export function activityProducts(products,{recordMode,includeReadyObservations=false,includeForcepsObservations=false}={}) {
+ products=products.filter(p=>!isReadyProduct(p)||recordMode==='statistics_only'||includeReadyObservations||(includeForcepsObservations&&isForcepsStatisticsProduct(p)));
  const groups=[...new Set(products.filter(p=>p.isActive).map(p=>sharedTrocarName(p.name)).filter(Boolean))];
  return [...groups.map(name=>({id:`activity:${name}`,name,shared:true})),...products.filter(p=>p.isActive).map(p=>({...p,shared:false}))];
 }

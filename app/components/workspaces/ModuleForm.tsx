@@ -104,7 +104,7 @@ export function ModuleForm({
   const [activityType, setActivityType] = useDraftState<"production" | "support">(moduleDraftId, "activityType", "production");
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
-  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode});
+  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode,includeForcepsObservations:activityType==='production'});
   const [leakCounts,setLeakCounts]=useDraftState(moduleDraftId, "leakCounts", {canula:0,ultrasonic:0});
   const [leakTotals,setLeakTotals]=useDraftState(moduleDraftId, "leakTotals", {canula:0,ultrasonic:0});
   const [disassemblySize,setDisassemblySize]=useDraftState(moduleDraftId, "disassemblySize", "");

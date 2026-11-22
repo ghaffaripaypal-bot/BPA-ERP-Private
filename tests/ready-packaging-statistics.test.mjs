@@ -12,6 +12,9 @@ test('module statistics offers existing Handle and both Forceps products separat
   assert.equal(choices.find(p=>p.code==='HPB-L').id,'PRD-HPB-L');
   for(const p of f.readyProducts)assert.deepEqual(choices.find(c=>c.code===p.code),{...p,shared:false});
   assert.equal(activityProducts(f.products).some(p=>['PA-BF-18','PA-BF-23'].includes(p.code)),false);
+  const operational=activityProducts(f.products,{recordMode:'operational',includeForcepsObservations:true});
+  assert.deepEqual(operational.filter(p=>['PA-BF-18','PA-BF-23'].includes(p.code)).map(p=>p.code).sort(),['PA-BF-18','PA-BF-23']);
+  assert.equal(operational.some(p=>p.code==='HPB-L'),false);
   assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
  }finally{f.sql.close();}
 });

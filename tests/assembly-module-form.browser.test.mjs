@@ -34,6 +34,8 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    await page.getByRole('heading',{name:'ثبت عملیاتی ماژول'}).waitFor();
    await page.getByText(/پیش‌نویس قبلی روی این دستگاه محفوظ است/).waitFor();
    assert.equal(await page.getByRole('group',{name:'نوع ثبت جدید'}).count(),0);
+   const operationalProducts=page.locator('.module-form select[data-form-context]').filter({has:page.locator('option[value="استپلر 60P"]')});
+   for(const size of ['18','23'])assert.equal(await operationalProducts.locator('option').filter({hasText:'فورسپس سایز '+size}).count(),1);
    assert.equal(await page.getByRole('button',{name:'بازیابی پیش‌نویس',exact:true}).count(),0);
    const form=page.locator('.module-form');
    const product=form.locator('select').filter({has:page.locator('option[value="استپلر 60P"]')});
