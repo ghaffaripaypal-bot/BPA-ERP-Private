@@ -12,7 +12,7 @@ import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import * as audit from "../../../db/audit";
 import { authoritativePersonnel, personnelAssemblyEligible } from "../../../db/personnel-source.mjs";
-import { findPersonnelIdentityMatch } from "../../lib/personnel-identity.mjs";
+import { findPersonnelIdentityMatch,resolveAttendanceIdentity } from "../../lib/personnel-identity.mjs";
 import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from "../../lib/payroll-leave.mjs";
 import {ensureLeaveEntitlementSchema,prepareLeaveAllocation,leaveEntitlementSummary} from "../../lib/leave-entitlement.mjs";
 import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/manual-attendance.mjs";
@@ -665,6 +665,7 @@ export async function POST(request: Request) {
       // Device exports are daily summaries. An ambiguous identity/day would
       // overwrite other rows via ON CONFLICT instead of preserving them.
       const seenDeviceDays = new Set<string>();
+      const seenPersonnelDays = new Set<string>();
       for(const row of datedRows) {
         const deviceCode = String(row.deviceCode || row.personnelName || "").trim();
         const personnelName = String(row.personnelName || "").trim();
@@ -674,7 +675,11 @@ export async function POST(request: Request) {
         if (seenDeviceDays.has(deviceDay))
           return Response.json({error:"برای یک شناسهٔ دستگاه و یک تاریخ چند ردیف در همین فایل وجود دارد؛ برای جلوگیری از بازنویسی تردد هیچ ردیفی ثبت نشد."},{status:422});
         seenDeviceDays.add(deviceDay);
-        const person = findPersonnelIdentityMatch(personnel.results, deviceCode, row.personnelName);
+        const {person,conflict}=resolveAttendanceIdentity(personnel.results,row.deviceCode,personnelName);
+        const personDay=person?JSON.stringify([person.id,String(row.workDate)]):'';
+        if(personDay&&seenPersonnelDays.has(personDay))return Response.json({error:"برای یک پرسنل در یک روز چند ردیف با شناسه‌های متفاوت وجود دارد؛ هیچ ردیفی ثبت نشد."},{status:422});
+        if(personDay)seenPersonnelDays.add(personDay);
+        if(conflict)return Response.json({error:"کد و نام پرسنل در فایل حضور با هویت یکتا تطبیق ندارد؛ اطلاعات فایل را بازبینی کنید. هیچ ردیفی ثبت نشد."},{status:422});
         const before=await d1.prepare("SELECT personnel_id,status,hourly_leave_minutes FROM attendance_records WHERE device_code=? AND work_date=?").bind(deviceCode,String(row.workDate || "")).first<Record<string,unknown>>();
         if(before && before.personnel_id!==(person?.id||"") && (Number(before.hourly_leave_minutes)>0||isPrivateLeaveStatus(before.status)) && (!canAccessLeavePerson(access,String(before.personnel_id))||!canAccessLeavePerson(access,person?.id||"")))return Response.json({error:"دسترسی تغییر هویت سابقهٔ خصوصی مرخصی فعال نیست."},{status:403});
         const leaveValues=attendanceLeaveWriteValues(access,person?.id||"",row,before);

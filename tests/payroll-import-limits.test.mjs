@@ -55,6 +55,25 @@ test('attendance import rejects an impossible Mehr 31 date and writes no attenda
  }finally{db.close();}
 });
 
+test('attendance rejects conflicting exact identities and ambiguous names without changing earlier attendance',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  const person=db.prepare('INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,is_active) VALUES(?,?,?,0,1)');
+  for(const [id,name] of [['101','شخص ساختگی یک'],['102','شخص ساختگی دو'],['103','نام مشترک آزمون'],['104','نام مشترک آزمون']])person.run('TEST-'+id,id,name);
+  const run=rows=>fixture.post(api,{action:'import-attendance',periodLabel:'1405/07',sourceFile:'synthetic.xlsx',rows});
+  const row={deviceCode:'101',personnelName:'شخص ساختگی یک',workDate:'1405/07/01',firstIn:'07:00'};
+  assert.equal((await run([row])).status,200);
+  const duplicate=await run([row,{...row,deviceCode:'X101'}]);assert.equal(duplicate.status,422);
+  for(const bad of [{...row,personnelName:'شخص ساختگی دو'},{...row,deviceCode:'',personnelName:'نام مشترک آزمون'}]){
+   const response=await run([{...row,firstIn:'10:00'}, {...bad,workDate:'1405/07/02'}]);
+   assert.equal(response.status,422);
+   assert.deepEqual({...db.prepare("SELECT personnel_id,first_in FROM attendance_records WHERE device_code='101' AND work_date='1405/07/01'").get()},{personnel_id:'TEST-101',first_in:'07:00'});
+   assert.equal(db.prepare("SELECT count(*) n FROM attendance_records WHERE work_date='1405/07/02'").get().n,0);
+  }
+ }finally{db.close();}
+});
+
 test('attendance rejects collapsed employee identities and duplicate device days before any upsert or receipt',async()=>{
  const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
  try{

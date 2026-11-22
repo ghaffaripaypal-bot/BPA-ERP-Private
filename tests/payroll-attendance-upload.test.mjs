@@ -59,6 +59,18 @@ test('each individual report uses its person header rather than the adjacent per
  assert.deepEqual(state.posts[0].rows.map(r=>[r.deviceCode,r.personnelName]),[['101','همکار الف'],['102','همکار ب']]);
 });
 
+test('a full 31-day block survives spacer lines and a second employee with an alternate personnel-code label',async()=>{
+ const header=Array(51).fill('');header[35]='تاریخ';
+ const block=(code,name,label)=>{const group=Array(51).fill('');group[17]='7';group[22]='کد گروه';group[25]='گروه نمونه';group[32]='نام گروه';
+  const person=Array(51).fill('');person[12]='9';person[14]='شناسه';person[17]=code;person[22]=label;person[25]=name;person[32]='پرسنل';person[45]='گزارش فردی';
+  return [group,person,header];};
+ const day=n=>{const row=Array(51).fill('');row[35]='1405/06/'+String(n).padStart(2,'0');row[27]='07:00';row[23]='17:00';row[41]='شنبه';return row;};
+ const matrix=[...block('101','همکار الف','کد پرسنلی'),...Array.from({length:30},(_,i)=>day(i+1)),[],day(31),...block('102','همکار ب','شماره پرسنلی'),day(31)];
+ const state=await upload(matrix);assert.equal(state.error,'');assert.equal(state.posts.length,1);
+ const rows=state.posts[0].rows;assert.equal(rows.length,32);
+ assert.deepEqual(rows.slice(-2).map(r=>[r.deviceCode,r.personnelName,r.workDate]),[['101','همکار الف','1405/06/31'],['102','همکار ب','1405/06/31']]);
+});
+
 test('AUD14 spreadsheet loader failure is visible, releases saving state and submits no attendance',async()=>{
  const state=await upload([],{rejectLoader:true});assert.match(state.error,/بارگیری ابزار فایل/);
  assert.equal(state.posts.length,0);assert.equal(state.saving,false);

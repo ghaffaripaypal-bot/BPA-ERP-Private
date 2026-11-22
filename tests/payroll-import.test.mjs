@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   extractAttendanceBlockIdentity,
   findPersonnelIdentityMatch,
+  resolveAttendanceIdentity,
   isDailyLeaveStatus,
 } from "../app/lib/personnel-identity.mjs";
 
@@ -29,6 +30,14 @@ test("matches exact, shortened and slightly misspelled attendance names without 
   assert.equal(findPersonnelIdentityMatch(personnel, "130", "احسان پهلوان زاده")?.id, "2");
   assert.equal(findPersonnelIdentityMatch(personnel, "131", "امین فلاحی")?.id, "1");
   assert.equal(findPersonnelIdentityMatch(personnel, "82", "اسحاق اسمعیل پور")?.id, "3");
+});
+
+test("attendance keeps uniquely corroborated aliases, code-only identities, and names with an independent device number",()=>{
+ const person={id:'A',personnelNo:'111',fullName:'همکار نمونه ساختگی'},people=[person,{id:'B',personnelNo:'112',fullName:'کارگر آزمایشی'}];
+ for(const [code,name] of [['111','همکار نمونه'],['111',''],['998','همکار نمونه'],['','همکار نمونه ساختگی']])
+  assert.deepEqual(resolveAttendanceIdentity(people,code,name),{person,conflict:false});
+ assert.equal(resolveAttendanceIdentity(people,'111','کارگر آزمایشی').conflict,true);
+ assert.deepEqual(resolveAttendanceIdentity(people,'999','بدون شناسنامه'),{person:undefined,conflict:false});
 });
 
 test("recognizes daily leave rows for payroll reconciliation", () => {

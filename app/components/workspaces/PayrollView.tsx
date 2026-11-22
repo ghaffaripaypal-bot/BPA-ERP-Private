@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
 import {DraftForm,useDraftState} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
@@ -908,27 +907,30 @@ export function PayrollView({
       const rows: Record<string, unknown>[] = [];
       const identityIndexes = raw.flatMap((row, index) => {
         const labels = row.map(normalizeWorkbookText);
-        return labels.some((label) => label.includes("کدپرسنلی"))
-          && labels.some((label) => label.includes("گزارشفردی"))
+        return labels.some((label) => ["کدپرسنلی","شمارهپرسنلی","نامپرسنل","پرسنل","نامونامخانوادگی"].includes(label))
+          && labels.includes("گزارشفردی")
           ? [index]
           : [];
       });
-      for (const identityIndex of identityIndexes) {
+      for (const [block,identityIndex] of identityIndexes.entries()) {
+        const nextIdentity = identityIndexes[block+1] ?? raw.length;
         const { deviceCode, personnelName } = extractAttendanceBlockIdentity(
-          raw.slice(Math.max(0, identityIndex - 1), identityIndex + 2),
+          [raw[identityIndex]],
         );
-        const headerRowIndex = raw
-          .slice(identityIndex + 1, identityIndex + 6)
-          .findIndex((row) => row.some((cell) => normalizeWorkbookText(cell) === "تاریخ"));
-        if (headerRowIndex < 0) continue;
-        const dataStart = identityIndex + headerRowIndex + 2;
-        const nextIdentity = identityIndexes.find((index) => index > identityIndex) ?? raw.length;
-        for (let rowIndex = dataStart; rowIndex < Math.min(dataStart + 31, nextIdentity); rowIndex += 1) {
+        if(!deviceCode&&!personnelName)throw new Error("هویت یک گزارش فردی در فایل حضور خوانا نیست.");
+        const headerRowIndex = raw.slice(identityIndex + 1,nextIdentity)
+          .findIndex(row=>row.some(cell=>normalizeWorkbookText(cell)==="تاریخ"));
+        if(headerRowIndex<0)throw new Error("ستون تاریخ در یکی از گزارش‌های فردی حضور پیدا نشد.");
+        const headerIndex=identityIndex+headerRowIndex+1;
+        const dateColumn=raw[headerIndex].findIndex(cell=>normalizeWorkbookText(cell)==="تاریخ");
+        for (let rowIndex=headerIndex+1;rowIndex<nextIdentity;rowIndex++) {
           const row = raw[rowIndex] || [];
-          const workDate = String(row[35] || "").replace(/[۰-۹]/g, (digit) =>
-            String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)),
-          );
-          if (!/^\d{4}\/\d{2}\/\d{2}$/.test(workDate)) continue;
+          const workDate=String(row[dateColumn]??"").trim().replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+            .replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replaceAll("-","/");
+          if(!/^\d{4}\/\d{2}\/\d{2}$/.test(workDate)){
+            if(/^\d{4}[/\.]/.test(workDate))throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}.`);
+            continue;
+          }
           if (!isValidJalaliDate(workDate)) {
             throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}. این روز در تقویم وجود ندارد.`);
           }

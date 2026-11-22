@@ -69,6 +69,23 @@ export function findPersonnelIdentityMatch(personnel, deviceCode, personnelName)
   return candidates[0].person;
 }
 
+// Device reports use an independent employee number and displayed name. Resolve
+// both pieces of evidence before binding a day to a personnel record.
+export function resolveAttendanceIdentity(personnel,deviceCode,personnelName){
+  const code=normalizePersonnelIdentity(deviceCode),name=normalizePersonnelIdentity(personnelName);
+  const byCode=code?personnel.filter(p=>[p.personnelNo,p.deviceCode].some(v=>v&&normalizePersonnelIdentity(v)===code)):[];
+  const byName=name?personnel.filter(p=>normalizePersonnelIdentity(p.fullName)===name):[];
+  if(byCode.length>1)return {conflict:true};
+  if(byCode.length){
+    const person=byCode[0];
+    if(byName.length&&!byName.includes(person))return {conflict:true};
+    if(name&&!byName.length&&findPersonnelIdentityMatch(personnel,'',personnelName)!==person)return {conflict:true};
+    return {person,conflict:false};
+  }
+  if(byName.length>1)return {conflict:true};
+  return {person:byName[0]||findPersonnelIdentityMatch(personnel,'',personnelName),conflict:false};
+}
+
 export function extractAttendanceBlockIdentity(headerRows) {
   const label = (cell) => normalizePersonnelIdentity(cell).replace(/[:：]/g, "");
   const nameLabel = (cell) => ["پرسنل", "نامپرسنل", "نامونامخانوادگی"].includes(label(cell));
