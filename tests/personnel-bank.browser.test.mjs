@@ -30,11 +30,82 @@ test('personnel IBAN reveal read timeout reports Persian error and unlocks contr
 
 test('reveal is clean while actual bank edits preserve real unsaved protection',async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'chrome'});
- try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto((process.env.BPA_BANK_TEST_BASE||'http://127.0.0.1:63380')+'/tests/fixtures/payroll-leave.html?tab=personnel&bankCases');await page.locator('.row-edit').first().click();const form=page.locator('.personnel-editor form'),bank=form.getByRole('textbox',{name:'ویرایش شماره شبا',exact:true}),dirty=page.getByTestId('bank-unsaved');await bank.waitFor();assert.equal(await dirty.innerText(),'false');await form.getByRole('button',{name:'نمایش شبا',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[aria-label="ویرایش شماره شبا"]')?.disabled===false);await bank.focus();await page.waitForTimeout(50);assert.equal(await dirty.innerText(),'false','reveal alone is not a bank edit');assert.equal(await form.evaluate(f=>new FormData(f).has('iban')),false);await form.getByRole('button',{name:'پنهان کردن شبا',exact:true}).click();await page.waitForTimeout(50);assert.equal(await dirty.innerText(),'false');await form.getByRole('button',{name:'نمایش شبا',exact:true}).click();const original=await bank.inputValue();
-  await bank.fill('');await page.waitForFunction(()=>document.querySelector('[data-testid="bank-unsaved"]')?.textContent==='true');
-  await bank.fill(original);await page.waitForFunction(()=>document.querySelector('[data-testid="bank-unsaved"]')?.textContent==='false');
-  assert.equal(await form.evaluate(f=>new FormData(f).has('iban')),false);
-  await bank.fill('IR999999999999999999999999');await page.waitForTimeout(50);assert.equal(await dirty.innerText(),'true');assert.equal(await form.evaluate(f=>new FormData(f).get('iban')),'IR999999999999999999999999');await form.getByRole('button',{name:'لغو ویرایش شبا',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[data-testid="bank-unsaved"]')?.textContent==='false');await form.locator('[name="mobile"]').fill('123456');await page.waitForTimeout(50);assert.equal(await dirty.innerText(),'true');await form.getByRole('button',{name:'نمایش شبا',exact:true}).click();await bank.fill('');await page.waitForTimeout(50);assert.equal(await form.evaluate(f=>new FormData(f).get('iban')),'');await form.getByRole('button',{name:'لغو ویرایش شبا',exact:true}).click();await page.waitForTimeout(50);assert.equal(await dirty.innerText(),'true','cancel bank must preserve unrelated dirty field');
+ try{
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  await page.goto(process.env.BPA_BANK_TEST_BASE+'/tests/fixtures/payroll-leave.html?tab=personnel&bankCases');
+  await page.locator('.row-edit').first().click();
+  const form=page.locator('.personnel-editor form');
+  const bank=form.getByRole('textbox',{name:'ویرایش شماره شبا',exact:true});
+  const reveal=form.getByRole('button',{name:'نمایش شبا',exact:true});
+  const hide=form.getByRole('button',{name:'پنهان کردن شبا',exact:true});
+  const cancel=form.getByRole('button',{name:'لغو ویرایش شبا',exact:true});
+  const dirty=page.getByTestId('bank-unsaved');
+  const waitForDirty=value=>dirty.filter({hasText:value?'true':'false'}).waitFor();
+  const bankPayload=()=>form.evaluate(f=>new FormData(f).get('iban'));
+
+  await bank.waitFor();
+  const masked=await bank.inputValue();
+  assert.equal(await bank.isDisabled(),true);
+  await waitForDirty(false);
+  await reveal.click();
+  await hide.waitFor();
+  await bank.focus();
+  assert.equal(await dirty.innerText(),'false','revealing a stored value leaves the form clean');
+  assert.equal(await bankPayload(),null);
+  const firstReveal=await bank.inputValue();
+  assert.notEqual(firstReveal,masked);
+  await hide.click();
+  await reveal.waitFor();
+  assert.equal(await bank.isDisabled(),true);
+  assert.equal(await bank.inputValue(),masked);
+  assert.equal(await dirty.innerText(),'false');
+
+  // Hold one fixture read open to exercise the masked and ready states deterministically.
+  await page.evaluate(()=>{
+   const fixtureFetch=window.fetch;
+   window.fetch=(input,init)=>{
+    if(init?.method==='POST'&&JSON.parse(init.body).action==='reveal-personnel-iban'){
+     window.fetch=fixtureFetch;
+     return new Promise(resolve=>document.addEventListener('test:complete-bank-reveal',
+      ()=>resolve(fixtureFetch(input,init)),{once:true}));
+    }
+    return fixtureFetch(input,init);
+   };
+  });
+  await reveal.click();
+  assert.equal(await reveal.isDisabled(),true);
+  assert.equal(await bank.isDisabled(),true);
+  assert.equal(await bank.inputValue(),masked);
+  assert.equal(await bankPayload(),null);
+  assert.equal(await dirty.innerText(),'false');
+  await page.evaluate(()=>document.dispatchEvent(new Event('test:complete-bank-reveal')));
+  await hide.waitFor();
+  assert.equal(await bank.isEnabled(),true);
+  const original=await bank.inputValue();
+  assert.equal(original,firstReveal);
+
+  await bank.fill('');
+  await waitForDirty(true);
+  assert.equal(await bankPayload(),'');
+  await bank.fill(original);
+  await waitForDirty(false);
+  assert.equal(await bankPayload(),null);
+  const replacement='IR999999999999999999999999';
+  await bank.fill(replacement);
+  await waitForDirty(true);
+  assert.equal(await bankPayload(),replacement);
+  await cancel.click();
+  await waitForDirty(false);
+  await form.locator('[name="mobile"]').fill('123456');
+  await waitForDirty(true);
+  await reveal.click();
+  await hide.waitFor();
+  await bank.fill('');
+  assert.equal(await bankPayload(),'');
+  await cancel.click();
+  await reveal.waitFor();
+  assert.equal(await bankPayload(),null);
+  assert.equal(await dirty.innerText(),'true','cancel bank must preserve unrelated dirty field');
  }finally{await browser.close();}
 });
 
