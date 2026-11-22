@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
@@ -7,7 +8,7 @@ import {hash, loadCandidate} from './lib/identity.mjs';
 import {privateDirectory, verifyPrivate} from './lib/private-backup.mjs';
 import {readJson, writeExclusive, assert, same} from './lib/io.mjs';
 
-function schemaState(database, digest) {
+export function schemaState(database, digest=hash) {
   const schema = database.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
   const migrations = database.prepare('SELECT id FROM host_schema_updates ORDER BY id').all().map(row => row.id);
   const tables = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.name);
@@ -23,6 +24,76 @@ function schemaState(database, digest) {
     integrity: database.pragma('integrity_check', {simple: true}),
     foreignKeyViolations: database.pragma('foreign_key_check').length,
   };
+}
+
+// These are the only reviewed default-filled additions to existing business rows.
+// A preexisting column (including a populated historical value) stays in the old projection.
+const reviewedColumns=[
+  {migration:'0145-daily-report-reminder-structure',table:'payroll_entries',column:'daily_report_fine',type:'REAL',defaultSql:'0',defaultValue:0},
+  {migration:'0146-chat-read-cursor',table:'conversation_members',column:'last_read_message_id',type:'TEXT',defaultSql:"''",defaultValue:''},
+];
+const ident=name=>'"'+name.replaceAll('"','""')+'"';
+const tableColumns=(db,table)=>db.prepare('SELECT * FROM pragma_table_xinfo(?) ORDER BY cid').all(table);
+const relatedObjects=(db,table)=>db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE tbl_name=? AND type<>'table' ORDER BY type,name").all(table);
+const tableDdl=(db,table)=>db.prepare("SELECT sql FROM sqlite_schema WHERE name=? AND type='table'").get(table)?.sql;
+
+function rowProjection(db,table,columns){
+ const aliases=new Set(columns.map(c=>c.name.toLowerCase()));
+ const rowid=['rowid','_rowid_','oid'].find(name=>!aliases.has(name));
+ assert(rowid,'REHEARSAL_ROW_ID_UNAVAILABLE');
+ // Use raw rowids, storage classes and exact 64-bit integers. No private values enter the receipt.
+ const query='SELECT '+[rowid,...columns.map(c=>ident(c.name))].join(',')+' FROM '+ident(table)+' ORDER BY '+rowid;
+ const digest=createHash('sha256');let rows=0;
+ for(const row of db.prepare(query).raw().safeIntegers().iterate()){
+  const encoded=row.map(value=>{
+   if(typeof value==='bigint')return ['integer',value.toString()];
+   if(typeof value==='number'){
+    const bytes=Buffer.allocUnsafe(8);bytes.writeDoubleBE(value);return ['real',bytes.toString('hex')];
+   }
+   if(Buffer.isBuffer(value))return ['blob',value.toString('base64')];
+   return value;
+  });
+  digest.update(JSON.stringify(encoded)+'\n');rows++;
+ }
+ return {rows,sha256:digest.digest('hex')};
+}
+
+export function captureReviewedColumns(db,markers){
+ const baseline=[];
+ for(const rule of reviewedColumns){
+  if(!markers.includes(rule.migration))continue;
+  const ddl=tableDdl(db,rule.table);if(!ddl)continue;
+  const columns=tableColumns(db,rule.table);
+  baseline.push({rule,ddl,columns,objects:relatedObjects(db,rule.table),rows:rowProjection(db,rule.table,columns)});
+ }
+ return baseline;
+}
+
+export function checkBusinessRecords(db,before,after,reviewed){
+ const additions=[];
+ for(const {rule,ddl,columns,objects,rows} of reviewed){
+  const actual=tableColumns(db,rule.table);
+  const existing=columns.some(c=>c.name===rule.column);
+  const column=actual.find(c=>c.name===rule.column);
+  assert(column&&column.type.toUpperCase()===rule.type&&column.notnull===1&&column.pk===0&&column.hidden===0&&column.dflt_value===rule.defaultSql,'REHEARSAL_COLUMN_DECLARATION_CHANGED');
+  assert(same(existing?actual:actual.slice(0,-1),columns)&&same(relatedObjects(db,rule.table),objects),'REHEARSAL_OLD_SCHEMA_CHANGED');
+  if(existing){
+   assert(tableDdl(db,rule.table)===ddl,'REHEARSAL_OLD_SCHEMA_CHANGED');
+  }else{
+   const fragment=', '+rule.column+' '+rule.type+' NOT NULL DEFAULT '+rule.defaultSql;
+   const newDdl=tableDdl(db,rule.table);
+   assert(actual.at(-1)?.name===rule.column&&newDdl?.includes(fragment)&&newDdl.replace(fragment,'')===ddl,'REHEARSAL_OLD_SCHEMA_CHANGED');
+   const field=ident(rule.column);
+   const wrong=db.prepare('SELECT 1 FROM '+ident(rule.table)+' WHERE typeof('+field+')<>? OR '+field+' IS NOT ? LIMIT 1').get(rule.type.toLowerCase(),rule.defaultValue);
+   assert(!wrong,'REHEARSAL_ADDED_COLUMN_VALUE_CHANGED');
+   additions.push({table:rule.table,column:rule.column,rows:rows.rows});
+  }
+  assert(same(rows,rowProjection(db,rule.table,columns)),'REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES');
+ }
+ const allowed=new Set(additions.map(item=>item.table));
+ const changedTables=Object.keys(before).filter(name=>name!=='host_schema_updates'&&!allowed.has(name)&&!same(before[name],after[name]));
+ assert(!changedTables.length,'REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES');
+ return {changedTables,additions};
 }
 
 export async function rehearseMigrations(repo) {
@@ -55,16 +126,14 @@ export async function rehearseMigrations(repo) {
     const before = schemaState(database, hash);
     assert(before.integrity === 'ok' && !before.foreignKeyViolations && before.schemaSha256 === reference.baselineRuntime.schemaSha256 && same(before.migrations, reference.baselineRuntime.migrations), 'REHEARSAL_BASELINE_DRIFT');
     const options = {sqlDirectory: path.join(proof.stage, 'release-migrations')};
+    const expectedMarkers = proof.startupMigrationIds || [];
+    const reviewed=captureReviewedColumns(database,expectedMarkers);
     const first = await applyAdditiveReleaseMigrations(database, options);
     const after = schemaState(database, hash);
-    const expectedMarkers = proof.startupMigrationIds || [];
     assert(after.integrity === 'ok' && !after.foreignKeyViolations && same(first.applied, expectedMarkers) && same(after.migrations, [...before.migrations, ...expectedMarkers]), 'ADDITIVE_SCHEMA_REHEARSAL_FAILED');
     const beforeEntries = Object.entries(before.fingerprints);
-    // The expected host_schema_updates marker is already verified above.
-    // It is release bookkeeping, not a business table.
-    const changedTables = beforeEntries.filter(([name, value]) => name !== 'host_schema_updates' && !same(value, after.fingerprints[name])).map(([name]) => name);
+    const {changedTables,additions}=checkBusinessRecords(database,before.fingerprints,after.fingerprints,reviewed);
     const addedTables = Object.keys(after.fingerprints).filter(name => !Object.hasOwn(before.fingerprints, name)).sort();
-    assert(changedTables.every(name => addedTables.includes(name)) && changedTables.length === 0, 'REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES');
     assert(same((await applyAdditiveReleaseMigrations(database, options)).applied, []) && same(schemaState(database, hash), after), 'ADDITIVE_SCHEMA_REPLAY_FAILED');
     assert(hash(await fs.readFile(source)) === sourceSha256, 'INDEPENDENT_ORIGINAL_CHANGED');
     const addedObjects = after.schemaSha256 === before.schemaSha256 ? [] : undefined;
@@ -80,6 +149,7 @@ export async function rehearseMigrations(repo) {
       afterSchemaSha256: after.schemaSha256,
       addedObjects: [],
       addedTables,
+      verifiedAdditiveColumns:additions,
       addedTableCounts: Object.fromEntries(addedTables.map(name => [name, after.fingerprints[name].rows])),
       beforeMarkers: before.migrations,
       afterMarkers: after.migrations,

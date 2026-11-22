@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {schemaState,captureReviewedColumns,checkBusinessRecords} from '../scripts/release/rehearse.mjs';
+import {applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+const Database=createRequire(new URL('../deployment/node-host/package.json',import.meta.url))('better-sqlite3');
+const ids=['0145-daily-report-reminder-structure','0146-chat-read-cursor'];
+const migrate=db=>applyPublisherReleaseMigrations(db,{environment:'liara-production',productionEnabled:'0',backupVerified:true,sqlDirectory:new URL('../deployment/node-host/release-migrations/',import.meta.url),migrations:releaseMigrations.filter(m=>ids.includes(m.id))});
+
+async function run(t,{beforeMigration=()=>{},afterMigration=()=>{},markers=ids,apply=migrate}={}){
+ const db=new Database(':memory:');t.after(()=>db.close());
+ db.exec(`CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY);
+ CREATE TABLE payroll_entries(id TEXT PRIMARY KEY,amount INTEGER, attachment BLOB);
+ CREATE TABLE conversation_members(user_id TEXT NOT NULL, room TEXT NOT NULL, UNIQUE(user_id,room));
+ CREATE TABLE other_rows(id INTEGER PRIMARY KEY,note TEXT);
+ INSERT INTO payroll_entries VALUES('one',9007199254740993,X'00ff'),('two',4,X'');
+ INSERT INTO conversation_members VALUES('person','room'),('other','room');
+ INSERT INTO other_rows VALUES(1,'keep');`);
+ beforeMigration(db);
+ const before=schemaState(db),reviewed=captureReviewedColumns(db,markers);
+ await apply(db);
+ afterMigration(db);
+ return ()=>checkBusinessRecords(db,before.fingerprints,schemaState(db).fingerprints,reviewed);
+}
+
+test('both reviewed migrations verify old populated projections, rowids and the exact default for every existing row',async t=>{
+ const check=await run(t);
+ assert.deepEqual(check(),{changedTables:[],additions:[{table:'payroll_entries',column:'daily_report_fine',rows:2},{table:'conversation_members',column:'last_read_message_id',rows:2}]});
+});
+
+test('historically populated fine remains part of the old projection',async t=>{
+ const beforeMigration=db=>db.exec("ALTER TABLE payroll_entries ADD COLUMN daily_report_fine REAL NOT NULL DEFAULT 0; UPDATE payroll_entries SET daily_report_fine=125 WHERE id='one'");
+ const check=await run(t,{beforeMigration});
+ assert.deepEqual(check().additions,[{table:'conversation_members',column:'last_read_message_id',rows:2}]);
+ const mutated=await run(t,{beforeMigration,afterMigration:db=>db.exec("UPDATE payroll_entries SET daily_report_fine=0")});
+ assert.throws(mutated,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
+});
+
+const mutations=[
+ ["UPDATE payroll_entries SET amount=9007199254740992 WHERE id='one'",'UNEXPECTED_BUSINESS_RECORD_CHANGES'],
+ ["UPDATE payroll_entries SET attachment=X'ff00' WHERE id='one'",'UNEXPECTED_BUSINESS_RECORD_CHANGES'],
+ ["UPDATE conversation_members SET rowid=9 WHERE user_id='other'",'UNEXPECTED_BUSINESS_RECORD_CHANGES'],
+ ["DELETE FROM conversation_members WHERE user_id='other'",'UNEXPECTED_BUSINESS_RECORD_CHANGES'],
+ ["UPDATE payroll_entries SET daily_report_fine=1 WHERE id='two'",'ADDED_COLUMN_VALUE_CHANGED'],
+ ["UPDATE conversation_members SET last_read_message_id='message' WHERE user_id='other'",'ADDED_COLUMN_VALUE_CHANGED'],
+ ["ALTER TABLE payroll_entries ADD COLUMN unreviewed TEXT",'OLD_SCHEMA_CHANGED'],
+ ["CREATE INDEX changed ON payroll_entries(amount)",'OLD_SCHEMA_CHANGED'],
+ ["UPDATE other_rows SET note='changed'",'UNEXPECTED_BUSINESS_RECORD_CHANGES'],
+];
+for(const [sql,code] of mutations)test('populated rehearsal rejects '+sql,async t=>{
+ const check=await run(t,{afterMigration:db=>db.exec(sql)});
+ assert.throws(check,new RegExp('REHEARSAL_'+code));
+});
+
+test('a differently declared default and an unrelated migration cannot use the exception',async t=>{
+ const wrong=await run(t,{apply:db=>db.exec("ALTER TABLE payroll_entries ADD COLUMN daily_report_fine REAL NOT NULL DEFAULT 1; ALTER TABLE conversation_members ADD COLUMN last_read_message_id TEXT NOT NULL DEFAULT ''")});
+ assert.throws(wrong,/REHEARSAL_COLUMN_DECLARATION_CHANGED/);
+ const unreviewed=await run(t,{markers:[]});assert.throws(unreviewed,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
+});
