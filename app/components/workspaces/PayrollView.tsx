@@ -14,6 +14,7 @@ import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-r
 import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
 import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
 import {PersonnelIban} from "../../components/PersonnelIban";
+import {groupDailyReportPenalties, type DailyReportPenalty} from '../../lib/daily-report-penalty-summary.mjs';
 import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
 import "../../injection-workspace.css";
 import {WorkspaceSubnav} from "../../components/Workspace";
@@ -122,7 +123,8 @@ export function PayrollView({
   const [leaveWriteScope,setLeaveWriteScope]=useState<{all:boolean;personnelIds:string[]}>({all:false,personnelIds:[]});
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
-  const [dailyReportPenalties,setDailyReportPenalties]=useState<any[]>([]);
+  const [dailyReportPenalties,setDailyReportPenalties]=useState<DailyReportPenalty[]>([]);
+  const penaltyGroups=useMemo(()=>groupDailyReportPenalties(dailyReportPenalties),[dailyReportPenalties]);
   const [payrollPersonId,setPayrollPersonId]=useState("");
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [attendanceHistory,setAttendanceHistory]=useState<AttendanceRecord[] | null>(null);
@@ -252,7 +254,7 @@ export function PayrollView({
         leaveWriteScope?:{all:boolean;personnelIds:string[]};
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
-        dailyReportPenalties?:any[];
+        dailyReportPenalties?:DailyReportPenalty[];
         attendance?: AttendanceRecord[];
         leaves?: WorkflowLeave[];
         supervisors?:LeaveSupervisors;
@@ -319,7 +321,7 @@ export function PayrollView({
         leaveWriteScope?:{all:boolean;personnelIds:string[]};
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
-        dailyReportPenalties?:any[];
+        dailyReportPenalties?:DailyReportPenalty[];
         attendance?: AttendanceRecord[];
         leaves?: WorkflowLeave[];
         supervisors?:LeaveSupervisors;
@@ -1957,7 +1959,23 @@ export function PayrollView({
       )}
       {tab === "payroll" && (
         <>
-          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{displayDigits(f.periodLabel)}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.status==="excused_leave"?0:f.amountRial)}</td><td>{f.status==='excused_leave'?'رفع‌شده به علت مرخصی':f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
+          <article className="panel table-panel payroll-penalty-ledger">
+            <h3>دفتر جرایم گزارش روزانه</h3>
+            <p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p>
+            {penaltyGroups.map(group=><details key={group.key} className="payroll-penalty-person">
+              <summary>{group.name}{!group.linked&&" (نیازمند اتصال به پرسنل)"} · جمع جریمه {formatNumber(group.totalRial)} ریال</summary>
+              <div className="table-wrap"><SortableTable className="mobile-card-table">
+                <thead><tr><th>روز گزارش</th><th>کاربر</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead>
+                <tbody>{group.rows.map(row=><tr key={row.id}>
+                  <td data-label="روز گزارش">{displayDigits(toJalaliString(new Date(row.reportDate+'T12:00:00Z')))}</td>
+                  <td data-label="کاربر">{row.userName}</td><td data-label="دوره">{displayDigits(row.periodLabel)}</td>
+                  <td data-label="نوبت">{formatNumber(row.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(row.status==='excused_leave'?0:row.amountRial)}</td>
+                  <td data-label="وضعیت">{row.status==='excused_leave'?'رفع‌شده به علت مرخصی':row.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td>
+                </tr>)}</tbody>
+              </SortableTable></div>
+            </details>)}
+            {!penaltyGroups.length&&<p>هنوز جریمه‌ای ثبت نشده است.</p>}
+          </article>
           <DraftForm draftId={`payroll-entry:${selectedEntry?.id||'new'}:${periodLabel}`}
             id="payroll-entry-form"
             key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}

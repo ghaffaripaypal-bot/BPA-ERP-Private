@@ -22,6 +22,12 @@ test('actual PayrollView Rial labels and binary import/export at 1440/390',{time
    assert.match(await page.locator('[data-payroll-money-policy]').innerText(),/ذخیره.*ورود.*ریال/);
    for(const name of ['baseSalary','overtimeAmount','undertimeAmount','lunchCost','disciplinaryFine','performanceFine','performanceReward','advanceDeduction','insuranceDeduction','taxDeduction','otherEarnings','otherDeductions','serviceDriverCost'])assert.match(await page.locator(`#payroll-entry-form input[name=${name}]`).locator('..').innerText(),/ریال/,name);
    const ledger=page.locator('article').filter({has:page.getByRole('heading',{name:'دفتر جرایم گزارش روزانه',exact:true})});
+   const person=ledger.getByText(/پرسنل ساختگی · جمع جریمه/);
+   assert.match(await person.innerText(),/۲٬۰۰۰٬۰۰۰ ریال/);
+   assert.equal(await ledger.locator('tbody').isVisible(),false);
+   await person.click();
+   assert.equal(await ledger.locator('tbody').isVisible(),true);
+   await ledger.locator('[data-label="جریمه (ریال)"]').scrollIntoViewIfNeeded();
    assert.match(await ledger.innerText(),/جریمه \(ریال\)/);assert.equal(await ledger.locator('[data-label="جریمه (ریال)"]').innerText(),'۲٬۰۰۰٬۰۰۰');
    for(const label of ['پاداش','مساعده','ناخالص','کسورات','خالص'])assert.equal(await page.locator(`td[data-label="${label} (ریال)"]`).count(),1);
    assert.match(await page.locator('.payroll-page').evaluate(el=>getComputedStyle(el).fontFamily),/Vazir/);

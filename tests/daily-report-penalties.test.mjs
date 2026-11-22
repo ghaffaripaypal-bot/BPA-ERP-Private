@@ -62,3 +62,12 @@ test('final approval batch relieves the fine and prices remaining automatic char
   assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='daily_report_penalty_reprice'").get().n,1);
  }finally{f.sql.close();}
 });
+
+test('penalty ledger groups by linked personnel or unlinked account id and keeps excused dates at zero',async()=>{
+ const {groupDailyReportPenalties}=await import('../app/lib/daily-report-penalty-summary.mjs');
+ const row=(id,userId,personnelId,status,amountRial)=>({id,userId,personnelId,status,amountRial,userName:'نام مشترک',personnelName:'',reportDate:'2026-11-20'});
+ const data=[row('1','u1','p1','posted',2100),row('2','u2','p1','excused_leave',3600),row('3','u2','p1','posted',1000),row('4','u3','','pending_personnel',50),row('5','u4','','pending_personnel',30)];
+ const groups=groupDailyReportPenalties(data);
+ assert.deepEqual(groups.map(g=>[g.key,g.totalRial,g.rows.map(r=>r.id)]),[['person:p1',3100,['1','2','3']],['user:u3',50,['4']],['user:u4',30,['5']]]);
+ assert.deepEqual(groupDailyReportPenalties([]),[]);
+});
