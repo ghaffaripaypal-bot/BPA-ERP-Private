@@ -122,22 +122,21 @@ export async function orgTreeData(db,user,canEdit){
   const grantsByPerson=new Map();
   for(const row of grantRows){
     const list=grantsByPerson.get(row.personnelId)||[];
-    list.push({registrarUserId:row.registrarUserId,name:row.name,canRegisterLeave:Number(row.canRegisterLeave),canRegisterOvertime:Number(row.canRegisterOvertime)});
+    list.push({...(canEdit?{registrarUserId:row.registrarUserId}:{}),name:row.name,canRegisterLeave:Number(row.canRegisterLeave),canRegisterOvertime:Number(row.canRegisterOvertime)});
     grantsByPerson.set(row.personnelId,list);
   }
-  const accounts=await all(db,`SELECT u.id,u.display_name AS name,u.role_title AS role,
+  const accounts=canEdit?await all(db,`SELECT u.id,u.display_name AS name,u.role_title AS role,
     COALESCE((SELECT l.personnel_id FROM daily_report_penalty_links l WHERE l.user_id=u.id
       AND (SELECT COUNT(*) FROM daily_report_penalty_links x WHERE x.user_id=u.id)=1),'') AS personnelId
-    FROM factory_users u WHERE u.is_active=1 ORDER BY u.display_name,id`);
+    FROM factory_users u WHERE u.is_active=1 ORDER BY u.display_name,id`):[];
   const decorated=[];
   for(const person of people){
     const supervisors=await supervisorUserIdsForPerson(db,person.id);
     decorated.push({
       ...person,
       grants:grantsByPerson.get(person.id)||[],
-      supervisorUserId:supervisors[0]?.id||'',
       supervisorName:supervisors[0]?.name||'',
-      supervisorUserIds:supervisors.map(item=>item.id),
+      ...(canEdit?{supervisorUserId:supervisors[0]?.id||'',supervisorUserIds:supervisors.map(item=>item.id)}:{}),
     });
   }
   const peopleById=new Map(decorated.map(person=>[person.id,person]));

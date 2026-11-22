@@ -2,8 +2,8 @@
 import {useCallback,useEffect,useMemo,useState} from "react";
 import "./org-chart.css";
 
-type Grant={registrarUserId:string;name?:string;canRegisterLeave:number;canRegisterOvertime:number};
-type Person={id:string;personnelNo:string;fullName:string;department?:string;jobTitle?:string;supervisorUserId:string;supervisorName?:string;grants:Grant[]};
+type Grant={registrarUserId?:string;name?:string;canRegisterLeave:number;canRegisterOvertime:number};
+type Person={id:string;personnelNo:string;fullName:string;department?:string;jobTitle?:string;supervisorUserId?:string;supervisorName?:string;grants:Grant[]};
 type Account={id:string;name:string;role:string;personnelId?:string};
 type Position={id:string;title:string;department?:string;parentId:string;isFinalApprover:number;holders:Person[]};
 type Tree={positions:Position[];people:Person[];accounts:Account[];unassigned:Person[];permissions:{canEdit:boolean}};
@@ -281,7 +281,7 @@ export function OrgChartView(){
               </label>
               <button type="button" className="secondary" disabled={!addHolder} onClick={addHolderToPosition}>افزودن متصدی</button>
             </fieldset>
-            <fieldset className="grants" disabled={!data.permissions.canEdit||saving||holderIds.length===0}>
+            {data.permissions.canEdit?<fieldset className="grants" disabled={saving||holderIds.length===0}>
               <legend>چه کسانی می‌توانند برای این افراد ثبت کنند</legend>
               <label>فرد
                 <select value={grantPersonId} onChange={event=>setGrantPersonId(event.target.value)} aria-label="انتخاب فرد برای مجوز ثبت">
@@ -293,7 +293,7 @@ export function OrgChartView(){
                 </select>
               </label>
               {grantPerson&&(grantsByPerson[grantPerson.id]||[]).length===0&&<p className="empty">هنوز ثبت‌کننده‌ای تعیین نشده است.</p>}
-              {grantPerson&&(grantsByPerson[grantPerson.id]||[]).map(grant=>(
+              {grantPerson&&(grantsByPerson[grantPerson.id]||[]).filter((g):g is Grant & {registrarUserId:string}=>Boolean(g.registrarUserId)).map(grant=>(
                 <div className="grant-row" key={grant.registrarUserId}>
                   <b>{grant.name||data.accounts.find(item=>item.id===grant.registrarUserId)?.name||grant.registrarUserId}</b>
                   <label><input type="checkbox" checked={Boolean(grant.canRegisterLeave)} onChange={()=>toggleGrant(grantPerson.id,grant.registrarUserId,"canRegisterLeave")}/> ثبت مرخصی</label>
@@ -308,11 +308,15 @@ export function OrgChartView(){
                 </select>
               </label>
               <button type="button" className="secondary" disabled={!addRegistrar||!grantPersonId} onClick={addGrant}>افزودن</button>
-            </fieldset>
+            </fieldset>:<section aria-label="ثبت‌کنندگان فعلی">
+              {selected.holders.map(person=><div key={person.id}><b>{person.fullName}</b>
+                {person.grants.length?<ul>{person.grants.map((grant,index)=><li key={index}>{grant.name} · {[grant.canRegisterLeave?"مرخصی":"",grant.canRegisterOvertime?"اضافه‌کاری":""].filter(Boolean).join(" و ")}</li>)}</ul>:<p>ثبت‌کننده‌ای تعیین نشده است.</p>}
+              </div>)}
+            </section>}
             {data.permissions.canEdit?<div className="form-actions">
               <button type="button" className="primary" disabled={saving} onClick={()=>void save()}>{saving?"در حال ذخیره…":"ذخیرهٔ تغییرات درخت"}</button>
               <button type="button" className="secondary" disabled={saving||holderIds.length>0} onClick={()=>void archive()}>بایگانی سِمت خالی</button>
-            </div>:<p className="sub">برای ویرایش درخت به دسترسی ویرایش حقوق و دستمزد نیاز است.</p>}
+            </div>:<p className="sub">برای ویرایش درخت به مجوز ویرایش چارت سازمانی نیاز است.</p>}
           </>}
         </aside>
       </div>

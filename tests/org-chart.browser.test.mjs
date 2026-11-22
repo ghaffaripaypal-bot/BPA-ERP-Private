@@ -8,6 +8,28 @@ if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
 const output=fileURLToPath(new URL('../output/org-chart-048/',import.meta.url));
 await mkdir(output,{recursive:true});
 
+test('actual chart shows each holder and assigned registrar without rendering editor accounts for a viewer',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
+ try{
+  for(const canEdit of [false,true]){
+   const page=await browser.newPage({viewport:{width:390,height:844}});
+   const holder=(id,name,registrar)=>({id,fullName:name,personnelNo:id,grants:[{name:registrar,...(canEdit?{registrarUserId:id+'-R'}:{}),canRegisterLeave:1,canRegisterOvertime:0}]});
+   const people=[holder('1','متصدی اول','ثبت‌کننده اول'),holder('2','متصدی دوم','ثبت‌کننده دوم')];
+   await page.route('**/api/payroll?scope=org-chart',route=>route.fulfill({json:{permissions:{canEdit},people,positions:[{id:'P',title:'سمت نمونه',holders:people,parentId:'',isFinalApprover:0}],accounts:canEdit?[{id:'EDIT',name:'نامزد انتخاب'}]:[],unassigned:[]}}));
+   await page.goto(base+'/tests/fixtures/org-chart-workspace.html');
+   await page.getByRole('tree',{name:'چارت سازمانی'}).waitFor();
+   await page.getByRole('tree').getByRole('button').last().click();
+   if(canEdit){await page.getByLabel('افزودن ثبت‌کننده').selectOption('EDIT');}
+   else{
+    const readable=page.getByRole('region',{name:'ثبت‌کنندگان فعلی'});
+    for(const person of people){await readable.getByText(person.fullName).waitFor();await readable.getByText(person.grants[0].name,{exact:false}).waitFor();}
+    assert.equal(await page.getByLabel('افزودن ثبت‌کننده').count(),0);
+   }
+   await page.close();
+  }
+ }finally{await browser.close();}
+});
+
 test('org chart positions are editable in RTL and leave/overtime follow two-stage approval',async()=>{
  const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
  try{

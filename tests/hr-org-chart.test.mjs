@@ -240,8 +240,16 @@ test('org chart screens and all writes use the dedicated grant even when payroll
   assert.equal((await post({action},'org-chart')).status,403);
  }
  denied.delete('org-chart:view');
- const read=await get('org-chart');assert.equal(read.status,200);assert.equal((await read.json()).permissions.canEdit,false);
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('REGISTER-QA','REGISTER-QA','ثبت‌کننده ساختگی','نقش ساختگی',1),('CANDIDATE-QA','CANDIDATE-QA','نامزد ویرایش ساختگی','نقش ساختگی',1);
+   INSERT INTO hr_register_grants(personnel_id,registrar_user_id,can_register_leave,can_register_overtime,updated_by_user_id) VALUES('FOREIGN','REGISTER-QA',1,0,'employee')`);
+ const read=await get('org-chart');assert.equal(read.status,200);const observer=await read.json();assert.equal(observer.permissions.canEdit,false);
+ assert.deepEqual(observer.accounts,[]);assert.ok(observer.positions.length);
+ const person=observer.people.find(p=>p.id==='FOREIGN');assert.equal(person.fullName,'خارج از تیم');
+ assert.ok(person.grants.some(g=>g.name==='ثبت‌کننده ساختگی'&&g.canRegisterLeave===1&&!g.registrarUserId));
+ assert.ok(!JSON.stringify(observer).includes('CANDIDATE-QA'));
  denied.add('payroll:edit');denied.add('leave:view');denied.delete('org-chart:edit');
- assert.equal((await(await get('org-chart')).json()).permissions.canEdit,true);
+ const editor=await(await get('org-chart')).json();assert.equal(editor.permissions.canEdit,true);
+ assert.ok(editor.accounts.some(a=>a.id==='CANDIDATE-QA'));
+ assert.ok(editor.people.find(p=>p.id==='FOREIGN').grants.some(g=>g.registrarUserId==='REGISTER-QA'));
  assert.equal((await post({action:'save-org-position',title:'جایگاه آزمایشی',holderIds:[]},'org-chart')).status,200);
 });
