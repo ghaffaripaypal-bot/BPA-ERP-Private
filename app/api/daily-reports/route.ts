@@ -6,7 +6,7 @@ import {requireSessionUser,requireRolePermission,hasRolePermission} from '../../
 import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily-work-reports';
 import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyAuthorScope,dailyReportCopyReceipt,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
-import {approvedReportLeaveAvailable,approvedReportLeaveSql,ensureReportPenaltySchema,penaltyJalaliDate} from '../../lib/daily-report-penalties.mjs';
+import {approvedReportLeaveAvailable,approvedReportLeaveSql,penaltyJalaliDate} from '../../lib/daily-report-penalties.mjs';
 import {buildReportPerformance,performanceDateRange} from '../../lib/report-performance.mjs';
 import {canReceiveAllDailyReports,receivingDailyReportsSql} from '../../lib/daily-report-recipient.mjs';
 
@@ -23,7 +23,6 @@ const failure=(error:unknown)=>{const text=error instanceof Error?error.message:
 async function approvedLeaveUserIds(db:D1Database,userIds:string[],date:string){
   const ids=[...new Set(userIds.filter(Boolean))];
   if(!ids.length||!await approvedReportLeaveAvailable(db))return new Set<string>();
-  await ensureReportPenaltySchema(db);
   const day=penaltyJalaliDate(date);
   const rows=await db.prepare(`SELECT ln.user_id AS userId FROM daily_report_penalty_links ln
     WHERE ln.user_id IN (${ids.map(()=>'?').join(',')}) AND ${approvedReportLeaveSql('ln.personnel_id','?')}`).bind(...ids,day,day).all<{userId:string}>();
@@ -38,7 +37,7 @@ async function discussionReport(db:D1Database,id:string,userId:string){
 export async function GET(request:Request) {
   try {
     const user=await requireSessionUser(request);await requireRolePermission(user,'daily-reports','view');
-    const db=getD1();await ensureDailyReportSchema(db);
+    const db=getD1();
     const query=new URL(request.url).searchParams,date=query.get('date')||tehranDay();
     if(query.get('unread')==='1'){
       const unread=await db.prepare(`SELECT m.report_id AS reportId,COUNT(*) AS count FROM daily_report_messages m

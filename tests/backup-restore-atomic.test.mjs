@@ -13,9 +13,9 @@ for(const dependency of ['../app/lib/full-backup-health.mjs','../deployment/node
   engineSource=engineSource.replace(`'${dependency}'`,JSON.stringify(new URL(dependency,new URL('db/backups.ts',root)).href));
 const engineUrl = moduleUrl(compile(engineSource));
 const engine = await import(engineUrl);
-let database, beforeBatch, batches, r2Deletes;
+let database, beforeBatch, batches, r2Deletes, prepared=[];
 function adapter() {
-  return { prepare(sql) { let args=[]; return { sql, bind(...values){args=values;return this;},
+  return { prepare(sql) { prepared.push(sql); let args=[]; return { sql, bind(...values){args=values;return this;},
     async all(){return {results:database.prepare(sql).all(...args)};}, async first(){return database.prepare(sql).get(...args)??null;},
     async run(){return /^\s*(SELECT|PRAGMA|WITH)\b/i.test(sql)?{results:database.prepare(sql).all(...args),meta:{changes:0}}:{results:[],meta:{changes:database.prepare(sql).run(...args).changes}};}
   }; }, async batch(statements) {
@@ -24,7 +24,7 @@ function adapter() {
   }};
 }
 function setup(full=false) {
-  database?.close(); database=new DatabaseSync(':memory:');database.exec('PRAGMA foreign_keys=ON'); beforeBatch=null;batches=0;r2Deletes=0;
+  database?.close(); database=new DatabaseSync(':memory:');database.exec('PRAGMA foreign_keys=ON'); beforeBatch=null;batches=0;r2Deletes=0;prepared=[];
   if(full)for(const file of readdirSync(new URL('drizzle/',root)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort())database.exec(readFileSync(new URL(`drizzle/${file}`,root),'utf8'));
   else database.exec(`CREATE TABLE parent(id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE child(id TEXT PRIMARY KEY,parent_id TEXT NOT NULL REFERENCES parent(id) ON DELETE RESTRICT,value TEXT NOT NULL);
     CREATE TABLE factory_users(id TEXT PRIMARY KEY, secret TEXT NOT NULL); INSERT INTO factory_users VALUES('KEEP','test-only-secret');
@@ -277,7 +277,9 @@ function keysOf(files, kind) { return [...files.objects.keys()].filter(key => ke
 test('one daily JSON backup stays listed and restores after seven manual JSON backups', async () => {
   const d1 = setup();
   const files = memoryFiles();
+  database.exec(readFileSync(new URL('drizzle/0142_daily_report_backup_structure.sql', root), 'utf8'));
   database.prepare('UPDATE parent SET value=?').run('daily-marker');
+  prepared.length = 0;
   const daily = await engine.runDailyBackup({ DB: d1, BPA_FILES: files });
   const storedDaily = JSON.parse(files.objects.get(daily.key).text);
   assert.equal(daily.deleted, 0);
@@ -311,6 +313,7 @@ test('one daily JSON backup stays listed and restores after seven manual JSON ba
     assert.match(row.detail, /نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی/);
     assert.doesNotMatch(row.detail, /مجموعاً ۷ نسخه دستی و خودکار/);
   }
+  for (const sql of prepared) assert.equal(/^\s*CREATE\b/i.test(sql), false, sql);
 });
 
 test('daily and manual JSON retention each keep seven objects and leave the other class untouched', async () => {

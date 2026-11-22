@@ -58,6 +58,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0139-hr-org-tree',file:'0139_hr_org_tree.sql',mode:'additive'},
  {id:'0140-hr-positions',file:'0140_hr_positions.sql',mode:'additive'},
  {id:'0141-factory-user-mobile-index',file:'0141_factory_user_mobile_index.sql',mode:'additive'},
+ {id:'0142-daily-report-backup-structure',file:'0142_daily_report_backup_structure.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={

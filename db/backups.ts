@@ -126,21 +126,7 @@ export async function retainLatestBackups(files: R2Bucket, keep = 7, kind: "dail
   return kind === "daily" ? retainLatestDailyBackups(files, keep) : retainLatestManualBackups(files, keep);
 }
 
-async function ensureBackupHistory(d1: D1Database) {
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS maintenance_backup_history (
-      id TEXT PRIMARY KEY NOT NULL, action TEXT NOT NULL, file_name TEXT NOT NULL DEFAULT '',
-      schema_version INTEGER NOT NULL DEFAULT 0, table_count INTEGER NOT NULL DEFAULT 0,
-      record_count INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_maintenance_backup_history_created ON maintenance_backup_history(created_at)"),
-  ]);
-}
-
 export async function runDailyBackup(bindings: BackupBindings) {
-  await ensureBackupHistory(bindings.DB);
   try {
   const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
   const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");

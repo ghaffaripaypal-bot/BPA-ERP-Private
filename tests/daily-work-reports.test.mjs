@@ -4,7 +4,8 @@ import * as performance from '../app/lib/report-performance.mjs';
 import * as penalties from '../app/lib/daily-report-penalties.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
+import {applyAdditiveReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -22,7 +23,7 @@ function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
  db.exec('CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER); CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER)');
  let hook=null,deny=false,approveDenied=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
- const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>/^INSERT(?: OR IGNORE)? INTO (daily_work_reports|daily_report_reviews|daily_report_review_receipts)/.test(s.sql))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ const prepared=[];const adapter={prepare(sql){prepared.push(sql);let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>/^INSERT(?: OR IGNORE)? INTO (daily_work_reports|daily_report_reviews|daily_report_review_receipts)/.test(s.sql))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
@@ -32,7 +33,7 @@ function fixture(){
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
  const today=helpers.tehranDay(new FixtureDate()),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
  const request=(body)=>new Request('http://test/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsError=null;smsResult=r;},setSmsError:e=>{smsError=e;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},denyApproval:()=>{approveDenied=true;},race:run=>{hook=run;}};
+ return {db,adapter,prepared,daily,reminders,smsCalls,setSmsResult:r=>{smsError=null;smsResult=r;},setSmsError:e=>{smsError=e;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},denyApproval:()=>{approveDenied=true;},race:run=>{hook=run;}};
 }
 test('submitted daily reports go once to both currently granted factory recipients and retain primary ownership',async()=>{
  const f=fixture();
@@ -277,7 +278,7 @@ test('unknown SMS transport is recorded as unknown and is not retried as a failu
  assert.equal(f.db.prepare("SELECT count(*) n FROM daily_report_reminders WHERE status='failed'").get().n,0);
 });
 test('manager is exempt in roster and cannot be added to duty; owner-only SMS test uses own number and idempotency',async()=>{
- const f=fixture();f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+ const f=fixture();f.db.exec(readFileSync(new URL('drizzle/0142_daily_report_backup_structure.sql',root),'utf8'));f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
  const data=await(await f.get('?date=2026-10-19')).json();assert.equal(data.duty.isRequired,0);assert.equal(data.users.some(u=>u.id===helpers.DAILY_REPORT_RECIPIENT),false);assert.equal(data.users.length,2);assert.equal(data.roster.filter(u=>u.isRequired).length,2);
  assert.equal((await f.post({action:'set-workday',reportDate:'2099-01-05',userIds:[helpers.DAILY_REPORT_RECIPIENT]})).status,400);
  assert.equal((await f.post({action:'submit'})).status,403);
@@ -575,4 +576,52 @@ test('approved full-day leave is not shown as a missing report or penalty warnin
   assert.equal(manager.roster.find(u=>u.id==='usr-a').dutyStatus,'on-leave');
   assert.equal(manager.roster.find(u=>u.id==='usr-b').dutyStatus,'missing');
  }finally{f.db.close();}
+});
+
+test('migrated daily report read prepares no CREATE',async()=>{
+ const f=fixture();
+ try{
+  f.db.exec(readFileSync(new URL('drizzle/0142_daily_report_backup_structure.sql',root),'utf8'));
+  f.db.exec(`CREATE TABLE personnel(id TEXT PRIMARY KEY);
+   CREATE TABLE personnel_leaves(id TEXT PRIMARY KEY,personnel_id TEXT,leave_type TEXT,leave_category TEXT,leave_date TEXT,leave_end_date TEXT,covered_dates TEXT,status TEXT);`);
+  f.prepared.length=0;
+  assert.equal((await f.get()).status,200);
+  f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر',roleTitle:'مدیر'});
+  assert.equal((await f.get('?mode=inbox')).status,200);
+  for(const sql of f.prepared)assert.equal(/^\s*CREATE\b/i.test(sql),false,sql);
+ }finally{f.db.close();}
+});
+
+test('fresh schema and an upgrade from the previous migration both create report and backup structure',async()=>{
+ const id='0142-daily-report-backup-structure',file='0142_daily_report_backup_structure.sql';
+ const sql=readFileSync(new URL('drizzle/'+file,root),'utf8');
+ assert.equal(sql,readFileSync(new URL('deployment/node-host/release-migrations/'+file,root),'utf8'));
+ assert.deepEqual(releaseMigrations.find(migration=>migration.id===id),{id,file,mode:'additive'});
+ assert.doesNotMatch(sql,/\b(DROP|ALTER|INSERT|UPDATE|DELETE)\b/i);
+ const tables=['daily_work_reports','daily_report_workdays','daily_report_breaches','daily_report_reviews','daily_report_review_bands','daily_report_approvals','daily_report_review_receipts','daily_report_messages','daily_report_message_reads','daily_report_penalty_links','daily_report_penalties','user_notifications','audit_events','maintenance_backup_history'];
+ const indexes=['idx_daily_reports_recipient_date','idx_daily_workdays_deadline','idx_daily_report_messages_page','idx_maintenance_backup_history_created'];
+ const present=db=>{
+  for(const name of tables)assert.equal(db.prepare('SELECT type FROM sqlite_schema WHERE name=?').get(name)?.type,'table',name);
+  for(const name of indexes)assert.equal(db.prepare('SELECT type FROM sqlite_schema WHERE name=?').get(name)?.type,'index',name);
+ };
+ const files=readdirSync(new URL('drizzle/',root)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort();
+ const fresh=new DatabaseSync(':memory:');fresh.exec('PRAGMA foreign_keys=ON');
+ try{for(const name of files)fresh.exec(readFileSync(new URL('drizzle/'+name,root),'utf8'));present(fresh);}finally{fresh.close();}
+ const prior=new DatabaseSync(':memory:');prior.exec('PRAGMA foreign_keys=ON');
+ try{
+  for(const name of files.filter(name=>Number(name.slice(0,4))<142))prior.exec(readFileSync(new URL('drizzle/'+name,root),'utf8'));
+  prior.exec('PRAGMA foreign_keys=OFF');
+  for(const name of ['daily_report_review_bands','daily_report_reviews','daily_report_message_reads','daily_report_messages','daily_report_review_receipts','daily_report_approvals','daily_report_breaches','daily_report_workdays','daily_work_reports','daily_report_penalty_links','daily_report_penalties','maintenance_backup_history'])prior.exec('DROP TABLE IF EXISTS '+name);
+  for(const name of tables.filter(name=>name!=='user_notifications'&&name!=='audit_events'))assert.equal(prior.prepare('SELECT name FROM sqlite_schema WHERE name=?').get(name),undefined,name);
+  prior.exec("CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+  const mark=prior.prepare('INSERT INTO host_schema_updates(id) VALUES(?)');
+  for(const migration of releaseMigrations)if(migration.id!==id)mark.run(migration.id);
+  prior.exec('PRAGMA foreign_keys=ON');
+  const first=await applyAdditiveReleaseMigrations(prior,{sqlDirectory:new URL('drizzle/',root)});
+  assert.deepEqual(first.applied,[id]);
+  present(prior);
+  assert.deepEqual((await applyAdditiveReleaseMigrations(prior,{sqlDirectory:new URL('drizzle/',root)})).applied,[]);
+  assert.deepEqual(prior.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{prior.close();}
+ const alone=new DatabaseSync(':memory:');try{alone.exec(sql);present(alone);}finally{alone.close();}
 });
