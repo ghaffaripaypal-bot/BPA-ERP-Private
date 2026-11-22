@@ -1,4 +1,4 @@
-import {approvedReportLeaveAvailable,approvedReportLeaveSql,ensureReportPenaltySchema,penaltyJalaliDate,postDailyReportPenalties} from '../app/lib/daily-report-penalties.mjs';
+import {approvedReportLeaveAvailable,approvedReportLeaveSql,syncReportPenaltyLinks,penaltyJalaliDate,postDailyReportPenalties} from '../app/lib/daily-report-penalties.mjs';
 import {DAILY_REPORT_RECIPIENT,tehranDay,reportDeadline,factoryWorkday,calendarStart,dailyReportPolicy} from '../app/lib/daily-work-report.mjs';
 
 export const dailyReportSchema = [
@@ -51,7 +51,6 @@ export const dailyReportReviewBandSchema = `CREATE TABLE IF NOT EXISTS daily_rep
 )`;
 // Only today's default is materialized; historical reports and attendance are untouched.
 export async function ensureReportWorkday(db:D1Database,now=new Date()){
- await ensureDailyReportSchema(db);
  const date=tehranDay(now),calendar=factoryWorkday(date);
  if(date<calendarStart||!calendar.known)return calendar;
  await db.prepare(`INSERT OR IGNORE INTO daily_report_workdays(user_id,report_date,is_required,deadline_at,configured_by,configured_at)
@@ -66,7 +65,7 @@ export async function runDailyReportDeadlines(db:D1Database,now=new Date()) {
   const holidays=workdays.filter(r=>{const c=factoryWorkday(r.report_date);return c.known&&!c.working;});
   if(holidays.length)await db.batch(holidays.map(r=>db.prepare("UPDATE daily_report_workdays SET is_required=0 WHERE report_date=?").bind(r.report_date)));
   const canCheckLeave=await approvedReportLeaveAvailable(db);
-  if(canCheckLeave)await ensureReportPenaltySchema(db);
+  if(canCheckLeave)await syncReportPenaltyLinks(db);
   const dates=JSON.stringify(Object.fromEntries(workdays.map(row=>[row.report_date,penaltyJalaliDate(row.report_date)])));
   const leaveFilter=(row:'w'|'b')=>{
     if(!canCheckLeave)return '';

@@ -18,6 +18,10 @@ export async function ensureReportPenaltySchema(db){
  db.prepare(`CREATE TABLE IF NOT EXISTS daily_report_penalties(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,personnel_id TEXT NOT NULL DEFAULT '',report_date TEXT NOT NULL,period_label TEXT NOT NULL,ordinal INTEGER NOT NULL,amount_rial INTEGER NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(user_id,report_date),UNIQUE(user_id,period_label,ordinal))`)]);
  const cols=(await db.prepare('PRAGMA table_info(payroll_entries)').all()).results;
  if(cols.length&&!cols.some(c=>c.name==='daily_report_fine'))await db.prepare('ALTER TABLE payroll_entries ADD COLUMN daily_report_fine REAL NOT NULL DEFAULT 0').run();
+ await syncReportPenaltyLinks(db);
+}
+
+export async function syncReportPenaltyLinks(db){
  if((await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='personnel'").first()))await db.batch(Object.entries(approvedReportPersonnel).map(([user,person])=>db.prepare(`INSERT OR IGNORE INTO daily_report_penalty_links(user_id,personnel_id,source) SELECT ?,?,'owner-confirmed-2026-10-19' WHERE EXISTS(SELECT 1 FROM factory_users WHERE id=?) AND EXISTS(SELECT 1 FROM personnel WHERE id=?)`).bind(user,person,user,person)));
 }
 export async function reportPenaltyAmount(db,personnelId,period){return Number((await db.prepare(`SELECT ${totalPenaltySql} AS amount`).bind(personnelId,period).first())?.amount||0);}
@@ -90,7 +94,7 @@ export async function prepareLeavePenaltyRelief(db,leave,now=new Date()){
  return records.filter(row=>covered.has(penaltyJalaliDate(row.report_date))).slice(0,12).flatMap(row=>leaveFineRelief(db,row,now,true));
 }
 export async function postDailyReportPenalties(db,now=new Date()){
- await ensureReportPenaltySchema(db);
+ await syncReportPenaltyLinks(db);
  const canCheckLeave=await approvedReportLeaveAvailable(db);
  const hasPayroll=Boolean(await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='payroll_entries'").first());
  const rows=(await db.prepare(`SELECT b.user_id,b.report_date,b.deadline_at,l.personnel_id,

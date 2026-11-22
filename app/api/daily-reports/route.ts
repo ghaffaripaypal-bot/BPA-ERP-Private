@@ -3,7 +3,7 @@ import {reportWireRows} from '../../lib/report-time.mjs';
 import {env} from 'cloudflare:workers';
 import {getD1} from '../../../db';
 import {requireSessionUser,requireRolePermission,hasRolePermission} from '../../../db/auth';
-import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily-work-reports';
+import {runDailyReportDeadlines} from '../../../db/daily-work-reports';
 import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyAuthorScope,dailyReportCopyReceipt,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
 import {approvedReportLeaveAvailable,approvedReportLeaveSql,penaltyJalaliDate} from '../../lib/daily-report-penalties.mjs';
@@ -118,7 +118,7 @@ export async function POST(request:Request) {
     const length=Number(request.headers.get('content-length')||0);if(length>100000)return Response.json({error:'حجم درخواست بیش از حد است.'},{status:413});
     const payload=await request.json() as Record<string,unknown>,action=String(payload.action||''),date=String(payload.reportDate||''),now=new Date(),stamp=now.toISOString();
     await requireRolePermission(user,'daily-reports',action==='read-discussion'?'view':'record');
-    const db=getD1();await ensureDailyReportSchema(db);
+    const db=getD1();
     if(action==='read-discussion'){
       const id=String(payload.id||''),report=await discussionReport(db,id,user.id);
       if(!report)return Response.json({error:'گزارش پیدا نشد.'},{status:404});

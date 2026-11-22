@@ -61,6 +61,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0142-daily-report-backup-structure',file:'0142_daily_report_backup_structure.sql',mode:'additive'},
  {id:'0143-tasks-projects',file:'0143_tasks_projects.sql',mode:'additive'},
  {id:'0144-task-report-threads',file:'0144_task_report_threads.sql',mode:'additive'},
+ {id:'0145-daily-report-reminder-structure',file:'0145_daily_report_reminder_structure.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -207,6 +208,11 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!==defaultValue||column.pk!==0||column.hidden!==0)throw Error('API_V1_SCOPE_SCHEMA_MISMATCH');
       executable=executable.replace(new RegExp(`ALTER TABLE api_access_tokens ADD COLUMN ${name}[^;]+;`),'');
      }
+    }
+    if(migration.id==='0145-daily-report-reminder-structure'){
+     const payrollColumns=database.prepare('PRAGMA table_info(payroll_entries)').all();
+     if(payrollColumns.length&&!payrollColumns.some(column=>column.name==='daily_report_fine'))
+      database.exec('ALTER TABLE payroll_entries ADD COLUMN daily_report_fine REAL NOT NULL DEFAULT 0');
     }
     database.exec(executable);
     if(additive0420)verifyAdditive0420Schema(database,additive0420);

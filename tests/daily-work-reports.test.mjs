@@ -5,7 +5,7 @@ import * as penalties from '../app/lib/daily-report-penalties.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
-import {applyAdditiveReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+import {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -23,6 +23,7 @@ function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
  db.exec('CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER); CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER)');
  let hook=null,deny=false,approveDenied=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
+ for(const migration of ['0142_daily_report_backup_structure.sql','0145_daily_report_reminder_structure.sql'])db.exec(readFileSync(new URL('drizzle/'+migration,root),'utf8'));
  const prepared=[];const adapter={prepare(sql){prepared.push(sql);let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>/^INSERT(?: OR IGNORE)? INTO (daily_work_reports|daily_report_reviews|daily_report_review_receipts)/.test(s.sql))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(_u,_v,action)=>!deny&&!(action==='approve'&&approveDenied),canCreatePurchaseRequest:()=>true};
@@ -624,4 +625,29 @@ test('fresh schema and an upgrade from the previous migration both create report
   assert.deepEqual(prior.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{prior.close();}
  const alone=new DatabaseSync(':memory:');try{alone.exec(sql);present(alone);}finally{alone.close();}
+});
+
+test('report writes and both scheduled jobs use migrated tables without issuing DDL',async()=>{
+ const f=fixture();
+ try{
+  f.prepared.length=0;
+  assert.equal((await f.post({...f.base,action:'draft'})).status,200);
+  await f.reminders.runDailyReportReminders(f.adapter,new Date('2026-10-05T14:30:00Z'));
+  await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-05T16:31:00Z'));
+  assert.deepEqual(f.prepared.filter(sql=>/^\s*(CREATE|ALTER|DROP)\b/i.test(sql)),[]);
+ }finally{f.db.close();}
+});
+
+test('daily reminder migration preserves old rows and adds the missing fine column once',async()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  const id='0145-daily-report-reminder-structure';
+  db.exec("CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY); CREATE TABLE payroll_entries(id TEXT PRIMARY KEY); INSERT INTO payroll_entries VALUES('older')");
+  const apply=()=>applyPublisherReleaseMigrations(db,{environment:'liara-production',productionEnabled:'0',backupVerified:true,sqlDirectory:new URL('drizzle/',root),migrations:releaseMigrations.filter(m=>m.id===id)});
+  assert.deepEqual((await apply()).applied,[id]);
+  assert.equal(db.prepare("SELECT daily_report_fine FROM payroll_entries WHERE id='older'").get().daily_report_fine,0);
+  db.exec("INSERT INTO daily_report_reminders(id,user_id,report_date,kind,status,attempted_at) VALUES('receipt','user','2026-11-01','reminder','accepted','now')");
+  assert.deepEqual((await apply()).applied,[]);
+  assert.equal(db.prepare('SELECT count(*) n FROM daily_report_reminders').get().n,1);
+ }finally{db.close();}
 });
