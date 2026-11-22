@@ -1,3 +1,4 @@
+import {workflowSmsOutcome} from '../app/lib/purchase-sms-result.mjs';
 import {sendWorkflowSms} from './sms';
 import {approvedReportLeaveAvailable,approvedReportLeaveSql,syncReportPenaltyLinks,penaltyJalaliDate} from '../app/lib/daily-report-penalties.mjs';
 import {ensureReportWorkday} from './daily-work-reports';
@@ -17,7 +18,7 @@ async function deliver(db:D1Database,recipient:Recipient,date:string,now:Date,te
  try{result=await sendWorkflowSms(recipient.mobile,dailyReminderMessage(recipient.name,date,!!testKey),testKey?'daily_report_reminder_test':'daily_report_reminder');}
  catch{result={sent:false,reason:'transport_outcome_unknown'};}
  await db.prepare('UPDATE daily_report_reminders SET status=?,finished_at=?,provider=?,reason=? WHERE id=?')
- .bind(result.sent?'accepted':result.reason==='transport_outcome_unknown'?'unknown':'failed',new Date().toISOString(),result.provider||'',(result.reason||'').slice(0,300),id).run();
+ .bind(workflowSmsOutcome(result),new Date().toISOString(),result.provider||'',(result.reason||'').slice(0,300),id).run();
  return {sent:result.sent,skipped:false,reason:result.reason||'',provider:result.provider||''};
 }
 export async function runDailyReportReminders(db:D1Database,now=new Date()){

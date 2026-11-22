@@ -9,11 +9,19 @@ export const purchaseSmsBrowserPendingComment='ارسال به مرورگر وا
 // Relay acceptance is not handset delivery. The signed relay receipt is `{ok, pattern}` and this codebase does not read a delivered/handset flag.
 export const purchaseSmsHandoffComments=Object.freeze({
   accepted:'رله درخواست را پذیرفت؛ تحویل به گوشی تأیید نشده است',
-  failed:'ارسال پیامک ناموفق، منقضی یا تأییدنشده ماند',
+  failed:'ارسال پیامک ناموفق بود',
+  unknown:'نتیجهٔ ارسال پیامک نامشخص است؛ رسید قطعی دریافت نشد',
 });
 
 export function purchaseSmsHandoffOutcome(result) {
   if(result&&typeof result==='object'&&result.ok===true) return 'accepted';
+  return result?.ok===false ? 'failed' : 'unknown';
+}
+
+export function workflowSmsOutcome(result) {
+  if(result?.sent===true)return 'accepted';
+  const reason=String(result?.reason||'');
+  if(!result || /relay_unconfirmed|transport_outcome_unknown|_http_(?:5\\d\\d|408)(?:$|[:;])/.test(reason))return 'unknown';
   return 'failed';
 }
 
@@ -36,12 +44,12 @@ async function recordPurchaseSmsHandoff(purchaseId, outcome) {
 // Notification delivery must never turn a committed purchase into a failed form.
 export async function purchaseSmsNotice(data, deliver, record=recordPurchaseSmsHandoff) {
   if(data.relayRequest){
-    let outcome='failed';
+    let outcome='unknown';
     let notice='ارسال پیامک تأیید نشد. درخواست ثبت شده است؛ آن را دوباره ثبت نکنید.';
     try {
       outcome=purchaseSmsHandoffOutcome(await deliver(data.relayRequest));
       if(outcome==='accepted') notice='';
-    } catch { outcome='failed'; }
+    } catch (error) { outcome=error?.smsOutcome==='failed'?'failed':'unknown'; }
     const purchaseId=purchaseHandoffId(data);
     const unstored='نتیجه ارسال در سابقه ثبت نشد. درخواست ثبت شده است؛ آن را دوباره ثبت نکنید.';
     if(!purchaseId) return unstored;
@@ -51,6 +59,6 @@ export async function purchaseSmsNotice(data, deliver, record=recordPurchaseSmsH
   }
   if(data.smsStatus==='failed')return 'پیامک ارسال نشد. درخواست ثبت شده است؛ آن را دوباره ثبت نکنید.';
   if(data.smsStatus==='partial')return 'ارسال پیامک به بعضی گیرندگان تأیید نشد. درخواست ثبت شده است؛ آن را دوباره ثبت نکنید.';
-  if(data.smsStatus==='unknown')return 'این درخواست قبلاً ثبت شده است؛ وضعیت پیامک مشخص نیست. دوباره ثبت نکنید.';
+  if(data.smsStatus==='unknown')return 'درخواست قبلاً ثبت شده است؛ وضعیت پیامک نامشخص است. دوباره ثبت نکنید.';
   return '';
 }

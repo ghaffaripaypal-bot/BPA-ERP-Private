@@ -367,13 +367,12 @@ export async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | nul
       "X-BPA-Signature": relayRequest.signature,
     },
     body: relayRequest.body,
+    redirect: 'error',
     signal: AbortSignal.timeout(30000),
   });
   const responseText = await response.text();
   if (response.status === 429)
-    throw new Error(
-      "محدودیت موقت IPPanel فعال شده است؛ ۶۰ ثانیه صبر کنید و فقط یک‌بار دوباره بزنید.",
-    );
+    throw Object.assign(new Error("محدودیت موقت IPPanel فعال شده است."), {smsOutcome:"failed"});
   if (!response.ok) {
     let detail = responseText.slice(0, 700);
     try {
@@ -400,9 +399,7 @@ export async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | nul
     } catch {
       /* متن خام پاسخ رله پایین‌تر نمایش داده می‌شود. */
     }
-    throw new Error(
-      `ارسال از رله ایران انجام نشد (${response.status}): ${detail}`,
-    );
+    throw Object.assign(new Error(`پاسخ رله ایران (${response.status}): ${detail}`),{smsOutcome:response.status>=400&&response.status<500&&response.status!==408?"failed":"unknown"});
   }
   let acknowledgement: { ok?: boolean } | null = null;
   try {
@@ -411,7 +408,7 @@ export async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | nul
     acknowledgement = null;
   }
   if (acknowledgement?.ok !== true) {
-    throw new Error(`ارسال از رله ایران تأیید نشد (${response.status})`);
+    throw Object.assign(new Error(`ارسال از رله ایران تأیید نشد (${response.status})`),{smsOutcome:acknowledgement?.ok===false?"failed":"unknown"});
   }
   return acknowledgement;
 }

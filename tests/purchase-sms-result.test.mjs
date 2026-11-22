@@ -103,7 +103,7 @@ test('unpatterned server relay confirms JSON acknowledgement and does not report
  assert.equal(html.sent,false);assert.equal(html.reason,'relay_unconfirmed');assert.equal(calls.length,2);
  mode='deny';
  const denied=await send('LOCAL-TEST-RECIPIENT','test','maintenance_notice');
- assert.equal(denied.sent,false);assert.equal(denied.reason,'relay_unconfirmed');assert.equal(calls.length,3);
+ assert.equal(denied.sent,false);assert.equal(denied.reason,'relay_rejected');assert.equal(calls.length,3);
  mode='http';
  const recovered=await send('LOCAL-TEST-RECIPIENT','test','maintenance_notice');
  assert.equal(recovered.sent,true);assert.equal(recovered.provider,'ippanel_webservice');assert.deepEqual(calls.slice(3),['https://relay.test/sms','https://edge.ippanel.com/v1/api/send']);
@@ -129,13 +129,13 @@ test('browser handoff outcome is stored for that purchase and a rejected call is
  assert.deepEqual(stored,[{id:'PR-1',outcome:'accepted'}]);
  stored.length=0;
  const failed=await purchaseSmsNotice(data,async()=>{throw Error('Failed to fetch');},record);
- assert.match(failed,/درخواست ثبت شده است/);assert.deepEqual(stored,[{id:'PR-1',outcome:'failed'}]);
+ assert.match(failed,/درخواست ثبت شده است/);assert.deepEqual(stored,[{id:'PR-1',outcome:'unknown'}]);
  for(const result of [true,{ok:false},null,'',{ok:true,delivered:true,handset:true}]){
   stored.length=0;
   const notice=await purchaseSmsNotice(data,async()=>result,record);
   assert.equal(stored[0].id,'PR-1');
   if(result&&result.ok===true){assert.equal(stored[0].outcome,'accepted');assert.equal(notice,'');}
-  else {assert.equal(stored[0].outcome,'failed');assert.match(notice,/درخواست ثبت شده است/);}
+  else {assert.equal(stored[0].outcome,result?.ok===false?'failed':'unknown');assert.match(notice,/درخواست ثبت شده است/);}
  }
  assert.equal(purchaseSmsHandoffOutcome({ok:true,delivered:true,handset:true}),'accepted');
  assert.equal(purchaseSmsHandoffComments.handset,undefined);
@@ -181,13 +181,15 @@ test('record-sms-handoff appends history on the acted purchase and never sends a
   hooks.scope=()=>({sql:'0',args:[]});assert.equal((await post({action:'record-sms-handoff',id:'PR-1',outcome:'accepted'})).status,404);hooks.scope=()=>({sql:'1',args:[]});
   const accepted=await post({action:'record-sms-handoff',id:'PR-1',outcome:'accepted',mobile:'MOBILE-SECRET',url:'https://relay.invalid/secret-path'});
   assert.equal(accepted.status,200);const acceptedBody=await accepted.json();assert.equal(acceptedBody.documentId,'PR-1');assert.equal(acceptedBody.recorded,'accepted');
+  const unknown=await post({action:'record-sms-handoff',id:'PR-1',outcome:'unknown'});
+  assert.equal(unknown.status,200);assert.equal((await unknown.json()).recorded,'unknown');
   const failed=await post({action:'record-sms-handoff',id:'PR-1',outcome:'failed'});
   assert.equal(failed.status,200);
   const rows=db.prepare("SELECT purchase_request_id,action,comment,after_data FROM purchase_request_history WHERE id!='H-1' ORDER BY comment").all();
-  assert.deepEqual(rows.map(row=>row.purchase_request_id),['PR-1','PR-1']);
-  assert.deepEqual(rows.map(row=>row.action),['sms_buyer','sms_buyer']);
-  assert.deepEqual(rows.map(row=>row.comment).sort(),[purchaseSmsHandoffComments.accepted,purchaseSmsHandoffComments.failed].sort());
-  assert.ok(rows.every(row=>row.after_data==='{"handoff":"accepted"}'||row.after_data==='{"handoff":"failed"}'));
+  assert.deepEqual(rows.map(row=>row.purchase_request_id),['PR-1','PR-1','PR-1']);
+  assert.deepEqual(rows.map(row=>row.action),['sms_buyer','sms_buyer','sms_buyer']);
+  assert.deepEqual(rows.map(row=>row.comment).sort(),Object.values(purchaseSmsHandoffComments).sort());
+  assert.ok(rows.every(row=>row.after_data==='{"handoff":"accepted"}'||row.after_data==='{"handoff":"failed"}'||row.after_data==='{"handoff":"unknown"}'));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,2);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE purchase_request_id='PR-2'").get().n,0);
   assert.doesNotMatch(JSON.stringify(rows)+JSON.stringify(acceptedBody),/MOBILE-SECRET|secret-path|اطلاع ارسال شد/);

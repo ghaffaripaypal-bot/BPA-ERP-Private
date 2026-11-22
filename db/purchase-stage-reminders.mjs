@@ -1,3 +1,4 @@
+import {workflowSmsOutcome} from '../app/lib/purchase-sms-result.mjs';
 import {factoryWorkday} from '../app/lib/factory-work-calendar.mjs';
 import {purchaseReceiptReadback,compareExactQuantity} from '../app/lib/purchase-receipts.mjs';
 
@@ -103,7 +104,8 @@ export async function createPurchaseStageReminders(db,{resolveRecipient,sendSms}
    if(!fresh||fresh.user.id!==purchaseStageRecipients[stage]||!await current(db,p,fresh)){await event(db,p,key,'skipped','state_or_access_changed',stamp);continue;}
    let sent;
    try{sent=await sendSms(fresh.user,detail,`purchase_stage_reminder_${stage}`);}catch{await event(db,p,key,'ambiguous','sms_acceptance_unknown',stamp);continue;}
-   await event(db,p,key,sent?.sent?'accepted':'failed',sent?.sent?'':'sms_not_confirmed',stamp);
+   const outcome=workflowSmsOutcome(sent);
+   await event(db,p,key,outcome==='unknown'?'ambiguous':outcome,outcome==='unknown'?'sms_acceptance_unknown':outcome==='failed'?'sms_rejected':'',stamp);
   }
  }
  return result;

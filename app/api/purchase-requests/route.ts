@@ -17,7 +17,7 @@ import {purchaseReceiptNotificationStatements} from '../../lib/purchase-receipt-
 import {purchaseActualItems} from '../../lib/purchase-actual-quantities.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
-import {purchaseSmsBrowserPendingComment,purchaseSmsCode,purchaseSmsHandoffComments} from "../../lib/purchase-sms-result.mjs";
+import {purchaseSmsBrowserPendingComment,purchaseSmsCode,purchaseSmsHandoffComments,workflowSmsOutcome} from "../../lib/purchase-sms-result.mjs";
 import {purchaseApprovalAudienceAllows,purchaseApprovalManagerRole,purchaseApprovalOwnerId} from '../../lib/purchase-approval-audience.mjs';
 import {purchaseBuyerNoteStatuses,purchaseBuyerNoteKey,purchaseCanAddBuyerNote,readPurchaseBuyerNotes} from '../../lib/purchase-buyer-notes.mjs';
 import {reportPageCursor} from '../../lib/management-report-filters.mjs';
@@ -253,7 +253,7 @@ export async function POST(request: Request) {
     if (action === "record-sms-handoff") {
       const handoffId = text(payload, "id");
       const outcome = text(payload, "outcome");
-      const comment = outcome === "accepted" ? purchaseSmsHandoffComments.accepted : outcome === "failed" ? purchaseSmsHandoffComments.failed : "";
+      const comment = outcome === "accepted" ? purchaseSmsHandoffComments.accepted : outcome === "failed" ? purchaseSmsHandoffComments.failed : outcome === "unknown" ? purchaseSmsHandoffComments.unknown : "";
       if (!handoffId || !comment) return Response.json({ error: "نتیجه ارسال قابل ثبت نیست." }, { status: 400 });
       if (!await canRunPurchaseStage(user, "decision")) return Response.json({ error: "مجوز این عملیات خرید فعال نیست." }, { status: 403 });
       const d1 = getRuntimeD1();
@@ -519,26 +519,28 @@ export async function POST(request: Request) {
       const created=action==='create';
       const smsEvent=created?'purchase_created':'purchase_approved';
       const smsResults=await Promise.all(smsRecipients.map(async recipient=>{
-        let sent=false,relayRequest:unknown=null;
+        let outcome='unknown',relayRequest:unknown=null;
         try {
           const smsText=created
             ? `درخواست خرید ${requestNo} توسط ${user.displayName} در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. اقلام: ${subject}`
             : `درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط ${user.displayName} تأیید شد و برای اقدام خرید به شما ارجاع شد.`;
           const sms=await sendWorkflowSms(recipient.mobile,smsText,smsEvent,purchaseSmsCode(requestNo),purchaseSmsParameters(requestNo,user.displayName,subject),created||smsRecipients.length>1?'server':'browser');
-          sent=sms.sent;
+          outcome=workflowSmsOutcome(sms);
           relayRequest=!created&&'relayRequest' in sms?sms.relayRequest:null;
         } catch { console.error('PURCHASE_SMS_POST_COMMIT_FAILED',{id,action}); }
-        const smsComment=sent?'اطلاع ارسال شد':relayRequest?purchaseSmsBrowserPendingComment:'ارسال اطلاع ناموفق بود';
+        if(relayRequest)outcome='pending';
+        const smsComment=outcome==='accepted'?purchaseSmsHandoffComments.accepted:outcome==='pending'?purchaseSmsBrowserPendingComment:outcome==='failed'?purchaseSmsHandoffComments.failed:purchaseSmsHandoffComments.unknown;
         try {
-          await addHistory(d1,id,requestNo,created?'sms_manager':'sms_buyer',smsComment,{},{recipientUserId:recipient.id},user);
+          await addHistory(d1,id,requestNo,created?'sms_manager':'sms_buyer',smsComment,{},{recipientUserId:recipient.id,outcome},user);
         } catch { console.error('PURCHASE_SMS_HISTORY_FAILED',{id,action}); }
-        return {sent,relayRequest};
+        return {outcome,relayRequest};
       }));
       const relayRequest=smsResults[0]?.relayRequest??null;
-      const sentCount=smsResults.filter(result=>result.sent).length;
+      const sentCount=smsResults.filter(result=>result.outcome==='accepted').length;
       let smsStatus=created||action==='approve'?'failed':'not_requested';
       if(relayRequest)smsStatus='pending';
       else if(sentCount)smsStatus=sentCount===smsResults.length?'sent':'partial';
+      else if(smsResults.some(result=>result.outcome==='unknown'))smsStatus='unknown';
       return respond(id,relayRequest,smsStatus);
     };
     const run=()=>operation.run(async()=>{try{return await perform();}catch(error){if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});const known=operationErrorResponse(error);if(known)return known;throw error;}},async(result)=>respond(result.id));

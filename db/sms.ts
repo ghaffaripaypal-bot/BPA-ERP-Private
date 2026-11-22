@@ -112,7 +112,7 @@ async function sendWorkflowThroughIranRelay(settings: SmsSettings, mobile: strin
     if (!response.ok) return { sent: false, reason: `relay_http_${response.status}`, provider: "signed_iran_relay", patternCode };
     const acknowledgement = (await response.json().catch(() => null)) as { ok?: boolean } | null;
     const sent = acknowledgement?.ok === true;
-    return { sent, reason: sent ? "" : "relay_unconfirmed", provider: "signed_iran_relay", patternCode };
+    return { sent, reason: sent ? "" : acknowledgement?.ok === false ? "relay_rejected" : "relay_unconfirmed", provider: "signed_iran_relay", patternCode };
   }
   const relayRequest = { url: settings.SMS_RELAY_URL, body, timestamp, signature };
   return { sent: false, reason: "client_relay_required", provider: "signed_iran_relay", patternCode, relayRequest };
@@ -151,5 +151,5 @@ export async function sendWorkflowSms(mobile: string, message: string, event: st
   }
   const acknowledgement = (await response.json().catch(() => null)) as { ok?: boolean } | null;
   if (acknowledgement?.ok === true) return { sent: true, reason: "", provider: "relay" };
-  return { sent: false, reason: "relay_unconfirmed", provider: "relay" };
+  return { sent: false, reason: acknowledgement?.ok === false ? "relay_rejected" : "relay_unconfirmed", provider: "relay" };
 }
