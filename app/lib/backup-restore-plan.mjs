@@ -1,7 +1,7 @@
 import {preparePurchaseCoverageBackup} from './purchase-coverage-backup.mjs';
 import {prepareAssemblyModuleBackup,assemblyModuleImmutableKeys} from './assembly-module-backup.mjs';
 import {prepareBankReconciliationBackup} from './bank-reconciliation-backup.mjs';
-import {purchaseStageTables,mergePurchaseStageReminderSnapshot} from './purchase-stage-backup.mjs';
+import {purchaseStageTables,preparePurchaseStageReminderSnapshot} from './purchase-stage-backup.mjs';
 import {prepareFinanceCounterpartyBackup} from './finance-counterparty-backup.mjs';
 import {prepareHrFinanceBackup,manualAttendanceBackupTables} from './hr-finance-backup.mjs';
 import {purchaseCustodyTables,purchaseCustodyGroup,validatePurchaseCustodySnapshot} from './purchase-cleanroom-backup.mjs';
@@ -150,7 +150,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   target=await prepareAssemblyModuleBackup(d1,target,current,allowed,invalid);
   target=await prepareFinanceCounterpartyBackup(d1,target,allowed,invalid);
   target=await prepareBankReconciliationBackup(d1,target,allowed,invalid);
-  target=mergePurchaseStageReminderSnapshot(target,current,allowed,invalid);
+  target=await preparePurchaseStageReminderSnapshot(d1,target,current,allowed,invalid);
   const custodyInstalled=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_cleanroom_custody','purchase_cleanroom_handoffs','purchase_cleanroom_counts')").all();
   const selectedCustody=purchaseCustodyTables.filter(name=>allowed.includes(name));
   if(selectedCustody.length&&(selectedCustody.length!==3||custodyInstalled.results.length!==3||!purchaseCustodyGroup.every(name=>allowed.includes(name))))invalid('بازیابی تحویل خرید کلین‌روم باید دفتر خرید، هر سه دفتر تحویل و شمارش، حواله‌ها، موجودی و گردش همان نسخه را شامل شود.');

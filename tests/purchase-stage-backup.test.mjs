@@ -59,3 +59,55 @@ test('merged ledger plan uses additions only; immutable current claim blocks dup
  assert.equal(Number(insert('purchase_stage_reminder_claims',claim).changes),0);assert.equal(sql.prepare('SELECT COUNT(*) n FROM purchase_stage_reminder_claims').get().n,1);
  assert.throws(()=>sql.exec('DELETE FROM purchase_stage_reminder_claims'),/immutable/);
 });
+
+function delegatedSnapshot(actor='delegate'){
+ const target=snapshot([claim],[attempted,accepted]),request=target.data.purchase_requests[0],history=target.data.purchase_request_history[0];
+ const at='2026-10-15 06:00:00';
+ Object.assign(request,{status:'purchasing',approved_by_user_id:actor,approved_at:at});
+ Object.assign(history,{created_by_user_id:actor,created_at:at,after_data:JSON.stringify({status:'approved',decisionAuthorized:true})});
+ target.tables.push('operation_requests');target.data.operation_requests=[];
+ return target;
+}
+test('backup keeps alternate approved episodes and preserves consumed claims on repeated import',()=>{
+ const target=delegatedSnapshot(),current=structuredClone(target);
+ const merge=(a,b)=>backup.mergePurchaseStageReminderSnapshot(a,b,tables);
+ assert.deepEqual(merge(merge(target,current),current),target);
+ const history=target.data.purchase_request_history[0];
+ history.after_data='{"status":"approved"}';
+ const receipt={scope:'purchase:approve',entity_id:'P-1',user_id:'delegate',created_at:history.created_at};
+ target.data.operation_requests.push(receipt);
+ assert.deepEqual(merge(target,target),target);
+ for(const change of [{scope:'purchase:reject'},{entity_id:'other'},{user_id:'other'},{created_at:'2026-10-16 06:00:00'}]){
+  const bad=structuredClone(target);Object.assign(bad.data.operation_requests[0],change);assert.throws(()=>merge(bad,current),/یادآور/);
+ }
+ for(const change of [{approved_by_user_id:'other'},{approved_at:'2026-10-16 06:00:00'}]){
+  const bad=structuredClone(current);Object.assign(bad.data.purchase_requests[0],change);assert.throws(()=>merge(bad,current),/یادآور/);
+ }
+ const invalidDate=structuredClone(current);invalidDate.data.purchase_requests[0].approved_at=invalidDate.data.purchase_request_history[0].created_at='2026-02-30 06:00:00';
+ assert.throws(()=>merge(invalidDate,current),/یادآور/);
+ const bad=structuredClone(current);bad.data.purchase_request_history[0].after_data='{"status":"rejected","decisionAuthorized":true}';assert.throws(()=>merge(bad,current),/یادآور/);
+});
+
+test('historical superseded approval needs the next linked audit and never trusts submitted user roles',async()=>{
+ const target=delegatedSnapshot(),current=structuredClone(target),history=target.data.purchase_request_history[0],request=target.data.purchase_requests[0];
+ const later='2026-10-18 09:00:00';
+ Object.assign(request,{approved_by_user_id:'successor',approved_at:later});
+ target.data.purchase_request_history.push({id:'next',purchase_request_id:request.id,request_no:request.request_no,action:'reject',created_at:later,before_data:JSON.stringify({id:request.id,requestNo:request.request_no,status:'approved',approvedByUserId:history.created_by_user_id,approvedAt:history.created_at})});
+ assert.deepEqual(backup.mergePurchaseStageReminderSnapshot(target,current,tables),target);
+ target.data.purchase_request_history[1].purchase_request_id='foreign';
+ assert.throws(()=>backup.mergePurchaseStageReminderSnapshot(target,current,tables),/یادآور/);
+ const forged=delegatedSnapshot();forged.data.purchase_request_history[0].created_by_user_id='usr-milad-zamani';
+ assert.throws(()=>backup.mergePurchaseStageReminderSnapshot(forged,current,tables),/یادآور/);
+
+ const legacy=delegatedSnapshot();legacy.data.purchase_request_history[0].after_data='{"status":"approved"}';
+ legacy.data.factory_users=[{id:'delegate',role_title:'مدیر کارخانه'}];
+ const sql=new DatabaseSync(':memory:');
+ try{
+  sql.exec("CREATE TABLE factory_users(id,role_title);CREATE TABLE role_permissions(role_title,view_id,can_view,can_approve);CREATE TABLE user_permission_overrides(user_id,view_id,can_view,can_approve);INSERT INTO factory_users VALUES('delegate','fixture')");
+  const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)})})})};
+  const plan=()=>backup.preparePurchaseStageReminderSnapshot(db,legacy,current,tables);
+  await assert.rejects(plan(),/یادآور/);
+  sql.exec("INSERT INTO user_permission_overrides VALUES('delegate','purchase:decision',1,0)");
+  assert.deepEqual(await plan(),legacy);
+ }finally{sql.close();}
+});

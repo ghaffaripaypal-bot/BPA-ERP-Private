@@ -343,3 +343,24 @@ test('daily and manual JSON retention each keep seven objects and leave the othe
   assert.equal(keysOf(files, 'daily').length, 7);
   assert.equal(keysOf(files, 'manual').length, 7);
 });
+
+test('offline restore of an alternate purchase approver preserves the accepted reminder on reimport after demotion',async()=>{
+ const d1=setup(true),at='2026-10-15 06:00:00',sent='2026-10-20T06:00:00.000Z',key='purchase-stage:P-ALT:H-ALT:buyer:1:usr-saghian';
+ database.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','stage-fixture','buyer','fixture'),('alt-approver','alt-fixture','approver','former-role')");
+ database.prepare("INSERT INTO purchase_requests(id,request_no,subject,status,approved_by_user_id,approved_at,requested_by_user_id,requested_by_name) VALUES('P-ALT','DRK-ALT','current','approved','alt-approver',?,'fixture','fixture')").run(at);
+ database.prepare("INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,before_data,after_data,created_by_user_id,created_by_name,created_at) VALUES('H-ALT','P-ALT','DRK-ALT','approve',?,?,'alt-approver','fixture',?)").run('{"status":"pending"}','{"status":"approved"}',at);
+ database.prepare("INSERT INTO operation_requests(user_id,scope,request_key,payload_hash,entity_id,created_at) VALUES('alt-approver','purchase:approve',?,?,'P-ALT',?)").run(crypto.randomUUID(),'0'.repeat(64),at);
+ const old=await engine.createBackupSnapshot(d1,'fixture');
+ database.prepare("INSERT INTO purchase_stage_reminder_claims VALUES(?,'P-ALT','H-ALT','buyer','usr-saghian',1,?)").run(key,sent);
+ for(const status of ['attempted','accepted'])database.prepare("INSERT INTO purchase_stage_reminder_events VALUES(?,?,'P-ALT',?,'',?)").run(key+':'+status,key,status,sent);
+ for(let i=0;i<2;i++){
+  const current=await engine.createBackupSnapshot(d1,'fixture'),plan=await prepareBackupRestore(d1,old,current,current.tables);await d1.batch(plan.statements);
+  assert.equal(database.prepare("SELECT count(*) n FROM purchase_stage_reminder_claims WHERE dedupe_key=?").get(key).n,1);
+  assert.equal(database.prepare("SELECT count(*) n FROM purchase_stage_reminder_events WHERE claim_key=?").get(key).n,2);
+  assert.equal(database.prepare("SELECT role_title FROM factory_users WHERE id='alt-approver'").get().role_title,'former-role');
+ }
+ const bad=structuredClone(old);bad.data.operation_requests[0].entity_id='other';
+ const before=await engine.createBackupSnapshot(d1,'fixture');
+ await assert.rejects(prepareBackupRestore(d1,bad,before,before.tables),/یادآور/);
+ assert.equal(database.prepare("SELECT count(*) n FROM purchase_stage_reminder_events WHERE claim_key=?").get(key).n,2);
+});
