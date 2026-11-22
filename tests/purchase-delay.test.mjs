@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+const operationSchema=readFileSync(new URL('../drizzle/0054_operation_requests.sql',import.meta.url),'utf8');
+function delayDatabase(){
+ const database=new DatabaseSync(':memory:');
+ database.exec(operationSchema);
+ return database;
+}
 const delay=await import('../app/lib/purchase-delay.mjs').catch(()=>({}));
 
 test('PUR08 cancelled request is closed without querying or inventing a reminder clock',async()=>{
@@ -10,7 +17,7 @@ test('PUR08 cancelled request is closed without querying or inventing a reminder
 });
 test('read-only delay uses audited transition and agreed working-day SLA, partial receipt does not restart it',async()=>{
  assert.equal(typeof delay.purchaseDelayReadback,'function');
- const db=new DatabaseSync(':memory:');
+ const db=delayDatabase();
  db.exec(`CREATE TABLE purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id,created_at DEFAULT '');
  CREATE TABLE purchase_request_history(id,purchase_request_id,action,created_by_user_id,created_at,before_data,after_data);
  CREATE TABLE factory_users(id TEXT PRIMARY KEY, role_title TEXT, is_active INTEGER);
@@ -42,7 +49,7 @@ test('missing dates and unknown calendar never become zero delay; completed requ
 
 
 test('PUR05 exact current status has independent Tehran calendar age: 22 Mehr to 4 Aban is 12 days',async()=>{
- const db=new DatabaseSync(':memory:');
+ const db=delayDatabase();
  db.exec(`CREATE TABLE purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id,created_at);
  CREATE TABLE purchase_request_history(id,purchase_request_id,action,created_by_user_id,created_at,before_data,after_data);
  CREATE TABLE factory_users(id TEXT PRIMARY KEY, role_title TEXT, is_active INTEGER);
@@ -89,7 +96,7 @@ test('PUR05 status calendar age refuses missing, malformed, contradictory and fu
 
 
 test('PUR05 SQL selects the last status change by insertion order, including malformed and contradictory same-second events',async()=>{
- const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id,created_at);
+ const db=delayDatabase();db.exec(`CREATE TABLE purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id,created_at);
  CREATE TABLE purchase_request_history(id,purchase_request_id,action,created_by_user_id,created_at,before_data,after_data);
  CREATE TABLE factory_users(id TEXT PRIMARY KEY, role_title TEXT, is_active INTEGER);
  CREATE TABLE role_permissions(role_title TEXT, view_id TEXT, can_view INTEGER, can_approve INTEGER);
