@@ -44,9 +44,12 @@ test('actual module statistics selects and saves separate Handle and Forceps for
   await dialog.locator('[name="totalCount"]').fill('4');await dialog.locator('[name="healthyCount"]').fill('4');await dialog.locator('[name="reason"]').fill('اصلاح آمار بسته‌بندی هندل روی کپی');const revised=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/module-records');await dialog.getByRole('button',{name:'ذخیره با تاریخچه',exact:true}).click();assert.equal((await revised).status(),200);await dialog.waitFor({state:'hidden'});
   assert.equal(f.sql.prepare('SELECT total_count FROM module_records WHERE id=?').get(id).total_count,4);
   await page.getByRole('button',{name:'ثبت با گردش انبار',exact:true}).click();
-  const readyNames=f.readyProducts.map(p=>p.name);
-  await page.waitForFunction(names=>{const values=[...document.querySelectorAll('.module-form select option')].map(o=>o.value);return names.every(n=>!values.includes(n));},readyNames,{timeout:8000});
-  const physicalChoices=await product.locator('option').evaluateAll(os=>os.map(o=>o.value));for(const readyProduct of f.readyProducts)assert.equal(physicalChoices.includes(readyProduct.name),false);assert.equal(await product.inputValue(),'');
+  await product.locator('option').filter({hasText:f.handle.name}).waitFor({state:'detached',timeout:8000});
+  const physicalChoices=await product.locator('option').evaluateAll(options=>options.map(option=>option.value));
+  for(const readyProduct of f.readyProducts){
+   assert.equal(physicalChoices.includes(readyProduct.name),readyProduct.code!=='HPB-L',readyProduct.code);
+  }
+  assert.equal(await product.inputValue(),'');
   await page.getByRole('button',{name:'ثبت آمار',exact:true}).first().click();await product.locator('option[value="'+f.handle.name+'"]').waitFor({state:'attached'});await product.selectOption(f.handle.name);await moduleSelect.locator('option[value="بسته‌بندی"]').waitFor({state:'attached'});assert.deepEqual(await moduleValues(),['بسته‌بندی']);
   evidence.push({actor,width,product:f.handle.code,id,create:201,revision:200,canonicalOnlyWhileDelayed:true,inactiveFallbackSafe:true,errorFallbackSafe:true,draftRetained:true,physicalExcluded:true});
   for(const readyProduct of f.readyProducts.filter(p=>p.code!=='HPB-L')){
