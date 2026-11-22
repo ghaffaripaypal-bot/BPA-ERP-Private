@@ -212,7 +212,9 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     if(migration.id==='0145-daily-report-reminder-structure'){
      const payrollColumns=database.prepare('PRAGMA table_info(payroll_entries)').all();
-     if(payrollColumns.length&&!payrollColumns.some(column=>column.name==='daily_report_fine'))
+     const fine=payrollColumns.find(column=>column.name==='daily_report_fine');
+     if(fine&&(fine.type.toUpperCase()!=='REAL'||fine.notnull!==1||fine.dflt_value!=='0'||fine.pk!==0))throw Error('DAILY_REPORT_FINE_SCHEMA_MISMATCH');
+     if(payrollColumns.length&&!fine)
       database.exec('ALTER TABLE payroll_entries ADD COLUMN daily_report_fine REAL NOT NULL DEFAULT 0');
     }
     if(migration.id==='0146-chat-read-cursor'){
@@ -220,6 +222,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(column){if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''")throw Error('CHAT_CURSOR_SCHEMA_MISMATCH');executable='';}
     }
     database.exec(executable);
+    if(migration.id==='0145-daily-report-reminder-structure')verifyReportReminderStructure(database);
     if(additive0420)verifyAdditive0420Schema(database,additive0420);
     if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
     if(migration.id==='0121-api-v1-scopes')for(const [name,defaultValue] of [['scopes',"'[]'"],['expires_at',"''"]]){
@@ -246,6 +249,19 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
  }
  return {applied};
 }
+function verifyReportReminderStructure(database){
+ const columns=database.prepare('PRAGMA table_xinfo(daily_report_reminders)').all();
+ const expected=['id','user_id','report_date','kind','status','attempted_at','finished_at','provider','reason'];
+ if(columns.length!==expected.length||columns.some((column,index)=>
+  column.name!==expected[index]||column.type.toUpperCase()!=='TEXT'||column.hidden!==0||
+  column.pk!==(index===0?1:0)||column.notnull!==(index===0?0:1)||column.dflt_value!==(index>=6?"''":null)))
+  throw Error('DAILY_REPORT_REMINDER_SCHEMA_MISMATCH');
+ const indexes=database.prepare(`SELECT name FROM pragma_index_list('daily_report_reminders') WHERE "unique"=1 AND partial=0`);
+ const keys=database.prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno');
+ if(!indexes.all().some(({name})=>keys.all(name).map(column=>column.name).join(',')==='user_id,report_date,kind'))
+  throw Error('DAILY_REPORT_REMINDER_SCHEMA_MISMATCH');
+}
+
 export async function applyAdditiveReleaseMigrations(database,{sqlDirectory}={}){
  return apply(database,releaseMigrations.filter(m=>m.mode==='additive'),sqlDirectory);
 }

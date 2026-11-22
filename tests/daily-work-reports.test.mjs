@@ -652,3 +652,17 @@ test('daily reminder migration preserves old rows and adds the missing fine colu
   assert.equal(db.prepare('SELECT count(*) n FROM daily_report_reminders').get().n,1);
  }finally{db.close();}
 });
+
+test('daily reminder migration rejects a drifted fine or missing unique SMS receipt without recording its marker',async()=>{
+ const id='0145-daily-report-reminder-structure';
+ for(const drift of ['fine','reminder']){
+  const db=new DatabaseSync(':memory:');
+  try{
+   db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY)');
+   if(drift==='fine')db.exec('CREATE TABLE payroll_entries(id TEXT PRIMARY KEY,daily_report_fine TEXT)');
+   else db.exec(readFileSync(new URL('drizzle/0074_daily_report_reminders.sql',root),'utf8').replace(/,\s*UNIQUE\(user_id,report_date,kind\)/,''));
+   await assert.rejects(applyPublisherReleaseMigrations(db,{environment:'liara-production',productionEnabled:'0',backupVerified:true,sqlDirectory:new URL('drizzle/',root),migrations:releaseMigrations.filter(m=>m.id===id)}),/DAILY_REPORT_(FINE|REMINDER)_SCHEMA_MISMATCH/);
+   assert.equal(db.prepare('SELECT count(*) n FROM host_schema_updates').get().n,0);
+  }finally{db.close();}
+ }
+});
