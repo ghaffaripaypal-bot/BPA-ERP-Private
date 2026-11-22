@@ -37,7 +37,6 @@ export const initialSupportModules=Object.freeze([
  'app/lib/display-format.mjs',
  'app/lib/erp-workbook.mjs',
  'app/lib/factory-integrity.mjs',
- 'app/lib/form-context.mjs',
  'app/lib/form-draft-events.mjs',
  'app/lib/form-draft-files.mjs',
  'app/lib/form-draft-store.mjs',

@@ -115,4 +115,9 @@ export function validateAccessRows(rows) {
  });
 }
 
-export {injectionSubstitutePermissions} from './injection-workflow-policy.mjs';
+// The database-backed review assignment is resolved on the server. Keep it out
+// of the initial client bundle used for navigation permissions.
+export async function injectionSubstitutePermissions(db,userId,permissions) {
+ const policy=await import('./injection-workflow-policy.mjs');
+ return policy.injectionSubstitutePermissions(db,userId,permissions);
+}
