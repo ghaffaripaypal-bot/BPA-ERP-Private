@@ -566,6 +566,7 @@ export function OperationDetails({ value }: { value?: string }) {
   let details: Record<string, any> = {};
   try { details = JSON.parse(value || "{}"); } catch { return null; }
   const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", jawCondition:"وضعیت فک فلزی",disassemblySize:"سایز دمونتاژ", workInstruction: "دستورالعمل کار" };
+  if(details.operationalHolder){const h=details.operationalHolder;labels.holderSource='منبع هولدر برگشتی';details.holderSource=(h.sourceCountId?'شمارش مصوب '+h.sourceCountId:'رسید دمونتاژ '+h.sourceReceiptId)+' · '+formatNumber(h.quantity)+' عدد';}
   if(details.fireQcReference?.recordId){labels.fireQcSource='مرجع QC فایر سالم';details.fireQcSource=details.fireQcReference.recordId+' · '+details.fireQcReference.workDate+' · سالم '+formatNumber(details.fireQcReference.healthyCount);}
   if(details.printedPart?.name){labels.printedPartName='قطعه چاپ';details.printedPartName=`${details.printedPart.name} · ${details.printedPart.code}`;}
   if(details.supportWork){const work=details.supportWork;labels.supportWork='قطعهٔ فعالیت جانبی';details.supportWork=`${work.partName} · ${formatNumber(work.quantity)} عدد · سایز ${displayDigits(work.size)}${work.productName?' · '+work.productName:''}`;}

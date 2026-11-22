@@ -28,7 +28,7 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
       FROM quality_releases q JOIN quality_source_dates s ON s.id=q.id WHERE ${inPeriodSql('s.work_date')}`,args),
     query(`SELECT product_name AS productName,item_name AS itemName,unit,SUM(quantity) AS quantity FROM (
       SELECT m.product_name,v.item_name,v.unit,-v.quantity AS quantity,m.work_date FROM inventory_movements v
-      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' ${historicalModuleFilter} ${defectMovementFilter}
+      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' AND v.id NOT GLOB 'HLDI-*' ${historicalModuleFilter} ${defectMovementFilter}
       ${directModuleMaterials}
       UNION ALL SELECT s.product_name,s.item_name,s.unit,s.quantity,s.work_date FROM assembly_consumption_sources s
       WHERE s.source_type='workflow' OR NOT EXISTS(SELECT 1 FROM inventory_movements v WHERE v.reference_no=s.source_id

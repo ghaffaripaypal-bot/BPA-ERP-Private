@@ -1,5 +1,6 @@
 import {DANESH_LABEL_HANDOFF_RULE,DANESH_LABEL_HANDOFF_SOURCE,readLabelHandoff,moduleDeferredInputs} from './assembly-label-handoff.mjs';
 import {normalizeModuleText,moduleWasteParts,moduleOperationTitle,isRecordOnlyModule} from './module-context.mjs';
+import {finalHolderName,planOperationalHolder} from './operational-holder-custody.mjs';
 import {clipPressContract,installClipPress} from './clip-press-flow.mjs';
 import {readNailExtension,nailInputs,nailExtensionStatements} from './assembly-nail-extension.mjs';
 import {STAPLER_WIP_ITEMS,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
@@ -185,6 +186,10 @@ export async function assemblyConversionStatements(db,p){
  for(const s of stock)s.current_qty+=p.restored?.get(s.id)||0;
  const statements=useNail&&!p.preview&&!p.captureInputs?nailExtensionStatements(db,nailContext,p.recordId,{install:route.entity_key===nailContext.entity.entity_key}):[],needed=inputs.map(e=>({...e,need:e.quantity*p.totalCount*(e.unitApproval?.factor||1)}));
  if(isClipPress&&!p.preview&&!p.captureInputs)statements.push(...installClipPress(db,clipPress.press));
+ if(!p.captureInputs&&route.family==='stapler'&&route.name===finalHolderName){
+  if(inputs.some(i=>i.catalog_code==='ES009'&&i.quantity>0))error('مرجع محصول نهایی هم‌زمان مصرف هولدر خام دارد؛ مسیر نیازمند بازبینی است.');
+  statements.push(...await planOperationalHolder(db,p,{prior:priorDetails.operationalHolder,stock,warehouseId:assembly.id,versionId:options.versionId}));
+ }
  if(packIndicator&&!p.preview&&!p.captureInputs)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='WH-PACK' AND is_active=1) AND (SELECT COUNT(*) FROM warehouses WHERE code='WH-PACK' AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(packing.id));
  for(const w of p.wasteRows||[]){const e=inputs.find(e=>e.name===normalizeModuleText(w.part));if(!e)error('قطعهٔ ضایعات باید از ورودی همین مسیر باشد.');const row=needed.find(r=>r.entity_key===e.entity_key);row.need+=w.count*(e.unitApproval?.factor||1);}
  if(p.preview){p.preview.output=route.name;p.preview.outputQty=recordOnly?0:p.healthyCount;p.preview.destination=recordOnly?'ثبت فعالیت بدون تولید موجودی':route.kind==='ready'?'آماده اعلام تولید':'انبار مونتاژ';}

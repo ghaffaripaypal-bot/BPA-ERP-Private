@@ -28,13 +28,15 @@ export function qualityReleaseRevisionGuard(d1,release){
  const fields=['status','quantity','lot_number','qc_by_user_id','qc_by_name','qc_at','qc_comment',...(Object.hasOwn(release,'qc_status')?['qc_status']:[])];
  return guard(d1,`EXISTS(SELECT 1 FROM quality_releases revision_release WHERE id=? AND ${fields.map(field=>`${field}=?`).join(' AND ')} AND ${physicalReceiptLineageAvailableSql('revision_release')})`,[release.id,...fields.map(field=>release[field])]);
 }
-export function revisionStatements(d1,user,type,before,after,input) {
+export function revisionStatements(d1,user,type,before,after,input,savedModuleDetails=false) {
  const revision=Number(input.expectedRevision);
  if(!Number.isSafeInteger(revision)||revision<0)fail('نسخه سابقه معتبر نیست؛ فهرست را تازه کنید.',409);
  const reason=String(input.reason||'').trim();if(reason.length<5||reason.length>1000)fail('علت ویرایش باید بین ۵ تا ۱۰۰۰ نویسه باشد.');
+ const afterSql=savedModuleDetails?"json_set(?, '$.operationDetails', (SELECT CAST(details_json AS TEXT) FROM record_operation_details WHERE record_id=?))":"?";
+ const afterArgs=savedModuleDetails?[JSON.stringify(after),before.id]:[JSON.stringify(after)];
  return [guard(d1,`(SELECT COUNT(*) FROM production_record_revisions WHERE source_type=? AND source_id=?)=?`,[type,before.id,revision]),
- d1.prepare(`INSERT INTO production_record_revisions(id,source_type,source_id,revision,reason,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),type,before.id,revision+1,reason,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName),
- d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'production','edit_record',?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),type,before.id,reason,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName)];
+ d1.prepare(`INSERT INTO production_record_revisions(id,source_type,source_id,revision,reason,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,${afterSql},?,?)`).bind(crypto.randomUUID(),type,before.id,revision+1,reason,JSON.stringify(before),...afterArgs,user.id,user.displayName),
+ d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'production','edit_record',?,?,?,?,${afterSql},?,?)`).bind(crypto.randomUUID(),type,before.id,reason,JSON.stringify(before),...afterArgs,user.id,user.displayName)];
 }
 // Append compensating movements. Original inventory documents are never erased.
 export function stockAdjustment(d1,user,item,delta,date,reference,notes,movementType='adjustment') {
@@ -87,6 +89,8 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
  if(!isStatisticsRecord(before)&&identityChanged&&after.module_name==='QC قفل')fail('برای ثبت QC قفل، مرجع فایر سالم را در فرم جدید انتخاب کنید.',409);
  let lockReferenceGuard;
+ if(nextDetails.operationalHolder&&(identityChanged||(input.operationalHolderItemId&&input.operationalHolderItemId!==nextDetails.operationalHolder.itemId)))fail('هویت ماژول و منبع هولدر برگشتی سند قبلی قابل تغییر نیست.',409);
+ if(!isStatisticsRecord(before)&&identityChanged&&after.module_name==='مونتاژ هولدر فلزی محصول نهایی')fail('مونتاژ هولدر محصول نهایی را با منبع واقعی در فرم جدید ثبت کنید.',409);
  if(nextDetails.fireQcReference){
   if(input.fireQcRecordId!==undefined&&input.fireQcRecordId!==nextDetails.fireQcReference.recordId)fail('مرجع ثبت قبلی آزمون قابل جایگزینی نیست.',409);
   if(after.total_count!==before.total_count||after.work_date!==before.work_date){
@@ -109,7 +113,9 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const allowLegacySupport=before.activity_type==='support'&&after.activity_type==='support'&&before.activity_name===after.activity_name&&!nextDetails.supportWork;
  let validated;try{validated=validateModuleOperation(operationInput,{moduleName:after.activity_type==='support'?'':after.module_name,activityName:after.activity_name,totalCount:after.total_count,healthyCount:after.healthy_count,repairPendingCount:after.repair_pending_count},{allowLegacySupport,productName:after.product_name,allowLegacyLeakTests:before.product_name===after.product_name&&before.module_name===after.module_name&&input.leakTests===undefined&&input.defectRows===undefined});}catch(e){fail(e.message);}
  for(const key of ['needleType','defectRows','leakTests','disassemblySize','jawCondition','supportWork'])delete nextDetails[key];Object.assign(nextDetails,validated);
- const statements=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:nextHelpers,operationDetails:JSON.stringify(nextDetails)},input);
+ const savedCustody=Boolean(nextDetails.operationalHolder&&changedCounts);
+ const revision=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:nextHelpers,operationDetails:JSON.stringify(nextDetails)},input,savedCustody);
+ const statements=savedCustody?[revision[0]]:revision;
  if(lockReferenceGuard)statements.push(lockReferenceGuard);
  if(before.module_name==='QC فایر'&&(identityChanged||after.healthy_count<before.healthy_count||after.work_date!==before.work_date)){
   if(await d1.prepare(dependentLockQcSql).bind(before.id).first())fail('این فایر مرجع آزمون قفل است؛ اصلاح نتیجه یا تاریخ آن نیاز به تعیین تکلیف آزمون مرتبط دارد.',409);
@@ -137,7 +143,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
   if(identityChanged&&Number(allocated?.qty||0)>0)fail('از این آمار خروج محصول اعلام شده است؛ ابتدا سند خروج مرتبط را اصلاح کنید.',409);
   if(identityChanged)statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>0)',[before.id]));
   if(Number(allocated?.qty||0)>after.healthy_count)fail('تعداد سالم کمتر از خروج قبلاً اعلام‌شده است؛ ابتدا سند خروج مرتبط را اصلاح کنید.',409);
-  const movements=(await d1.prepare(`SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id`).bind(before.id).all()).results;
+  const movements=(await d1.prepare(`SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? AND m.id NOT GLOB 'HLDI-*' AND m.id NOT GLOB 'HLDR-*' GROUP BY i.id`).bind(before.id).all()).results;
   const restored=new Map();
   for(const item of movements){
    if(Number(item.net)<0){restored.set(item.id,-Number(item.net));statements.push(...stockAdjustment(d1,user,item,-Number(item.net),after.work_date,before.id,'برگشت مصرف قبلی برای اصلاح آمار ماژول','production_consume'));}
@@ -155,6 +161,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const keys=['operator_user_id','operator_name','product_name','module_name','activity_type','activity_name','work_order','shift','performance_min_per_hour','performance_max_per_hour','total_count','healthy_count','repair_pending_count','repaired_count','washing_count','downtime_minutes','work_date','start_time','end_time','notes','downtime_reason','actual_minutes','performance_state','supervisor_review_name','supervisor_review_at','scrap_details','scrap_count','returned_count'];
  if(input.helpers!==undefined){statements.push(d1.prepare('DELETE FROM module_record_helpers WHERE module_record_id=?').bind(before.id));for(const row of nextHelpers)statements.push(d1.prepare('INSERT INTO module_record_helpers(id,module_record_id,personnel_id,name_snapshot,start_time,end_time,downtime_minutes,actual_minutes,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),before.id,row.personnel_id,row.name_snapshot,row.start_time,row.end_time,row.downtime_minutes,row.actual_minutes,user.id));}
  statements.push(d1.prepare(`UPDATE module_records SET ${keys.map(k=>k+'=?').join(',')} WHERE id=?`).bind(...keys.map(k=>after[k]),before.id));
+ if(savedCustody)statements.push(...revision.slice(1));
  await commit(statements,{id:before.id});return before.id;
 }
 export async function editProductionOutput(d1,user,input,commit) {

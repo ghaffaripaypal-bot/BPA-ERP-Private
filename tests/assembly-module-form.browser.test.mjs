@@ -23,10 +23,12 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
     if(url.pathname==='/api/payroll')return route.fulfill({json:{personnel:[{id:'P',fullName:'اپراتور آزمون',department:'مونتاژ',jobTitle:'اپراتور مونتاژ',isActive:1}],shifts:[{id:'S',name:'شیفت',code:'1',startTime:'07:00',endTime:'17:00',isActive:1}]}});
     if(url.searchParams.has('optionsFor')){
      requests.push(url.searchParams.get('recordMode'));
-     return route.fulfill({json:{active:true,fireQcSources:[{id:'MOCK-FIRE',workDate:'1405/08/01',healthyCount:3}],routes:[{label:'ربات پوشر',title:'ربات پوشر',group:'main',parts:[],entityKey:'stapler:ربات پوشر'},{label:'QC قفل',title:'QC قفل',group:'main',parts:[],operationalInformationOnly:true,observationOnly:true},{label:'تمیزکاری',title:'تمیزکاری',group:'packaging',parts:[],operationalInformationOnly:true}]}});
+     return route.fulfill({json:{active:true,reusableSources:[{itemId:'COUNT',sourceCountId:'CNT',available:5,label:'شمارش مصوب ۵'},{itemId:'RECEIPT',receiptId:'R',moduleName:'دمونتاژ کارتریج',available:2,label:'رسید دمونتاژ ۲'},{itemId:'OTHER',receiptId:'X',moduleName:'مرحله دیگر',label:'منبع نامرتبط'}],fireQcSources:[{id:'MOCK-FIRE',workDate:'1405/08/01',healthyCount:3}],routes:[{label:'ربات پوشر',title:'ربات پوشر',group:'main',parts:[],entityKey:'stapler:ربات پوشر'},{label:'مونتاژ هولدر فلزی محصول نهایی',title:'مونتاژ هولدر فلزی محصول نهایی',group:'main',parts:[],requiresOperationalHolder:true},{label:'QC قفل',title:'QC قفل',group:'main',parts:[],operationalInformationOnly:true,observationOnly:true},{label:'تمیزکاری',title:'تمیزکاری',group:'packaging',parts:[],operationalInformationOnly:true}]}});
     }
     if(url.pathname==='/api/module-records'&&request.method()==='POST'){
-     posts.push(request.postDataJSON());return route.fulfill({status:422,json:{error:'کمبود آزمایشی؛ گردش ثبت نشد'}});
+     const body=request.postDataJSON();
+     if(body.action==='preview-inventory')return route.fulfill({json:{preview:{inputs:[{name:'هولدر برگشتی',unit:'عدد',requiredQty:1,availableQty:body.operationalHolderItemId==='COUNT'?5:2,shortage:0,reusable:true}],issues:[],output:'مونتاژ',outputQty:1,destination:'مونتاژ'}}});
+     posts.push(body);return route.fulfill({status:422,json:{error:'کمبود آزمایشی؛ گردش ثبت نشد'}});
     }
     return route.fulfill({json:{definitions:[],records:[],items:[],products:[],warehouses:[],events:[],policy:{}}});
    });
@@ -43,20 +45,29 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    await product.selectOption('استپلر 60P');
    const mod=form.locator('select[name="moduleName"]');
    await mod.locator('option[value="تمیزکاری"]').waitFor({state:'attached'});
-   assert.deepEqual(await mod.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','ربات پوشر','QC قفل','تمیزکاری']);
+   assert.deepEqual(await mod.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','ربات پوشر','مونتاژ هولدر فلزی محصول نهایی','QC قفل','تمیزکاری']);
    await mod.selectOption('QC قفل');
    const fire=form.getByLabel('مرجع QC فایر سالم');
    await fire.selectOption('MOCK-FIRE');
    assert.equal(await fire.inputValue(),'MOCK-FIRE');
-   await mod.selectOption('ربات پوشر');
+   await mod.selectOption('مونتاژ هولدر فلزی محصول نهایی');
+   const holder=form.locator('select[name="operationalHolderItemId"]');
+   assert.deepEqual(await holder.locator('option').evaluateAll(options=>options.map(o=>o.value)),['','COUNT','RECEIPT']);
+   await holder.selectOption(width===1440?'COUNT':'RECEIPT');
    await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();
    await page.locator('[data-personnel-id="P"]').click();
    await form.locator('#module-total-count').fill('1');
    await form.locator('#module-healthy-count').fill('1');
    assert.equal(await form.locator('[name="notes"]').inputValue(),'');
+   await form.getByRole('button',{name:'بررسی مصرف و موجودی پیش از ثبت'}).click();
+   const previewRow=form.locator('.inventory-preview tbody tr').filter({hasText:'هولدر برگشتی'});
+   await previewRow.waitFor();
+   const digits=s=>s.replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).trim();
+   assert.deepEqual((await previewRow.locator('td').allTextContents()).slice(1).map(digits),['1',width===1440?'5':'2','0']);
    await form.getByRole('button',{name:'ثبت نهایی فرم',exact:true}).click();
    await page.getByText('کمبود آزمایشی؛ گردش ثبت نشد',{exact:true}).waitFor();
    assert.deepEqual(requests,[null]);assert.equal(posts.length,1);
+   assert.equal(posts[0].operationalHolderItemId,width===1440?'COUNT':'RECEIPT');
    assert.equal(posts[0].recordMode,'operational');assert.equal(posts[0].totalCount,1);assert.equal(posts[0].inventoryPolicy,undefined);
    assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).total,previousManual),99);
    assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).fields.total,previousNative),99);
