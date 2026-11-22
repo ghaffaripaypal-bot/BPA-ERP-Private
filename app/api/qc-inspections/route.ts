@@ -410,7 +410,7 @@ export async function POST(request: Request) {
       statements.push(
         d1.prepare(`UPDATE quality_nonconformities SET status = ?, inspection_id = ?, rejected_qty = ?, followup_release_id = CASE WHEN ? THEN '' ELSE followup_release_id END, updated_at = CURRENT_TIMESTAMP,
           closed_by_name = ?, closed_at = CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE '' END WHERE id = ?`)
-          .bind(disposition.status, inspectionId, overall === "pass" ? disposition.rejectedQty : rejectedQty, disposition.clearFollowup ? 1 : 0, disposition.closed ? user.displayName : "", disposition.closed ? 1 : 0, existingNcr.id),
+          .bind(disposition.status, inspectionId, disposition.rejectedQty, disposition.clearFollowup ? 1 : 0, disposition.closed ? user.displayName : "", disposition.closed ? 1 : 0, existingNcr.id),
         d1.prepare(`INSERT INTO quality_nonconformity_history (id, ncr_id, action, detail, created_by_user_id, created_by_name)
           VALUES (?, ?, 'reinspection', ?, ?, ?)`).bind(`NCH-${crypto.randomUUID().slice(0, 10)}`, existingNcr.id,
             `${inspectionNo} · کنترل مجدد ${disposition.closed ? "قبول و پرونده بسته شد" : overall === "pass" ? `قبول شد؛ ${disposition.rejectedQty} ${unit} باقی‌مانده برای تعیین تکلیف باز است` : "مردود و برای تعیین تکلیف برگشت"}`, user.id, user.displayName),
