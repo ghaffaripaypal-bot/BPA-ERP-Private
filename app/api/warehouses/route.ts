@@ -787,7 +787,7 @@ export async function POST(request: Request) {
         const row = rawRow as Record<string, unknown>;
         const itemName = text(row, "itemName");
         const quantity = amount(row, "quantity");
-        if (!itemName || quantity < 0 || row.quantity == null || String(row.quantity).trim() === "") return Response.json({error:"هر ردیف باید نام کالا و مقدار صفر یا مثبت داشته باشد."},{status:400});
+        if (!itemName || quantity < 0) return Response.json({error:"هر ردیف باید نام کالا و مقدار صفر یا مثبت داشته باشد."},{status:400});
         const itemCode = (text(row, "itemCode") || text(row, "barcode")).toUpperCase().replace(/[^A-Z0-9-]/g, "");
         if (!itemCode) return Response.json({ error: `کد کالای «${itemName}» در فایل وارد نشده است. کد انبار آنلاین را در ستون «کد کالا» انتخاب کنید.` }, { status: 400 });
         const identity = mixedCatalogIdentity(itemCode, itemName, catalogByCode, catalogByName);
