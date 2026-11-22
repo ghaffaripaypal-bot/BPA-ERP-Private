@@ -833,7 +833,7 @@ export function JalaliDatePicker({
   value?: string;
   onChange?: (value: string) => void;
 }) {
-  const fieldIdentity=useId(),dateDraft=useDraftActions('');
+  const fieldIdentity=useId();
   const dateInput = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -847,10 +847,8 @@ export function JalaliDatePicker({
   );
   const todayValue = toJalaliString(new Date());
   const initial = (normalizedDefault&&!reportRangeError(normalizedDefault,"")?normalizedDefault:todayValue).split("/").map(Number);
-  const [internalValue, setInternalValue] = useDraftState('', `date:${name||label}`,
-    normalizedDefault || todayValue,
-  );
-  const value = controlledValue ?? internalValue;
+  const [internalValue, setInternalValue] = useDraftState<string|null>('', `date:${name||label}`, null);
+  const value = controlledValue ?? internalValue ?? (normalizedDefault || todayValue);
   const setValue = (nextValue: string) => {
     setInternalValue(nextValue);
     onChange?.(nextValue);
@@ -887,7 +885,7 @@ export function JalaliDatePicker({
   useEffect(()=>{
     if(!normalizedDefault||reportRangeError(normalizedDefault,""))return;
     const [year,month]=normalizedDefault.split("/").map(Number);
-    if(year&&month){setViewYear(year);setViewMonth(month);if(!dateDraft.hasDraft&&!dateDraft.hydrating)setInternalValue(normalizedDefault);}
+    if(year&&month){setViewYear(year);setViewMonth(month);}
   },[normalizedDefault]);
   const daysInMonth =
     viewMonth <= 6
@@ -915,8 +913,12 @@ export function JalaliDatePicker({
     setViewYear(nextYear);
   };
 
+  const chooseDate = (next:string) => {
+    if(next!==value)dateInput.current?.form?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
+    setValue(next);
+  };
   const selectDate = (day: number) => {
-    setValue(
+    chooseDate(
       `${viewYear}/${String(viewMonth).padStart(2, "0")}/${String(day).padStart(2, "0")}`,
     );
     setOpen(false);
@@ -926,7 +928,7 @@ export function JalaliDatePicker({
     const [year, month] = todayValue.split("/").map(Number);
     setViewYear(year);
     setViewMonth(month);
-    setValue(todayValue);
+    chooseDate(todayValue);
     setOpen(false);
   };
 

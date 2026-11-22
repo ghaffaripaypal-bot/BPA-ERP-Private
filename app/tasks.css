@@ -276,3 +276,8 @@
 .rlog-entry.rlog-reply .avatar-dot{width:24px;height:24px;min-width:24px;font-size:11px}
 .rlog-compose.reply{background:var(--surface)}
 @media(max-width:760px){.rlog-thread{padding-inline-start:8px}.rlog-files a{max-inline-size:100%}}
+
+.sidebar nav .nav-section-items>a,.mobile-nav a{position:relative}
+.unread-nav-dot{display:inline-block;flex:none;width:9px;height:9px;min-width:9px;padding:0;border-radius:50%;background:#d93025;box-shadow:0 0 0 1px var(--surface,#fff)}
+.sidebar.collapsed .nav-section-items>a .unread-nav-dot,.mobile-nav a>.unread-nav-dot{position:absolute;top:4px;inset-inline-end:4px;z-index:1}
+.menu-button{position:relative}.menu-button>.unread-nav-dot{position:absolute;inset-inline-end:3px;top:3px}

@@ -6,7 +6,7 @@ import { isFactoryManager, isSystemOwner } from "../../lib/system-access.mjs";
 import { tehranDay } from "../../lib/daily-work-report.mjs";
 import {
   TaskError, actOnReminder, openProjectChat, addChecklistItem, editTaskReport, normalizeTaskAttachments, addTaskLink, addTaskReport, createProject, createTask, dailyTaskProgress, directory,
-  ensureTaskSchema, inbox, listProjects, listTasks, markMentionsSeen, markProjectSeen, moveTask, removeTaskLink, setFollowers,
+  ensureTaskSchema, inbox, listProjects, listTasks, readTaskAssignments, markMentionsSeen, markProjectSeen, moveTask, removeTaskLink, setFollowers,
   taskContext, taskCounters, taskDetail, toggleChecklistItem, updateProject, updateTask,
 } from "../../lib/task-store.mjs";
 
@@ -76,6 +76,7 @@ const writeActions: Record<string, (db: D1Database, context: Awaited<ReturnType<
   "create-project": createProject,
   "update-project": updateProject,
   "project-chat": openProjectChat,
+  "assignment-read": (db,context,payload)=>readTaskAssignments(db,context,String(payload.taskId||""),payload.ids),
   "project-seen": (db, context, payload) => markProjectSeen(db, context, String(payload.projectId || "")),
   "create-task": createTask,
   "update-task": updateTask,
@@ -90,7 +91,7 @@ const writeActions: Record<string, (db: D1Database, context: Awaited<ReturnType<
   "reminder-act": actOnReminder,
   "mentions-seen": (db, context, payload) => markMentionsSeen(db, context.user.id, payload.mentionIds as string[]),
 };
-const quietActions = new Set(["project-seen", "mentions-seen", "project-chat"]);
+const quietActions = new Set(["assignment-read","project-seen", "mentions-seen", "project-chat"]);
 
 export async function POST(request: Request) {
   try {

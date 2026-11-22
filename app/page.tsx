@@ -16,7 +16,7 @@ import "./login.css";
 import "./reports-uiux.css";
 import './components/collection-filter-status.css';
 import "./tasks.css";
-import {useTaskNavCounters,TaskNavBadges} from './components/TaskNavBadges';
+import {useTaskNavCounters,TaskNavBadges,UnreadNavDot} from './components/TaskNavBadges';
 import {SortableTable} from './components/SortableTable';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from './lib/display-clock.mjs';
 import type {DisplayClock,DisplayClockSample} from './lib/display-clock.mjs';
@@ -32,7 +32,6 @@ import {DailyReportReminder} from './sections/DailyReportReminder';
 // Keep these modules in the initial page graph exactly as before (asserted by client-support-chunks.test).
 import './components/Time24Picker';
 import './data/factory-source-data';
-import {formFingerprint} from "./lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {clearWorkbenchCache} from './lib/workbench-return-cache.mjs';
@@ -175,22 +174,21 @@ export function useResponsiveTableCards(viewKey: string) {
 
 export function useUnsavedFormChanges() {
   const stateNotification = useRef<number | null>(null);
-  const baselines = useRef(new WeakMap<HTMLFormElement, string>());
+  type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  const baselines = useRef(new WeakMap<Field,string>());
+  const edited = useRef(new WeakMap<HTMLFormElement,Set<Field>>());
+  const explicit = useRef(new WeakSet<HTMLFormElement>());
   const dirtyForms = useRef(new Set<HTMLFormElement>());
   const [hasUnsavedFormChanges, setHasUnsavedFormChanges] = useState(false);
-
-  const isTrackedForm = (form: HTMLFormElement) =>
-    Boolean(form.closest(".content")) &&
-    !form.hasAttribute("data-no-unsaved-guard") &&
-    !form.closest(".action-dialog");
-
-  const snapshot = (form: HTMLFormElement) => formFingerprint(
-    Array.from(form.elements).filter((element) => element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement)
-      .map((element) => {
-        const field = element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-        return {name:field.name,value:field.value,checked:field instanceof HTMLInputElement?field.checked:null,context:field.hasAttribute("data-form-context")};
-      }),
-  );
+  const isTrackedForm = (form: HTMLFormElement) => Boolean(form.closest(".content")) &&
+    !form.closest('[role="search"],.action-dialog,[data-no-unsaved-guard]');
+  const editableField = (target: EventTarget | null): target is Field =>
+    (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) &&
+    !target.disabled && !target.closest('[role="search"],[data-form-context],[data-no-unsaved-guard]') &&
+    !['search','button','reset','submit','hidden'].includes(target.type);
+  const fingerprint = (field: Field) => JSON.stringify(field instanceof HTMLSelectElement && field.multiple
+    ? Array.from(field.selectedOptions, option=>option.value)
+    : field instanceof HTMLInputElement && ['checkbox','radio'].includes(field.type) ? field.checked : field.value);
 
   const syncDirtyState = () => {
     for (const form of dirtyForms.current) if (!form.isConnected) dirtyForms.current.delete(form);
@@ -205,16 +203,19 @@ export function useUnsavedFormChanges() {
       const target = event.target;
       return target instanceof Element ? target.closest<HTMLFormElement>("form") : null;
     };
-    const rememberBaseline = (form: HTMLFormElement) => {
-      if (!isTrackedForm(form) || baselines.current.has(form)) return;
-      baselines.current.set(form, snapshot(form));
+    const beforeEdit = (event: Event) => {
+      const field=event.target, form=formFor(event);
+      if (!form || !isTrackedForm(form) || !editableField(field) || edited.current.get(form)?.has(field)) return;
+      baselines.current.set(field, fingerprint(field));
     };
     const updateDirtyState = (event: Event) => {
-      const form = formFor(event);
-      if (!form || !isTrackedForm(form)) return;
-      rememberBaseline(form);
-      if (snapshot(form) === baselines.current.get(form)) dirtyForms.current.delete(form);
-      else dirtyForms.current.add(form);
+      const field=event.target,form=formFor(event);
+      if (!form || !isTrackedForm(form) || !editableField(field)) return;
+      const fields=edited.current.get(form) ?? new Set<Field>();
+      edited.current.set(form,fields);
+      if (baselines.current.get(field) === fingerprint(field)) fields.delete(field); else fields.add(field);
+      if (fields.size || explicit.current.has(form)) dirtyForms.current.add(form);
+      else dirtyForms.current.delete(form);
       form.dataset.bpaUnsaved=dirtyForms.current.has(form)?"true":"false";
       syncDirtyState();
     };
@@ -222,7 +223,7 @@ export function useUnsavedFormChanges() {
       const form = formFor(event);
       if (!form || !isTrackedForm(form)) return;
       window.setTimeout(() => {
-        baselines.current.set(form, snapshot(form));
+        edited.current.delete(form); explicit.current.delete(form);
         dirtyForms.current.delete(form);form.dataset.bpaUnsaved="false";
         syncDirtyState();
       });
@@ -230,14 +231,14 @@ export function useUnsavedFormChanges() {
     const markSaved = (event: Event) => {
       const form = event.target;
       if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
-      baselines.current.set(form, snapshot(form));
+      edited.current.delete(form); explicit.current.delete(form);
       dirtyForms.current.delete(form);form.dataset.bpaUnsaved="false";
       syncDirtyState();
     };
     const markUnsaved = (event: Event) => {
       const form = event.target;
       if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
-      dirtyForms.current.add(form);form.dataset.bpaUnsaved="true";
+      explicit.current.add(form); dirtyForms.current.add(form);form.dataset.bpaUnsaved="true";
       syncDirtyState();
     };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -246,26 +247,23 @@ export function useUnsavedFormChanges() {
       event.preventDefault();
       event.returnValue = "";
     };
-    const onPointerDown = (event: Event) => { const form = formFor(event); if (form) rememberBaseline(form); };
-    const onClick = (event: Event) => { if (!formFor(event)) return; const later=()=>updateDirtyState(event); requestAnimationFrame(()=>requestAnimationFrame(()=>window.setTimeout(later,0))); };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("click", onClick, true);
-    document.addEventListener("focusin", updateDirtyState, true);
+    const beforeEvents = ["focusin","pointerdown","keydown","beforeinput"] as const;
+    for (const name of beforeEvents) document.addEventListener(name,beforeEdit,true);
     document.addEventListener("input", updateDirtyState, true);
     document.addEventListener("change", updateDirtyState, true);
     document.addEventListener("reset", resetForm, true);
     document.addEventListener("bpa:form-saved", markSaved, true);
+    document.addEventListener("bpa:form-committed", markSaved, true);
     document.addEventListener("bpa:form-unsaved", markUnsaved, true);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       if(stateNotification.current)window.clearTimeout(stateNotification.current);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("click", onClick, true);
-      document.removeEventListener("focusin", updateDirtyState, true);
+      for (const name of beforeEvents) document.removeEventListener(name,beforeEdit,true);
       document.removeEventListener("input", updateDirtyState, true);
       document.removeEventListener("change", updateDirtyState, true);
       document.removeEventListener("reset", resetForm, true);
       document.removeEventListener("bpa:form-saved", markSaved, true);
+      document.removeEventListener("bpa:form-committed", markSaved, true);
       document.removeEventListener("bpa:form-unsaved", markUnsaved, true);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
@@ -273,7 +271,10 @@ export function useUnsavedFormChanges() {
 
   const discardUnsavedFormChanges = useCallback(() => {
     // eslint-disable-next-line react-hooks/immutability -- false positive: handler runs after render and only touches a later-declared setter/DOM node, no render-time mutation
-    for(const form of dirtyForms.current)form.dataset.bpaUnsaved="false";
+    for(const form of document.querySelectorAll<HTMLFormElement>('.content form[data-bpa-unsaved="true"]')) {
+      form.dispatchEvent(new Event("bpa:discard-draft"));
+      edited.current.delete(form); explicit.current.delete(form); form.dataset.bpaUnsaved="false";
+    }
     dirtyForms.current.clear();
     if(stateNotification.current)window.clearTimeout(stateNotification.current);
     setHasUnsavedFormChanges(false);
@@ -1775,7 +1776,7 @@ export default function Home() {
   const [navigationNotice, setNavigationNotice] = useState("");
   const [hasExportableTable, setHasExportableTable] = useState(false);
   const navigationNoticeTimer = useRef<number | null>(null);
-  const { hasUnsavedFormChanges, discardUnsavedFormChanges } =
+  const { discardUnsavedFormChanges } =
     useUnsavedFormChanges();
 
 
@@ -1784,7 +1785,7 @@ export default function Home() {
     dialogNode: unsavedChangesDialog,
   } = useActionDialog();
   const confirmDiscardUnsavedChanges = useCallback(async () => {
-    if (!hasUnsavedFormChanges && !document.querySelector('.content form[data-bpa-unsaved="true"]')) return true;
+    if (!document.querySelector('.content form[data-bpa-unsaved="true"]')) return true;
     const confirmed = await openUnsavedChangesDialog({
       title: "تغییرات ثبت نشده دارید",
       description:
@@ -1796,7 +1797,7 @@ export default function Home() {
     if (!confirmed) return false;
     discardUnsavedFormChanges();
     return true;
-  }, [discardUnsavedFormChanges, hasUnsavedFormChanges, openUnsavedChangesDialog]);
+  }, [discardUnsavedFormChanges, openUnsavedChangesDialog]);
   const historyConfirm=useRef(confirmDiscardUnsavedChanges);
   historyConfirm.current=confirmDiscardUnsavedChanges;
   const historyPermission=useRef<(target:View)=>boolean>(()=>true);
@@ -2790,7 +2791,9 @@ export default function Home() {
     return()=>{observer.disconnect();window.clearTimeout(timer);container?.querySelectorAll("[data-workbench-record].notification-target-row").forEach(row=>row.classList.remove("notification-target-row"));};
   },[loggedIn,view,workbenchFocus.id,workbenchFocus.view,workbenchFocus.token]);
   // Sidebar badges (green open / red overdue). Declared before the early returns below.
-  const taskNavCounters = useTaskNavCounters(Boolean(loggedIn && currentUser && permissionAllows(currentUser,"dashboard:tasks")), view);
+  const navUnread = useTaskNavCounters(loggedIn ? currentUser?.id||"" : "",Boolean(currentUser&&permissionAllows(currentUser,"dashboard:tasks")),Boolean(currentUser&&permissionAllows(currentUser,"chat")),view);
+  const taskNavCounters=navUnread.tasks;
+  const unreadLabel=(id:string)=>id==="chat"&&navUnread.chat?"پیام خوانده‌نشده در گفت‌وگو":id==="tasks"&&taskNavCounters?.messages?"مورد خوانده‌نشده در کارتابل":"";
 
   if (sessionError)
     return (
@@ -3067,11 +3070,12 @@ export default function Home() {
       if(!Array.isArray(data.notifications))throw new Error('پاسخ اعلان‌ها معتبر نیست؛ دوباره تلاش کنید.');
       if(notificationUser.current!==owner||ticket!==notificationGeneration.current)throw new Error('نشست تغییر کرده است؛ دوباره وارد شوید.');
       setUserNotifications(data.notifications);
+      window.dispatchEvent(new Event("bpa:tasks-changed"));
     }finally{++notificationGeneration.current;notificationMutation.current=false;}
   };
   const markNotification = async (notification: UserNotification) => {
     if(!notification.isRead)await mutateNotifications('read',notification.id);
-    if (notification.targetView === "purchase" && view === "purchase" && hasUnsavedFormChanges && !(await confirmDiscardUnsavedChanges())) return;
+    if (notification.targetView === "purchase" && view === "purchase" && !(await confirmDiscardUnsavedChanges())) return;
     if (!(await navigateTo(notification.targetView, false))) return;
     setNewNotification(null);setInboxOpen(false);
     if(notification.targetView==='plan'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'plan',id:notification.targetRecordId!,token:current.token+1}));
@@ -3707,7 +3711,7 @@ export default function Home() {
                       <a
                         href={`/?view=${item.id}${item.qcSection?`&qc=${item.qcSection}`:''}`}
                         key={`${item.id}:${item.qcSection}`}
-                        aria-label={item.label}
+                        aria-label={[item.label,unreadLabel(item.id)].filter(Boolean).join("، ")}
                         title={sidebarCollapsed ? item.label : undefined}
                         className={isActiveNavItem(item.id,item.qcSection) ? "active" : ""}
                         aria-current={
@@ -3728,6 +3732,7 @@ export default function Home() {
                       >
                         <span aria-hidden="true">{item.icon}</span>
                         {!compactDesktop && item.label}
+                        {unreadLabel(item.id)&&<UnreadNavDot label={unreadLabel(item.id)}/>}
                         {item.id === "forms" && !isManager && <i>فرم من</i>}
                         {item.id === "tasks" && !compactDesktop && <TaskNavBadges counters={taskNavCounters} />}
                       </a>
@@ -3767,6 +3772,7 @@ export default function Home() {
             }}
           >
             ☰
+          {!menuOpen&&(navUnread.chat||taskNavCounters?.messages)?<UnreadNavDot label="گفت‌وگو یا کارتابل خوانده‌نشده"/>:null}
           </button>
           <NotificationCenter open={notificationsOpen} onToggle={()=>{setMenuOpen(false);setNotificationsOpen(value=>!value);}} onClose={()=>setNotificationsOpen(false)} notices={userNotifications}
             onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);return original?markNotification(original):Promise.reject(new Error("اعلان در دسترس نیست."));}}
@@ -3857,6 +3863,7 @@ export default function Home() {
             >
               <span>{item.icon}</span>
               <span className="mobile-nav-label">{item.label}</span>
+              {unreadLabel(item.id)&&<UnreadNavDot label={unreadLabel(item.id)}/>}
               {item.id === "tasks" && <TaskNavBadges counters={taskNavCounters} compact />}
             </a>
           ))}

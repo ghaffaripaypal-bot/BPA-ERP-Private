@@ -1,41 +1,51 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { faDigits } from "../lib/task-dates.mjs";
 
 export type TaskNavCounters = { open: number; overdue: number; messages: number };
 
-/** Polls the light-weight counters scope; refreshes when the view changes or the tab becomes visible. */
-export function useTaskNavCounters(enabled: boolean, view: string): TaskNavCounters | null {
-  const [counters, setCounters] = useState<TaskNavCounters | null>(null);
-  const generation = useRef(0);
-  useEffect(() => {
-    if (!enabled) { setCounters(null); return; }
-    const ticket = ++generation.current;
-    const load = async () => {
-      if (document.visibilityState !== "visible") return;
-      try {
-        const response = await fetch("/api/tasks?scope=counters", { credentials: "same-origin" });
-        if (!response.ok) return;
-        const data = await response.json() as { counters?: Partial<TaskNavCounters> & { unreadTaskMessages?: number } };
-        if (ticket === generation.current && data.counters) setCounters({ open: Number(data.counters.open || 0), overdue: Number(data.counters.overdue || 0), messages: Number(data.counters.unreadTaskMessages || 0) });
-      } catch { /* badges are best-effort; the tasks page shows the real error */ }
+/** Keep each account's unread indicators tied to the server's own read receipts. */
+export function useTaskNavCounters(userId:string, tasks:boolean, chat:boolean, view:string) {
+  const [value,setValue]=useState<{owner:string;tasks:TaskNavCounters|null;chat:number}>({owner:"",tasks:null,chat:0});
+  useEffect(()=>{
+    if(!userId || (!tasks && !chat))return;
+    let active=true, generation=0;
+    const load=()=>{
+      if(document.visibilityState!=="visible")return;
+      const ticket=++generation;
+      const read=async (kind:"tasks"|"chat",url:string)=>{
+        try {
+          const response=await fetch(url,{credentials:"same-origin",cache:"no-store"});
+          if(!response.ok)return;
+          const data=await response.json();
+          if(!active || ticket!==generation)return;
+          const update=kind==="chat"?{chat:Number(data.unread||0)}:{tasks:{open:Number(data.counters.open||0),
+            overdue:Number(data.counters.overdue||0),messages:Number(data.counters.unreadTaskMessages||0)+Number(data.counters.unseenMentions||0)+Number(data.counters.unreadAssignments||0)}};
+          setValue(previous=>({...((previous.owner===userId)?previous:{owner:userId,tasks:null,chat:0}),...update}));
+        }catch{/* Preserve the last confirmed counts during an offline interval. */}
+      };
+      if(tasks)void read("tasks","/api/tasks?scope=counters");
+      if(chat)void read("chat","/api/chat?scope=unread");
     };
-    void load();
-    const timer = window.setInterval(() => void load(), 60_000);
-    const onVisible = () => void load();
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("bpa:tasks-changed", onVisible);
-    // Reading a task or «گروه پروژه» room clears its unread messages from the badge.
-    window.addEventListener("bpa:chat-read", onVisible);
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("bpa:tasks-changed", onVisible); window.removeEventListener("bpa:chat-read", onVisible); };
-  }, [enabled, view]);
-  return counters;
+    load();
+    const timer=window.setInterval(load,60_000);
+    document.addEventListener("visibilitychange",load);
+    window.addEventListener("bpa:tasks-changed",load);
+    window.addEventListener("bpa:chat-read",load);
+    return ()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",load);
+      window.removeEventListener("bpa:tasks-changed",load);window.removeEventListener("bpa:chat-read",load);};
+  },[userId,tasks,chat,view]);
+  return {tasks:userId&&value.owner===userId&&tasks?value.tasks:null,chat:userId&&value.owner===userId&&chat?value.chat:0};
+}
+
+export function UnreadNavDot({label}:{label:string}) {
+  return <i className="unread-nav-dot" role="img" aria-label={label} title={label}/>;
 }
 
 export function TaskNavBadges({ counters, compact = false }: { counters: TaskNavCounters | null; compact?: boolean }) {
   if (!counters || (!counters.open && !counters.overdue && !counters.messages)) return null;
   const label = [counters.open ? `${faDigits(counters.open)} وظیفهٔ باز` : "", counters.overdue ? `${faDigits(counters.overdue)} عقب‌افتاده` : "",
-    counters.messages ? `${faDigits(counters.messages)} پیام خوانده‌نشده در گفت‌وگوی وظایف و گروه‌های پروژه` : ""].filter(Boolean).join("، ");
+    counters.messages ? `${faDigits(counters.messages)} پیام یا اشارهٔ خوانده‌نشده در کارتابل` : ""].filter(Boolean).join("، ");
   if (compact) return <i className={`nav-badge ${counters.overdue ? "bad" : counters.open ? "ok" : "msg"}`} aria-label={label}>{faDigits(counters.overdue || counters.open || counters.messages)}</i>;
   return <span className="nav-badges" aria-label={label} role="img">
     {counters.open > 0 && <i className="nav-badge ok" aria-hidden="true">{faDigits(counters.open)}</i>}

@@ -30,6 +30,7 @@ type DirectoryUser = { id: string; name: string; roleTitle: string; avatarKey: s
 type DirectoryPosition = { id: string; title: string; department: string; parentId: string; holders: { userId: string; name: string }[] };
 type Directory = { users: DirectoryUser[]; positions: DirectoryPosition[] };
 type Detail = {
+  assignmentNoticeIds?: string[];
   task: TaskRow; access: { edit: boolean; participate: boolean; assignee: boolean };
   followers: { userId: string; reason: string; name: string; roleTitle: string }[];
   checklist: { id: string; title: string; assigneeUserId: string; assigneeName: string; dueDate: string; isDone: boolean; doneByName: string; doneAt: string }[];
@@ -446,6 +447,14 @@ function TaskDetailDrawer({ taskId, focusReportId, today, directory, loadDirecto
   useEffect(() => { close.current = onClose; }, [onClose]);
   const load = useCallback(async () => { try { setDetail(await api<Detail>(`/api/tasks?scope=task&taskId=${encodeURIComponent(taskId)}`)); setError(""); } catch (reason) { setError(reason instanceof Error ? reason.message : "دریافت وظیفه انجام نشد."); } }, [taskId]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(()=>{
+    if(detail?.task.id!==taskId || !detail.assignmentNoticeIds?.length)return;
+    const acknowledge=()=>{if(document.visibilityState==="visible")void api("/api/tasks",{action:"assignment-read",taskId,ids:detail.assignmentNoticeIds})
+      .then(()=>window.dispatchEvent(new Event("bpa:tasks-changed"))).catch(()=>{});};
+    acknowledge();document.addEventListener("visibilitychange",acknowledge);
+    return ()=>document.removeEventListener("visibilitychange",acknowledge);
+  },[detail,taskId]);
+
   useEffect(() => {
     const release = containDialogFocus(ref.current);
     ref.current?.querySelector<HTMLElement>("button")?.focus();

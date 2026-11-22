@@ -438,3 +438,15 @@ test('an @mention in «گروه پروژه» adds the colleague to the project a
  assert.equal(after.unreadProjectMessages,0);
  assert.equal((await get({})).body.projects.find(row=>row.id===projectId).chatUnread,0);
 });
+
+test('assignment badge persists until that user reads that particular task',async()=>{
+ setup();const {taskId}=await seedTask();
+ as('op');const counter=async()=>(await get({scope:'counters'})).body.counters.unreadAssignments;
+ const before=await counter();assert.ok(before>0);
+ const detail=await get({scope:'task',taskId});const ids=detail.body.assignmentNoticeIds;
+ assert.ok(ids.length);assert.equal(await counter(),before);
+ as('sup');await post({action:'assignment-read',taskId,ids});
+ as('op');assert.equal(await counter(),before);
+ assert.equal((await post({action:'assignment-read',taskId,ids})).status,200);
+ assert.equal(await counter(),before-ids.length);
+});

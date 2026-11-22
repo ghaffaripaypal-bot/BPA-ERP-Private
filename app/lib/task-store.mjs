@@ -1,3 +1,4 @@
+import {unreadMessageSql} from './chat-read-cursor.mjs';
 // Tasks & projects store (phase 1). Works on any D1-compatible binding
 // (Cloudflare D1, the Node host SQLite binding, or a test adapter).
 import {TASK_SCHEMA_STATEMENTS,TASK_REPORT_SCHEMA_STATEMENTS} from './task-schema.mjs';
@@ -305,7 +306,7 @@ export async function listProjects(db,context,{includeArchived=false}={}){
   (SELECT COUNT(*) FROM task_events e WHERE e.project_id=p.id AND e.actor_user_id<>? AND e.created_at>COALESCE((SELECT last_seen_at FROM task_project_members m WHERE m.project_id=p.id AND m.user_id=?),'')) AS unreadCount,
   (SELECT role FROM task_project_members m WHERE m.project_id=p.id AND m.user_id=?) AS myRole,
   (SELECT COUNT(*) FROM conversation_messages x JOIN conversation_members cm ON cm.conversation_id=x.conversation_id AND cm.user_id=?
-    WHERE x.conversation_id='CNV-PROJECT-'||p.id AND x.deleted_at='' AND x.sender_user_id<>? AND (cm.last_read_at='' OR x.created_at>cm.last_read_at)) AS chatUnread
+    WHERE x.conversation_id='CNV-PROJECT-'||p.id AND x.deleted_at='' AND x.sender_user_id<>? AND ${unreadMessageSql('x')}) AS chatUnread
   FROM task_projects p WHERE ${where} ${includeArchived?'':"AND p.status='active'"} ORDER BY p.updated_at DESC LIMIT 200`,
   context.oversight?[today,me,me,me,me,me]:[today,me,me,me,me,me,me]);
  const members=rows.length?await all(db,`SELECT m.project_id AS projectId,m.user_id AS userId,m.role,u.display_name AS name,u.avatar_key AS avatarKey
@@ -684,7 +685,7 @@ export async function listTasks(db,context,{projectId='',scope='mine',status='',
   (SELECT COUNT(*) FROM task_checklist_items c WHERE c.task_id=t.id AND c.is_done=1) AS checklist_done,
   COALESCE((SELECT r.progress_percent FROM task_reports r WHERE r.task_id=t.id AND r.progress_percent>=0 ORDER BY r.created_at DESC,r.id DESC LIMIT 1),-1) AS progress,
   (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=?
-    WHERE m.conversation_id=t.conversation_id AND m.deleted_at='' AND m.sender_user_id<>? AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)) AS unread_messages,
+    WHERE m.conversation_id=t.conversation_id AND m.deleted_at='' AND m.sender_user_id<>? AND ${unreadMessageSql('m')}) AS unread_messages,
   (SELECT COUNT(*) FROM conversation_messages m WHERE m.conversation_id=t.conversation_id AND m.deleted_at='') AS message_count
   FROM tasks t WHERE ${where.join(' AND ')} ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.sort_order, t.created_at DESC LIMIT ?`,
   [context.user.id,context.user.id,...args,Math.min(Math.max(Number(limit)||300,1),500)]);
@@ -704,6 +705,14 @@ function shapeTask(row,links,today,context){
   unreadMessages:Number(row.unread_messages||0),messageCount:Number(row.message_count||0),links,
   mine:row.assignee_user_id===context.user.id||Boolean(row.assignee_position_id&&context.positionIds.has(row.assignee_position_id))};
 }
+const assignmentNoticeFilter = "user_id=? AND target_view='tasks' AND is_read=0 AND instr(dedupe_key,'task-assigned:'||?||':')=1";
+export async function readTaskAssignments(db,context,taskId,ids){
+ const {task}=await requireTask(db,context,taskId,'view');
+ if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some(id=>typeof id!=='string'))return {read:false};
+ await db.prepare(`UPDATE user_notifications SET is_read=1, read_at=CURRENT_TIMESTAMP WHERE ${assignmentNoticeFilter}
+   AND id IN (SELECT value FROM json_each(?))`).bind(context.user.id,task.id,JSON.stringify(ids)).run();
+ return {read:true};
+}
 export async function taskDetail(db,context,taskId){
  const {task,access}=await requireTask(db,context,taskId,'view');
  const list=await listTasks(db,{...context,oversight:true},{taskId:task.id,limit:1});
@@ -722,7 +731,8 @@ export async function taskDetail(db,context,taskId){
  const events=await all(db,`SELECT actor_name AS actorName,action,detail,created_at AS createdAt FROM task_events WHERE task_id=? ORDER BY created_at DESC,id DESC LIMIT 50`,[task.id]);
  const project=task.project_id?await first(db,'SELECT id,title,escalation_json AS escalationJson FROM task_projects WHERE id=?',[task.project_id]):null;
  const escalation=project?safeEscalation(project.escalationJson):DEFAULT_ESCALATION.map(step=>({...step}));
- return {task:list[0],access:{edit:access.edit,participate:access.participate,assignee:access.assignee},
+ const assignmentNotices=await all(db,`SELECT id FROM user_notifications WHERE ${assignmentNoticeFilter} LIMIT 100`,[context.user.id,task.id]);
+ return {assignmentNoticeIds:assignmentNotices.map(row=>row.id),task:list[0],access:{edit:access.edit,participate:access.participate,assignee:access.assignee},
   followers,checklist:checklist.map(row=>({...row,isDone:Boolean(Number(row.isDone))})),reports,events,escalation};
 }
 export async function inbox(db,context,{unseenOnly=false}={}){
@@ -748,12 +758,13 @@ export async function taskCounters(db,context){
   (SELECT COUNT(*) FROM tasks t JOIN task_followers f ON f.task_id=t.id AND f.user_id=? WHERE t.status<>'done' AND NOT ${mine}) AS following,
   (SELECT COUNT(*) FROM tasks t JOIN task_followers f ON f.task_id=t.id AND f.user_id=? WHERE t.status<>'done' AND t.escalation_level>0 AND NOT ${mine}) AS escalatedToMe,
   (SELECT COUNT(*) FROM task_mentions WHERE user_id=? AND seen_at='') AS unseenMentions,
+  (SELECT COUNT(*) FROM user_notifications WHERE user_id=? AND target_view='tasks' AND is_read=0 AND dedupe_key GLOB 'task-assigned:*') AS unreadAssignments,
   (SELECT COUNT(*) FROM task_reminders r JOIN tasks t ON t.id=r.task_id WHERE r.user_id=? AND t.status<>'done' AND (r.status='open' OR (r.status='snoozed' AND r.snooze_until<?))) AS openReminders,
-  (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.type IN ('task','project')
-    WHERE m.deleted_at='' AND m.sender_user_id<>? AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)) AS unreadTaskMessages,
-  (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.type='project'
-    WHERE m.deleted_at='' AND m.sender_user_id<>? AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)) AS unreadProjectMessages`,
-  [me,positions,today,me,positions,today,me,positions,me,positions,me,me,positions,me,me,positions,me,me,today,me,me,me,me]);
+  (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.is_active=1 AND c.type IN ('task','project')
+    WHERE m.deleted_at='' AND m.sender_user_id<>? AND ${unreadMessageSql('m')}) AS unreadTaskMessages,
+  (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.is_active=1 AND c.type='project'
+    WHERE m.deleted_at='' AND m.sender_user_id<>? AND ${unreadMessageSql('m')}) AS unreadProjectMessages`,
+  [me,positions,today,me,positions,today,me,positions,me,positions,me,me,positions,me,me,positions,me,me,me,today,me,me,me,me]);
  return Object.fromEntries(Object.entries(row||{}).map(([key,value])=>[key,Number(value||0)]));
 }
 export async function directory(db){
