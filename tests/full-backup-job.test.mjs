@@ -1,4 +1,4 @@
-// Regression for the previously missing pre-local-key failure receipt.
+// JSON export failure is history only; it must not abort the encrypted full archive.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -11,15 +11,39 @@ import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs';
 import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
 import * as tracking from '../deployment/node-host/full-backup-runs.mjs';
-test('actual daily job catches pre-local-key failure into canonical run plus immediate manager notification',async t=>{
+test('daily job finishes the encrypted archive verified when JSON export fails and records that failure separately',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-full-job-')),db=new SqliteBinding(path.join(root,'source.sqlite'));
  t.after(async()=>{db.close();await fs.rm(root,{recursive:true,force:true});});
  await db.exec(await fs.readFile(new URL('../deployment/node-host/release-migrations/0099_full_backup_runs.sql',import.meta.url),'utf8'));
- await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER);INSERT INTO factory_users VALUES('usr-milad-zamani',1);CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,user_id TEXT,title TEXT,detail TEXT,target_view TEXT)");
+ await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER);INSERT INTO factory_users VALUES('usr-milad-zamani',1);CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,user_id TEXT,title TEXT,detail TEXT,target_view TEXT);CREATE TABLE maintenance_backup_history(id TEXT PRIMARY KEY,action TEXT,file_name TEXT,schema_version INTEGER,table_count INTEGER,record_count INTEGER,detail TEXT,created_by_user_id TEXT,created_by_name TEXT,created_at TEXT)");
  const bucket=new FileBucket(path.join(root,'objects'));await bucket.init();
- const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:null,encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs:tracking,runDailyBackup:async()=>{throw Error('synthetic local export failure');}},logger:{info(){},error(){}}});
- await assert.rejects(handlers['daily-backup'](),/synthetic local export failure/);
- const rows=(await db.prepare('SELECT status,error_code FROM full_backup_runs').all()).results;
- assert.equal(rows.length,1,'start must be durable before local export');assert.equal(rows[0].status,'failed');assert.equal(rows[0].error_code,'FULL_BACKUP_LOCAL_EXPORT_FAILED');
- assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
+ const secret='C:\\\\private\\\\synthetic-json-export',detail='خروجی JSON روزانه ناموفق بود؛ نتیجهٔ آرشیو کامل جدا ثبت می‌شود.';
+ const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:null,encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs:tracking,runDailyBackup:async()=>{throw Error(secret);}},logger:{info(){},error(){}}});
+ await handlers['daily-backup']();
+ const row=await db.prepare('SELECT status,error_code,bytes FROM full_backup_runs').first();
+ assert.equal(row.status,'succeeded');assert.equal(row.error_code,'');assert.ok(row.bytes>0);
+ assert.equal((await db.prepare("SELECT status FROM full_backup_destinations WHERE destination='primary'").first()).status,'verified');
+ const history=(await db.prepare('SELECT action,detail FROM maintenance_backup_history').all()).results;
+ assert.equal(history.length,1);assert.equal(history[0].action,'auto_export_failed');assert.equal(history[0].detail,detail);
+ assert.equal(JSON.stringify(history).includes(secret),false);assert.equal(JSON.stringify(row).includes(secret),false);
+ assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,0);
+ const status=JSON.parse(await fs.readFile(path.join(root,'backup-status.private.json'),'utf8'));
+ assert.equal(status.primaryVerified,true);assert.equal(JSON.stringify(status).includes(secret),false);
+});
+test('daily job labels an archive failure as its own stage when JSON export also failed',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-full-job-')),db=new SqliteBinding(path.join(root,'source.sqlite'));
+ t.after(async()=>{db.close();await fs.rm(root,{recursive:true,force:true});});
+ await db.exec(await fs.readFile(new URL('../deployment/node-host/release-migrations/0099_full_backup_runs.sql',import.meta.url),'utf8'));
+ await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER);INSERT INTO factory_users VALUES('usr-milad-zamani',1);CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,user_id TEXT,title TEXT,detail TEXT,target_view TEXT);CREATE TABLE maintenance_backup_history(id TEXT PRIMARY KEY,action TEXT,file_name TEXT,schema_version INTEGER,table_count INTEGER,record_count INTEGER,detail TEXT,created_by_user_id TEXT,created_by_name TEXT,created_at TEXT)");
+ const bucket=new FileBucket(path.join(root,'objects'));await bucket.init();
+ const secret='C:\\\\private\\\\synthetic-json-export',detail='خروجی JSON روزانه ناموفق بود؛ نتیجهٔ آرشیو کامل جدا ثبت می‌شود.';
+ const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:null,encryptionKey:'invalid',applicationJobs:{fullBackupJobs:tracking,runDailyBackup:async()=>{throw Error(secret);}},logger:{info(){},error(){}}});
+ await assert.rejects(handlers['daily-backup'](),error=>!String(error.message).includes(secret));
+ const row=await db.prepare('SELECT status,error_code FROM full_backup_runs').first();
+ assert.equal(row.status,'failed');assert.equal(row.error_code,'FULL_BACKUP_ARCHIVE_FAILED');
+ const history=(await db.prepare('SELECT action,detail FROM maintenance_backup_history').all()).results;
+ assert.equal(history.length,1);assert.equal(history[0].action,'auto_export_failed');assert.equal(history[0].detail,detail);
+ assert.equal(JSON.stringify(history).includes(secret),false);assert.equal(JSON.stringify(row).includes(secret),false);
+ const note=await db.prepare('SELECT title,detail FROM user_notifications').first();
+ assert.equal(note.detail.includes(secret),false);assert.equal(note.detail.includes('JSON'),false);
 });

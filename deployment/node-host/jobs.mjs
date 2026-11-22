@@ -26,7 +26,9 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
    for(const item of dated.slice(2)){const target=path.resolve(work,item.name);if(path.dirname(target)!==path.resolve(work))throw Error('BACKUP_WORK_PATH_INVALID');await fs.rm(target,{recursive:true,force:true});}
    const directory=path.join(work,'job-'+randomUUID()),snapshot=path.join(directory,'snapshot'),archive=path.join(directory,'full.bpaenc');await fs.mkdir(directory,{mode:0o700});
     stage='LOCAL_EXPORT';
-    local=await barrier.run(()=>applicationJobs.runDailyBackup({DB:db,BPA_FILES:bucket}));
+    // A JSON export error can contain paths. Keep a fixed history line and continue the encrypted archive.
+    try{local=await barrier.run(()=>applicationJobs.runDailyBackup({DB:db,BPA_FILES:bucket}));}
+    catch{try{await barrier.run(()=>db.prepare("INSERT INTO maintenance_backup_history (id,action,detail,created_by_user_id,created_by_name) VALUES (?,'auto_export_failed',?,'system','سامانه خودکار')").bind('BKH-'+randomUUID(),'خروجی JSON روزانه ناموفق بود؛ نتیجهٔ آرشیو کامل جدا ثبت می‌شود.').run());}catch{logger.error?.('BACKUP_LOCAL_HISTORY_REPORT_FAILED');}}
     stage='SNAPSHOT';
     const summary=await createFullBackup({db,bucket,barrier,directory:snapshot});
     stage='ARCHIVE';
