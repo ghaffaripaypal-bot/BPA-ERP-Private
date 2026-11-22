@@ -662,8 +662,18 @@ export async function POST(request: Request) {
       const datedRows=rows.filter((row)=>String(row.workDate||'').trim());
       const invalidDates=[...new Set(datedRows.map((row)=>String(row.workDate||'').trim()).filter((date)=>!isValidJalaliDate(date)))];
       if(invalidDates.length)return Response.json({error:`تاریخ نامعتبر در فایل حضور: ${invalidDates.slice(0,5).join('، ')}. این روز در تقویم وجود ندارد.`},{status:400});
+      // Device exports are daily summaries. An ambiguous identity/day would
+      // overwrite other rows via ON CONFLICT instead of preserving them.
+      const seenDeviceDays = new Set<string>();
       for(const row of datedRows) {
         const deviceCode = String(row.deviceCode || row.personnelName || "").trim();
+        const personnelName = String(row.personnelName || "").trim();
+        if (!deviceCode || /^[0-9۰-۹٠-٩]+$/.test(personnelName))
+          return Response.json({error:"هویت پرسنل در فایل حضور خوانا نیست. ستون نام و کد پرسنلی را بررسی کنید؛ هیچ ردیفی ثبت نشد."},{status:422});
+        const deviceDay = JSON.stringify([deviceCode,String(row.workDate)]);
+        if (seenDeviceDays.has(deviceDay))
+          return Response.json({error:"برای یک شناسهٔ دستگاه و یک تاریخ چند ردیف در همین فایل وجود دارد؛ برای جلوگیری از بازنویسی تردد هیچ ردیفی ثبت نشد."},{status:422});
+        seenDeviceDays.add(deviceDay);
         const person = findPersonnelIdentityMatch(personnel.results, deviceCode, row.personnelName);
         const before=await d1.prepare("SELECT personnel_id,status,hourly_leave_minutes FROM attendance_records WHERE device_code=? AND work_date=?").bind(deviceCode,String(row.workDate || "")).first<Record<string,unknown>>();
         if(before && before.personnel_id!==(person?.id||"") && (Number(before.hourly_leave_minutes)>0||isPrivateLeaveStatus(before.status)) && (!canAccessLeavePerson(access,String(before.personnel_id))||!canAccessLeavePerson(access,person?.id||"")))return Response.json({error:"دسترسی تغییر هویت سابقهٔ خصوصی مرخصی فعال نیست."},{status:403});

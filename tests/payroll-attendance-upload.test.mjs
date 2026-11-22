@@ -46,6 +46,19 @@ test('AUD14 cold attendance upload preserves the supported Zaman Pardaz block la
  assert.equal(state.posts[0].rows[0].overtimeMinutes,30);
 });
 
+test('each individual report uses its person header rather than the adjacent personnel group number',async()=>{
+ const block=(code,name)=>{
+  const group=Array(51).fill('');Object.assign(group,{12:'1',14:'کد پرسنلی گروه :',25:'1',32:'گروه پرسنلی :'});
+  const person=Array(51).fill('');Object.assign(person,{17:code,22:'کد پرسنلی :',25:name,32:'پرسنل :',45:'گزارش فردی'});
+  const header=Array(51).fill('');header[35]='تاریخ';
+  const day=Array(51).fill('');day[35]='1405/07/02';day[27]='08:00';
+  return [group,person,header,day];
+ };
+ const state=await upload([...block('101','همکار الف'),...block('102','همکار ب')]);
+ assert.equal(state.error,'');
+ assert.deepEqual(state.posts[0].rows.map(r=>[r.deviceCode,r.personnelName]),[['101','همکار الف'],['102','همکار ب']]);
+});
+
 test('AUD14 spreadsheet loader failure is visible, releases saving state and submits no attendance',async()=>{
  const state=await upload([],{rejectLoader:true});assert.match(state.error,/بارگیری ابزار فایل/);
  assert.equal(state.posts.length,0);assert.equal(state.saving,false);

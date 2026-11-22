@@ -35,3 +35,12 @@ test("recognizes daily leave rows for payroll reconciliation", () => {
   assert.equal(isDailyLeaveStatus("مرخصی روزانه"), true);
   assert.equal(isDailyLeaveStatus("مرخصی ساعتی"), false);
 });
+
+test("individual report fields may follow their labels and a genuine code-only header remains usable", () => {
+  assert.deepEqual(extractAttendanceBlockIdentity([["کد پرسنلی:", "۱۲۳", "پرسنل:", "همکار نمونه", "گزارش فردی"]]), {
+    deviceCode: "123", personnelName: "همکار نمونه",
+  });
+  assert.deepEqual(extractAttendanceBlockIdentity([["۱۲۳","کد پرسنلی:", "", "پرسنل:", "", "گزارش فردی"]]), {
+    deviceCode: "123", personnelName: "",
+  });
+});

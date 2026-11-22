@@ -70,30 +70,33 @@ export function findPersonnelIdentityMatch(personnel, deviceCode, personnelName)
 }
 
 export function extractAttendanceBlockIdentity(headerRows) {
-  const identityRow = headerRows.find((row) => row.some((cell) => {
-    const label = normalizePersonnelIdentity(cell);
-    return label.includes("پرسنل") && !label.includes("کدپرسنلی");
-  })) || [];
-  const personnelLabelIndex = identityRow.findIndex((cell) => {
-    const label = normalizePersonnelIdentity(cell);
-    return label.includes("پرسنل") && !label.includes("کدپرسنلی");
-  });
-  const codeLabelIndex = identityRow.findIndex((cell) =>
-    normalizePersonnelIdentity(cell).includes("کدپرسنلی"),
-  );
-  const previousValue = (index, predicate = () => true) => {
-    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-      const value = String(identityRow[cursor] ?? "").trim();
-      if (value && predicate(value)) return value;
+  const label = (cell) => normalizePersonnelIdentity(cell).replace(/[:：]/g, "");
+  const nameLabel = (cell) => ["پرسنل", "نامپرسنل", "نامونامخانوادگی"].includes(label(cell));
+  const codeLabel = (cell) => ["کدپرسنلی", "شمارهپرسنلی"].includes(label(cell));
+  // Group metadata on the preceding line has its own group number. Read
+  // the individual labels on the same row, never a neighbouring group's values.
+  const personHeaders = headerRows.filter(cells => cells.some(nameLabel) && cells.some(codeLabel));
+  const row = personHeaders.find(cells => cells.some(cell => label(cell) === "گزارشفردی")) || personHeaders[0];
+  if (!row) return {deviceCode: "", personnelName: ""};
+  const nameIndex = row.findIndex(nameLabel);
+  const codeIndex = row.findIndex(codeLabel);
+  const adjacent = (index, direction) => {
+    for (let i = index + direction; i >= 0 && i < row.length; i += direction) {
+      const value = String(row[i] ?? "").trim();
+      if (value) return nameLabel(value) || codeLabel(value) || ["شناسه","گزارشفردی"].includes(label(value)) || /[:：]/.test(value) ? "" : value;
     }
     return "";
   };
-  const personnelName = previousValue(personnelLabelIndex);
-  const deviceCode = latinDigits(previousValue(
-    codeLabelIndex,
-    (value) => /^\s*[۰-۹٠-٩0-9]+\s*$/.test(value),
-  )).trim();
-  return { deviceCode, personnelName };
+  // Different exports place values before or after all the labels.
+  const candidates = [-1, 1].map(direction => {
+    const code = latinDigits(adjacent(codeIndex, direction));
+    return {deviceCode: /^\d+$/.test(code) ? code : "", personnelName: adjacent(nameIndex, direction)};
+  });
+  const hasName = candidate => /\p{L}/u.test(candidate.personnelName);
+  return candidates.find(candidate => candidate.deviceCode && hasName(candidate))
+    || candidates.find(hasName)
+    || candidates.find(candidate => candidate.deviceCode)
+    || {deviceCode: "", personnelName: ""};
 }
 
 export function isDailyLeaveStatus(value) {

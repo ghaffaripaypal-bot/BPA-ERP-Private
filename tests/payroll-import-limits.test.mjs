@@ -54,3 +54,25 @@ test('attendance import rejects an impossible Mehr 31 date and writes no attenda
   assert.equal(db.prepare('SELECT count(*) n FROM attendance_records').get().n,before);
  }finally{db.close();}
 });
+
+test('attendance rejects collapsed employee identities and duplicate device days before any upsert or receipt',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  const run=rows=>fixture.post(api,{action:'import-attendance',periodLabel:'1405/07',sourceFile:'synthetic.xlsx',rows});
+  const day={deviceCode:'100',personnelName:'همکار نمونه',workDate:'1405/07/01',firstIn:'08:00'};
+  assert.equal((await run([day])).status,200);
+  const counts=()=>[db.prepare('SELECT count(*) n FROM attendance_records').get().n,db.prepare("SELECT count(*) n FROM payroll_import_batches WHERE import_type='attendance'").get().n];
+  const before=counts();
+  for(const rows of [
+   [{...day,deviceCode:'۱',personnelName:'1'}],
+   [{...day,deviceCode:'',personnelName:''}],
+   [{...day,firstIn:'10:00'},{...day,firstIn:'11:00'}],
+  ]){
+   const response=await run(rows);
+   assert.equal(response.status,422);
+   assert.deepEqual(counts(),before);
+   assert.equal(db.prepare("SELECT first_in FROM attendance_records WHERE device_code='100' AND work_date='1405/07/01'").get().first_in,'08:00');
+  }
+ }finally{db.close();}
+});
