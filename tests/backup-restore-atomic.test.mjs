@@ -170,3 +170,83 @@ test('full in-app restore preserves current immutable SMS attempt while replacin
  assert.throws(()=>database.prepare("INSERT INTO purchase_stage_reminder_claims VALUES(?,'P-1','H-1','buyer','usr-saghian',1,?)").run(key,stamp),/UNIQUE/);
  assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+function memoryFiles() {
+  const objects = new Map();
+  let tick = Date.parse('2026-01-01T00:00:00.000Z');
+  return {
+    objects,
+    async put(key, text) { tick += 60_000; objects.set(key, { text: String(text), uploaded: new Date(tick) }); },
+    async get(key) { const object = objects.get(key); return object ? { text: async () => object.text } : null; },
+    async list({ prefix }) { return { objects: [...objects].filter(([key]) => key.startsWith(prefix)).map(([key, item]) => ({ key, uploaded: item.uploaded })), truncated: false }; },
+    async delete(keys) { for (const key of [].concat(keys)) objects.delete(key); },
+  };
+}
+function keysOf(files, kind) { return [...files.objects.keys()].filter(key => key.startsWith(`backups/${kind}/`)).sort(); }
+
+test('one daily JSON backup stays listed and restores after seven manual JSON backups', async () => {
+  const d1 = setup();
+  const files = memoryFiles();
+  database.prepare('UPDATE parent SET value=?').run('daily-marker');
+  const daily = await engine.runDailyBackup({ DB: d1, BPA_FILES: files });
+  const storedDaily = JSON.parse(files.objects.get(daily.key).text);
+  assert.equal(daily.deleted, 0);
+  assert.match(database.prepare("SELECT detail FROM maintenance_backup_history WHERE action='auto_export'").get().detail, /نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی/);
+  assert.doesNotMatch(readFileSync(new URL('db/backups.ts', root), 'utf8'), /مجموعاً ۷ نسخه دستی و خودکار/);
+  assert.match(readFileSync(new URL('app/api/admin/backups/route.ts', root), 'utf8'), /retainLatestBackups\(files, 7, "manual"\)/);
+  for (let index = 0; index < 7; index += 1) {
+    database.prepare('UPDATE parent SET value=?').run(`manual-${index}`);
+    await engine.storeBackup(files, await engine.createBackupSnapshot(d1, 'manual-test'), 'manual');
+    await engine.retainLatestBackups(files, 7, 'manual');
+  }
+  const listed = await engine.listStoredBackups(files);
+  assert.equal(listed.some(object => object.key === daily.key), true);
+  assert.deepEqual(keysOf(files, 'daily'), [daily.key]);
+  assert.equal(keysOf(files, 'manual').length, 7);
+  const manualsBeforeDailyRetain = keysOf(files, 'manual');
+  const dailyRetain = await engine.retainLatestDailyBackups(files, 7);
+  assert.deepEqual(dailyRetain, { kept: 1, deleted: 0 });
+  assert.deepEqual(keysOf(files, 'manual'), manualsBeforeDailyRetain);
+  assert.equal(files.objects.has(daily.key), true);
+  const current = await engine.createBackupSnapshot(d1, 'compare');
+  await d1.batch((await prepareBackupRestore(d1, storedDaily, current, current.tables)).statements);
+  const compared = await engine.createBackupSnapshot(d1, 'compare');
+  assert.deepEqual(JSON.parse(JSON.stringify(compared.data)), storedDaily.data);
+  assert.deepEqual(compared.tables, storedDaily.tables);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'daily-marker');
+  const manualsBeforeNextDaily = keysOf(files, 'manual');
+  await engine.runDailyBackup({ DB: d1, BPA_FILES: files });
+  assert.deepEqual(keysOf(files, 'manual'), manualsBeforeNextDaily);
+  for (const row of database.prepare("SELECT detail FROM maintenance_backup_history WHERE action='auto_export'").all()) {
+    assert.match(row.detail, /نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی/);
+    assert.doesNotMatch(row.detail, /مجموعاً ۷ نسخه دستی و خودکار/);
+  }
+});
+
+test('daily and manual JSON retention each keep seven objects and leave the other class untouched', async () => {
+  const d1 = setup();
+  const files = memoryFiles();
+  const snapshot = await engine.createBackupSnapshot(d1, 'quota');
+  const dailyKeys = [];
+  for (let day = 1; day <= 8; day += 1) {
+    dailyKeys.push(await engine.storeBackup(files, { ...snapshot, exportedAt: `2026-03-${String(day).padStart(2, '0')}T01:00:00.000Z` }, 'daily'));
+  }
+  const manualKeys = [];
+  for (let day = 1; day <= 8; day += 1) {
+    manualKeys.push(await engine.storeBackup(files, { ...snapshot, exportedAt: `2026-04-${String(day).padStart(2, '0')}T02:00:00.000Z` }, 'manual'));
+  }
+  const manualsBefore = keysOf(files, 'manual');
+  const dailyRetain = await engine.retainLatestDailyBackups(files, 7);
+  assert.deepEqual(dailyRetain, { kept: 7, deleted: 1 });
+  assert.equal(files.objects.has(dailyKeys[0]), false);
+  assert.equal(files.objects.has(dailyKeys[7]), true);
+  assert.deepEqual(keysOf(files, 'manual'), manualsBefore);
+  const dailiesBefore = keysOf(files, 'daily');
+  const manualRetain = await engine.retainLatestBackups(files, 7, 'manual');
+  assert.deepEqual(manualRetain, { kept: 7, deleted: 1 });
+  assert.equal(files.objects.has(manualKeys[0]), false);
+  assert.equal(files.objects.has(manualKeys[7]), true);
+  assert.deepEqual(keysOf(files, 'daily'), dailiesBefore);
+  assert.equal(keysOf(files, 'daily').length, 7);
+  assert.equal(keysOf(files, 'manual').length, 7);
+});
