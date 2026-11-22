@@ -6,6 +6,9 @@ import { addIsoDays, displayTaskDate, dueLabel, faDigits, isoToJalali, jalaliToI
 const ChatRoom = lazy(() => import("./chat-view"));
 import "../tasks.css";
 
+// Reply/edit fields open from an explicit button press, so move focus there once (instead of autoFocus).
+const focusWhenOpened = (node: HTMLTextAreaElement | null) => { node?.focus(); };
+
 export type TaskStatus = "todo" | "doing" | "waiting" | "done";
 export type TaskPriority = "low" | "normal" | "high" | "urgent";
 export type TaskLink = { id: string; kind: string; refId: string; label: string };
@@ -331,7 +334,8 @@ export function TaskRowItem({ task, today, onOpen, onDone }: { task: TaskRow; to
 type ReportFile = { id?: string; name: string; type: string; data: string; size: number };
 type ReportEdit = { previousBody: string; editorName: string; editedAt: string };
 type ReportItem = { id: string; authorUserId: string; authorName: string; body: string; progressPercent: number; addToDaily: boolean; createdAt: string;
-  attachments: ReportFile[]; editedAt: string; history: ReportEdit[]; canEdit: boolean; replies?: ReportItem[] };
+  // Optional so an older server response (mid-deploy) still renders.
+  attachments?: ReportFile[]; editedAt?: string; history?: ReportEdit[]; canEdit?: boolean; replies?: ReportItem[] };
 const MAX_REPORT_FILES = 5;
 const MAX_REPORT_FILE_BYTES = 50 * 1024 * 1024;
 const fileHref = (file: ReportFile) => `/api/files?${new URLSearchParams({ key: file.data.slice(3) })}`;
@@ -387,7 +391,7 @@ function ReportComposer({ taskId, parent, busy, onSubmit, onCancel }: { taskId: 
   };
   return <form className={`rlog-compose${parent ? " reply" : ""}`} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <label className={parent ? "sr-only" : "rlog-label"} htmlFor={id}>{parent ? `پاسخ به گزارش ${parent.authorName}` : "متن گزارش"}</label>
-    <textarea id={id} rows={2} value={body} maxLength={4000} autoFocus={Boolean(parent)} onChange={(event) => setBody(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } if (event.key === "Escape" && onCancel) { event.preventDefault(); event.stopPropagation(); onCancel(); } }} placeholder={parent ? "پاسخ خود را بنویسید…" : "درج گزارش و یا نظر شما…"} />
+    <textarea id={id} rows={2} value={body} maxLength={4000} ref={parent ? focusWhenOpened : undefined} onChange={(event) => setBody(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } if (event.key === "Escape" && onCancel) { event.preventDefault(); event.stopPropagation(); onCancel(); } }} placeholder={parent ? "پاسخ خود را بنویسید…" : "درج گزارش و یا نظر شما…"} />
     <FilePicker id={`${id}-files`} label="پیوست" files={upload.files} uploading={upload.uploading} fileError={upload.fileError} disabled={busy} onPick={upload.add} onRemove={upload.remove} />
     <div className="r">
       {!parent && <><label><input type="checkbox" checked={toDaily} onChange={(event) => setToDaily(event.target.checked)} /> افزودن به گزارش کار روزانهٔ من</label>
@@ -402,6 +406,7 @@ function ReportEntry({ row, taskId, reply = false, landed, busy, canReply, onSub
   const [draft, setDraft] = useState(row.body);
   const [replying, setReplying] = useState(false);
   const stamp = reportStamp(row.createdAt);
+  const history = row.history ?? [];
   const edited = row.editedAt ? reportStamp(row.editedAt) : null;
   const save = async () => { if (await onSubmit({ action: "edit-report", reportId: row.id, body: draft }, "گزارش ویرایش شد.")) setEditing(false); };
   return <li id={`report-${row.id}`} className={`rlog-entry${reply ? " rlog-reply" : ""}${landed === row.id ? " landed" : ""}`}>
@@ -412,11 +417,11 @@ function ReportEntry({ row, taskId, reply = false, landed, busy, canReply, onSub
         {edited && <span className="rlog-edited" title={`آخرین ویرایش: ${edited.when}`}>ویرایش‌شده</span>}</div>
       {editing ? <form className="rlog-edit" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <label className="sr-only" htmlFor={`edit-${row.id}`}>ویرایش متن گزارش</label>
-        <textarea id={`edit-${row.id}`} rows={3} value={draft} maxLength={4000} autoFocus onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(false); setDraft(row.body); } }} />
-        <div className="r"><button type="button" className="ghost" onClick={() => { setEditing(false); setDraft(row.body); }}>انصراف</button><button type="submit" className="primary" disabled={busy || (!draft.trim() && !row.attachments.length) || draft.trim() === row.body}>ذخیرهٔ ویرایش</button></div>
+        <textarea id={`edit-${row.id}`} rows={3} value={draft} maxLength={4000} ref={focusWhenOpened} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(false); setDraft(row.body); } }} />
+        <div className="r"><button type="button" className="ghost" onClick={() => { setEditing(false); setDraft(row.body); }}>انصراف</button><button type="submit" className="primary" disabled={busy || (!draft.trim() && !row.attachments?.length) || draft.trim() === row.body}>ذخیرهٔ ویرایش</button></div>
       </form> : row.body && <p dir="auto">{row.body}</p>}
-      <ReportFiles files={row.attachments} />
-      {row.history.length > 0 && <details className="rlog-history"><summary>نسخه‌های قبلی ({num(row.history.length)})</summary><ol>{row.history.map((edit, index) => <li key={index}><small>{edit.editorName} · {reportStamp(edit.editedAt).when}</small><p dir="auto">{edit.previousBody || "—"}</p></li>)}</ol></details>}
+      <ReportFiles files={row.attachments ?? []} />
+      {history.length > 0 && <details className="rlog-history"><summary>نسخه‌های قبلی ({num(history.length)})</summary><ol>{history.map((edit, index) => <li key={index}><small>{edit.editorName} · {reportStamp(edit.editedAt).when}</small><p dir="auto">{edit.previousBody || "—"}</p></li>)}</ol></details>}
       {!editing && (row.canEdit || (canReply && !reply)) && <div className="rlog-actions">
         {canReply && !reply && <button type="button" className="ghost" aria-expanded={replying} onClick={() => setReplying(!replying)}>پاسخ{row.replies?.length ? ` (${num(row.replies.length)})` : ""}</button>}
         {row.canEdit && <button type="button" className="ghost" onClick={() => { setDraft(row.body); setEditing(true); }}>ویرایش</button>}

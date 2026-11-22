@@ -53,11 +53,11 @@ async function seedTask(extra={}){
  return {projectId:project.body.result,taskId:task.body.result};
 }
 
-test('0141 is additive, registered for the host release, and matches the runtime schema',()=>{
- const lf=value=>value.replace(/\r\n/g,'\n'),sql=lf(readFileSync(new URL('drizzle/0141_tasks_projects.sql',root),'utf8'));
+test('0143 is additive, registered for the host release, and matches the runtime schema',()=>{
+ const lf=value=>value.replace(/\r\n/g,'\n'),sql=lf(readFileSync(new URL('drizzle/0143_tasks_projects.sql',root),'utf8'));
  assert.equal(sql,taskMigrationSql());
- assert.equal(lf(readFileSync(new URL('deployment/node-host/release-migrations/0141_tasks_projects.sql',root),'utf8')),sql);
- assert.deepEqual(releaseMigrations.find(row=>row.id==='0141-tasks-projects'),{id:'0141-tasks-projects',file:'0141_tasks_projects.sql',mode:'additive'});
+ assert.equal(lf(readFileSync(new URL('deployment/node-host/release-migrations/0143_tasks_projects.sql',root),'utf8')),sql);
+ assert.deepEqual(releaseMigrations.find(row=>row.id==='0143-tasks-projects'),{id:'0143-tasks-projects',file:'0143_tasks_projects.sql',mode:'additive'});
  for(const statement of TASK_SCHEMA_STATEMENTS)assert.match(statement,/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS (task|idx_task)/);
  assert.doesNotMatch(sql,/\b(ALTER|DROP|DELETE|UPDATE|INSERT)\b/i);
  setup();
@@ -354,11 +354,11 @@ test('each project has one «گروه پروژه» room in the existing chat tab
  assert.equal(audits.some(event=>event.action==='project-chat'),false);
 });
 
-test('0142 report threads migration is additive, registered and matches the runtime schema',()=>{
- const lf=value=>value.replace(/\r\n/g,'\n'),sql=lf(readFileSync(new URL('drizzle/0142_task_report_threads.sql',root),'utf8'));
+test('0144 report threads migration is additive, registered and matches the runtime schema',()=>{
+ const lf=value=>value.replace(/\r\n/g,'\n'),sql=lf(readFileSync(new URL('drizzle/0144_task_report_threads.sql',root),'utf8'));
  assert.equal(sql,taskReportMigrationSql());
- assert.equal(lf(readFileSync(new URL('deployment/node-host/release-migrations/0142_task_report_threads.sql',root),'utf8')),sql);
- assert.deepEqual(releaseMigrations.find(row=>row.id==='0142-task-report-threads'),{id:'0142-task-report-threads',file:'0142_task_report_threads.sql',mode:'additive'});
+ assert.equal(lf(readFileSync(new URL('deployment/node-host/release-migrations/0144_task_report_threads.sql',root),'utf8')),sql);
+ assert.deepEqual(releaseMigrations.find(row=>row.id==='0144-task-report-threads'),{id:'0144-task-report-threads',file:'0144_task_report_threads.sql',mode:'additive'});
  for(const statement of TASK_REPORT_SCHEMA_STATEMENTS)assert.match(statement,/^CREATE (TABLE|INDEX) IF NOT EXISTS (task_report|idx_task_report)/);
  assert.doesNotMatch(sql,/\b(ALTER|DROP|DELETE|UPDATE|INSERT)\b/i);
  setup();

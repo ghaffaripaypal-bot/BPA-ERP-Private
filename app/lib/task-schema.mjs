@@ -1,5 +1,5 @@
 // Tasks & projects (phase 1). Purely additive: new tables and indexes only.
-// The same statements are shipped as drizzle/0141_tasks_projects.sql and are
+// The same statements are shipped as drizzle/0143_tasks_projects.sql and are
 // replayed idempotently by the API before first use (CREATE ... IF NOT EXISTS).
 export const TASK_SCHEMA_STATEMENTS=Object.freeze([
 `CREATE TABLE IF NOT EXISTS task_projects (
@@ -148,8 +148,8 @@ export const TASK_SCHEMA_STATEMENTS=Object.freeze([
 ]);
 export const taskMigrationSql=()=>TASK_SCHEMA_STATEMENTS.join(';\n')+';\n';
 
-// Task report log, phase 2 (drizzle/0142_task_report_threads.sql): attachments, author edits with history,
-// and one-level replies. New tables only, so the 0141 tables stay untouched.
+// Task report log, phase 2 (drizzle/0144_task_report_threads.sql): attachments, author edits with history,
+// and one-level replies. New tables only, so the 0143 tables stay untouched.
 export const TASK_REPORT_SCHEMA_STATEMENTS=Object.freeze([
 `CREATE TABLE IF NOT EXISTS task_report_attachments (
  id TEXT PRIMARY KEY NOT NULL,

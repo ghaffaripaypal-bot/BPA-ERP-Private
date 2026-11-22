@@ -57,8 +57,8 @@ export const releaseMigrations=Object.freeze([
  {id:'0138-owner-admin-root',file:'0138_owner_admin_root.sql',mode:'additive'},
  {id:'0139-hr-org-tree',file:'0139_hr_org_tree.sql',mode:'additive'},
  {id:'0140-hr-positions',file:'0140_hr_positions.sql',mode:'additive'},
- {id:'0141-tasks-projects',file:'0141_tasks_projects.sql',mode:'additive'},
- {id:'0142-task-report-threads',file:'0142_task_report_threads.sql',mode:'additive'},
+ {id:'0143-tasks-projects',file:'0143_tasks_projects.sql',mode:'additive'},
+ {id:'0144-task-report-threads',file:'0144_task_report_threads.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
