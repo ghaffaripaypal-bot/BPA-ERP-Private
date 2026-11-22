@@ -147,3 +147,24 @@ test('actual downloadable template binary to actual importer to real API preserv
 });
 
 test.after(()=>{delete globalThis.__erpRegression;});
+
+test('a late payroll import database failure rolls back earlier salaries, bank edits and audits',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try {
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  const rows=Array.from({length:22},(_,i)=>({personnelNo:'IMP-'+i,personnelName:'fixture '+i,bankName:'updated',...seed}));
+  const insert=db.prepare("INSERT INTO personnel(id,personnel_no,full_name,bank_name,is_active) VALUES(?,?,?,'original',1)");
+  for(const row of rows)insert.run(row.personnelNo,row.personnelNo,row.personnelName);
+  db.exec("CREATE TRIGGER reject_last BEFORE INSERT ON payroll_entries WHEN NEW.personnel_id='IMP-21' BEGIN SELECT RAISE(ABORT,'synthetic late error'); END");
+  const submit=()=>fixture.post(api,{action:'import-payroll',periodLabel:'1405/07',sourceFile:'fixture',rows});
+  const failed=await submit();assert.ok(failed.status>=400);
+  assert.equal(db.prepare("SELECT count(*) n FROM payroll_entries WHERE personnel_id LIKE 'IMP-%'").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM personnel WHERE id LIKE 'IMP-%' AND bank_name<>'original'").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='update_personnel_bank_import'").get().n,0);
+  db.exec('DROP TRIGGER reject_last');
+  const saved=await submit();assert.equal(saved.status,200,await saved.text());
+  assert.equal(db.prepare("SELECT count(*) n FROM payroll_entries WHERE personnel_id LIKE 'IMP-%'").get().n,22);
+  assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='update_personnel_bank_import'").get().n,22);
+  assert.equal(db.prepare("SELECT count(*) n FROM payroll_import_batches WHERE json_extract(detail_json,'$.status')='complete'").get().n,1);
+ } finally {db.close();}
+});

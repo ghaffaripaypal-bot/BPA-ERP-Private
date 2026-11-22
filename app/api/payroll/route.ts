@@ -781,22 +781,25 @@ export async function POST(request: Request) {
         unmatched_rows, detail_json, created_by_user_id, created_by_name) VALUES (?, 'payroll', ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(batchId, periodLabel, text(payload, "sourceFile"), rows.length, matchedRows, unmatchedRows,
           payrollImportReceiptDetail({status: 'pending', unmatched}), user.id, user.displayName).run();
+      const auditImport = () => d1.prepare(`INSERT INTO audit_events (id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+        VALUES (?,'payroll',?,?,?,?,?,?,?,?)`);
+      for (const change of importedBankChanges) statements.push(auditImport().bind(`AUD-${crypto.randomUUID()}`,'update_personnel_bank_import','personnel',
+        change.id,'ویرایش اطلاعات بانکی از فایل حقوق',JSON.stringify(change.before),JSON.stringify(change.after),user.id,user.displayName));
+      statements.push(auditImport().bind(`AUD-${crypto.randomUUID()}`,'import_payroll','payroll_import',batchId,
+        `فایل حقوق ${periodLabel}: ${matchedRows} ردیف تطبیق و ثبت شد`,'{}',JSON.stringify({sourceFile:text(payload,"sourceFile"),totalRows:rows.length,matchedRows,unmatchedRows}),user.id,user.displayName));
+      statements.push(d1.prepare("UPDATE payroll_import_batches SET detail_json = ? WHERE id = ?")
+        .bind(payrollImportReceiptDetail({status: 'complete', unmatched}), batchId));
       try {
-        for (let index = 0; index < statements.length; index += 60) await d1.batch(statements.slice(index, index + 60));
-        await d1.prepare("UPDATE payroll_import_batches SET detail_json = ? WHERE id = ?")
-          .bind(payrollImportReceiptDetail({status: 'complete', unmatched}), batchId).run();
+        await d1.batch(statements);
       } catch (importError) {
+        // A lost response can follow a successful commit. Never relabel its completed receipt.
         try {
-          await d1.prepare("UPDATE payroll_import_batches SET detail_json = ? WHERE id = ?")
-            .bind(payrollImportReceiptDetail({status: 'failed', unmatched, error: 'ثبت ردیف‌های حقوق ناتمام ماند'}), batchId).run();
+          await d1.prepare("UPDATE payroll_import_batches SET detail_json = ? WHERE id = ? AND json_extract(detail_json,'$.status')='pending'")
+            .bind(payrollImportReceiptDetail({status: 'failed', unmatched, error: 'هیچ ردیفی از این ورود ثبت نشد'}),batchId).run();
         } catch {}
         throw importError;
       }
-      for(const change of importedBankChanges)await writeAudit(user,{area:"payroll",action:"update_personnel_bank_import",entityType:"personnel",entityId:change.id,summary:"ویرایش اطلاعات بانکی از فایل حقوق",before:change.before,after:change.after});
       operationSummary = { type: "payroll-import", totalRows: rows.length, matchedRows, unmatchedRows, omittedRows, unmatched: [...unmatched].slice(0, 20) };
-      await writeAudit(user, { area: "payroll", action: "import_payroll", entityType: "payroll_import", entityId: batchId,
-        summary: `فایل حقوق ${periodLabel}: ${matchedRows} ردیف تطبیق و ثبت شد`,
-        after: { sourceFile: text(payload, "sourceFile"), totalRows: rows.length, matchedRows, unmatchedRows } });
     } else if (action === "save-payroll") {
       const periodLabel = text(payload, "periodLabel"); const personnelId = text(payload, "personnelId");
       const person = await d1.prepare("SELECT id, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
