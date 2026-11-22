@@ -68,7 +68,7 @@ test('large table digests remain byte-compatible with v1 for duplicate, Unicode,
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-digest-v1-')),db=new SqliteBinding(path.join(dir,'source.sqlite'));
  t.after(async()=>{db.close();await fs.rm(dir,{recursive:true,force:true});});
  db.database.exec('CREATE TABLE payload(label TEXT,b BLOB,n INTEGER)');
- const labels=['ملک','😀','\uE000','سطر\nآخر','\"','\u0002'];
+ const labels=['ملک','😀','\uE000','سطر\nآخر','"','\u0002'];
  const insert=db.database.prepare('INSERT INTO payload VALUES(?,?,?)');
  db.database.transaction(()=>{
   for(let i=0;i<1200;i++)insert.run(labels[i%labels.length]+'.'.repeat(700),Buffer.from([0,255]),9007199254740993n);
