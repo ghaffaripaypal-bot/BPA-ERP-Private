@@ -1602,11 +1602,30 @@ test('personnel attendance date search reads the complete selected person period
 });
 
 test('purchase stays committed when SMS transport throws after commit',async()=>{
- const {api,payload}=await purchaseFixture();globalThis.__releaseTest.smsThrows=true;
- const key=crypto.randomUUID();const response=await post(api,payload,key);
- assert.equal(response.status,201);const body=await response.json();assert.equal(body.smsStatus,'failed');
- assert.ok(body.documentId);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
- const replay=await post(api,payload,key);assert.equal(replay.status,201);assert.equal((await replay.json()).documentId,body.documentId);
+ const {api,payload}=await purchaseFixture();
+ const transport=globalThis.__releaseTest;
+ transport.smsThrows=true;
+ const key=crypto.randomUUID();
+ const response=await post(api,payload,key);
+ assert.equal(response.status,201);
+ assert.equal(response.headers.get('Idempotency-Status'),'committed');
+ const body=await response.json();
+ assert.equal(body.smsStatus,'unknown');
+ assert.ok(body.documentId);
+ assert.equal(transport.smsCalls,1);
+ const history=db.prepare("SELECT comment,after_data FROM purchase_request_history WHERE purchase_request_id=? AND action='sms_manager'");
+ const messages=history.all(body.documentId);
+ assert.equal(messages.length,1);
+ assert.match(messages[0].comment,/نامشخص/);
+ assert.deepEqual(JSON.parse(messages[0].after_data),{recipientUserId:'usr-milad-zamani',outcome:'unknown'});
+ const replay=await post(api,payload,key);
+ assert.equal(replay.status,201);
+ assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+ const replayed=await replay.json();
+ assert.equal(replayed.documentId,body.documentId);
+ assert.equal(replayed.smsStatus,'unknown');
+ assert.equal(transport.smsCalls,1);
+ assert.deepEqual(history.all(body.documentId),messages);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
 });
 
