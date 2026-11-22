@@ -7,6 +7,7 @@ await t.test('unread dots follow personal acknowledgements, a reload, and accoun
    await page.route('**/api/chat?scope=unread',route=>route.fulfill({json:{unread:chat}}));
    await page.route('**/api/tasks?scope=counters',route=>route.fulfill({json:{counters:{open:7,overdue:2,unreadTaskMessages:tasks}}}));
    await page.goto(url+'?mode=nav');await page.getByRole('img',{name:'کار ناخوانده'}).waitFor();await page.getByRole('img',{name:'چت ناخوانده'}).waitFor();
+   assert.deepEqual(await page.getByRole('img',{name:'چت ناخوانده'}).evaluate(el=>[getComputedStyle(el).backgroundColor,Math.round(el.getBoundingClientRect().width)]),['rgb(217, 48, 37)',9]);
    await page.reload();await page.getByRole('img',{name:'چت ناخوانده'}).waitFor();
    chat=0;await page.evaluate(()=>window.dispatchEvent(new Event('bpa:chat-read')));await page.getByRole('img',{name:'چت ناخوانده'}).waitFor({state:'detached'});
    assert.equal(await page.getByRole('img',{name:'کار ناخوانده'}).count(),1);

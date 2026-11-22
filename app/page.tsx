@@ -182,13 +182,7 @@ export function useUnsavedFormChanges() {
   const [hasUnsavedFormChanges, setHasUnsavedFormChanges] = useState(false);
   const isTrackedForm = (form: HTMLFormElement) => Boolean(form.closest(".content")) &&
     !form.closest('[role="search"],.action-dialog,[data-no-unsaved-guard]');
-  const editableField = (target: EventTarget | null): target is Field =>
-    (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) &&
-    !target.disabled && !target.closest('[role="search"],[data-form-context],[data-no-unsaved-guard]') &&
-    !['search','button','reset','submit','hidden'].includes(target.type);
-  const fingerprint = (field: Field) => JSON.stringify(field instanceof HTMLSelectElement && field.multiple
-    ? Array.from(field.selectedOptions, option=>option.value)
-    : field instanceof HTMLInputElement && ['checkbox','radio'].includes(field.type) ? field.checked : field.value);
+
 
   const syncDirtyState = () => {
     for (const form of dirtyForms.current) if (!form.isConnected) dirtyForms.current.delete(form);
@@ -199,6 +193,13 @@ export function useUnsavedFormChanges() {
   };
 
   useEffect(() => {
+    const editableField = (target: EventTarget | null): target is Field =>
+      (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) &&
+      !target.disabled && !target.closest('[role="search"],[data-form-context],[data-no-unsaved-guard]') &&
+      !['search','button','reset','submit','hidden'].includes(target.type);
+    const fingerprint = (field: Field) => JSON.stringify(field instanceof HTMLSelectElement && field.multiple
+      ? Array.from(field.selectedOptions, option=>option.value)
+      : field instanceof HTMLInputElement && ['checkbox','radio'].includes(field.type) ? field.checked : field.value);
     const formFor = (event: Event) => {
       const target = event.target;
       return target instanceof Element ? target.closest<HTMLFormElement>("form") : null;
@@ -270,7 +271,6 @@ export function useUnsavedFormChanges() {
   }, []);
 
   const discardUnsavedFormChanges = useCallback(() => {
-    // eslint-disable-next-line react-hooks/immutability -- false positive: handler runs after render and only touches a later-declared setter/DOM node, no render-time mutation
     for(const form of document.querySelectorAll<HTMLFormElement>('.content form[data-bpa-unsaved="true"]')) {
       form.dispatchEvent(new Event("bpa:discard-draft"));
       edited.current.delete(form); explicit.current.delete(form); form.dataset.bpaUnsaved="false";

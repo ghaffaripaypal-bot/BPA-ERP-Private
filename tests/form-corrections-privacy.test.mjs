@@ -14,7 +14,6 @@ test('a regular submitter does not receive other users’ form corrections after
  const user = {id:'usr-a', displayName:'الف', roleTitle:'QC'};
  const adapter={prepare(sql){let args=[];return{sql,bind(...a){args=a;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return{results:db.prepare(sql).all(...args)};},async run(){return{meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(ss){return ss.map(s=>s.run());}};
  globalThis.__formCorrectionTest={adapter,user};
- const root=new URL('../',import.meta.url);
  const url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
  let code=source
   .replace('"../../../db"',JSON.stringify(url('export const getD1=()=>globalThis.__formCorrectionTest.adapter;')))

@@ -914,7 +914,8 @@ export function JalaliDatePicker({
   };
 
   const chooseDate = (next:string) => {
-    if(next!==value)dateInput.current?.form?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
+    if(next===value)return;
+    dateInput.current?.form?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
     setValue(next);
   };
   const selectDate = (day: number) => {

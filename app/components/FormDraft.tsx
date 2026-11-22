@@ -58,9 +58,8 @@ function applyNative(form:HTMLFormElement,saved:Record<string,any>) {
   field.dispatchEvent(new Event(field instanceof HTMLSelectElement?'change':'input',{bubbles:true}));
  }
 }
-export const DraftForm=forwardRef<HTMLFormElement,ComponentPropsWithoutRef<'form'>&{draftId:string;migrateNativeDraft?:(values:Record<string,unknown>)=>Record<string,unknown>}>(function DraftForm({draftId,migrateNativeDraft,children,onInputCapture,onChangeCapture,onClickCapture,onClick,...props},forwardedRef){
+export const DraftForm=forwardRef<HTMLFormElement,ComponentPropsWithoutRef<'form'>&{draftId:string;migrateNativeDraft?:(values:Record<string,unknown>)=>Record<string,unknown>}>(function DraftForm({draftId,migrateNativeDraft,children,onInputCapture,onChangeCapture,onClickCapture,...props},forwardedRef){
  const store=useStore(draftId),formRef=useRef<HTMLFormElement|null>(null),restored=useRef(false),timer=useRef<ReturnType<typeof setTimeout>|null>(null),files=useRef<Record<string,File[]>>({});
- const buttonFields=useRef<string|null>(null);
  const [fileRestored,setFileRestored]=useState(false),[fileError,setFileError]=useState('');
  useSyncExternalStore(store?.subscribe||emptySubscribe,store?.version||zero,zero);
  const ref=useCallback((form:HTMLFormElement|null)=>{formRef.current=form;if(typeof forwardedRef==='function')forwardedRef(form);else if(forwardedRef)forwardedRef.current=form;},[forwardedRef]);
@@ -83,19 +82,18 @@ export const DraftForm=forwardRef<HTMLFormElement,ComponentPropsWithoutRef<'form
  },[store,migrateNativeDraft]);
  // Capture must not notify React: it runs before React's controlled-input handler.
  const save=()=>{if(!store||!formRef.current)return;store.edit();if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(()=>{timer.current=null;if(formRef.current)store.setNative(nativeValues(formRef.current));},0);};
- const saveFile=(target:EventTarget)=>{if(!store||!(target instanceof HTMLInputElement)||target.type!=='file'||target.closest('[data-no-draft]')||credentialField(target.name))return;const list=Array.from(target.files||[]),inputs=Array.from(formRef.current?.querySelectorAll('input[type=file]')||[]),key=target.name||`file-${inputs.indexOf(target)}`;files.current={...files.current,[key]:list};const saveGeneration=store.generation();void writeDraftFiles(store.key,files.current).then(()=>{if(saveGeneration!==store.generation())return;store.set('__files',Object.fromEntries(Object.entries(files.current).map(([id,items])=>[id,items.map(file=>({name:file.name,size:file.size,type:file.type}))])));setFileError('');}).catch(()=>setFileError('ذخیرهٔ فایل پیش‌نویس ممکن نشد؛ فرم را نبندید و فایل را نگه دارید.'));};
+ const saveFile=(target:EventTarget)=>{if(!store||!(target instanceof HTMLInputElement)||target.type!=='file'||target.closest('[data-no-draft]')||credentialField(target.name))return;store.edit();const list=Array.from(target.files||[]),inputs=Array.from(formRef.current?.querySelectorAll('input[type=file]')||[]),key=target.name||`file-${inputs.indexOf(target)}`;files.current={...files.current,[key]:list};const saveGeneration=store.generation();void writeDraftFiles(store.key,files.current).then(()=>{if(saveGeneration!==store.generation())return;store.set('__files',Object.fromEntries(Object.entries(files.current).map(([id,items])=>[id,items.map(file=>({name:file.name,size:file.size,type:file.type}))])));setFileError('');}).catch(()=>setFileError('ذخیرهٔ فایل پیش‌نویس ممکن نشد؛ فرم را نبندید و فایل را نگه دارید.'));};
  const clear=()=>{if(timer.current)clearTimeout(timer.current);timer.current=null;store?.clear();files.current={};setFileRestored(false);formRef.current?.reset();formRef.current?.dispatchEvent(new Event('bpa:form-draft-cleared',{bubbles:true}));};
  return <FormScope.Provider value={draftId}><form {...props} ref={ref} data-draft-id={draftId} onInputCapture={event=>{if(eligible(event.target as Element))save();onInputCapture?.(event);}} onChangeCapture={event=>{saveFile(event.target);if(eligible(event.target as Element))save();onChangeCapture?.(event);}} onClickCapture={event=>{
    const target=event.target as Element;
    if(!target.closest('[data-draft-notice]'))store?.edit();
-   buttonFields.current=store&&target.closest('button[type="button"]')&&!target.closest('[data-form-context],[data-draft-notice],[role="search"],[data-no-draft]')
-     ? JSON.stringify(store.snapshot().fields):null;
+   if(store&&target.closest('button[type="button"]')&&!target.closest('[data-form-context],[data-draft-notice],[role="search"],[data-no-draft]')){
+    const form=event.currentTarget, generation=store.generation(), before=JSON.stringify(store.snapshot().fields);
+    // React's delegated click may update a draft field without a native input event.
+    setTimeout(()=>{if(form.isConnected&&store.generation()===generation&&store.hasDraft()&&before!==JSON.stringify(store.snapshot().fields))
+     form.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));},0);
+   }
    onClickCapture?.(event);
-  }} onClick={event=>{
-   onClick?.(event);
-   const before=buttonFields.current;buttonFields.current=null;
-   if(store&&before!==null&&before!==JSON.stringify(store.snapshot().fields)&&store.hasDraft())
-    event.currentTarget.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));
   }}>
   {store&&(store.hasDraft()||store.error())&&<div className="notice form-draft-notice" data-draft-notice role={store.error()?'alert':'status'}><span>{store.error()||(store.restored()?'پیش‌نویس این فرم برای حساب شما بازیابی شد؛ پیش از ثبت بررسی کنید.':'پیش‌نویس این فرم روی همین دستگاه ذخیره شد؛ هنوز ثبت نهایی نشده است.')}</span>{store.hasDraft()&&<button type="button" className="secondary" onClick={clear}>پاک کردن پیش‌نویس</button>}</div>}
   {children}
