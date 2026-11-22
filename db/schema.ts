@@ -1259,6 +1259,7 @@ export const conversationMembers = sqliteTable("conversation_members", {
   userId: text("user_id").notNull(),
   role: text("role").notNull().default("member"),
   lastReadAt: text("last_read_at").notNull().default(""),
+  lastReadMessageId: text("last_read_message_id").notNull().default(""),
   joinedAt: text("joined_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   uniqueIndex("idx_conversation_members_conversation_user").on(table.conversationId, table.userId),

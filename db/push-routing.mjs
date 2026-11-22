@@ -1,3 +1,4 @@
+import {unreadMessageSql} from '../app/lib/chat-read-cursor.mjs';
 import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
 import {workbenchTarget} from '../app/lib/workbench-navigation.mjs';
 import {DAILY_REPORT_RECIPIENT} from '../app/lib/daily-work-report.mjs';
@@ -19,7 +20,7 @@ export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',nc
     JOIN conversations c ON c.id=m.conversation_id AND c.is_active=1
     JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=?
     WHERE c.id=? AND m.id=? AND m.deleted_at='' AND m.sender_user_id<>?
-    AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)`,user.id,record,parts[2],user.id);
+    AND ${unreadMessageSql('m')}`,user.id,record,parts[2],user.id);
    return current?{key,category,target:`/?${new URLSearchParams({view,conversationId:record})}`}:null;
   }
   const report=await one(`SELECT r.user_id,r.recipient_user_id FROM daily_work_reports r

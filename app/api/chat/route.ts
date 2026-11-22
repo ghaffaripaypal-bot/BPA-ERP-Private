@@ -1,3 +1,4 @@
+import {unreadMessageSql,markMessageReadSql} from "../../lib/chat-read-cursor.mjs";
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -29,7 +30,7 @@ async function ensureSchema() {
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversations_type_updated ON conversations(type, updated_at)"),
     d1.prepare(`CREATE TABLE IF NOT EXISTS conversation_members (
       id TEXT PRIMARY KEY NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'member', last_read_at TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'member', last_read_at TEXT NOT NULL DEFAULT '', last_read_message_id TEXT NOT NULL DEFAULT '',
       joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_conversation_members_conversation_user ON conversation_members(conversation_id, user_id)"),
@@ -70,10 +71,10 @@ async function listData(d1: D1Database, userId: string) {
   const [conversations, members, users] = await Promise.all([
     d1.prepare(`SELECT c.id, c.type, c.title, c.description, c.created_by_user_id as createdByUserId,
       c.created_by_name as createdByName, c.created_at as createdAt, c.updated_at as updatedAt, cm.role as currentRole,
-      COALESCE((SELECT body FROM conversation_messages x WHERE x.conversation_id = c.id ORDER BY x.created_at DESC LIMIT 1), '') as lastMessage,
-      COALESCE((SELECT sender_name FROM conversation_messages x WHERE x.conversation_id = c.id ORDER BY x.created_at DESC LIMIT 1), '') as lastSender,
+      COALESCE((SELECT body FROM conversation_messages x WHERE x.conversation_id = c.id ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1), '') as lastMessage,
+      COALESCE((SELECT sender_name FROM conversation_messages x WHERE x.conversation_id = c.id ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1), '') as lastSender,
       (SELECT COUNT(*) FROM conversation_messages x WHERE x.conversation_id = c.id AND x.deleted_at = ''
-        AND x.sender_user_id <> ? AND (cm.last_read_at = '' OR x.created_at > cm.last_read_at)) as unreadCount
+        AND x.sender_user_id <> ? AND ${unreadMessageSql('x')}) as unreadCount
       FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
       WHERE cm.user_id = ? AND c.is_active = 1 ORDER BY c.updated_at DESC`).bind(userId, userId).all(),
     d1.prepare(`SELECT cm.conversation_id as conversationId, cm.user_id as userId, cm.role,
@@ -99,8 +100,16 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "chat", "view");
     const d1 = await ensureSchema();
-    await d1.prepare("UPDATE factory_users SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id).run();
     const query = new URL(request.url).searchParams;
+    if(query.get("scope")==="unread") {
+      const row=await d1.prepare(`SELECT COUNT(*) AS unread FROM conversation_messages m
+        JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=?
+        JOIN conversations c ON c.id=m.conversation_id AND c.is_active=1
+        WHERE c.type IN ('direct','group','channel') AND m.deleted_at='' AND m.sender_user_id<>?
+        AND ${unreadMessageSql('m')}`).bind(user.id,user.id).first<{unread:number}>();
+      return Response.json({unread:row?.unread||0},{headers:{"Cache-Control":"private, no-store"}});
+    }
+    await d1.prepare("UPDATE factory_users SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id).run();
     const conversationId = query.get("conversationId") || "";
     if (!conversationId) return Response.json(await listData(d1, user.id));
     const member = await membership(d1, conversationId, user.id);
@@ -109,13 +118,13 @@ export async function GET(request: Request) {
     const beforeId = query.get("beforeId") || "";
     if (Boolean(beforeAt) !== Boolean(beforeId) || beforeAt.length > 50 || beforeId.length > 100)
       return Response.json({ error: "درخواست پیام‌های قدیمی معتبر نیست." }, { status: 400 });
-    const cursorFilter = beforeAt ? "AND (created_at < ? OR (created_at = ? AND id < ?))" : "";
+    const cursorFilter = beforeAt ? "AND (created_at < ? OR (created_at = ? AND rowid < (SELECT rowid FROM conversation_messages WHERE id=? AND conversation_id=?)))" : "";
     // Larger pages only for older history (the jump-to-message search); the first page stays 50.
     const pageSize = beforeAt ? Math.min(Math.max(Number(query.get("limit")) || 50, 1), 200) : 50;
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
-      FROM conversation_messages WHERE conversation_id = ? ${cursorFilter} ORDER BY created_at DESC, id DESC LIMIT ?`)
-      .bind(...(beforeAt ? [conversationId, beforeAt, beforeAt, beforeId] : [conversationId]), pageSize + 1).all<Record<string, unknown>>();
+      FROM conversation_messages WHERE conversation_id = ? ${cursorFilter} ORDER BY created_at DESC, rowid DESC LIMIT ?`)
+      .bind(...(beforeAt ? [conversationId, beforeAt, beforeAt, beforeId, conversationId] : [conversationId]), pageSize + 1).all<Record<string, unknown>>();
     const page = messages.results.slice(0, pageSize);
     const oldest = page.at(-1);
     return Response.json({ messages: page.reverse(), conversation: member,
@@ -181,8 +190,7 @@ export async function POST(request: Request) {
       const message = await d1.prepare("SELECT created_at as createdAt FROM conversation_messages WHERE id = ? AND conversation_id = ?")
         .bind(String(payload.lastMessageId || ""), conversationId).first<{ createdAt: string }>();
       if (!message) return Response.json({ error: "پیام مشاهده‌شده معتبر نیست." }, { status: 400 });
-      await d1.prepare("UPDATE conversation_members SET last_read_at = MAX(last_read_at, ?) WHERE conversation_id = ? AND user_id = ?")
-        .bind(message.createdAt, conversationId, user.id).run();
+      await d1.prepare(markMessageReadSql).bind(conversationId,user.id,String(payload.lastMessageId)).run();
       return Response.json({ ok: true });
     }
     if (action === "send") {
@@ -239,8 +247,8 @@ export async function POST(request: Request) {
     }
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
-      FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 50`).bind(conversationId).all();
-    await d1.prepare("UPDATE conversation_members SET last_read_at = MAX(last_read_at, ?) WHERE conversation_id = ? AND user_id = ?").bind(chatTimestamp(), conversationId, user.id).run();
+      FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50`).bind(conversationId).all();
+    // Only the visible conversation acknowledges a message after rendering it.
     return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)), ...(action === "send" ? { mentioned, mentionWarning } : {}) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";

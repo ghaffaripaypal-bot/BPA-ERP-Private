@@ -62,6 +62,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0143-tasks-projects',file:'0143_tasks_projects.sql',mode:'additive'},
  {id:'0144-task-report-threads',file:'0144_task_report_threads.sql',mode:'additive'},
  {id:'0145-daily-report-reminder-structure',file:'0145_daily_report_reminder_structure.sql',mode:'additive'},
+ {id:'0146-chat-read-cursor',file:'0146_chat_read_cursor.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -213,6 +214,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      const payrollColumns=database.prepare('PRAGMA table_info(payroll_entries)').all();
      if(payrollColumns.length&&!payrollColumns.some(column=>column.name==='daily_report_fine'))
       database.exec('ALTER TABLE payroll_entries ADD COLUMN daily_report_fine REAL NOT NULL DEFAULT 0');
+    }
+    if(migration.id==='0146-chat-read-cursor'){
+     const column=database.prepare('PRAGMA table_info(conversation_members)').all().find(row=>row.name==='last_read_message_id');
+     if(column){if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''")throw Error('CHAT_CURSOR_SCHEMA_MISMATCH');executable='';}
     }
     database.exec(executable);
     if(additive0420)verifyAdditive0420Schema(database,additive0420);

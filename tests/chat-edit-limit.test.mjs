@@ -8,5 +8,5 @@ test('chat edits reject bodies over 4000 characters and new messages store milli
  assert.doesNotMatch(source, /body\.slice\(0, 4000\)/);
  assert.match(source, /function chatTimestamp/);
  assert.match(source, /attachment_data, created_at\) VALUES/);
- assert.match(source, /x\.created_at > cm\.last_read_at/);
+ assert.ok(source.includes("unreadMessageSql('x')"));
 });
