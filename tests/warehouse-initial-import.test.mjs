@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {mixedCatalogIdentity,canRetryInitialImport,initialImportCompensationPlan} from '../app/lib/warehouse-initial-import.mjs';
+import {mixedCatalogIdentity} from '../app/lib/warehouse-initial-import.mjs';
 
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,denied="";
@@ -41,21 +41,6 @@ test('mixed catalog identity is rejected when code and name point at different i
   assert.deepEqual(byNameOnly,{ok:true,catalogItemId:'CAT-A'});
 });
 
-test('initial import retry is blocked after a completed import or later movement',()=>{
-  assert.deepEqual(canRetryInitialImport({existingCount:0,completedAudit:false,laterMovement:false}),{retry:false,blocked:false});
-  assert.deepEqual(canRetryInitialImport({existingCount:2,completedAudit:true,laterMovement:false}),{retry:false,blocked:true});
-  assert.deepEqual(canRetryInitialImport({existingCount:2,completedAudit:false,laterMovement:true}),{retry:false,blocked:true});
-  assert.deepEqual(canRetryInitialImport({existingCount:2,completedAudit:false,laterMovement:false}),{retry:true,blocked:false});
-});
-
-test('compensation plan deletes this import movements and created items in chunks',()=>{
-  const plan=initialImportCompensationPlan({referenceNo:'EXCEL-INITIAL-1',warehouseId:'raw-empty',itemIds:['I1','I2']});
-  assert.equal(plan[0].sql,'DELETE FROM inventory_movements WHERE reference_no = ?');
-  assert.deepEqual(plan[0].binds,['EXCEL-INITIAL-1']);
-  assert.match(plan[1].sql,/DELETE FROM inventory_items WHERE warehouse_id = \? AND id IN \(\?,\?\)/);
-  assert.deepEqual(plan[1].binds,['raw-empty','I1','I2']);
-});
-
 test('import-initial rejects a row whose code and name belong to different catalog items',async()=>{
   fixture();
   db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-A','CODE-A','Alpha','عدد'),('CAT-B','CODE-B','Beta','عدد')`);
@@ -67,41 +52,50 @@ test('import-initial rejects a row whose code and name belong to different catal
   assert.equal(db.prepare("SELECT item_name n FROM inventory_items WHERE catalog_item_id='CAT-A'").get(),undefined);
 });
 
-test('import-initial keeps a successful completed warehouse blocked and retries only leftover uncommitted stock',async()=>{
+test('legacy and unmarked opening stock survives good and invalid replacement files',async()=>{
   fixture();
-  const first=await post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows:[{itemCode:'KEEP',itemName:'keep',quantity:2}]});
-  assert.equal(first.status,201,await first.text());
-  const blocked=await post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows:[{itemCode:'OTHER',itemName:'other',quantity:1}]});
-  assert.equal(blocked.status,400,await blocked.text());
-  assert.equal(db.prepare("SELECT COUNT(*) c FROM inventory_items WHERE warehouse_id='raw-empty'").get().c,1);
-
-  db.exec("DELETE FROM audit_events WHERE entity_id='raw-empty' AND action='import_initial_committed'");
-  const leftover=await post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows:[{itemCode:'RETRY',itemName:'retry',quantity:4}]});
-  assert.equal(leftover.status,201,await leftover.text());
-  const items=db.prepare("SELECT item_name n, current_qty q FROM inventory_items WHERE warehouse_id='raw-empty'").all();
-  assert.equal(items.length,1);
-  assert.equal(items[0].n,'retry');
-  assert.equal(items[0].q,4);
+  const submit=rows=>post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows});
+  const opening=await submit([{itemCode:'KEEP',itemName:'keep',quantity:2}]);
+  assert.equal(opening.status,201,await opening.text());
+  db.exec("UPDATE audit_events SET action='import_initial' WHERE action='import_initial_committed'");
+  for(const removeAudit of [false,true]){
+    if(removeAudit)db.exec("DELETE FROM audit_events WHERE entity_id='raw-empty'");
+    for(const itemCode of ['', 'OTHER']){
+      const response=await submit([{itemCode,itemName:'new',quantity:4}]);
+      assert.ok([400,409].includes(response.status),await response.text());
+      assert.deepEqual({...db.prepare("SELECT item_name,current_qty FROM inventory_items WHERE warehouse_id='raw-empty'").get()},{item_name:'keep',current_qty:2});
+      assert.equal(db.prepare("SELECT count(*) n FROM inventory_movements WHERE warehouse_id='raw-empty'").get().n,1);
+    }
+  }
 });
 
-test('a failed later import chunk rolls back earlier committed rows of the same receipt',async()=>{
+test('late validation and receipt failures leave catalog, warehouse and movements untouched',async()=>{
   fixture();
-  const original=adapter.batch.bind(adapter);
-  let calls=0;
-  adapter.batch=async(items)=>{calls+=1;if(calls===2)throw new Error('INJECTED_BATCH_FAIL');return original(items);};
+  const rows=Array.from({length:101},(_,i)=>({itemCode:'ROW-'+i,itemName:'row '+i,quantity:1}));
+  const submit=rows=>post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows});
+  assert.equal((await submit([...rows,{itemName:'missing code',quantity:1}])).status,400);
+  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON audit_events WHEN NEW.action='import_initial_committed' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;");
+  assert.equal((await submit(rows)).status,500);
+  assert.equal(db.prepare("SELECT count(*) n FROM inventory_catalog WHERE code LIKE 'ROW-%'").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='raw-empty'").get().n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM inventory_movements WHERE warehouse_id='raw-empty'").get().n,0);
+  db.exec('DROP TRIGGER fail_receipt');
+  assert.equal((await submit(rows)).status,201);
+});
+
+test('a concurrently committed opening blocks the losing import inside its transaction',async()=>{
+  fixture();
+  const original=adapter.batch;
+  adapter.batch=async function(items){
+    if(items.some(s=>s.sql.includes('import_initial_committed'))){
+      db.exec("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name) VALUES('winner','inventory','import_initial_committed','warehouse','raw-empty','fixture','manager','manager')");
+    }
+    return original.call(this,items);
+  };
   try{
-    const rows=Array.from({length:51},(_,i)=>({itemCode:`ROW-${i+1}`,itemName:`row ${i+1}`,quantity:1}));
-    const response=await post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows});
-    assert.ok(response.status>=500,await response.text());
-    assert.equal(db.prepare("SELECT COUNT(*) c FROM inventory_items WHERE warehouse_id='raw-empty'").get().c,0);
-    assert.equal(db.prepare("SELECT COUNT(*) c FROM inventory_movements WHERE warehouse_id='raw-empty'").get().c,0);
+    const response=await post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows:[{itemCode:'LOSER',itemName:'loser',quantity:1}]});
+    assert.equal(response.status,409,await response.text());
+    assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE id='winner'").get().n,1);
+    assert.equal(db.prepare("SELECT count(*) n FROM inventory_catalog WHERE code='LOSER'").get().n,0);
   }finally{adapter.batch=original;}
-});
-
-test('warehouse import-initial route uses identity, retry and compensation helpers',()=>{
-  const source=readFileSync(new URL('../app/api/warehouses/route.ts',import.meta.url),'utf8');
-  assert.match(source,/mixedCatalogIdentity/);
-  assert.match(source,/canRetryInitialImport/);
-  assert.match(source,/initialImportCompensationPlan/);
-  assert.match(source,/import_initial_committed/);
 });

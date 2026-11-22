@@ -19,7 +19,7 @@ import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-sch
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser } from "../../../db/auth";
 import {isFactoryManager} from '../../lib/system-access.mjs';
-import {mixedCatalogIdentity,canRetryInitialImport,initialImportCompensationPlan,applyInitialImportCompensation} from '../../lib/warehouse-initial-import.mjs';
+import {mixedCatalogIdentity,initialStockExistsSql,initialImportInserts} from '../../lib/warehouse-initial-import.mjs';
 
 const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType,
   keeper_user_id as keeperUserId, keeper_name as keeperName, is_active as isActive,
@@ -774,29 +774,20 @@ export async function POST(request: Request) {
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
       if (warehouse.code === 'WH-CLEAN' ? !await canManageCleanroomCustody(d1,user,warehouseId) :
           !global&&(warehouse.code==='WH-INJECTION'||!await warehouseSettingTarget(d1,user,warehouseId,'record'))) return Response.json({error:"مجوز ورود اولیه در این انبار فعال نیست."},{status:403});
-      const existing = await d1.prepare("SELECT count(*) as total FROM inventory_items WHERE warehouse_id = ?").bind(warehouseId).first<{ total: number }>();
-      const completedAudit = await d1.prepare("SELECT 1 AS ok FROM audit_events WHERE area = 'inventory' AND action = 'import_initial_committed' AND entity_id = ? LIMIT 1").bind(warehouseId).first();
-      const laterMovement = await d1.prepare("SELECT 1 AS ok FROM inventory_movements WHERE warehouse_id = ? AND movement_type <> 'initial_import' LIMIT 1").bind(warehouseId).first();
-      const retryState = canRetryInitialImport({existingCount: Number(existing?.total || 0), completedAudit: Boolean(completedAudit), laterMovement: Boolean(laterMovement)});
-      if (retryState.blocked) return Response.json({ error: "برای این انبار قبلاً موجودی ثبت شده است. برای جلوگیری از دوباره‌کاری، ورودهای بعدی را از فرم «ورود کالا» ثبت کنید." }, { status: 400 });
-      if (retryState.retry) {
-        await d1.batch([
-          d1.prepare("DELETE FROM inventory_movements WHERE warehouse_id = ? AND movement_type = 'initial_import'").bind(warehouseId),
-          d1.prepare("DELETE FROM inventory_items WHERE warehouse_id = ?").bind(warehouseId),
-        ]);
-      }
-      const referenceNo = `EXCEL-INITIAL-${Date.now()}`;
-      const statements: D1PreparedStatement[] = [];
-      const createdItemIds: string[] = [];
+      const guard = d1.prepare(initialStockExistsSql).bind(warehouseId, warehouseId, warehouseId);
+      if (await guard.first()) return Response.json({error:"برای این انبار قبلاً موجودی یا گردش ثبت شده است. ورود بعدی را از فرم ورود کالا ثبت کنید."},{status:409});
+      const referenceNo = `EXCEL-INITIAL-${crypto.randomUUID()}`;
+      const catalog: unknown[][] = [], items: unknown[][] = [], movements: unknown[][] = [];
       const catalogRows = await d1.prepare("SELECT id, name, code FROM inventory_catalog").all<{ id: string; name: string; code: string }>();
       const catalogByName = new Map(catalogRows.results.map((row) => [row.name, row.id]));
       const catalogByCode = new Map(catalogRows.results.map((row) => [row.code, row.id]));
       let accepted = 0;
       for (const rawRow of rows) {
+        if (!rawRow || typeof rawRow !== "object") return Response.json({error:"ردیف موجودی اولیه معتبر نیست."},{status:400});
         const row = rawRow as Record<string, unknown>;
         const itemName = text(row, "itemName");
         const quantity = amount(row, "quantity");
-        if (!itemName || quantity < 0) continue;
+        if (!itemName || quantity < 0 || row.quantity == null || String(row.quantity).trim() === "") return Response.json({error:"هر ردیف باید نام کالا و مقدار صفر یا مثبت داشته باشد."},{status:400});
         const itemCode = (text(row, "itemCode") || text(row, "barcode")).toUpperCase().replace(/[^A-Z0-9-]/g, "");
         if (!itemCode) return Response.json({ error: `کد کالای «${itemName}» در فایل وارد نشده است. کد انبار آنلاین را در ستون «کد کالا» انتخاب کنید.` }, { status: 400 });
         const identity = mixedCatalogIdentity(itemCode, itemName, catalogByCode, catalogByName);
@@ -808,36 +799,22 @@ export async function POST(request: Request) {
         let catalogItemId = identity.catalogItemId;
         if (!catalogItemId) {
           catalogItemId = `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; catalogByName.set(itemName, catalogItemId); catalogByCode.set(itemCode, catalogItemId);
-          statements.push(d1.prepare(`INSERT INTO inventory_catalog (id, code, name, category, base_unit, barcode, created_by_user_id, created_by_name)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(catalogItemId, itemCode, itemName, text(row, "itemCategory"), unit, text(row, "barcode"), user.id, user.displayName));
+          catalog.push([catalogItemId, itemCode, itemName, text(row, "itemCategory"), unit, text(row, "barcode"), user.id, user.displayName]);
         }
-        createdItemIds.push(itemId);
-        statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, barcode, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(itemId, warehouseId, catalogItemId, itemName, text(row, "barcode"), text(row, "itemCategory"), unit, supplier, lot, quantity, movementDate));
-        if (quantity > 0) statements.push(d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
-            requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
-            VALUES (?, 'initial_import', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-            `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, warehouseId, itemId, itemName, unit, quantity, supplier, lot, movementDate,
-            user.id, user.displayName, user.id, user.displayName, warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName,
-            referenceNo, "ورود اولیه از Excel", user.id, user.displayName,
-          ));
+        items.push([itemId,warehouseId,catalogItemId,itemName,text(row,"barcode"),text(row,"itemCategory"),unit,supplier,lot,quantity,0,movementDate]);
+        if (quantity > 0) movements.push([`MOV-${crypto.randomUUID()}`, "initial_import", warehouseId,itemId,itemName,unit,quantity,supplier,lot,movementDate,
+          user.id,user.displayName,user.id,user.displayName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,referenceNo,"ورود اولیه از Excel",user.id,user.displayName]);
         accepted++;
       }
-      if (!accepted) return Response.json({ error: "هیچ ردیف معتبر دارای نام کالا و مقدار بیشتر از صفر پیدا نشد." }, { status: 400 });
-      try {
-        for (let start = 0; start < statements.length; start += 100) {
-          const scopeFence=!global&&warehouse.code!=='WH-CLEAN'
-            ? [warehouseSettingFence(d1,user,warehouseId,{action:'record'})] : [];
-          await d1.batch([...scopeFence,...statements.slice(start, start + 100)]);
-        }
-      } catch (importError) {
-        try { await applyInitialImportCompensation(d1, initialImportCompensationPlan({referenceNo, warehouseId, itemIds: createdItemIds})); } catch {}
-        throw importError;
-      }
-      await d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
-        VALUES (?,'inventory','import_initial_committed','warehouse',?,?,?,?,?,?)`)
-        .bind(`AUD-${crypto.randomUUID()}`, warehouseId, `${accepted} ردیف موجودی اولیه از Excel ثبت شد`, '', JSON.stringify({ referenceNo, movementDate, accepted }), user.id, user.displayName).run();
-      await writeAudit(user, { area: "inventory", action: "import_initial", entityType: "warehouse", entityId: warehouseId, summary: `${accepted} ردیف موجودی اولیه از Excel ثبت شد`, after: { referenceNo, movementDate, accepted } });
+      const scopeFence = !global && warehouse.code !== 'WH-CLEAN' ? [warehouseSettingFence(d1,user,warehouseId,{action:'record'})] : [];
+      const summary = `${accepted} ردیف موجودی اولیه از Excel ثبت شد`;
+      await d1.batch([
+        ...scopeFence,
+        d1.prepare(`SELECT CASE WHEN EXISTS(${initialStockExistsSql}) THEN json('INITIAL_IMPORT_CONFLICT') ELSE 1 END`).bind(warehouseId,warehouseId,warehouseId),
+        ...initialImportInserts(d1,{catalog,items,movements}),
+        ...['import_initial_committed','import_initial'].map(action => d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+          VALUES (?,'inventory',?,'warehouse',?,?,'{}',?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,action,warehouseId,summary,JSON.stringify({referenceNo,movementDate,accepted}),user.id,user.displayName)),
+      ]);
       return Response.json({ ...(await readData(d1, user)), imported: accepted, referenceNo }, { status: 201 });
     }
 
