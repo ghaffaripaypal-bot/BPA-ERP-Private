@@ -4,7 +4,7 @@ import {createHmac} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
-import {purchaseSmsBrowserPendingComment,purchaseSmsCode,purchaseSmsHandoffComments,purchaseSmsHandoffOutcome,purchaseSmsNotice} from '../app/lib/purchase-sms-result.mjs';
+import {purchaseSmsBrowserPendingComment,purchaseSmsCode,purchaseSmsHandoffComments,purchaseSmsHandoffOutcome,purchaseSmsNotice,workflowSmsOutcome} from '../app/lib/purchase-sms-result.mjs';
 test('purchase SMS sends the numeric request reference, never UUID letters',()=>{
  assert.equal(purchaseSmsCode('DRK-2026-123456-A12F09'),'123456');
  assert.equal(purchaseSmsCode('DRK-2026-012345'),'012345');
@@ -197,3 +197,8 @@ test('record-sms-handoff appends history on the acted purchase and never sends a
 });
 
 function sqlText(value){return "'"+String(value).replaceAll("'","''")+"'";}
+
+test('gateway and timeout responses leave SMS acceptance unknown; a definite client rejection records failure',()=>{
+ for(const reason of ['relay_http_503','pattern_http_504','webservice_http_500;relay_http_502','relay_http_408','relay_unconfirmed'])assert.equal(workflowSmsOutcome({sent:false,reason}),'unknown',reason);
+ for(const reason of ['relay_rejected','relay_http_422','mobile_missing'])assert.equal(workflowSmsOutcome({sent:false,reason}),'failed',reason);
+});

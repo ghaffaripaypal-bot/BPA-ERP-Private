@@ -21,7 +21,7 @@ export function purchaseSmsHandoffOutcome(result) {
 export function workflowSmsOutcome(result) {
   if(result?.sent===true)return 'accepted';
   const reason=String(result?.reason||'');
-  if(!result || /relay_unconfirmed|transport_outcome_unknown|_http_(?:5\\d\\d|408)(?:$|[:;])/.test(reason))return 'unknown';
+  if(!result || /relay_unconfirmed|transport_outcome_unknown|_http_(?:5[0-9]{2}|408)(?:$|[:;])/.test(reason))return 'unknown';
   return 'failed';
 }
 
