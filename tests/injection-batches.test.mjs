@@ -405,3 +405,41 @@ test('a lost response from date edit can recover the exact committed operation',
  assert.equal(result.documentId,'existing');
  assert.equal(await client.getPending(url,actor,storage,'update-dates'),null);
 });
+
+test('only the first active reviewer receives the injection submission and its fallback approval rights',async()=>{
+ const policy=await import('../app/lib/injection-workflow-policy.mjs');
+ const {routePushNotice}=await import('../db/push-routing.mjs');
+ for(const [active,expected] of [[[1,1,1],'usr-yazdan'],[[1,1,0],'usr-yazdan'],[[1,0,1],'usr-yazdan'],[[1,0,0],'usr-yazdan'],[[0,1,1],'usr-azizi'],[[0,1,0],'usr-azizi'],[[0,0,1],'usr-abdoli'],[[0,0,0],null]]){
+  setup();const users=['usr-yazdan','usr-azizi','usr-abdoli'];
+  for(const [i,id] of users.entries()){
+   db.prepare("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,'fixture')").run(id,id,id);
+   db.prepare('UPDATE factory_users SET is_active=? WHERE id=?').run(active[i],id);
+  }
+  const handler=await api(),response=await post(handler,body());
+  if(!expected){assert.equal(response.status,409);assert.equal(db.prepare("SELECT count(*) n FROM injection_weekly_plans").get().n,0);continue;}
+  assert.equal(response.status,201,await response.clone().text());const plan=(await response.json()).plans[0];
+  const recipients=db.prepare("SELECT user_id,dedupe_key FROM user_notifications WHERE dedupe_key LIKE 'injection:submit:%'").all();
+  assert.deepEqual(recipients.map(row=>row.user_id),[expected]);
+  const key=recipients[0].dedupe_key,notice={targetView:'injection-plan',targetRecordId:plan.id,dedupeKey:key};
+  const base=['injection-plan','injection-plan:review','injection-plan:review-shortage'].map(viewId=>({viewId,canView:0,canRecord:0,canEdit:0,canApprove:0}));
+  const resolve=async id=>({id,roleTitle:'fixture',displayName:id,accessResolved:true,permissions:await policy.injectionSubstitutePermissions(adapter,id,base)});
+  user=await resolve('unrelated');assert.equal((await post(handler,{action:'approve',id:plan.id})).status,403);
+  if(expected==='usr-yazdan')user={id:expected,displayName:'fixture',roleTitle:'fixture'};
+  else {
+   user=await resolve(expected);const ui=policy.injectionWorkflowUiCapabilities((view,action)=>Boolean(user.permissions.find(r=>r.viewId===view)?.['can'+action[0].toUpperCase()+action.slice(1)]));
+   assert.equal(ui.canReview,true);assert.equal(ui.canReviewShortage,true);assert.equal(ui.canExecute,false);assert.equal(ui.canManual,false);
+   const queue=await handler.GET(new Request('http://localhost/api/injection-weekly-plans'));assert.equal(queue.status,200);
+   assert.ok((await queue.json()).plans.some(r=>r.id===plan.id));
+  }
+  assert.equal((await routePushNotice(adapter,user,notice,async()=>true)).category,'approval');
+  assert.equal(await routePushNotice(adapter,{id:'unrelated'},notice,async()=>true),null);
+  if(expected==='usr-azizi'){
+   beforeBatch=()=>db.prepare("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'").run();
+   assert.equal((await post(handler,{action:'approve',id:plan.id})).status,409);
+   assert.equal(await routePushNotice(adapter,user,notice,async()=>true),null);
+   db.prepare("UPDATE factory_users SET is_active=0 WHERE id='usr-yazdan'").run();
+  }
+  assert.equal((await post(handler,{action:'approve',id:plan.id})).status,200);
+  assert.ok(db.prepare("SELECT 1 FROM user_notifications WHERE user_id='usr-arefnia' AND dedupe_key LIKE 'injection:approve:%'").get());
+ }
+});

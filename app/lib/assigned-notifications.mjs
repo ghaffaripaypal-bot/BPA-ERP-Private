@@ -1,6 +1,7 @@
+import {injectionReviewerUserId} from './injection-workflow-policy.mjs';
 import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
-export function injectionStageNotices({action,id,partName,executorId=null,creatorId='',eventId=id}) {
-  const recipients=action==='submit'?['usr-yazdan']:action==='approve'?[executorId,creatorId]:action==='complete'?[creatorId,'usr-yazdan']:[];
+export function injectionStageNotices({action,id,partName,executorId=null,reviewerId=null,creatorId='',eventId=id}) {
+  const recipients=action==='submit'?[reviewerId]:action==='approve'?[executorId,creatorId]:action==='complete'?[creatorId,reviewerId]:[];
   const title=action==='submit'?'برنامه تزریق منتظر تأیید':action==='approve'?'برنامه تزریق تأیید شد؛ آماده اجرا':'برنامه تزریق تکمیل شد';
   return [...new Set(recipients.filter(Boolean))].map(userId=>({userId,dedupeKey:`injection:${action}:${id}:${eventId}:${userId}`,title,detail:partName||'برنامه تزریق',targetView:'injection-plan'}));
 }
@@ -22,7 +23,7 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
     for(const row of orders.results)add(row.id,`production-order:${row.id}:${user.id}`,'دستور تولید ابلاغ‌شده',`${row.orderCode} · ${row.productName}`,'work-orders',row.createdAt);
   }
   if(tables.has('injection_weekly_plans')&&await canView('injection-plan')) {
-    const states=user.id==='usr-yazdan'?['pending_approval','announced']:user.id===executorId?['approved']:[];
+    const states=user.id===await injectionReviewerUserId(d1)?['pending_approval','announced']:user.id===executorId?['approved']:[];
     if(states.length) {
       const action=states.includes('approved')?'approve':'submit';
       const rows=await d1.prepare(`SELECT id,part_name as partName,status,created_at as createdAt FROM injection_weekly_plans WHERE status IN (${states.map(()=>'?').join(',')})

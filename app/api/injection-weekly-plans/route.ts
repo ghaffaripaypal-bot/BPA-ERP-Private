@@ -4,7 +4,7 @@ import { getRuntimeD1 } from "../../../db/runtime-schema";
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {normalizeInjectionInput,injectionCapacity,injectionPlanDate} from '../../lib/injection-plan-input.mjs';
 import {parseReportDate} from '../../lib/daily-work-report.mjs';
-import {canSeeInjectionPlanningQueue,injectionExecutorUserId,injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from "../../lib/injection-workflow-policy.mjs";
+import {canSeeInjectionPlanningQueue,injectionReviewerGuard,injectionReviewerUserId,injectionExecutorUserId,injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from "../../lib/injection-workflow-policy.mjs";
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 import {injectionSupplyStatements,injectionSourceOrderGuards,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {productionSupplyProjection} from '../../lib/production-supply.mjs';
@@ -162,7 +162,10 @@ export async function POST(request: Request) {
         const step=steps[baseAction];
         if(!rows.length||rows.some(r=>!step.from.includes(String(r.status))))return Response.json({error:'وضعیت برنامه تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
         if(baseAction==='approve'&&!executor)return Response.json({error:'حساب فعال آقای عارف‌نیا برای دریافت برنامه تعریف نشده است.'},{status:409});
-        if(baseAction==='submit'&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای دریافت برنامه پیدا نشد.'},{status:409});
+        const reviewerId=await injectionReviewerUserId(d1);
+        if(['submit','approve'].includes(baseAction)&&!reviewerId)return Response.json({error:'هیچ حساب فعالی در فهرست تأییدکنندگان برنامه تزریق موجود نیست.'},{status:409});
+        const substitute=user.permissions?.some(row=>row.viewId==='injection-plan'&&'injectionReviewSubstitute' in row&&row.injectionReviewSubstitute);
+        if(baseAction==='approve'&&substitute&&reviewerId!==user.id)return noStageAccess();
         const statements=rows.flatMap(r=>[
           d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND batch_id=? AND mold_code=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(r.id,r.status,r.updatedAt,r.batchId||'',r.moldCode||''),
           d1.prepare('UPDATE injection_weekly_plans SET status=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(step.to,user.displayName,r.id),
@@ -174,8 +177,9 @@ export async function POST(request: Request) {
         if(baseAction==='approve'&&!canReview(Boolean(linked.length)))return noStageAccess();
         if(['submit','approve','start'].includes(baseAction)&&linked.length){const projection=await productionSupplyProjection(d1,{stockScope:'all-active'});const sourceLines=linked.map(r=>{const o=projection.orders.find(o=>o.id===r.sourceOrderId),line=o?.lines.find(l=>l.catalogItemId===r.sourceCatalogItemId);return{sourceOrderId:r.sourceOrderId,sourceCatalogItemId:r.sourceCatalogItemId,expectedBomRevisionId:r.sourceBomRevisionId,expectedShortage:line?.shortage,targetCount:r.targetCount,moldCode:r.moldCode,replacementMoldCode:r.replacementMoldCode,replacementTargetCount:r.replacementTargetCount};});statements.unshift(...await injectionSupplyStatements(d1,sourceLines,user,{excludeProgramIds:rows.map(r=>String(r.id))}));}
         const first=rows[0],partName=rows.map(r=>String(r.partName)).join('، ');
-        statements.push(...assignmentStatements(d1,injectionStageNotices({action:baseAction,id:String(first.id),partName,creatorId:String(first.announcedByUserId),executorId:executor})));
-        if(baseAction==='submit'||baseAction==='approve')statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id=? AND is_active=1) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(baseAction==='submit'?'usr-yazdan':executor));
+        statements.push(...assignmentStatements(d1,injectionStageNotices({action:baseAction,id:String(first.id),partName,creatorId:String(first.announcedByUserId),executorId:executor,reviewerId})));
+        if(baseAction==='submit'||baseAction==='approve')statements.unshift(injectionReviewerGuard(d1,reviewerId));
+        if(baseAction==='approve')statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id=? AND is_active=1) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(executor));
         phase='commit-program-and-notification';await operation.commit(statements,{id:String(first.id)});
         console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:rows.length,elapsedMs:Date.now()-started});
         return reply(String(first.id));
@@ -234,7 +238,8 @@ export async function POST(request: Request) {
       const linkedInput=input.some(p=>p.sourceOrderId);
       if(!canSubmit(linkedInput))return noStageAccess();
       if(linkedInput&&!saveDraft&&!capabilities.canManual)return Response.json({error:'برنامهٔ کسری را ابتدا به‌صورت پیش‌نویس ذخیره کنید.'},{status:400});
-      if(!saveDraft&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای ارسال برنامه پیدا نشد.'},{status:409});
+      const reviewerId=saveDraft?null:await injectionReviewerUserId(d1);
+      if(!saveDraft&&!reviewerId)return Response.json({error:'هیچ حساب فعالی در فهرست تأییدکنندگان برنامه تزریق موجود نیست.'},{status:409});
       const batchId=action==='create-batch'?`IWB-${crypto.randomUUID()}`:'',ids=input.map((_,i)=>`IWP-${crypto.randomUUID()}-${String(i+1).padStart(3,'0')}`);
       const rangeStart=input.map(p=>String(p.startDate)).sort()[0],rangeEnd=input.map(p=>String(p.endDate)).sort().at(-1)!;
       const existing=(await d1.prepare(`${selectFields} WHERE machine_code=? AND start_date<=? AND end_date>=? AND status NOT IN ('draft','cancelled','superseded')`).bind(input[0].machineCode,rangeEnd,rangeStart).all<Record<string,unknown>>()).results;
@@ -246,9 +251,9 @@ export async function POST(request: Request) {
         // Guards precede all program writes. Link INSERTs reference the program rows.
         // D1 statements do not expose SQL, so split by the helper's fixed pairs.
         const guards=sourceStatements.filter((_,i)=>i%2===0),inserts=sourceStatements.filter((_,i)=>i%2===1);statements.unshift(...guards);statements.push(...inserts);}
-      statements.push(audit(ids[0],null,{batchId,ids,capacity},saveDraft?'ثبت پیش‌نویس برنامهٔ تزریق':'ثبت برنامهٔ تزریق و ارسال برای یزدان'));
-      statements.push(...assignmentStatements(d1,saveDraft?[]:injectionStageNotices({action:'submit',id:ids[0],partName:input.map(p=>String(p.partName)).join('، ')})));
-      if(!saveDraft)statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id='usr-yazdan' AND is_active=1) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END"));
+      statements.push(audit(ids[0],null,{batchId,ids,capacity,reviewerId},saveDraft?'ثبت پیش‌نویس برنامهٔ تزریق':'ثبت برنامهٔ تزریق و ارسال برای تأیید'));
+      statements.push(...assignmentStatements(d1,saveDraft?[]:injectionStageNotices({action:'submit',id:ids[0],reviewerId,partName:input.map(p=>String(p.partName)).join('، ')})));
+      if(!saveDraft)statements.unshift(injectionReviewerGuard(d1,reviewerId));
       phase='commit-program-and-notification';await operation.commit(statements,{id:ids[0]});
       console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:input.length,elapsedMs:Date.now()-started});
       const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});

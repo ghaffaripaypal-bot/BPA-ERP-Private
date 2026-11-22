@@ -17,8 +17,8 @@ for(const width of[1440,390])test('exact supply, cancellation and independent in
  await row.locator(`input[name="start-${index}"]`).fill(index?'1405/08/04':'1405/08/01');await row.locator(`input[name="end-${index}"]`).fill(index?'1405/08/06':'1405/08/03');}
  await page.screenshot({path:fileURLToPath(new URL('../output/production-supply-preview/draft-'+width+'.png',import.meta.url)),fullPage:true});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'page must fit mobile');
- await page.getByRole('button',{name:'ذخیرهٔ پیش‌نویس برای بازبینی',exact:true}).click();await page.getByRole('link',{name:'بررسی و ارسال برای یزدان'}).waitFor();
- await page.getByText('۵۰ کسری',{exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:'بررسی و ارسال برای یزدان'}).count(),1,'refresh must preserve saved receipt');
+ await page.getByRole('button',{name:'ذخیرهٔ پیش‌نویس برای بازبینی',exact:true}).click();await page.getByRole('link',{name:'بررسی و ارسال برای تأیید'}).waitFor();
+ await page.getByText('۵۰ کسری',{exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:'بررسی و ارسال برای تأیید'}).count(),1,'refresh must preserve saved receipt');
  const calls=await page.evaluate(()=>window.__supplyCalls),saved=calls.filter(c=>c.url==='/api/injection-weekly-plans'&&c.method==='POST');assert.equal(saved.length,1);assert.ok(saved[0].key);assert.equal(saved[0].payload.saveDraft,true);assert.equal(saved[0].payload.lines[0].expectedBomRevisionId,'R1');assert.equal(saved[0].payload.lines[0].expectedShortage,50);assert.equal(saved[0].payload.lines[1].startDate,'1405/08/04');assert.equal(saved[0].payload.lines[1].endDate,'1405/08/06');assert.equal(saved[0].payload.lines[1].sourceCatalogItemId,'C2');assert.deepEqual(calls.find(c=>c.url==='/api/production-supply').payload,{action:'cancel-order',orderId:'O1',reason:'آزمون لغو روی کپی'});assert.deepEqual(errors,[]);
  await page.goto(base+'/tests/fixtures/production-supply.html?readOnly=1');await page.getByText('۵۰ کسری',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'لغو باقی‌مانده دستور',exact:true}).count(),0);

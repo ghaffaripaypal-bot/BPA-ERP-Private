@@ -2,7 +2,7 @@ import {operationRows,mergeOperationRows} from './access-operations.mjs';
 import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
 import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
-import {accessParent, flowReportScope, isProtectedAccessScope, permissionAllows, resolveAccess,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
+import {injectionSubstitutePermissions,accessParent, flowReportScope, isProtectedAccessScope, permissionAllows, resolveAccess,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
@@ -125,7 +125,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
       canApprove:['leave','purchase'].includes(row.viewId)?effective.canApprove:0,
       canEdit:0,canDelete:0,canExport:0,canPrint:0};
   });
-  return protectedPermissions;
+  return useAccountDefaults && includeOverrides ? injectionSubstitutePermissions(getRuntimeD1(),user.id,protectedPermissions) : protectedPermissions;
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {

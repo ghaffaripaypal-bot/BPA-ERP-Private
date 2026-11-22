@@ -3082,7 +3082,7 @@ export default function Home() {
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='tasks'&&notification.targetRecordId)setTaskFocus(current=>({taskId:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
-    if(notification.targetView==='injection-plan')setInjectionSection(currentUser.id==='usr-yazdan'?'approval':'schedule');
+    if(notification.targetView==='injection-plan')setInjectionSection(String(notification.dedupeKey||notification.requestKey||'').startsWith('injection:submit:')?'approval':'schedule');
     if(notification.targetView==='warehouse'&&String(notification.dedupeKey||notification.requestKey||'').includes('injection-material:'))setWarehouseSection('injection');
     if (notification.targetView === "purchase") {
       const requestId = notification.targetRecordId?.trim() || "";

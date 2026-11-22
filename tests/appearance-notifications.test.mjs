@@ -95,3 +95,17 @@ test('informational QC hides obsolete approval notices for all users without hid
  user.id='SELF';result=await(await api.GET(new Request('http://test.invalid'))).json();assert.equal(result.notifications.some(n=>n.dedupeKey==='quality-review-QR-WAIT-SELF'),false);
  assert.deepEqual(db.prepare('SELECT * FROM quality_releases').all(),before);assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE id='QC-OLD'").get().n,1);
 });
+
+test('an open injection review follows reassignment in the actual notifications inbox',async()=>{
+ setup();permissions.add('injection-plan:view');const api=await route('notifications');
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-yazdan','y-test','Y','fixture'),('usr-azizi','a-test','A','fixture')");
+ db.exec("INSERT INTO injection_weekly_plans(id,week_label,product_name,part_name,machine_code,start_date,end_date,target_count,status,announced_by_user_id,announced_by_name) VALUES('I-TEST','week','test','part','M','1405/07/10','1405/07/11',1,'pending_approval','SELF','Test')");
+ db.exec("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view) VALUES('N-TEST','injection:submit:I-TEST:I-TEST:usr-azizi','usr-azizi','review','injection-plan')");
+ const list=async id=>{user.id=id;const response=await api.GET(new Request('http://test.invalid'));assert.equal(response.status,200,await response.clone().text());return (await response.json()).notifications.filter(row=>row.targetRecordId==='I-TEST');};
+ assert.equal((await list('usr-azizi')).length,0);
+ assert.equal((await list('usr-yazdan')).length,1);
+ db.prepare("UPDATE factory_users SET is_active=0 WHERE id='usr-yazdan'").run();
+ assert.equal((await list('usr-azizi')).length,1);
+ db.prepare("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'").run();
+ assert.equal((await list('usr-azizi')).length,0);
+});

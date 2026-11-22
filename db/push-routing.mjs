@@ -1,3 +1,4 @@
+import {injectionReviewerUserId} from '../app/lib/injection-workflow-policy.mjs';
 import {unreadMessageSql} from '../app/lib/chat-read-cursor.mjs';
 import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
 import {workbenchTarget} from '../app/lib/workbench-navigation.mjs';
@@ -52,7 +53,7 @@ export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',nc
   current=!!row&&(row.status==='rework_assigned'&&row.assigned_to_user_id===user.id||row.status==='awaiting_disposition'&&ncrOwner)&&await can(view,'record');
  }else if(view==='injection-plan'){
   const row=await one('SELECT status FROM injection_weekly_plans WHERE id=?',id);
-  if(user.id==='usr-yazdan'){current=!!row&&['pending_approval','announced'].includes(row.status)&&await can(view,'approve');category='approval';}
+  if(user.id===await injectionReviewerUserId(db)){current=key.startsWith('injection:submit:')&&key.endsWith(':'+user.id)&&!!row&&['pending_approval','announced'].includes(row.status)&&await can(view,'approve');category='approval';}
   else current=user.id===executorId&&row?.status==='approved'&&await can(view,'record');
  }else if(view==='work-orders'){
   current=!!await one("SELECT id FROM production_orders WHERE id=? AND status='released' AND responsible_name=?",id,user.displayName)&&await can('forms','record');

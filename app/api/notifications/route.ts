@@ -8,7 +8,7 @@ import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { monthlyPlanRecordIdFromNotificationKey, purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey, cleanroomRequestIdFromNotificationKey, qualityReleaseIdFromNotificationKey,assignmentRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
 import {pendingAssignments} from "../../lib/assigned-notifications.mjs";
-import {injectionExecutorUserId} from "../../lib/injection-workflow-policy.mjs";
+import {injectionExecutorUserId,injectionReviewerUserId} from "../../lib/injection-workflow-policy.mjs";
 import {currentPurchaseReviewReminder,purchaseReviewReminderTarget} from "../../../db/purchase-review-reminders.mjs";
 import {purchaseStageReminderTarget} from "../../../db/purchase-stage-reminders.mjs";
 import {currentPurchaseStageReminderForUser} from "../../../db/purchase-stage-reminders";
@@ -145,8 +145,11 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
       WHERE h.action='buyer-note' AND h.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(noteTargets)).all<{id:string;requestId:string;status:string;buyerUserId:string}>();
     for(const note of notes.results)if(purchaseBuyerMayReceiveNote(note,user.id))visibleBuyerNotes.set(note.id,note.requestId);
   }
+  const reviewNotice=(row:Record<string,unknown>)=>row.targetView==='injection-plan'&&String(row.dedupeKey).startsWith('injection:submit:');
+  const reviewerId=stored.results.some(reviewNotice)?await injectionReviewerUserId(d1):null;
   const visible=[];
   for(const row of stored.results){
+    if(reviewNotice(row)&&reviewerId!==user.id)continue;
     if(submission(row)&&(!reportId(row)||!reports.has(reportId(row))))continue;
     if((user.id===DAILY_REPORT_COPY_RECIPIENT||receiveAll)&&reportId(row)&&!submission(row)&&reports.get(reportId(row))?.userId!==user.id)continue;
     if(String(row.dedupeKey).startsWith('purchase-approve-')&&(row.targetView!=='purchase'||!openPurchaseKeys.has(String(row.dedupeKey))))continue;

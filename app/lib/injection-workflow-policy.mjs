@@ -8,6 +8,24 @@ export async function injectionExecutorUserId(d1) {
   const user=await d1.prepare('SELECT id FROM factory_users WHERE id=? AND is_active=1').bind(INJECTION_EXECUTOR_ID).first();
   return user?.id||null;
 }
+const reviewOrder=['usr-yazdan','usr-azizi','usr-abdoli'];
+const reviewOrderSql=`SELECT id FROM factory_users WHERE is_active=1 AND id IN ('usr-yazdan','usr-azizi','usr-abdoli')
+  ORDER BY CASE id WHEN 'usr-yazdan' THEN 1 WHEN 'usr-azizi' THEN 2 ELSE 3 END LIMIT 1`;
+export async function injectionReviewerUserId(d1) {
+  return (await d1.prepare(reviewOrderSql).first())?.id||null;
+}
+export function injectionReviewerGuard(d1,reviewerId) {
+  return d1.prepare(`SELECT CASE WHEN (${reviewOrderSql})=? THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END`).bind(reviewerId);
+}
+// These are session-only review rights. Existing independent grants remain valid.
+export async function injectionSubstitutePermissions(d1,userId,permissions) {
+  if(!reviewOrder.slice(1).includes(userId)||await injectionReviewerUserId(d1)!==userId)return permissions;
+  return permissions.map(row=>{
+    if(row.viewId==='injection-plan')return {...row,canView:1,canApprove:1,injectionReviewSubstitute:true};
+    if(row.viewId==='injection-plan:review'||row.viewId==='injection-plan:review-shortage')return {...row,canView:1};
+    return row;
+  });
+}
 export function injectionAccountPermissions(user, permissions, executorId=null) {
   const assignment=user.id==='usr-vahedi'?{canView:1,canRecord:1,canEdit:0,canApprove:0}
     :user.id==='usr-abdoli'?{canView:1,canRecord:1,canEdit:1,canApprove:0}

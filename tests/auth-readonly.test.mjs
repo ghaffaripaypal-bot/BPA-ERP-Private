@@ -20,7 +20,7 @@ test('logout revokes only the matching session devices in the same atomic batch'
  await auth.endSession(new Request('https://erp.test',{headers:{cookie:'bpa_session=local-session'}}));assert.equal(calls.length,1);assert.equal(calls[0].batch.length,2);assert.match(calls[0].batch[0].sql,/UPDATE push_subscriptions/);assert.equal(calls[0].batch[0].values[0].length,64);assert.doesNotMatch(calls[0].batch[0].values[0],/local-session/);assert.match(calls[0].batch[1].sql,/DELETE FROM app_sessions/);
 });
 
-const overrideOnlyD1={prepare(sql){if(sql.includes("sqlite_schema"))return {async first(){return null;}};assert.match(sql,/FROM user_permission_overrides/);return {bind(){return this;},async all(){return {results:[]};}};}};
+const overrideOnlyD1={prepare(sql){if(sql.includes("sqlite_schema")||sql.includes('FROM factory_users WHERE is_active=1 AND id IN'))return {async first(){return null;}};assert.match(sql,/FROM user_permission_overrides/);return {bind(){return this;},async all(){return {results:[]};}};}};
 function functionBody(source, name, nextName) {
   const start = source.indexOf("export async function " + name);
   const end = nextName ? source.indexOf("export async function " + nextName, start + 1) : source.length;
@@ -433,3 +433,22 @@ test("UX-003 an admin edit remains unchanged after the subsequent auth read", ()
   assert.deepEqual({ ...authRead() }, expected);
 });
 }
+
+test('session access grants the active substitute only the two injection review stages',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ try {
+  sql.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER);INSERT INTO factory_users VALUES('usr-yazdan',0),('usr-azizi',1),('usr-abdoli',1)");
+  const adapter={prepare(query){if(query.includes('FROM factory_users'))return {async first(){return sql.prepare(query).get()}};return overrideOnlyD1.prepare(query);}};
+  const auth=await loadTypeScriptModule('../db/auth.ts',{'./runtime-schema':{getRuntimeD1:()=>adapter},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qaRole,'../app/lib/injection-workflow-policy.mjs':injectionPolicy,'./audit':{writeAudit:async()=>{}}});
+  const check=async(id,useAccountDefaults=true)=>{
+   const user={id,roleTitle:'fixture',displayName:id};const permissions=await auth.permissionsForUser(user,[],true,useAccountDefaults);
+   return (scope,action='view')=>accessPolicy.permissionAllows({...user,permissions,accessResolved:true},scope,action);
+  };
+  const first=await check('usr-azizi');assert.equal(first('injection-plan','approve'),true);assert.equal(first('injection-plan:review'),true);assert.equal(first('injection-plan:review-shortage'),true);
+  for(const [scope,action] of [['injection-plan','edit'],['injection-plan','record'],['injection-plan:execute','view'],['warehouse','approve']])assert.equal(first(scope,action),false);
+  assert.equal((await check('usr-abdoli'))('injection-plan','approve'),false);
+  assert.equal((await check('usr-azizi',false))('injection-plan','approve'),false);
+  sql.prepare("UPDATE factory_users SET is_active=0 WHERE id='usr-azizi'").run();assert.equal((await check('usr-abdoli'))('injection-plan','approve'),true);
+  sql.prepare("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'").run();assert.equal((await check('usr-abdoli'))('injection-plan','approve'),false);
+ }finally{sql.close();}
+});
