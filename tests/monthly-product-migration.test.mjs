@@ -18,6 +18,10 @@ test('0117 registered and mirrored; real SQLite runs twice without changing any 
  assert.deepEqual(releaseMigrations.find(m=>m.id===id),{id,file,mode:'additive'});assert.ok(requiredMigrations.includes(id));assert.ok(releasePaths.includes('release-migrations/'+file));assert.equal(readFileSync(new URL('drizzle/'+file,root),'utf8'),readFileSync(new URL('deployment/node-host/release-migrations/'+file,root),'utf8'));
  const f=monthlyFixture({pre117:true}),d=f.raw;try{
   d.exec("INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('SYN-OLD','SYN-OLD','آبان 1405','نام تاریخی حفظ شود',17,'2026-10-23','2026-11-21','synthetic','synthetic');CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+  d.exec(`INSERT INTO conversations(id,type,created_by_user_id,created_by_name) VALUES('SYN-CHAT','group','usr-milad-zamani','synthetic');
+    INSERT INTO conversation_members(id,conversation_id,user_id,last_read_at) VALUES
+    ('SYN-READ','SYN-CHAT','usr-milad-zamani','2026-10-23 08:00:00'),('SYN-UNREAD','SYN-CHAT','usr-abdoli','')`);
+  const oldMembers=d.prepare('SELECT rowid AS original_rowid,* FROM conversation_members ORDER BY rowid').all();
   const already=new Set();
   for(const m of releaseMigrations.filter(m=>m.id<id)){d.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);already.add(m.id);}
   ensureBomRuntimeColumns(d);d.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run('0118-bom-revision-source-columns');already.add('0118-bom-revision-source-columns');
@@ -32,7 +36,16 @@ test('0117 registered and mirrored; real SQLite runs twice without changing any 
   assert.ok(first.applied.includes(id));assert.deepEqual(first.applied,pending);
   const after=snapshot(),touched=laterSqlTables(first.applied);
   for(const table of Object.keys(before))if(!touched.has(table))assert.deepEqual(after[table],before[table],table);
-  for(const obj of oldSchema)assert.deepEqual(schemaExceptPlans().find(item=>item.type===obj.type&&item.name===obj.name),obj);
+  const newSchema=schemaExceptPlans();
+  for(const obj of oldSchema){
+   // 0146 runs in the same startup pass on this pre-0117 database.
+   const expectedSql=obj.type==='table'&&obj.name==='conversation_members'
+    ? obj.sql.replace(/\)$/,", last_read_message_id TEXT NOT NULL DEFAULT '')")
+    : obj.sql;
+   assert.equal(newSchema.find(item=>item.type===obj.type&&item.name===obj.name)?.sql,expectedSql,obj.name);
+  }
+  const migratedMembers=d.prepare('SELECT rowid AS original_rowid,* FROM conversation_members ORDER BY rowid').all();
+  assert.deepEqual(migratedMembers.map(row=>({...row})),oldMembers.map(row=>({...row,last_read_message_id:''})));
   const column=d.prepare('PRAGMA table_info(production_plans)').all().find(c=>c.name==='product_id');assert.equal(column.type,'TEXT');assert.equal(column.notnull,0);assert.equal(column.dflt_value,null);assert.equal(d.prepare('SELECT product_id FROM production_plans').get().product_id,null);assert.deepEqual((await applyAdditiveReleaseMigrations(d,options)).applied,[]);assert.deepEqual(snapshot(),after);assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check,'ok');assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
   console.log(JSON.stringify({kind:'synthetic-migration-preservation',tables:tables.length,applied:first.applied,before,integrity:'ok',foreignKeys:0}));
  }finally{f.close();}
