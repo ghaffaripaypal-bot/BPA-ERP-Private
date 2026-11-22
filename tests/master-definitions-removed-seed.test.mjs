@@ -41,3 +41,16 @@ test('deleted unused default master definitions stay removed on the next respons
  assert.equal(listed.definitions.some(row=>row.id==='MASTER-unit-PCS'),false);
  assert.equal(sql.prepare("SELECT id FROM master_definition_removed_seeds WHERE id='MASTER-unit-PCS'").get()?.id,'MASTER-unit-PCS');
 });
+
+test('the active injection color list includes grey masterbatch once and keeps it archived after an operator disables it',async()=>{
+ seedDb();
+ try{
+  const activeGrey=async()=>((await (await api.GET(req())).json()).definitions).filter(row=>row.category==='color'&&row.name==='مستربچ طوسی'&&row.isActive);
+  const first=await activeGrey();
+  assert.equal(first.length,1);
+  assert.deepEqual(await activeGrey(),first);
+  const response=await api.POST(new Request(req(),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'set-active',id:first[0].id,isActive:false})}));
+  assert.equal(response.status,200);
+  assert.deepEqual(await activeGrey(),[]);
+ }finally{sql.close();}
+});

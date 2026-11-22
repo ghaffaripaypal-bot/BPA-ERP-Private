@@ -225,6 +225,7 @@ export const colorOptions = [
   "مستربچ طلایی",
   "مستربچ سبز",
   "مستربچ زرد",
+  "مستربچ طوسی",
 ];
 
 export const scrapReasonOptions = [

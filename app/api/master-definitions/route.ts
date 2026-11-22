@@ -15,7 +15,7 @@ const seeds: Array<[string, string, string, number]> = [
   ["color", "PIG-ORANGE", "پیگمنت نارنجی", 70], ["color", "PIG-GOLD", "پیگمنت طلایی", 80], ["color", "MB-BLUE", "مستربچ آبی", 90],
   ["color", "MB-RED", "مستربچ قرمز", 100], ["color", "MB-BLACK", "مستربچ مشکی", 110], ["color", "MB-PURPLE", "مستربچ بنفش", 120],
   ["color", "MB-WHITE", "مستربچ سفید", 130], ["color", "MB-ORANGE", "مستربچ نارنجی", 140], ["color", "MB-GOLD", "مستربچ طلایی", 150],
-  ["color", "MB-GREEN", "مستربچ سبز", 160], ["color", "MB-YELLOW", "مستربچ زرد", 170],
+  ["color", "MB-GREEN", "مستربچ سبز", 160], ["color", "MB-YELLOW", "مستربچ زرد", 170], ["color", "MB-GRAY", "مستربچ طوسی", 180],
   ["unit", "PCS", "عدد", 10], ["unit", "GRAM", "گرم", 20], ["unit", "KG", "کیلوگرم", 30], ["unit", "ROLL", "رول", 40], ["unit", "PACK", "بسته", 50],
   ["department", "PRODUCTION", "تولید", 10], ["department", "INJECTION", "تزریق", 20], ["department", "ASSEMBLY", "مونتاژ", 30],
   ["department", "QC", "کنترل کیفیت", 40], ["department", "WAREHOUSE", "انبار", 50], ["department", "CLEANROOM", "انبار کلین‌روم", 60],
