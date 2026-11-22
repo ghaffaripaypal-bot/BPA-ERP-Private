@@ -32,7 +32,7 @@ export function assemblyRuntimeFixture(){
  const request=(kind,body,actor='usr-yazdan',key=crypto.randomUUID())=>new Request('http://local/api/'+(kind==='records'?'module-records':'module-definitions'),{method:body===undefined?'GET':'POST',headers:{cookie:'bpa_session=test-session-'+actor,'Content-Type':'application/json','Idempotency-Key':key},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const post=(body,options={})=>routes.records.POST(request('records',body,options.actor,options.key));
  const definitions=()=>routes.definitions.GET(request('definitions'));
- const options=product=>routes.records.GET(new Request('http://local/api/module-records?recordMode=statistics_only&optionsFor='+encodeURIComponent(product),{headers:{cookie:'bpa_session=test-session-usr-yazdan'}}));
+ const options=(product,mode='statistics_only')=>routes.records.GET(new Request('http://local/api/module-records?recordMode='+mode+'&optionsFor='+ encodeURIComponent(product),{headers:{cookie:'bpa_session=test-session-usr-yazdan'}}));
  const saveDefinitions=body=>routes.definitions.POST(request('definitions',body));
  function stock(name,quantity){const id='TEST-STOCK-'+crypto.randomUUID();sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,item_category) VALUES(?,'TEST-AM',?,'عدد',?,'raw')").run(id,name,quantity);return id;}
  const qty=name=>sql.prepare('SELECT COALESCE(SUM(current_qty),0) n FROM inventory_items WHERE item_name=?').get(name).n;

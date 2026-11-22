@@ -1,3 +1,4 @@
+import {returnedHolderIssueSql} from './holder-custody-ledger.mjs';
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const conflict="json('ASSEMBLY_EXECUTION_CONFLICT')";
 const sameRow=(db,table,row)=>{const columns=Object.keys(row);return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM ${table} WHERE ${columns.map(c=>c+' IS ?').join(' AND ')}) THEN 1 ELSE ${conflict} END`).bind(...columns.map(c=>row[c]));};
@@ -28,14 +29,14 @@ export async function countedHolderSources(db,{recordId='',restoringMovementIds=
    const count=await db.prepare("SELECT * FROM inventory_counts WHERE id=? AND status='approved'").bind(h.count_id).first(),line=await db.prepare('SELECT * FROM inventory_count_lines WHERE count_id=? AND inventory_item_id=?').bind(h.count_id,source.itemId).first(),item=await db.prepare('SELECT id,warehouse_id,catalog_item_id,item_name,unit,lot_number FROM inventory_items WHERE id=?').bind(source.itemId).first(),catalog=await db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog WHERE id=?').bind(source.catalogId).first();
    if(!count||count.count_no!==receipt.countNo||!line||line.actual_qty!==source.quantity||line.system_qty!==0||!item||item.warehouse_id!==receipt.warehouseId||item.catalog_item_id!==source.catalogId||item.unit!=='عدد'||!catalog||catalog.is_active!==1||catalog.code!==source.catalogCode||catalog.base_unit!==item.unit||catalog.name!==source.catalogName)continue;
    const raw=await db.prepare('SELECT current_qty FROM inventory_items WHERE id=?').bind(item.id).first();
-   const movements=await all(db,'SELECT id,movement_type,quantity,reference_no FROM inventory_movements WHERE item_id=? ORDER BY id',item.id),opening=movements.filter(m=>m.movement_type==='count_adjustment_in'&&m.reference_no===count.count_no&&m.quantity===source.quantity);
+   const movements=await all(db,`SELECT m.id,m.movement_type,m.quantity,m.reference_no,${returnedHolderIssueSql} AS returned FROM inventory_movements m WHERE item_id=? ORDER BY m.id`,item.id),opening=movements.filter(m=>m.movement_type==='count_adjustment_in'&&m.reference_no===count.count_no&&m.quantity===source.quantity);
    if(opening.length!==1)continue;
    const used=[...latest].filter(([id,data])=>id!==recordId&&data.status!=='cancelled').reduce((n,[,data])=>n+(data.allocations||[]).filter(a=>a.kind==='count_reuse_custody'&&a.itemId===item.id&&a.sourceCountId===count.id).reduce((v,a)=>v+a.quantity,0),0);
-   const external=movements.filter(m=>outgoing(m)&&!claims.has(m.id)).reduce((n,m)=>n+Math.abs(m.quantity),0),capacity=Math.max(0,source.quantity-external),available=Math.max(0,Math.min(raw.current_qty,capacity-used));
+   const external=movements.filter(m=>outgoing(m)&&!m.returned&&!claims.has(m.id)).reduce((n,m)=>n+Math.abs(m.quantity),0),capacity=Math.max(0,source.quantity-external),available=Math.max(0,Math.min(raw.current_qty,capacity-used));
    const moveSql=`SELECT json_group_array(json_object('id',id,'type',movement_type,'quantity',quantity,'reference',reference_no)) value FROM (SELECT id,movement_type,quantity,reference_no FROM inventory_movements WHERE item_id=? ${restoringMovementIds.length?'AND id NOT IN('+restoringMovementIds.map(()=>'?').join(',')+')':''} ORDER BY id)`,moveArgs=[item.id,...restoringMovementIds];
    const receiptSql="SELECT json_group_array(json_object('id',id,'record',record_id,'revision',revision_no,'data',receipt_json)) value FROM (SELECT id,record_id,revision_no,receipt_json FROM assembly_module_receipts WHERE record_id<>? ORDER BY id)",moves=(await db.prepare(moveSql).bind(...moveArgs).first()).value,otherReceipts=(await db.prepare(receiptSql).bind(recordId).first()).value;
    const guards=[sameRow(db,'inventory_counts',count),sameRow(db,'inventory_count_lines',line),sameRow(db,'inventory_items',item),sameRow(db,'inventory_catalog',catalog),sameRow(db,'inventory_count_history',h),db.prepare(`SELECT CASE WHEN (${moveSql})=? AND (${receiptSql})=? THEN 1 ELSE ${conflict} END`).bind(...moveArgs,moves,recordId,otherReceipts)];
-   output.push({itemId:item.id,sourceCountId:count.id,sourceCountNo:count.count_no,sourceRow:19,available,capacity,used,external,guards,label:'هولدر برگشتی شمارش مصوب · '+count.count_no+' · '+available+' عدد'});
+   output.push({itemId:item.id,sourceCountId:count.id,sourceCountNo:count.count_no,sourceRow:19,sourceQuantity:source.quantity,available,capacity,used,external,guards,label:'هولدر برگشتی شمارش مصوب · '+count.count_no+' · '+available+' عدد'});
   }
  }
  return output;

@@ -1,3 +1,4 @@
+import {externalReuseSql} from './holder-custody-ledger.mjs';
 import {dependentLockQcSql} from './stapler-lock-qc.mjs';
 import {readModuleDefinitions,moduleSchemaReady,definitionRevisionGuard,AssemblyModuleError} from './assembly-module-store.mjs';
 import {eligibleAssemblyModules} from './assembly-module-eligibility.mjs';
@@ -10,7 +11,6 @@ import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const normal=value=>String(value||'').trim().replace(/[\s‌]+/g,' ').replace(/[يى]/g,'ی').replace(/ك/g,'ک');
 const guard=db=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END");
-const externalReuseSql="SELECT COALESCE(SUM(ABS(m.quantity)),0) n FROM inventory_movements m WHERE m.item_id=? AND (m.quantity<0 OR m.movement_type IN('out','count_adjustment_out','production_consume','ledger_baseline_out')) AND NOT EXISTS(SELECT 1 FROM assembly_module_reuse_claims c WHERE c.movement_id=m.id)";
 const fail=(message,status=422,code='INVALID_MODULE_EXECUTION',details={})=>{throw new AssemblyModuleError(message,status,code,details);};
 export async function readModuleReceipt(db,recordId){
  if(!await moduleSchemaReady(db))return null;
@@ -29,8 +29,12 @@ export async function moduleReferenceOptions(db,productName,definitions){
 export async function reusableModuleSources(db){
  if(!await moduleSchemaReady(db))return [];
  const rows=await all(db,"SELECT i.id,i.current_qty,l.receipt_id,r.receipt_json,r.definition_json,r.record_id FROM assembly_module_output_links l JOIN inventory_items i ON i.id=l.item_id JOIN assembly_module_receipts r ON r.id=l.receipt_id WHERE l.disposition='reusable' AND i.current_qty>0 AND r.revision_no=(SELECT MAX(revision_no) FROM assembly_module_receipts r2 WHERE r2.record_id=r.record_id)");
- const result=[];for(const row of rows){const receipt=JSON.parse(row.receipt_json),definition=JSON.parse(row.definition_json),output=receipt.outputs.find(o=>o.itemId===row.id);if(receipt.status==='cancelled'||!output)continue;const claimed=Number((await db.prepare('SELECT COALESCE(SUM(quantity),0) n FROM assembly_module_reuse_claims WHERE item_id=?').bind(row.id).first()).n),external=Number((await db.prepare(externalReuseSql).bind(row.id).first()).n),available=Math.min(row.current_qty,output.quantity-claimed-external);if(available>0)result.push({itemId:row.id,receiptId:row.receipt_id,moduleName:definition.name,available,label:'هولدر برگشتی از دمونتاژ · '+row.record_id+' · '+available+' عدد'});}
- for(const source of await countedHolderSources(db))if(source.available>0)result.push({itemId:source.itemId,sourceCountId:source.sourceCountId,moduleName:'هولدر برگشتی از شمارش مصوب',available:source.available,label:source.label});
+ const free=new Map((await reservationStock(db)).filter(s=>s.warehouse_code==='WH-ASSEMBLY').map(s=>[s.id,s.available]));
+ const result=[];for(const row of rows){const receipt=JSON.parse(row.receipt_json),definition=JSON.parse(row.definition_json),output=receipt.outputs.find(o=>o.itemId===row.id);if(receipt.status==='cancelled'||!output)continue;const claimed=Number((await db.prepare('SELECT COALESCE(SUM(quantity),0) n FROM assembly_module_reuse_claims WHERE item_id=?').bind(row.id).first()).n),external=Number((await db.prepare(externalReuseSql).bind(row.id).first()).n),available=Math.min(free.get(row.id)||0,output.quantity-claimed-external);if(available>0)result.push({itemId:row.id,receiptId:row.receipt_id,moduleName:definition.name,available,label:'هولدر برگشتی از دمونتاژ · '+row.record_id+' · '+available+' عدد'});}
+ for(const source of await countedHolderSources(db)){
+  const available=Math.min(source.available,free.get(source.itemId)||0);
+  if(available>0)result.push({itemId:source.itemId,sourceCountId:source.sourceCountId,moduleName:'هولدر برگشتی از شمارش مصوب',available,label:`هولدر برگشتی شمارش مصوب · ${source.sourceCountNo} · ${available} عدد`});
+ }
  return result;
 }
 function movement(db,user,p,item,quantity,type,note,id='AMMV-'+crypto.randomUUID()){return db.prepare('INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,type,item.warehouse_id,item.id,item.item_name,item.unit,quantity,item.lot_number||'',p.workDate,p.recordId,note,user.id,user.displayName);}

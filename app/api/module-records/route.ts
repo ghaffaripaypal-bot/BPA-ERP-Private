@@ -30,6 +30,7 @@ import { hasRolePermission, isProductionManager, requireRolePermission, requireS
 import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, moduleReturnParts, moduleWasteParts, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
+import {finalHolderName} from '../../lib/operational-holder-custody.mjs';
 import {fireQcSources,planLockQc} from '../../lib/stapler-lock-qc.mjs';
 import type {ModuleLine,ModuleOption} from '../../lib/module-context.mjs';
 
@@ -96,13 +97,14 @@ type InventoryPreview = { inputs: Array<{ name: string; unit?: string; requiredQ
 
 async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
-  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean;
+  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean; operationalHolderItemId?: string;
 }) {
   const flow=await assemblyConversionStatements(d1,params);
   if(flow!==null){
     if(!Array.isArray(flow))throw new Error('ASSEMBLY_STATEMENT_PLAN_REQUIRED');
     return flow;
   }
+  if(params.moduleName===finalHolderName&&!params.restored)throw Object.assign(Error('نسخه مسیر و مرجع هولدر برگشتی محصول نهایی در این محیط فعال نیست.'),{status:422});
   if (normalizeFa(params.productName) !== normalizeFa(STAPLER_PRODUCT.name)) return [] as D1PreparedStatement[];
   const stage = STAPLER_STAGES.find((candidate) => normalizeFa(params.moduleName) === normalizeFa(candidate.name));
   if (!stage) throw new Error("ماژول انتخاب‌شده در Routing تأییدشدهٔ استپلر 60P تعریف نشده است.");
@@ -292,8 +294,10 @@ async function operationalModuleOptions(d1:D1Database,productName:string,withRef
   routes.push(...observations.filter(observation=>!routes.some(route=>route.label===observation.label)).map(observation=>({...observation,operationalInformationOnly:true})));
  }
  if(exact.length===1&&exact[0].code===STAPLER_PRODUCT.code){
+  const finalRoute=routes.find(route=>route.label===finalHolderName&&route.entityKey);
+  if(finalRoute)finalRoute.requiresOperationalHolder=true;
   routes.push({label:'QC قفل',title:'QC قفل',group:'main',parts:[],operationalInformationOnly:true,observationOnly:true});
-  return {...flow,routes,...(withReferences?{fireQcSources:await fireQcSources(d1,productName)}:{})};
+  return {...flow,routes,...(withReferences?{fireQcSources:await fireQcSources(d1,productName),...(finalRoute?{reusableSources:await reusableModuleSources(d1)}:{})}:{})};
  }
  return {...flow,routes};
 }
@@ -506,6 +510,7 @@ export async function POST(request: Request) {
           operationalObservation=route;
         }
     }
+    if(payload.operationalHolderItemId&&(statistics||payload.moduleName!==finalHolderName))return Response.json({error:'مرجع هولدر برگشتی به این عملیات تعلق ندارد.'},{status:422});
     const directModulePayload=['definitionRevisionId','reusableHolderItemId','referenceSources','tracePairIds','traceRepairPairIds'].some(key=>Array.isArray(payload[key])?payload[key].length>0:Boolean(payload[key]));
     if(directModulePayload&&assemblyModuleFamily(String(payload.productName||''))&&!statistics)return Response.json({error:'این درخواست مربوط به آمار مستقل با تعریف مصرف مستقیم است؛ نوع ثبت با تعریف انتخاب‌شده سازگار نیست.',code:'MODULE_RECORD_MODE_REQUIRED'},{status:422});
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
@@ -532,7 +537,7 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(inputNumber(payload.totalCount)) || inputNumber(payload.totalCount) <= 0 || !Number.isSafeInteger(inputNumber(payload.healthyCount)) || inputNumber(payload.healthyCount) < 0 || inputNumber(payload.healthyCount) > inputNumber(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
       try {
         // Prepare the exact save plan without executing any statement/schema write.
-        await staplerInventoryStatements(getD1(), { recordId: "PREVIEW", productName: String(payload.productName), moduleName: String(payload.moduleName), totalCount: inputNumber(payload.totalCount), healthyCount: inputNumber(payload.healthyCount), workDate: "", userId: user.id, userName: user.displayName, wasteRows: (payload.wasteRows ?? []) as Array<{ part: string; count: number }>, preview });
+        await staplerInventoryStatements(getD1(), { recordId: "PREVIEW", productName: String(payload.productName), moduleName: String(payload.moduleName), totalCount: inputNumber(payload.totalCount), healthyCount: inputNumber(payload.healthyCount), workDate: "", userId: user.id, userName: user.displayName, operationalHolderItemId:String(payload.operationalHolderItemId||''), wasteRows: (payload.wasteRows ?? []) as Array<{ part: string; count: number }>, preview });
       } catch (error) { preview.issues.push(error instanceof Error ? error.message : "محاسبه موجودی انجام نشد."); }
       return Response.json({ preview, ready: preview.issues.length === 0 });
     }
@@ -726,7 +731,7 @@ export async function POST(request: Request) {
     let inventoryStatements: D1PreparedStatement[];
     try { inventoryStatements = isSupportActivity || statistics || operationalObservation ? [] : await staplerInventoryStatements(d1, {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
-      workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
+      workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, operationalHolderItemId:text('operationalHolderItemId'),wasteRows,
     }); } catch (error) {
       // The plan has not run. A known shortage is safe to correct; unexpected
       // errors and failures during commit keep the operation's uncertain state.
