@@ -928,7 +928,7 @@ export function PayrollView({
           const workDate=String(row[dateColumn]??"").trim().replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
             .replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replaceAll("-","/");
           if(!/^\d{4}\/\d{2}\/\d{2}$/.test(workDate)){
-            if(/^\d{4}[/\.]/.test(workDate))throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}.`);
+            if(/^\d{4}[/.]/.test(workDate))throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}.`);
             continue;
           }
           if (!isValidJalaliDate(workDate)) {
