@@ -126,7 +126,7 @@ export async function retainLatestBackups(files: R2Bucket, keep = 7, kind: "dail
   return kind === "daily" ? retainLatestDailyBackups(files, keep) : retainLatestManualBackups(files, keep);
 }
 
-export async function runDailyBackup(bindings: BackupBindings) {
+export async function runDailyBackup(bindings: BackupBindings, failureHistoryId: string = `BKH-${crypto.randomUUID()}`) {
   try {
   const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
   const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
@@ -139,8 +139,8 @@ export async function runDailyBackup(bindings: BackupBindings) {
   } catch(error) {
     // Never persist an exception string: it can contain private object paths.
     try {
-      await bindings.DB.prepare(`INSERT INTO maintenance_backup_history (id,action,detail,created_by_user_id,created_by_name)
-        VALUES (?, 'auto_export_failed', 'تهیه، ذخیره یا تکمیل نگهداری پشتیبان خودکار کامل نشد؛ بررسی نتیجهٔ ذخیره لازم است.', 'system', 'سامانه خودکار')`).bind(`BKH-${crypto.randomUUID()}`).run();
+      await bindings.DB.prepare(`INSERT OR IGNORE INTO maintenance_backup_history (id,action,detail,created_by_user_id,created_by_name)
+        VALUES (?, 'auto_export_failed', 'تهیه، ذخیره یا تکمیل نگهداری پشتیبان خودکار کامل نشد؛ بررسی نتیجهٔ ذخیره لازم است.', 'system', 'سامانه خودکار')`).bind(failureHistoryId).run();
       await monitorBackup(bindings.DB);
     } catch {console.error('BACKUP_FAILURE_REPORT_FAILED');}
     throw error;

@@ -30,6 +30,20 @@ test('daily job finishes the encrypted archive verified when JSON export fails a
  const status=JSON.parse(await fs.readFile(path.join(root,'backup-status.private.json'),'utf8'));
  assert.equal(status.primaryVerified,true);assert.equal(JSON.stringify(status).includes(secret),false);
 });
+test('real JSON exporter and host record one failure for the same archive run', async t=>{
+ const {runDailyBackup}=await import('../db/backups.ts');
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-json-history-')),db=new SqliteBinding(path.join(root,'source.sqlite'));
+ t.after(async()=>{db.close();await fs.rm(root,{recursive:true,force:true});});
+ await db.exec(await fs.readFile(new URL('../deployment/node-host/release-migrations/0099_full_backup_runs.sql',import.meta.url),'utf8'));
+ await db.exec(await fs.readFile(new URL('../drizzle/0142_daily_report_backup_structure.sql',import.meta.url),'utf8'));
+ const bucket=new FileBucket(path.join(root,'objects'));await bucket.init();
+ bucket.put=async()=>{throw Error('SYNTHETIC_JSON_FAILURE');};
+ const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs:tracking,runDailyBackup},logger:{info(){},error(){}}});
+ await handlers['daily-backup']();
+ assert.equal((await db.prepare("SELECT count(*) n FROM maintenance_backup_history WHERE action='auto_export_failed'").first()).n,1);
+ assert.equal((await db.prepare('SELECT status FROM full_backup_runs').first()).status,'succeeded');
+});
+
 test('daily job labels an archive failure as its own stage when JSON export also failed',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-full-job-')),db=new SqliteBinding(path.join(root,'source.sqlite'));
  t.after(async()=>{db.close();await fs.rm(root,{recursive:true,force:true});});
