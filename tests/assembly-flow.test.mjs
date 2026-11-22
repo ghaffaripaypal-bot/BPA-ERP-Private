@@ -180,8 +180,14 @@ test('operational clip press consumes unwashed same-size assembly once and outpu
   const stale=await plan('STALE-PRESS',press,1);
   historical('MONT',montage,1);
   await assert.rejects(db.batch(stale));await assert.rejects(plan('PRESS-AGAIN',press,1));
-  await db.batch(await plan('OLD-GLUE',glue,1));
-  await assert.rejects(plan('GLUE-NOW',glue,1),/شست/);
+  // A historical receipt keeps its basis; fresh glue must draw on a pressed lot.
+  const version=(await assemblyRouteOptions(db,productName)).versionId,preview={inputs:[],issues:[]};
+  await assemblyConversionStatements(db,{...params,productName,moduleName:glue,totalCount:3,healthyCount:3,preview});
+  assert.equal(preview.inputs.find(i=>i.name===press).availableQty,2);
+  sql.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('OLD-GLUE','module',?)").run(JSON.stringify({clipGluePressVersion:version}));
+  await db.batch(await assemblyConversionStatements(db,{...params,productName,moduleName:glue,recordId:'OLD-GLUE',totalCount:1,healthyCount:1,restored:new Map()}));
+  assert.equal(sql.prepare("SELECT item_id FROM inventory_movements WHERE reference_no='OLD-GLUE' AND quantity<0").get().item_id,'ASMOUT-MONT');
+  const direct=await plan('GLUE-NOW',glue,2);
   const insert=sql.prepare(`INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes)
    VALUES('PRESS','1405/07/30','آزمون',?,?,'WO',2,2,'08:00','09:00',60)`);insert.run(press,productName);
   assert.deepEqual((await clipWashBatches(db)).map(b=>b.id),['ASMOUT-PRESS']);
@@ -191,11 +197,11 @@ test('operational clip press consumes unwashed same-size assembly once and outpu
   assert.equal((await washClipModule(db,wash,owner)).replayed,true);
   const glueFirst=await plan('GLUE-A',glue,1),glueAll=await plan('GLUE-B',glue,2);
   await db.batch(glueFirst);await assert.rejects(db.batch(glueAll));await db.batch(await plan('GLUE-C',glue,1));
-  await assert.rejects(plan('GLUE-D',glue,1),/شست/);
+  await assert.rejects(db.batch(direct));await assert.rejects(plan('GLUE-D',glue,1),/ماژول پرس/);
  }
 });
 
-test('unwashed assembly cannot feed glue directly',async()=>{const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/شست/);});
+test('unwashed assembly cannot feed glue directly',async()=>{const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/ماژول پرس/);});
 
 test('pressed clip wash keeps scrap history and unlocks only the actual good stock',async()=>{
  const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));
@@ -205,8 +211,9 @@ test('pressed clip wash keeps scrap history and unlocks only the actual good sto
  await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول پرس لارج',recordId:'PRESSED',totalCount:2,healthyCount:2}));
  sql.exec("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('PRESSED','1405/07/30','تست','ماژول پرس لارج','هموکلیپس Large','WO',2,2,'08:00','09:00',60)");
  assert.deepEqual((await clipWashBatches(db)).map(b=>b.id),['ASMOUT-PRESSED']);
- await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/شست/);
+ const beforeWash=await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE-ALL',totalCount:2,healthyCount:2});
  const input={id:'WASH-CLIP',itemId:'ASMOUT-PRESSED',good:1,scrap:1,workDate:'1405/07/30',reason:'یک قطعه آسیب در شستشو'};await assert.rejects(washClipModule(db,input,{id:'usr-arefnia'}),/دسترسی/);await washClipModule(db,input,owner);assert.equal((await washClipModule(db,input,owner)).replayed,true);assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PRESSED'").get().current_qty,1);
+ await assert.rejects(db.batch(beforeWash));
  await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}));assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-GLUE'").get().current_qty,1);assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_module_washes').get().n,1);
 });
 

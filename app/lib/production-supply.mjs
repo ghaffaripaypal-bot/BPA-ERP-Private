@@ -146,9 +146,23 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   const clipPress=options.clipPress;
   function contents(key,seen=new Set()){if(seen.has(key))return null;if(clipPress&&key===clipPress.press.entity_key)return contents(clipPress.assembly.entity_key,new Set([...seen,key]));const e=byKey.get(key);if(!e||e.stock_status!=='linked')return null;if(e.kind==='qc')return new Map();if(e.kind==='raw')return (e.unit==='عدد'||e.unitApproval)&&e.catalog_id?new Map([[e.catalog_id,e.unitApproval?.factor||1]]):null;const children=edges.filter(r=>r.parent_key===key);if(!children.length)return null;const out=new Map();for(const r of children){const sub=contents(r.component_key,new Set([...seen,key]));if(!sub)return null;for(const[c,q]of sub)out.set(c,(out.get(c)||0)+q*Number(r.quantity));}return out;}
   const washed=new Set((cache?(cache.washes??=await all(db,'SELECT item_id FROM assembly_module_washes')):await all(db,'SELECT item_id FROM assembly_module_washes')).map(r=>r.item_id));
-  const eligibleModules=stocks.filter(s=>(stockScope==='all-active'||s.warehouse_code==='WH-ASSEMBLY')&&allowed.has(s.entity_key)&&byKey.get(s.entity_key)?.kind==='module'&&(!s.source_work_order||(!monthlyDemand&&[order.id,order.orderCode].includes(s.source_work_order)))&&(!(byKey.get(s.entity_key)?.family==='clips'&&(/^ماژول مونتاژ/.test(s.item_name)||s.entity_key===clipPress?.press.entity_key)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id)));
+  const eligibleModules=stocks.filter(s=>{
+   if((stockScope!=='all-active'&&s.warehouse_code!=='WH-ASSEMBLY')||(s.source_work_order&&(monthlyDemand||![order.id,order.orderCode].includes(s.source_work_order))))return false;
+   const entity=byKey.get(s.entity_key);
+   if(entity?.kind!=='module')return false;
+   if(clipPress&&entity.name===clipPress.press.name&&entity.family==='clips'){
+    if(s.version_id!==options.versionId||s.warehouse_code!=='WH-ASSEMBLY'||s.unit!==clipPress.press.unit||entity.unit!==s.unit)return false;
+    if(s.entity_key===clipPress.press.entity_key)return true;
+    const approved=(entity.stock_status==='approved_count_baseline'&&entity.entity_key.startsWith('count-baseline:')&&s.item_category==='assembly_count_baseline')
+     ||(entity.stock_status==='approved_count_addendum'&&entity.entity_key.startsWith('count-addendum:')&&s.item_category==='assembly_stock_addendum');
+    return approved&&entity.catalog_id===s.catalog_item_id&&catalog.some(c=>c.id===entity.catalog_id&&c.code===entity.catalog_code&&c.baseUnit===s.unit);
+   }
+   if(!allowed.has(s.entity_key))return false;
+   if(clipPress&&s.entity_key===clipPress.assembly.entity_key)return !washed.has(s.id);
+   return !(entity.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id);
+  });
   const documentedModules=eligibleModules.filter(s=>s.available>0||(stockScope==='all-active'&&Number(s.current_qty)>0))
-   .map(s=>({...s,contents:contents(s.entity_key)}));
+   .map(s=>({...s,contents:contents(clipPress&&byKey.get(s.entity_key)?.name===clipPress.press.name?clipPress.press.entity_key:s.entity_key)}));
   const moduleCandidates=documentedModules.filter(s=>s.available>0);
   if(stockScope==='all-active')for(const s of documentedModules){
    if(s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))&&s.unit===byKey.get(s.entity_key)?.unit){

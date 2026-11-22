@@ -124,6 +124,8 @@ export async function assemblyConversionStatements(db,p){
  const useNail=Boolean(nailContext&&(!p.restored||(priorDetails.assemblyNailExtension?.rule===nailContext.rule&&priorDetails.assemblyNailExtension?.versionId===options.versionId))&&selected&&(selected.entityKey===nailContext.entity.entity_key||nailContext.parentKeys.includes(selected.entityKey)));
  const clipPress=options.clipPress,isClipPress=Boolean(clipPress&&selected?.entityKey===clipPress.press.entity_key);
  const useClipGlue=Boolean(clipPress&&selected?.entityKey===clipPress.glue.entity_key&&(!p.restored||priorDetails.clipGluePressVersion===options.versionId));
+ // Freeze each historical glue record to the source policy under which it was issued.
+ const directPressGlue=useClipGlue&&(!p.restored||priorDetails.clipGlueInput==='pressed-stock');
  const route=isClipPress?clipPress.press:selected?(await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first()||(useNail&&selected.entityKey===nailContext.entity.entity_key?nailContext.entity:null)):{name:moduleName,kind:'qc'};
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
@@ -197,11 +199,16 @@ export async function assemblyConversionStatements(db,p){
   if(p.captureInputs&&e.kind==='raw'&&(!catalog.some(c=>c.id===e.catalog_id&&c.is_active&&c.code===e.catalog_code&&c.base_unit===e.unit)||catalog.filter(c=>c.is_active&&c.code.toUpperCase()===String(e.catalog_code).toUpperCase()).length!==1))error('کد و واحد فعال و یکتای قطعه در مرجع تأیید نشده است.');
   const pressInput=isClipPress&&e.entity_key===clipPress.assembly.entity_key;
   const glueInput=useClipGlue&&e.entity_key===clipPress.press.entity_key;
-  const needsWash=glueInput||(!pressInput&&e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name));
+  const historicalWash=glueInput&&!directPressGlue;
+  const needsWash=historicalWash||(!pressInput&&e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name));
   const candidates=stock.filter(s=>{
    const requiredWarehouse=packIndicator&&e.kind==='raw'&&e.catalog_code==='EO864'?packing.id:assembly.id;
    if(s.warehouse_id!==requiredWarehouse)return false;
-   if(glueInput){
+   if(glueInput&&directPressGlue){
+    if(s.stock_version!==options.versionId||s.unit!==e.unit)return false;
+    return s.entity_key===e.entity_key||(s.counted_family===e.family&&s.counted_stage===e.name);
+   }
+   if(historicalWash){
     const receipt=washed.get(s.id);
     const source=s.entity_key===clipPress.press.entity_key?clipPress.press:s.entity_key===clipPress.assembly.entity_key?clipPress.assembly:null;
     return Boolean(source&&s.id.startsWith('ASMOUT-')&&s.stock_version===options.versionId&&receipt?.source_product===p.productName&&receipt.source_module===source.name);
@@ -218,8 +225,8 @@ export async function assemblyConversionStatements(db,p){
    const stockEntityKey=e.kind==='raw'?'':s.entity_key;
    if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey});if(left<=1e-7)break;continue;}
    if(pressInput)statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id));
-   if(glueInput)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=? AND source_product=? AND source_module=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id,p.productName,washed.get(s.id).source_module));
-   if(!glueInput&&stockEntityKey&&stockEntityKey!==e.entity_key){
+   if(historicalWash)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=? AND source_product=? AND source_module=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id,p.productName,washed.get(s.id).source_module));
+   if(!historicalWash&&stockEntityKey&&stockEntityKey!==e.entity_key){
     statements.push(db.prepare(`
      SELECT CASE WHEN EXISTS(
       SELECT 1 FROM inventory_items i
@@ -229,8 +236,11 @@ export async function assemblyConversionStatements(db,p){
       WHERE i.id=? AND s.version_id=? AND s.entity_key=?
        AND (i.item_category='assembly_count_baseline' OR (i.item_category='assembly_stock_addendum' AND e.entity_key LIKE 'count-addendum:%' AND e.stock_status='approved_count_addendum')) AND e.catalog_id=c.id
        AND e.catalog_code=c.code AND e.unit=c.base_unit AND c.is_active=1
+       AND (?='' OR (e.family='clips' AND e.kind='module' AND e.name=?
+        AND ((i.item_category='assembly_stock_addendum' AND e.stock_status='approved_count_addendum' AND e.entity_key LIKE 'count-addendum:%')
+         OR (i.item_category='assembly_count_baseline' AND e.stock_status='approved_count_baseline' AND e.entity_key LIKE 'count-baseline:%'))))
      ) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END
-    `).bind(s.id,options.versionId,stockEntityKey));
+    `).bind(s.id,options.versionId,stockEntityKey,directPressGlue?e.name:'',e.name));
    }
    if(e.unitApproval||e.identityApproval||e.wasteOnly)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(e.catalog_id,e.catalog_code,e.unit,e.catalog_code));
    statements.push(db.prepare("UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND warehouse_id=? AND current_qty>=? AND item_name=? AND unit=? AND catalog_item_id=? AND lot_number=? AND (?='' OR EXISTS(SELECT 1 FROM assembly_flow_stock_entities link WHERE link.item_id=inventory_items.id AND link.version_id=? AND link.entity_key=?))").bind(used,p.workDate,s.id,s.warehouse_id,used,s.item_name,s.unit,s.catalog_item_id||'',s.lot_number||'',stockEntityKey,options.versionId,stockEntityKey),stockGuard(db),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind('ASMC-'+crypto.randomUUID(),s.warehouse_id,s.id,s.item_name,s.unit,-used,s.lot_number,p.workDate,p.recordId,'مصرف یک‌بارهٔ مسیر مصوب '+route.name+(e.unitApproval?'؛ '+e.unitApproval.source+'؛ کد '+e.catalog_code:'')+(e.identityApproval?'؛ '+e.identityApproval.source+'؛ کد '+e.catalog_code:''),p.userId,p.userName));statements.push(db.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,?,r.production_order_id,r.id,l.id,l.item_name,l.unit,?,?,? FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id WHERE 'CRASM-'||l.id=?`).bind('ASC-'+crypto.randomUUID(),p.recordId,used,p.userId,p.userName,s.id));if(left<=1e-7)break;
@@ -238,7 +248,7 @@ export async function assemblyConversionStatements(db,p){
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
  if(p.preview)return [];
- if(useClipGlue&&!p.restored)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.clipGluePressVersion',?) WHERE record_id=? AND record_type='module'").bind(options.versionId,p.recordId));
+ if(useClipGlue&&!p.restored)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.clipGluePressVersion',?,'$.clipGlueInput','pressed-stock') WHERE record_id=? AND record_type='module'").bind(options.versionId,p.recordId));
  if(!p.restored&&inputs.some(e=>e.ownerSpringApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerSpringApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.mandrelSpringApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(!p.restored&&inputs.some(e=>e.ownerBladeApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerBladeApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.bladeFiveApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(labelHandoff){const marker={rule:DANESH_LABEL_HANDOFF_RULE,source:DANESH_LABEL_HANDOFF_SOURCE,sourceModuleId:p.recordId,deferredInputs:deferred.deferred.map(e=>({entityKey:e.entity_key,name:e.name,catalogCode:e.catalog_code,quantityPerUnit:e.quantity,unit:e.unit}))};
