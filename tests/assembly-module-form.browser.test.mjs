@@ -23,7 +23,7 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
     if(url.pathname==='/api/payroll')return route.fulfill({json:{personnel:[{id:'P',fullName:'اپراتور آزمون',department:'مونتاژ',jobTitle:'اپراتور مونتاژ',isActive:1}],shifts:[{id:'S',name:'شیفت',code:'1',startTime:'07:00',endTime:'17:00',isActive:1}]}});
     if(url.searchParams.has('optionsFor')){
      requests.push(url.searchParams.get('recordMode'));
-     return route.fulfill({json:{active:true,routes:[{label:'ربات پوشر',title:'ربات پوشر',group:'main',parts:[],entityKey:'stapler:ربات پوشر'},{label:'تمیزکاری',title:'تمیزکاری',group:'packaging',parts:[],operationalInformationOnly:true}]}});
+     return route.fulfill({json:{active:true,fireQcSources:[{id:'MOCK-FIRE',workDate:'1405/08/01',healthyCount:3}],routes:[{label:'ربات پوشر',title:'ربات پوشر',group:'main',parts:[],entityKey:'stapler:ربات پوشر'},{label:'QC قفل',title:'QC قفل',group:'main',parts:[],operationalInformationOnly:true,observationOnly:true},{label:'تمیزکاری',title:'تمیزکاری',group:'packaging',parts:[],operationalInformationOnly:true}]}});
     }
     if(url.pathname==='/api/module-records'&&request.method()==='POST'){
      posts.push(request.postDataJSON());return route.fulfill({status:422,json:{error:'کمبود آزمایشی؛ گردش ثبت نشد'}});
@@ -43,7 +43,11 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    await product.selectOption('استپلر 60P');
    const mod=form.locator('select[name="moduleName"]');
    await mod.locator('option[value="تمیزکاری"]').waitFor({state:'attached'});
-   assert.deepEqual(await mod.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','ربات پوشر','تمیزکاری']);
+   assert.deepEqual(await mod.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','ربات پوشر','QC قفل','تمیزکاری']);
+   await mod.selectOption('QC قفل');
+   const fire=form.getByLabel('مرجع QC فایر سالم');
+   await fire.selectOption('MOCK-FIRE');
+   assert.equal(await fire.inputValue(),'MOCK-FIRE');
    await mod.selectOption('ربات پوشر');
    await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();
    await page.locator('[data-personnel-id="P"]').click();

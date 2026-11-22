@@ -30,6 +30,7 @@ import { hasRolePermission, isProductionManager, requireRolePermission, requireS
 import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, moduleReturnParts, moduleWasteParts, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
+import {fireQcSources,planLockQc} from '../../lib/stapler-lock-qc.mjs';
 import type {ModuleLine,ModuleOption} from '../../lib/module-context.mjs';
 
 async function readConsumption(d1:D1Database,id:string){
@@ -271,7 +272,7 @@ async function replayHistoricalModuleStatistics(request:Request,userId:string,pa
   return replay(prior);
  },replay);
 }
-async function operationalModuleOptions(d1:D1Database,productName:string){
+async function operationalModuleOptions(d1:D1Database,productName:string,withReferences=false){
  const products=(await d1.prepare('SELECT id,code,name,is_active AS isActive FROM products WHERE is_active=1').all<{id:string;code:string;name:string;isActive:number}>()).results;
  const exact=products.filter(product=>product.name===productName);
  const ready=exact.length===1?readyPackagingStatisticsContext(exact[0],RECORD_MODE_STATISTICS):null;
@@ -289,6 +290,10 @@ async function operationalModuleOptions(d1:D1Database,productName:string){
   const state=await readModuleDefinitions(d1);
   const observations=assemblyStatisticsObservations(productName,eligibleAssemblyModules(state.modules,productName),{includePackaging:false});
   routes.push(...observations.filter(observation=>!routes.some(route=>route.label===observation.label)).map(observation=>({...observation,operationalInformationOnly:true})));
+ }
+ if(exact.length===1&&exact[0].code===STAPLER_PRODUCT.code){
+  routes.push({label:'QC قفل',title:'QC قفل',group:'main',parts:[],operationalInformationOnly:true,observationOnly:true});
+  return {...flow,routes,...(withReferences?{fireQcSources:await fireQcSources(d1,productName)}:{})};
  }
  return {...flow,routes};
 }
@@ -373,7 +378,7 @@ export async function GET(request: Request) {
     if(optionsFor){
       const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
       // Historical statistics editors still read their original option set.
-      if(mode==='operational')return Response.json(await operationalModuleOptions(d1,optionsFor));
+      if(mode==='operational')return Response.json(await operationalModuleOptions(d1,optionsFor,true));
       const flow=await moduleFlowOptions(d1,optionsFor,mode),routes=await approvedModuleContext(d1,optionsFor,flow,[],mode);
       return Response.json({...flow,routes:isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS?routes.filter((route:ModuleOption)=>!isForcepsStatisticsActivity(route.label)):routes});
     }
@@ -506,6 +511,7 @@ export async function POST(request: Request) {
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
+      if(operationalObservation?.label==='QC قفل')await planLockQc(getRuntimeD1(),{recordId:payload.fireQcRecordId,productName:String(payload.productName),totalCount:inputNumber(payload.totalCount),workDate:String(payload.workDate||'')});
       if(operationalObservation)return Response.json({preview:{...preview,output:'ثبت تعداد و کارکرد',destination:'بدون گردش انبار'},ready:true});
       if(statistics&&isForcepsStatisticsActivity(normalizeFa(String(payload.moduleName??'')))){
         const options=await readyModuleStatisticsContext(getRuntimeD1(),String(payload.productName??'').trim());
@@ -726,6 +732,10 @@ export async function POST(request: Request) {
       // errors and failures during commit keep the operation's uncertain state.
       if (error instanceof ModuleInventoryShortageError) return Response.json({ error: error.message }, { status: 400 });
       throw error;
+    }
+    if(operationalObservation?.label==='QC قفل'){
+      const plan=await planLockQc(d1,{recordId:payload.fireQcRecordId,productName:text('productName'),totalCount,workDate:text('workDate')});
+      operationDetails.fireQcReference=plan.reference;inventoryStatements.push(plan.guard);
     }
     if(statistics&&!isSupportActivity&&assemblyModuleFamily(text('productName'))){
       const state=await readModuleDefinitions(d1),definition=eligibleAssemblyModules(state.modules,text('productName')).find(m=>(m.displayName||m.name)===text('moduleName'));

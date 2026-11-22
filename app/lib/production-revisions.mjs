@@ -1,3 +1,4 @@
+import {dependentLockQcSql,planLockQc} from './stapler-lock-qc.mjs';
 import {ProductionRevisionError} from './production-revision-error.mjs';
 export {ProductionRevisionError} from './production-revision-error.mjs';
 import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
@@ -84,6 +85,15 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
+ if(!isStatisticsRecord(before)&&identityChanged&&after.module_name==='QC قفل')fail('برای ثبت QC قفل، مرجع فایر سالم را در فرم جدید انتخاب کنید.',409);
+ let lockReferenceGuard;
+ if(nextDetails.fireQcReference){
+  if(input.fireQcRecordId!==undefined&&input.fireQcRecordId!==nextDetails.fireQcReference.recordId)fail('مرجع ثبت قبلی آزمون قابل جایگزینی نیست.',409);
+  if(after.total_count!==before.total_count||after.work_date!==before.work_date){
+   const plan=await planLockQc(d1,{recordId:nextDetails.fireQcReference.recordId,totalCount:after.total_count,workDate:after.work_date,productName:after.product_name});
+   nextDetails.fireQcReference=plan.reference;lockReferenceGuard=plan.guard;
+  }
+ }
  if(nextDetails.operationalObservation&&(identityChanged||waste.length||returns.length))fail('هویت و گردش موجودی این ثبت اطلاعاتی قابل تغییر نیست.',409);
  if(isStatisticsRecord(before)||nextDetails.operationalObservation){
   if(!identityChanged&&after.module_name==='چاپ قطعات')try{validateLegacyPrintingQuantities(oldParts,{waste,returns},context.printingParts||[]);}catch(e){fail(e.message);}
@@ -100,6 +110,11 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  let validated;try{validated=validateModuleOperation(operationInput,{moduleName:after.activity_type==='support'?'':after.module_name,activityName:after.activity_name,totalCount:after.total_count,healthyCount:after.healthy_count,repairPendingCount:after.repair_pending_count},{allowLegacySupport,productName:after.product_name,allowLegacyLeakTests:before.product_name===after.product_name&&before.module_name===after.module_name&&input.leakTests===undefined&&input.defectRows===undefined});}catch(e){fail(e.message);}
  for(const key of ['needleType','defectRows','leakTests','disassemblySize','jawCondition','supportWork'])delete nextDetails[key];Object.assign(nextDetails,validated);
  const statements=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:nextHelpers,operationDetails:JSON.stringify(nextDetails)},input);
+ if(lockReferenceGuard)statements.push(lockReferenceGuard);
+ if(before.module_name==='QC فایر'&&(identityChanged||after.healthy_count<before.healthy_count||after.work_date!==before.work_date)){
+  if(await d1.prepare(dependentLockQcSql).bind(before.id).first())fail('این فایر مرجع آزمون قفل است؛ اصلاح نتیجه یا تاریخ آن نیاز به تعیین تکلیف آزمون مرتبط دارد.',409);
+  statements.push(guard(d1,'NOT EXISTS('+dependentLockQcSql+')',[before.id]));
+ }
  statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
  if(identityChanged&&!isStatisticsRecord(before)){
   if(await d1.prepare("SELECT 1 FROM qc_inspections WHERE trace_reference=? LIMIT 1").bind('module-record:'+before.id).first())fail('این آمار بازرسی مرتبط دارد؛ تغییر محصول یا ماژول نیازمند اصلاح زنجیرهٔ بازرسی است.',409);

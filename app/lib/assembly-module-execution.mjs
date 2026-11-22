@@ -1,3 +1,4 @@
+import {dependentLockQcSql} from './stapler-lock-qc.mjs';
 import {readModuleDefinitions,moduleSchemaReady,definitionRevisionGuard,AssemblyModuleError} from './assembly-module-store.mjs';
 import {eligibleAssemblyModules} from './assembly-module-eligibility.mjs';
 import {directModuleRequirements,validateAssemblyModuleDefinitions} from './assembly-module-definitions.mjs';
@@ -164,7 +165,10 @@ export async function reviseModuleExecution(db,user,beforeRecord,afterRecord,was
  if(!changed)return [receiptGuard(db,before)];
  const dependentSql="SELECT 1 FROM assembly_module_receipts r,json_each(r.receipt_json,'$.referenceSources') s WHERE json_extract(s.value,'$.recordId')=? LIMIT 1";
  if(await db.prepare(dependentSql).bind(beforeRecord.id).first())fail('این آزمون یا ماژول مرجع مرحله بعد است؛ ابتدا سند وابسته را اصلاح کنید.',409,'MODULE_OUTPUT_IN_USE');
+ const protectOperationalLock=before.definition.family==='stapler'&&before.definition.name==='ماژول فایر';
+ if(protectOperationalLock&&await db.prepare(dependentLockQcSql).bind(beforeRecord.id).first())fail('این فایر مرجع آزمون قفل است؛ ابتدا سند وابسته را تعیین تکلیف کنید.',409,'MODULE_OUTPUT_IN_USE');
  const statements=[receiptGuard(db,before)],restored=new Map(),compensationAllocations=[],p={recordId:beforeRecord.id,workDate:afterRecord.work_date};
+ if(protectOperationalLock)statements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS(${dependentLockQcSql}) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(beforeRecord.id));
  statements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS(${dependentSql}) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(beforeRecord.id));
  for(const output of before.receipt.outputs){
   const item=await db.prepare('SELECT * FROM inventory_items WHERE id=?').bind(output.itemId).first();

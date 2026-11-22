@@ -182,6 +182,36 @@ test('current rule: Azizi cannot create statistics-only modules and a direct-con
  assert.equal(mismatch.status,422,await mismatch.clone().text());assert.equal((await mismatch.json()).code,'MODULE_RECORD_MODE_REQUIRED');
  assert.equal(f.sql.prepare('SELECT count(*) n FROM module_records').get().n,0);assert.deepEqual(f.snapshot(),before);
 });
+test('operational lock QC references a healthy fire of the same stapler with no material movement',async t=>{
+ const f=await fixture(t),base={...modulePayload(),recordMode:'operational',needleType:''};
+ const options=async()=>{const r=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?'+new URLSearchParams({optionsFor:base.productName})));assert.equal(r.status,200,await r.clone().text());return r.json();};
+ assert.ok((await options()).routes.some(r=>r.label==='QC قفل'&&r.operationalInformationOnly));
+ const lock={...base,moduleName:'QC قفل'},fire={...base,moduleName:'QC فایر'};
+ assert.equal((await f.post('module',lock)).status,422);
+ const source=await f.post('module',fire);assert.equal(source.status,201,await source.clone().text());const id=(await source.json()).record.id;
+ const before=f.snapshot();assert.deepEqual((await options()).fireQcSources.map(s=>s.id),[id]);
+ const unrelated=await f.post('module',{...base,moduleName:'رکورد مرحله ۱'});assert.equal(unrelated.status,201,await unrelated.clone().text());const wrong=(await unrelated.json()).record.id;
+ for(const invalid of [{fireQcRecordId:'NO-SOURCE'},{fireQcRecordId:wrong},{fireQcRecordId:id,totalCount:3,healthyCount:3},{fireQcRecordId:id,workDate:'1405/07/29'}]){
+  const r=await f.post('module',{...lock,...invalid});assert.equal(r.status,422,await r.clone().text());
+ }
+ const key=crypto.randomUUID(),payload={...lock,fireQcRecordId:id};const saved=await f.post('module',payload,key);assert.equal(saved.status,201,await saved.clone().text());
+ const lockId=(await saved.json()).record.id,detail=JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(lockId).details_json);
+ assert.equal(detail.fireQcReference.recordId,id);assert.equal(detail.fireQcReference.healthyCount,2);
+ const strictId='STRICT-FIRE-TEST';
+ f.sql.exec(readFileSync(new URL('drizzle/0123_assembly_module_definitions.sql',root),'utf8'));
+ f.sql.prepare(`INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes,record_mode)
+  VALUES(?,?,'آزمون','QC فایر',?,'',2,2,'08:00','09:00',60,'statistics_only')`).run(strictId,base.workDate,base.productName);
+ const receipt=(revision,status)=>f.sql.prepare('INSERT INTO assembly_module_receipts(id,record_id,revision_no,definition_revision_id,definition_json,receipt_json) VALUES(?,?,?,?,?,?)')
+  .run('FIRE-TEST-'+revision,strictId,revision,'v-test',JSON.stringify({name:'ماژول فایر',kind:'qc',family:'stapler'}),JSON.stringify({productName:base.productName,healthyCount:2,status}));
+ receipt(1,undefined);assert.ok((await options()).fireQcSources.some(row=>row.id===strictId));
+ f.race(()=>receipt(2,'cancelled'));const stale=await f.post('module',{...lock,fireQcRecordId:strictId},crypto.randomUUID());
+ assert.equal(stale.status,409,await stale.clone().text());assert.ok(!(await options()).fireQcSources.some(row=>row.id===strictId));
+ const excessive=await f.post('module',{...lock,action:'update',id:lockId,expectedRevision:0,totalCount:3,healthyCount:3,reason:'اصلاح تعداد آزمون'});assert.equal(excessive.status,422,await excessive.clone().text());
+ const reduced=await f.post('module',{...fire,action:'update',id,expectedRevision:0,totalCount:1,healthyCount:1,reason:'اصلاح نتیجه قبلی'});assert.equal(reduced.status,409,await reduced.clone().text());
+ const replay=await f.post('module',payload,key);assert.equal((await replay.json()).replayed,true);
+ assert.deepEqual(f.snapshot(),before);
+});
+
 test('Azizi operational form offers valve press and approved print as no-stock observations',async t=>{
  const f=await fixture(t);
  for(const size of [5,10,12])f.sql.prepare('INSERT OR IGNORE INTO products(id,code,name) VALUES(?,?,?)').run('LOCAL-TROCAR-'+size,'LOCAL-TROCAR-'+size,'تروکار '+size+' سینگل');
