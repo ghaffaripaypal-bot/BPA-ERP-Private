@@ -195,7 +195,7 @@ export function useUnsavedFormChanges() {
   useEffect(() => {
     const editableField = (target: EventTarget | null): target is Field =>
       (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) &&
-      !target.disabled && !target.closest('[role="search"],[data-form-context],[data-no-unsaved-guard]') &&
+      !target.disabled && !target.closest('[role="search"],[data-form-context],[data-no-unsaved-guard],[data-form-controlled-dirty]') &&
       !['search','button','reset','submit','hidden'].includes(target.type);
     const fingerprint = (field: Field) => JSON.stringify(field instanceof HTMLSelectElement && field.multiple
       ? Array.from(field.selectedOptions, option=>option.value)
@@ -209,16 +209,27 @@ export function useUnsavedFormChanges() {
       if (!form || !isTrackedForm(form) || !editableField(field) || edited.current.get(form)?.has(field)) return;
       baselines.current.set(field, fingerprint(field));
     };
-    const updateDirtyState = (event: Event) => {
-      const field=event.target,form=formFor(event);
-      if (!form || !isTrackedForm(form) || !editableField(field)) return;
+    const setFieldDirty = (form: HTMLFormElement,field: Field,dirty: boolean) => {
       const fields=edited.current.get(form) ?? new Set<Field>();
       edited.current.set(form,fields);
-      if (baselines.current.get(field) === fingerprint(field)) fields.delete(field); else fields.add(field);
+      if (dirty) fields.add(field); else fields.delete(field);
       if (fields.size || explicit.current.has(form)) dirtyForms.current.add(form);
       else dirtyForms.current.delete(form);
       form.dataset.bpaUnsaved=dirtyForms.current.has(form)?"true":"false";
       syncDirtyState();
+    };
+    const updateDirtyState = (event: Event) => {
+      const field=event.target,form=formFor(event);
+      if (!form || !isTrackedForm(form) || !editableField(field)) return;
+      setFieldDirty(form,field,baselines.current.get(field)!==fingerprint(field));
+    };
+    const updateControlledField = (event: Event) => {
+      const field=event.target,form=formFor(event);
+      if (!form || !isTrackedForm(form) || !(field instanceof HTMLInputElement ||
+          field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) ||
+          !field.hasAttribute("data-form-controlled-dirty") || !(event instanceof CustomEvent) ||
+          typeof event.detail!=="boolean") return;
+      setFieldDirty(form,field,event.detail);
     };
     const resetForm = (event: Event) => {
       const form = formFor(event);
@@ -252,6 +263,7 @@ export function useUnsavedFormChanges() {
     for (const name of beforeEvents) document.addEventListener(name,beforeEdit,true);
     document.addEventListener("input", updateDirtyState, true);
     document.addEventListener("change", updateDirtyState, true);
+    document.addEventListener("bpa:field-dirty", updateControlledField, true);
     document.addEventListener("reset", resetForm, true);
     document.addEventListener("bpa:form-saved", markSaved, true);
     document.addEventListener("bpa:form-committed", markSaved, true);
@@ -262,6 +274,7 @@ export function useUnsavedFormChanges() {
       for (const name of beforeEvents) document.removeEventListener(name,beforeEdit,true);
       document.removeEventListener("input", updateDirtyState, true);
       document.removeEventListener("change", updateDirtyState, true);
+      document.removeEventListener("bpa:field-dirty", updateControlledField, true);
       document.removeEventListener("reset", resetForm, true);
       document.removeEventListener("bpa:form-saved", markSaved, true);
       document.removeEventListener("bpa:form-committed", markSaved, true);

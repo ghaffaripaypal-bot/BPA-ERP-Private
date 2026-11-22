@@ -48,7 +48,7 @@ window.fetch=async(input,init={})=>{
  }
  if(url.pathname==='/api/payroll'){
    if(p){
-    if(new URLSearchParams(location.search).has('bankCases')){if(p.action==='reveal-personnel-iban')return Response.json({id:p.id,iban:'IR123456789012345678901234'});if(p.action==='save-personnel')return Response.json(data());}
+    if(new URLSearchParams(location.search).has('bankCases')){if(p.action==='reveal-personnel-iban')return Response.json({id:p.id,iban:new URLSearchParams(location.search).has('bankEmpty')?'':'IR123456789012345678901234'});if(p.action==='save-personnel')return Response.json(data());}
     if(['save-leave','update-leave','cancel-leave'].includes(p.action)){
       const before=leaves.find(row=>row.id===p.id);
       if(!writeAccess.canEdit||(before&&!canAccessLeavePerson(writeAccess,before.personnelId))||(p.action!=='cancel-leave'&&!canAccessLeavePerson(writeAccess,p.personnelId)))return Response.json({error:'دسترسی ندارید.'},{status:403});
