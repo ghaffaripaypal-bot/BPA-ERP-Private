@@ -11,6 +11,7 @@ import {prepareForcepsDefectBackup} from './forceps-defect-backup.mjs';
 import {prepareInjectionMaterialBackup} from './injection-material-fifo-backup.mjs';
 export class BackupValidationError extends Error {}
 const invalid = message => { throw new BackupValidationError(message); };
+const hostArchiveRestore = 'مسیر پشتیبانی‌شده، بازیابی آرشیو کامل رمزگذاری‌شدهٔ میزبان است.';
 const quote = name => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) invalid('نام جدول یا ستون معتبر نیست.'); return `"${name}"`; };
 const equalNames = (a, b) => a.length === b.length && [...a].sort().every((name, i) => name === [...b].sort()[i]);
 
@@ -22,8 +23,8 @@ function validateSnapshot(snapshot, allowed) {
     if (!Array.isArray(snapshot.data[table])) invalid(`داده جدول ${table} معتبر نیست.`);
     count += snapshot.data[table].length;
   }
-  if (count > 15000) invalid('فایل بیش از سقف ۱۵۰۰۰ رکورد بازیابی داخل برنامه است.');
-  if (new TextEncoder().encode(JSON.stringify(snapshot.data)).length > 16 * 1024 * 1024) invalid('حجم داده برای بازیابی داخل برنامه بیش از حد مجاز است.');
+  if (count > 15000) invalid(`این نسخه از سقف ۱۵۰۰۰ رکورد بازیابی داخل برنامه بیشتر است. ${hostArchiveRestore}`);
+  if (new TextEncoder().encode(JSON.stringify(snapshot.data)).length > 16 * 1024 * 1024) invalid(`حجم این نسخه از سقف ۱۶ مگابایت بازیابی داخل برنامه بیشتر است. ${hostArchiveRestore}`);
   return count;
 }
 

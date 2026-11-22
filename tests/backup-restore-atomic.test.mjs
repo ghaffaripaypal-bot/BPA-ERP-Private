@@ -108,6 +108,96 @@ test('many rows use bounded JSON chunks without one statement per row',async()=>
   const plan=await prepareBackupRestore(d1,target,current,current.tables);assert.ok(plan.statements.length<20);await d1.batch(plan.statements);
   assert.equal(database.prepare('SELECT COUNT(*) n FROM child').get().n,1500);
 });
+const hostArchive = /آرشیو کامل رمزگذاری‌شدهٔ میزبان/;
+function rejectBeforeMutation(error, limit) {
+  assert.equal(error instanceof BackupValidationError, true);
+  assert.match(error.message, limit);
+  assert.match(error.message, hostArchive);
+  assert.doesNotMatch(error.message, /معتبر نیست|نامعتبر/);
+  return true;
+}
+test('in-app JSON restore accepts exactly 15000 records and rejects the next record before mutation', async () => {
+  const d1 = setup();
+  const current = await engine.createBackupSnapshot(d1, 'test');
+  const target = structuredClone(current);
+  target.data.parent = [{id: 'P', value: 'boundary'}];
+  target.data.child = Array.from({length: 14999}, (_, index) => ({id: `c${index}`, parent_id: 'P', value: 'row'}));
+  assert.equal(target.data.parent.length + target.data.child.length, 15000);
+  const plan = await prepareBackupRestore(d1, target, current, current.tables);
+  assert.equal(plan.recordCount, 15000);
+  await d1.batch(plan.statements);
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM parent').get().n, 1);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'boundary');
+  assert.equal(database.prepare("SELECT COUNT(*) AS n FROM child WHERE parent_id = 'P'").get().n, 14999);
+
+  const rejected = setup();
+  const live = await engine.createBackupSnapshot(rejected, 'test');
+  const over = structuredClone(live);
+  over.data.child = Array.from({length: 15000}, (_, index) => ({id: `c${index}`, parent_id: 'P', value: 'row'}));
+  assert.equal(over.data.parent.length + over.data.child.length, 15001);
+  const batchesBefore = batches;
+  await assert.rejects(prepareBackupRestore(rejected, over, live, live.tables), error => rejectBeforeMutation(error, /۱۵۰۰۰/));
+  assert.equal(batches, batchesBefore);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'current');
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM child').get().n, 1);
+  assert.equal(database.prepare('SELECT value FROM child').get().value, 'current-child');
+});
+function payloadBytes(snapshot) {
+  return new TextEncoder().encode(JSON.stringify(snapshot.data)).length;
+}
+function applyPayload(snapshot, values) {
+  snapshot.data.parent = [{id: 'P', value: 'boundary'}];
+  snapshot.data.child = values.map((value, index) => ({id: `c${String(index).padStart(5, '0')}`, parent_id: 'P', value}));
+  return payloadBytes(snapshot);
+}
+function snapshotAtByteLimit(current, limit) {
+  const unit = 200_000;
+  const empty = applyPayload(structuredClone(current), []);
+  const blank = applyPayload(structuredClone(current), ['']);
+  const one = applyPayload(structuredClone(current), ['a']);
+  assert.equal(one, blank + 1);
+  const rowOverhead = blank - empty;
+  const nextOverhead = 1 + rowOverhead;
+  const values = [];
+  let used = empty;
+  while (used + (values.length ? nextOverhead : rowOverhead) + unit <= limit) {
+    values.push('a'.repeat(unit));
+    used += (values.length === 1 ? rowOverhead : nextOverhead) + unit;
+  }
+  const gap = limit - used;
+  if (gap > 0) {
+    const overhead = values.length ? nextOverhead : rowOverhead;
+    if (gap < overhead) values[values.length - 1] += 'a'.repeat(gap);
+    else values.push('a'.repeat(gap - overhead));
+  }
+  const target = structuredClone(current);
+  assert.equal(applyPayload(target, values), limit);
+  for (const row of target.data.child) assert.ok(new TextEncoder().encode(JSON.stringify(row)).length <= 256 * 1024);
+  assert.ok(target.data.parent.length + target.data.child.length <= 15000);
+  return target;
+}
+test('in-app JSON restore accepts a 16 MiB payload and rejects one extra byte before mutation', {timeout: 120000}, async () => {
+  const limit = 16 * 1024 * 1024;
+  const d1 = setup();
+  const current = await engine.createBackupSnapshot(d1, 'test');
+  const target = snapshotAtByteLimit(current, limit);
+  const plan = await prepareBackupRestore(d1, target, current, current.tables);
+  await d1.batch(plan.statements);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'boundary');
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM child').get().n, target.data.child.length);
+  assert.equal(database.prepare("SELECT COUNT(*) AS n FROM child WHERE parent_id = 'P'").get().n, target.data.child.length);
+
+  const rejected = setup();
+  const live = await engine.createBackupSnapshot(rejected, 'test');
+  const over = snapshotAtByteLimit(live, limit);
+  over.data.child.at(-1).value += 'b';
+  assert.equal(payloadBytes(over), limit + 1);
+  const batchesBefore = batches;
+  await assert.rejects(prepareBackupRestore(rejected, over, live, live.tables), error => rejectBeforeMutation(error, /۱۶ مگابایت/));
+  assert.equal(batches, batchesBefore);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'current');
+  assert.equal(database.prepare('SELECT value FROM child').get().value, 'current-child');
+});
 
 async function apiFixture() {
   const d1=setup(true);const objects=new Map();let corruptRead=false;
