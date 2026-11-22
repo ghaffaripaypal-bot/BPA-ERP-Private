@@ -5,6 +5,25 @@ import {STAPLER_STAGES} from '../app/lib/stapler-pilot.mjs';
 
 const setup=t=>{const fixture=assemblyRuntimeFixture();t.after(()=>fixture.close());return fixture;};
 const success=async(response,status=201)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
+test('operational lock opening and tube pressing persist different operators and never double-consume material',async t=>{
+ const f=setup(t);
+ f.sql.exec(`INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-azizi','local-activity','آزمون','کمک‌سرپرست تولید',1);
+ INSERT INTO app_sessions(id,user_id,expires_at) VALUES('test-session-usr-azizi','usr-azizi',datetime('now','+1 day'));
+ INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record) VALUES('TEST-ACTIVITY','کمک‌سرپرست تولید','module',1,1)
+ ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=1;
+ INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES('TEST-SECOND','TEST-SECOND','اپراتور دوم آزمایشی',1)`);
+ const base=await f.payload({recordMode:'operational',totalCount:1,healthyCount:1});
+ delete base.definitionRevisionId;
+ const stages=[['بازکردن قفل','TEST-PERSON'],['پرس لوله','TEST-SECOND']];
+ for(const [moduleName,operatorPersonnelId] of stages){
+  const body={...base,moduleName,operatorPersonnelId},options={actor:'usr-azizi',key:crypto.randomUUID()};
+  const {record}=await success(await f.post(body,options));
+  assert.equal((await success(await f.post(body,options),200)).record.id,record.id);
+ }
+ const stored=f.sql.prepare("SELECT module_name,operator_user_id FROM module_records ORDER BY rowid").all();
+ assert.deepEqual(stored.map(row=>[row.module_name,row.operator_user_id]),stages);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
 test('legacy operational without either marker still consumes direct parts, stops shortage, and never consumes pusher parts twice',async t=>{const f=setup(t);for(const stage of STAPLER_STAGES.slice(0,2))for(const input of stage.inputs.filter(i=>i.kind!=='wip')){const id='TEST-CAT-'+crypto.randomUUID();f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(id,id,input.name);f.stock(input.name,input.quantity*10);}const body=await f.payload();delete body.definitionRevisionId;delete body.recordMode;await success(await f.post(body));assert.equal(f.qty('ربات پوشر'),10);assert.equal(f.qty('پوشر سه دندانه چپ'),0);const before=f.snapshot();const shortage=await f.post(body);assert.equal(shortage.status,400,await shortage.clone().text());assert.match((await shortage.json()).error,/موجودی قابل مصرف/);assert.equal(f.snapshot(),before);await success(await f.post({...body,moduleName:'ربات سوزن',needleType:'final'}));assert.equal(f.qty('ربات پوشر'),0);assert.equal(f.qty('ربات سوزن'),10);assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE item_name='پوشر سه دندانه چپ' AND movement_type='production_consume'").get().n,1);assert.equal(f.sql.prepare('SELECT count(*) n FROM assembly_module_receipts').get().n,0);});
 test('actual module-records API consumes pusher recipe once and same-key replay has no new movements',async t=>{const f=setup(t);f.pushers();const body=await f.payload(),key=crypto.randomUUID(),created=await success(await f.post(body,{key}));assert.ok(created.record.id);assert.equal(created.record.consumption?.status,'applied');assert.equal(created.record.consumption?.sourceKind,'assembly_direct');assert.equal(f.qty('کارتریج استپلر'),0);assert.equal(f.qty('پوشر زرد'),0);assert.equal(f.qty('پوشر نارنجی'),0);assert.equal(f.qty('ربات پوشر'),10);assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE movement_type='production_consume'").get().n,3);assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE movement_type='production_output'").get().n,1);const before=f.snapshot();const replay=await success(await f.post(body,{key}),200);assert.equal(replay.replayed,true);assert.equal(replay.record.id,created.record.id);assert.equal(f.snapshot(),before);});
 test('missing revision and record-mode bypasses fail without new operational records',async t=>{const f=setup(t);f.pushers();for(const change of[body=>delete body.definitionRevisionId,body=>delete body.recordMode,body=>body.recordMode='operational',body=>body.productName='تروکار 12']){const body=await f.payload();change(body);const before=f.snapshot(),response=await f.post(body);assert.ok([400,409,422].includes(response.status),await response.text());assert.equal(f.snapshot(),before);}});
