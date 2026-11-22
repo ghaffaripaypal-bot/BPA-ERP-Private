@@ -30,5 +30,5 @@ export async function candidateMigrationDelta(repo, baselineStage, candidateRegi
 export function expectedRuntimeChanges(delta) {
   const required = ['private-config.json', ...delta.files.map(name => 'release-migrations/' + name)];
   if (delta.files.length) required.push('release-migrations.mjs');
-  return {required, allowed: new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs']))};
+  return {required, allowed: new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs']))};
 }
