@@ -10,6 +10,7 @@ import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {FileBucket} from '../deployment/node-host/files.mjs';
+import {apiTokenUseStub} from './helpers/api-token-last-used.mjs';
 
 async function fixture(t){
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-filebucket-cas-'));
@@ -52,7 +53,7 @@ async function httpFixture(t,storage,random=crypto,personalDenied=false){
  db.exec('PRAGMA query_only=ON');
  const snapshot=()=>JSON.stringify(['api_access_tokens','factory_users','role_permissions','user_permission_overrides','warehouses','warehouse_user_access'].map(name=>db.prepare(`SELECT * FROM ${name}`).all()));
  const before=snapshot(),statements=[];
- const runtime={getRuntimeD1:()=>({prepare(sql){assert.match(sql,/^\s*SELECT\b/i);statements.push(sql);const statement=db.prepare(sql);let params=[];return {bind(...values){params=values;return this;},async first(){return statement.get(...params)??null;},async all(){return {results:statement.all(...params)};},run(){assert.fail('GET write');}};},batch(){assert.fail('GET batch');}})};
+ const runtime={getRuntimeD1:()=>({prepare(sql){const usage=apiTokenUseStub(sql);if(usage){statements.push(sql);return usage;}assert.match(sql,/^\s*SELECT\b/i);statements.push(sql);const statement=db.prepare(sql);let params=[];return {bind(...values){params=values;return this;},async first(){return statement.get(...params)??null;},async all(){return {results:statement.all(...params)};},run(){assert.fail('GET write');}};},batch(){assert.fail('GET batch');}})};
  const handler=modules(storage,runtime,random).handler();
  return {request:()=>handler(new Request('https://erp.invalid/api/v1/warehouses',{headers:{authorization:'Bearer '+token}})),snapshot,before,statements};
 }

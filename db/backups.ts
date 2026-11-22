@@ -94,48 +94,47 @@ async function listAll(files: R2Bucket, prefix: string) {
   return objects;
 }
 
+async function listBackupPrefix(files: R2Bucket, prefix: string) {
+  const objects = await listAll(files, prefix);
+  return objects.sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime());
+}
+
 export async function listStoredBackups(files: R2Bucket) {
   const objects = [
-    ...(await listAll(files, "backups/daily/")),
-    ...(await listAll(files, "backups/manual/")),
+    ...(await listBackupPrefix(files, "backups/daily/")),
+    ...(await listBackupPrefix(files, "backups/manual/")),
   ];
   return objects.sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime());
 }
 
-export async function retainLatestBackups(files: R2Bucket, keep = 7) {
-  const objects = await listStoredBackups(files);
+async function retainBackupPrefix(files: R2Bucket, prefix: string, keep = 7) {
+  const objects = await listBackupPrefix(files, prefix);
   const expired = objects.slice(Math.max(1, keep));
   if (expired.length) await files.delete(expired.map((object) => object.key));
   return { kept: Math.min(objects.length, Math.max(1, keep)), deleted: expired.length };
 }
 
 export async function retainLatestDailyBackups(files: R2Bucket, keep = 7) {
-  return retainLatestBackups(files, keep);
+  return retainBackupPrefix(files, "backups/daily/", keep);
 }
 
-async function ensureBackupHistory(d1: D1Database) {
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS maintenance_backup_history (
-      id TEXT PRIMARY KEY NOT NULL, action TEXT NOT NULL, file_name TEXT NOT NULL DEFAULT '',
-      schema_version INTEGER NOT NULL DEFAULT 0, table_count INTEGER NOT NULL DEFAULT 0,
-      record_count INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_maintenance_backup_history_created ON maintenance_backup_history(created_at)"),
-  ]);
+export async function retainLatestManualBackups(files: R2Bucket, keep = 7) {
+  return retainBackupPrefix(files, "backups/manual/", keep);
+}
+
+export async function retainLatestBackups(files: R2Bucket, keep = 7, kind: "daily" | "manual") {
+  return kind === "daily" ? retainLatestDailyBackups(files, keep) : retainLatestManualBackups(files, keep);
 }
 
 export async function runDailyBackup(bindings: BackupBindings) {
-  await ensureBackupHistory(bindings.DB);
   try {
   const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
   const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
-  const retention = await retainLatestBackups(bindings.BPA_FILES!, 7);
+  const retention = await retainLatestDailyBackups(bindings.BPA_FILES!, 7);
   await bindings.DB.prepare(`INSERT INTO maintenance_backup_history
     (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
     VALUES (?, 'auto_export', ?, ?, ?, ?, ?, 'system', 'سامانه خودکار')`)
-    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانهٔ سامانه؛ نگهداری مجموعاً ۷ نسخه دستی و خودکار؛ حذف‌شده: ${retention.deleted}`).run();
+    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانهٔ سامانه؛ نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی؛ حذف‌شده: ${retention.deleted}`).run();
   return { key, ...retention };
   } catch(error) {
     // Never persist an exception string: it can contain private object paths.

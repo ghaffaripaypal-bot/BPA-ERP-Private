@@ -230,7 +230,7 @@ async function handleBackupTransfer(request: Request, action: string, requestedK
     const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
     try {
       storedKey = await storeBackup(files, backup, "manual");
-      if (files) await retainLatestBackups(files, 7);
+      if (files) await retainLatestBackups(files, 7, "manual");
     }
     catch (storageError) { console.error("MANUAL_BACKUP_R2_FAILED", storageError); }
     await d1.batch([

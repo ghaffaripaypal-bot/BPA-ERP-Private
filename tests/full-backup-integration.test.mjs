@@ -20,23 +20,43 @@ async function fixture(t){
  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-full-integration-')),db=new SqliteBinding(path.join(folder,'source.sqlite'));
  t.after(async()=>{db.close();await fs.rm(folder,{recursive:true,force:true});});
  await db.exec(await fs.readFile(new URL('../drizzle/0099_full_backup_runs.sql',import.meta.url),'utf8'));
- await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER); INSERT INTO factory_users VALUES('usr-milad-zamani',1);CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,user_id TEXT,title TEXT,detail TEXT,target_view TEXT);CREATE TABLE maintenance_backup_history(id TEXT,action TEXT,file_name TEXT,schema_version INTEGER,table_count INTEGER,record_count INTEGER,detail TEXT,created_by_name TEXT,created_at TEXT);CREATE TABLE example(id INTEGER);INSERT INTO example VALUES(7)");
+ await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER); INSERT INTO factory_users VALUES('usr-milad-zamani',1);CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,user_id TEXT,title TEXT,detail TEXT,target_view TEXT);CREATE TABLE maintenance_backup_history(id TEXT,action TEXT,file_name TEXT,schema_version INTEGER,table_count INTEGER,record_count INTEGER,detail TEXT,created_by_user_id TEXT,created_by_name TEXT,created_at TEXT);CREATE TABLE example(id INTEGER);INSERT INTO example VALUES(7)");
  const bucket=new FileBucket(path.join(folder,'objects'));await bucket.init();await bucket.put('synthetic.txt','test');
  return {folder,db,bucket};
 }
-for(const fault of ['PREPARE','LOCAL_EXPORT','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','PRIMARY_RETENTION','RECEIPT'])
+for(const fault of ['PREPARE','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','PRIMARY_RETENTION','RECEIPT'])
  test('actual handler '+fault+' records primary failure or an independent optional Drive warning',async t=>{
   const {folder,db,bucket}=await fixture(t),disk=new SeparateDiskBackupStore(path.join(folder,'primary')),drive=new SeparateDiskBackupStore(path.join(folder,'drive'));
   const failingStore=(store,prefix)=>({upload:async(...args)=>{if(fault===prefix+'_UPLOAD')throw Error('synthetic private location');return store.upload(...args);},download:async(...args)=>{if(fault===prefix+'_DOWNLOAD')throw Error('synthetic download');const receipt=await store.download(...args);return fault===prefix+'_VERIFY'?{...receipt,sha256:'0'.repeat(64)}:receipt;},retain:async(...args)=>{if(fault===prefix+'_RETENTION')throw Error('synthetic retention');return store.retain(...args);}});
   if(fault==='PREPARE')await fs.writeFile(path.join(folder,'backup-work'),'blocked');
   if(fault==='RECEIPT')await fs.mkdir(path.join(folder,'backup-status.private.json'));
-  const jobs={fullBackupJobs,runDailyBackup:async()=>{if(fault==='LOCAL_EXPORT')throw Error('synthetic before key');return {};}};
+  const jobs={fullBackupJobs,runDailyBackup:async()=>({})};
   const handlers=productionJobHandlers({db,bucket:fault==='SNAPSHOT'?{list:async()=>{throw Error('synthetic snapshot');}}:bucket,barrier:new OperationBarrier(),data:folder,store:failingStore(disk,'PRIMARY'),replica:failingStore(drive,'DRIVE'),encryptionKey:fault==='ARCHIVE'?'invalid':randomBytes(32).toString('base64'),applicationJobs:jobs,logger:{info(){},error(){}}});
   await assert.rejects(handlers['daily-backup']());await assert.rejects(handlers['daily-backup']());
   const rows=(await db.prepare('SELECT status,error_code FROM full_backup_runs').all()).results;
   assert.equal(rows.length,2);assert.ok(rows.every(row=>row.status==='failed'&&row.error_code==='FULL_BACKUP_'+fault+'_FAILED'));
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
  });
+test('JSON export failure leaves the encrypted archive verified and keeps its own history line',async t=>{
+ const {folder,db,bucket}=await fixture(t),secret='C:\\private\\synthetic-json-export',detail='خروجی JSON روزانه ناموفق بود؛ نتیجهٔ آرشیو کامل جدا ثبت می‌شود.';
+ await productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:folder,store:new SeparateDiskBackupStore(path.join(folder,'primary')),encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs,runDailyBackup:async()=>{throw Error(secret);}},logger:{info(){},error(){}}})['daily-backup']();
+ const row=await db.prepare('SELECT status,error_code FROM full_backup_runs').first();
+ assert.equal(row.status,'succeeded');assert.equal(row.error_code,'');
+ assert.equal((await db.prepare("SELECT status FROM full_backup_destinations WHERE destination='primary'").first()).status,'verified');
+ const history=(await db.prepare('SELECT action,detail FROM maintenance_backup_history').all()).results;
+ assert.equal(history.length,1);assert.equal(history[0].action,'auto_export_failed');assert.equal(history[0].detail,detail);
+ assert.equal(history[0].detail.includes(secret),false);assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,0);
+ const status=JSON.parse(await fs.readFile(path.join(folder,'backup-status.private.json'),'utf8'));
+ assert.equal(status.primaryVerified,true);assert.equal(JSON.stringify(status).includes(secret),false);
+});
+test('JSON export failure does not relabel a later archive failure',async t=>{
+ const {folder,db,bucket}=await fixture(t),secret='C:\\private\\synthetic-json-export',detail='خروجی JSON روزانه ناموفق بود؛ نتیجهٔ آرشیو کامل جدا ثبت می‌شود.';
+ await assert.rejects(productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:folder,store:new SeparateDiskBackupStore(path.join(folder,'primary')),encryptionKey:'invalid',applicationJobs:{fullBackupJobs,runDailyBackup:async()=>{throw Error(secret);}},logger:{info(){},error(){}}})['daily-backup'](),error=>!String(error.message).includes(secret));
+ const row=await db.prepare('SELECT status,error_code FROM full_backup_runs').first();
+ assert.equal(row.status,'failed');assert.equal(row.error_code,'FULL_BACKUP_ARCHIVE_FAILED');
+ const history=(await db.prepare('SELECT action,detail FROM maintenance_backup_history').all()).results;
+ assert.equal(history.length,1);assert.equal(history[0].detail,detail);assert.equal(history[0].detail.includes(secret),false);
+});
 test('prepared applicationJobs bundle imports standalone with canonical helpers and no Node/Drive storage dependencies',async t=>{
  const {folder,db}=await fixture(t),outfile=path.join(folder,'application-jobs.mjs');
  const built=await esbuild.build({stdin:{contents:"export {fullBackupJobs,readBackupHealth,monitorBackup} from './db/backups.ts'",resolveDir:root},outfile,bundle:true,format:'esm',platform:'node',metafile:true,logLevel:'silent'});
@@ -52,7 +72,7 @@ test('prepared applicationJobs bundle imports standalone with canonical helpers 
 test('actual handler retry after reopened persisted failure succeeds and its encrypted copy restores real synthetic rows',async t=>{
  const {folder,db,bucket}=await fixture(t),store=new SeparateDiskBackupStore(path.join(folder,'primary')),replica=new SeparateDiskBackupStore(path.join(folder,'drive')),encryptionKey=randomBytes(32).toString('base64');
  const options={db,bucket,barrier:new OperationBarrier(),data:folder,store,replica,encryptionKey,logger:{info(){},error(){}}};
- await assert.rejects(productionJobHandlers({...options,applicationJobs:{fullBackupJobs,runDailyBackup:async()=>{throw Error('first attempt');}}})['daily-backup']());
+ await assert.rejects(productionJobHandlers({...options,encryptionKey:'invalid',applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})}})['daily-backup']());
  // New handler instance models restarted in-process state; evidence lives in SQLite.
  await productionJobHandlers({...options,applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})}})['daily-backup']();
  const statuses=(await db.prepare('SELECT status FROM full_backup_runs ORDER BY rowid').all()).results;

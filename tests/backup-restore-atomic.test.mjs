@@ -13,9 +13,9 @@ for(const dependency of ['../app/lib/full-backup-health.mjs','../deployment/node
   engineSource=engineSource.replace(`'${dependency}'`,JSON.stringify(new URL(dependency,new URL('db/backups.ts',root)).href));
 const engineUrl = moduleUrl(compile(engineSource));
 const engine = await import(engineUrl);
-let database, beforeBatch, batches, r2Deletes;
+let database, beforeBatch, batches, r2Deletes, prepared=[];
 function adapter() {
-  return { prepare(sql) { let args=[]; return { sql, bind(...values){args=values;return this;},
+  return { prepare(sql) { prepared.push(sql); let args=[]; return { sql, bind(...values){args=values;return this;},
     async all(){return {results:database.prepare(sql).all(...args)};}, async first(){return database.prepare(sql).get(...args)??null;},
     async run(){return /^\s*(SELECT|PRAGMA|WITH)\b/i.test(sql)?{results:database.prepare(sql).all(...args),meta:{changes:0}}:{results:[],meta:{changes:database.prepare(sql).run(...args).changes}};}
   }; }, async batch(statements) {
@@ -24,7 +24,7 @@ function adapter() {
   }};
 }
 function setup(full=false) {
-  database?.close(); database=new DatabaseSync(':memory:');database.exec('PRAGMA foreign_keys=ON'); beforeBatch=null;batches=0;r2Deletes=0;
+  database?.close(); database=new DatabaseSync(':memory:');database.exec('PRAGMA foreign_keys=ON'); beforeBatch=null;batches=0;r2Deletes=0;prepared=[];
   if(full)for(const file of readdirSync(new URL('drizzle/',root)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort())database.exec(readFileSync(new URL(`drizzle/${file}`,root),'utf8'));
   else database.exec(`CREATE TABLE parent(id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE child(id TEXT PRIMARY KEY,parent_id TEXT NOT NULL REFERENCES parent(id) ON DELETE RESTRICT,value TEXT NOT NULL);
     CREATE TABLE factory_users(id TEXT PRIMARY KEY, secret TEXT NOT NULL); INSERT INTO factory_users VALUES('KEEP','test-only-secret');
@@ -108,6 +108,96 @@ test('many rows use bounded JSON chunks without one statement per row',async()=>
   const plan=await prepareBackupRestore(d1,target,current,current.tables);assert.ok(plan.statements.length<20);await d1.batch(plan.statements);
   assert.equal(database.prepare('SELECT COUNT(*) n FROM child').get().n,1500);
 });
+const hostArchive = /آرشیو کامل رمزگذاری‌شدهٔ میزبان/;
+function rejectBeforeMutation(error, limit) {
+  assert.equal(error instanceof BackupValidationError, true);
+  assert.match(error.message, limit);
+  assert.match(error.message, hostArchive);
+  assert.doesNotMatch(error.message, /معتبر نیست|نامعتبر/);
+  return true;
+}
+test('in-app JSON restore accepts exactly 15000 records and rejects the next record before mutation', async () => {
+  const d1 = setup();
+  const current = await engine.createBackupSnapshot(d1, 'test');
+  const target = structuredClone(current);
+  target.data.parent = [{id: 'P', value: 'boundary'}];
+  target.data.child = Array.from({length: 14999}, (_, index) => ({id: `c${index}`, parent_id: 'P', value: 'row'}));
+  assert.equal(target.data.parent.length + target.data.child.length, 15000);
+  const plan = await prepareBackupRestore(d1, target, current, current.tables);
+  assert.equal(plan.recordCount, 15000);
+  await d1.batch(plan.statements);
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM parent').get().n, 1);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'boundary');
+  assert.equal(database.prepare("SELECT COUNT(*) AS n FROM child WHERE parent_id = 'P'").get().n, 14999);
+
+  const rejected = setup();
+  const live = await engine.createBackupSnapshot(rejected, 'test');
+  const over = structuredClone(live);
+  over.data.child = Array.from({length: 15000}, (_, index) => ({id: `c${index}`, parent_id: 'P', value: 'row'}));
+  assert.equal(over.data.parent.length + over.data.child.length, 15001);
+  const batchesBefore = batches;
+  await assert.rejects(prepareBackupRestore(rejected, over, live, live.tables), error => rejectBeforeMutation(error, /۱۵۰۰۰/));
+  assert.equal(batches, batchesBefore);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'current');
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM child').get().n, 1);
+  assert.equal(database.prepare('SELECT value FROM child').get().value, 'current-child');
+});
+function payloadBytes(snapshot) {
+  return new TextEncoder().encode(JSON.stringify(snapshot.data)).length;
+}
+function applyPayload(snapshot, values) {
+  snapshot.data.parent = [{id: 'P', value: 'boundary'}];
+  snapshot.data.child = values.map((value, index) => ({id: `c${String(index).padStart(5, '0')}`, parent_id: 'P', value}));
+  return payloadBytes(snapshot);
+}
+function snapshotAtByteLimit(current, limit) {
+  const unit = 200_000;
+  const empty = applyPayload(structuredClone(current), []);
+  const blank = applyPayload(structuredClone(current), ['']);
+  const one = applyPayload(structuredClone(current), ['a']);
+  assert.equal(one, blank + 1);
+  const rowOverhead = blank - empty;
+  const nextOverhead = 1 + rowOverhead;
+  const values = [];
+  let used = empty;
+  while (used + (values.length ? nextOverhead : rowOverhead) + unit <= limit) {
+    values.push('a'.repeat(unit));
+    used += (values.length === 1 ? rowOverhead : nextOverhead) + unit;
+  }
+  const gap = limit - used;
+  if (gap > 0) {
+    const overhead = values.length ? nextOverhead : rowOverhead;
+    if (gap < overhead) values[values.length - 1] += 'a'.repeat(gap);
+    else values.push('a'.repeat(gap - overhead));
+  }
+  const target = structuredClone(current);
+  assert.equal(applyPayload(target, values), limit);
+  for (const row of target.data.child) assert.ok(new TextEncoder().encode(JSON.stringify(row)).length <= 256 * 1024);
+  assert.ok(target.data.parent.length + target.data.child.length <= 15000);
+  return target;
+}
+test('in-app JSON restore accepts a 16 MiB payload and rejects one extra byte before mutation', {timeout: 120000}, async () => {
+  const limit = 16 * 1024 * 1024;
+  const d1 = setup();
+  const current = await engine.createBackupSnapshot(d1, 'test');
+  const target = snapshotAtByteLimit(current, limit);
+  const plan = await prepareBackupRestore(d1, target, current, current.tables);
+  await d1.batch(plan.statements);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'boundary');
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM child').get().n, target.data.child.length);
+  assert.equal(database.prepare("SELECT COUNT(*) AS n FROM child WHERE parent_id = 'P'").get().n, target.data.child.length);
+
+  const rejected = setup();
+  const live = await engine.createBackupSnapshot(rejected, 'test');
+  const over = snapshotAtByteLimit(live, limit);
+  over.data.child.at(-1).value += 'b';
+  assert.equal(payloadBytes(over), limit + 1);
+  const batchesBefore = batches;
+  await assert.rejects(prepareBackupRestore(rejected, over, live, live.tables), error => rejectBeforeMutation(error, /۱۶ مگابایت/));
+  assert.equal(batches, batchesBefore);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'current');
+  assert.equal(database.prepare('SELECT value FROM child').get().value, 'current-child');
+});
 
 async function apiFixture() {
   const d1=setup(true);const objects=new Map();let corruptRead=false;
@@ -169,4 +259,87 @@ test('full in-app restore preserves current immutable SMS attempt while replacin
  assert.equal(database.prepare('SELECT COUNT(*) n FROM purchase_stage_reminder_claims').get().n,1);
  assert.throws(()=>database.prepare("INSERT INTO purchase_stage_reminder_claims VALUES(?,'P-1','H-1','buyer','usr-saghian',1,?)").run(key,stamp),/UNIQUE/);
  assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+function memoryFiles() {
+  const objects = new Map();
+  let tick = Date.parse('2026-01-01T00:00:00.000Z');
+  return {
+    objects,
+    async put(key, text) { tick += 60_000; objects.set(key, { text: String(text), uploaded: new Date(tick) }); },
+    async get(key) { const object = objects.get(key); return object ? { text: async () => object.text } : null; },
+    async list({ prefix }) { return { objects: [...objects].filter(([key]) => key.startsWith(prefix)).map(([key, item]) => ({ key, uploaded: item.uploaded })), truncated: false }; },
+    async delete(keys) { for (const key of [].concat(keys)) objects.delete(key); },
+  };
+}
+function keysOf(files, kind) { return [...files.objects.keys()].filter(key => key.startsWith(`backups/${kind}/`)).sort(); }
+
+test('one daily JSON backup stays listed and restores after seven manual JSON backups', async () => {
+  const d1 = setup();
+  const files = memoryFiles();
+  database.exec(readFileSync(new URL('drizzle/0142_daily_report_backup_structure.sql', root), 'utf8'));
+  database.prepare('UPDATE parent SET value=?').run('daily-marker');
+  prepared.length = 0;
+  const daily = await engine.runDailyBackup({ DB: d1, BPA_FILES: files });
+  const storedDaily = JSON.parse(files.objects.get(daily.key).text);
+  assert.equal(daily.deleted, 0);
+  assert.match(database.prepare("SELECT detail FROM maintenance_backup_history WHERE action='auto_export'").get().detail, /نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی/);
+  assert.doesNotMatch(readFileSync(new URL('db/backups.ts', root), 'utf8'), /مجموعاً ۷ نسخه دستی و خودکار/);
+  assert.match(readFileSync(new URL('app/api/admin/backups/route.ts', root), 'utf8'), /retainLatestBackups\(files, 7, "manual"\)/);
+  for (let index = 0; index < 7; index += 1) {
+    database.prepare('UPDATE parent SET value=?').run(`manual-${index}`);
+    await engine.storeBackup(files, await engine.createBackupSnapshot(d1, 'manual-test'), 'manual');
+    await engine.retainLatestBackups(files, 7, 'manual');
+  }
+  const listed = await engine.listStoredBackups(files);
+  assert.equal(listed.some(object => object.key === daily.key), true);
+  assert.deepEqual(keysOf(files, 'daily'), [daily.key]);
+  assert.equal(keysOf(files, 'manual').length, 7);
+  const manualsBeforeDailyRetain = keysOf(files, 'manual');
+  const dailyRetain = await engine.retainLatestDailyBackups(files, 7);
+  assert.deepEqual(dailyRetain, { kept: 1, deleted: 0 });
+  assert.deepEqual(keysOf(files, 'manual'), manualsBeforeDailyRetain);
+  assert.equal(files.objects.has(daily.key), true);
+  const current = await engine.createBackupSnapshot(d1, 'compare');
+  await d1.batch((await prepareBackupRestore(d1, storedDaily, current, current.tables)).statements);
+  const compared = await engine.createBackupSnapshot(d1, 'compare');
+  assert.deepEqual(JSON.parse(JSON.stringify(compared.data)), storedDaily.data);
+  assert.deepEqual(compared.tables, storedDaily.tables);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value, 'daily-marker');
+  const manualsBeforeNextDaily = keysOf(files, 'manual');
+  await engine.runDailyBackup({ DB: d1, BPA_FILES: files });
+  assert.deepEqual(keysOf(files, 'manual'), manualsBeforeNextDaily);
+  for (const row of database.prepare("SELECT detail FROM maintenance_backup_history WHERE action='auto_export'").all()) {
+    assert.match(row.detail, /نگهداری ۷ نسخهٔ روزانه، جدا از پشتیبان‌های دستی/);
+    assert.doesNotMatch(row.detail, /مجموعاً ۷ نسخه دستی و خودکار/);
+  }
+  for (const sql of prepared) assert.equal(/^\s*CREATE\b/i.test(sql), false, sql);
+});
+
+test('daily and manual JSON retention each keep seven objects and leave the other class untouched', async () => {
+  const d1 = setup();
+  const files = memoryFiles();
+  const snapshot = await engine.createBackupSnapshot(d1, 'quota');
+  const dailyKeys = [];
+  for (let day = 1; day <= 8; day += 1) {
+    dailyKeys.push(await engine.storeBackup(files, { ...snapshot, exportedAt: `2026-03-${String(day).padStart(2, '0')}T01:00:00.000Z` }, 'daily'));
+  }
+  const manualKeys = [];
+  for (let day = 1; day <= 8; day += 1) {
+    manualKeys.push(await engine.storeBackup(files, { ...snapshot, exportedAt: `2026-04-${String(day).padStart(2, '0')}T02:00:00.000Z` }, 'manual'));
+  }
+  const manualsBefore = keysOf(files, 'manual');
+  const dailyRetain = await engine.retainLatestDailyBackups(files, 7);
+  assert.deepEqual(dailyRetain, { kept: 7, deleted: 1 });
+  assert.equal(files.objects.has(dailyKeys[0]), false);
+  assert.equal(files.objects.has(dailyKeys[7]), true);
+  assert.deepEqual(keysOf(files, 'manual'), manualsBefore);
+  const dailiesBefore = keysOf(files, 'daily');
+  const manualRetain = await engine.retainLatestBackups(files, 7, 'manual');
+  assert.deepEqual(manualRetain, { kept: 7, deleted: 1 });
+  assert.equal(files.objects.has(manualKeys[0]), false);
+  assert.equal(files.objects.has(manualKeys[7]), true);
+  assert.deepEqual(keysOf(files, 'daily'), dailiesBefore);
+  assert.equal(keysOf(files, 'daily').length, 7);
+  assert.equal(keysOf(files, 'manual').length, 7);
 });

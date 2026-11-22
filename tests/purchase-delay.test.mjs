@@ -13,6 +13,10 @@ test('read-only delay uses audited transition and agreed working-day SLA, partia
  const db=new DatabaseSync(':memory:');
  db.exec(`CREATE TABLE purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id,created_at DEFAULT '');
  CREATE TABLE purchase_request_history(id,purchase_request_id,action,created_by_user_id,created_at,before_data,after_data);
+ CREATE TABLE factory_users(id TEXT PRIMARY KEY, role_title TEXT, is_active INTEGER);
+ CREATE TABLE role_permissions(role_title TEXT, view_id TEXT, can_view INTEGER, can_approve INTEGER);
+ CREATE TABLE user_permission_overrides(user_id TEXT, view_id TEXT, can_view INTEGER, can_approve INTEGER);
+ INSERT INTO factory_users VALUES('usr-milad-zamani','',1);
  INSERT INTO purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id) VALUES('P','partially_received','','','2026-10-10 06:00:00','usr-saghian');
  INSERT INTO purchase_request_history VALUES('H','P','mark-purchased','usr-saghian','2026-10-10 06:00:00','{"status":"purchasing"}','{"status":"purchased"}');`);
  const adapter={prepare(sql){return {bind(...args){return {all:async()=>({results:db.prepare(sql).all(...args)})}}}}};
@@ -41,6 +45,10 @@ test('PUR05 exact current status has independent Tehran calendar age: 22 Mehr to
  const db=new DatabaseSync(':memory:');
  db.exec(`CREATE TABLE purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id,created_at);
  CREATE TABLE purchase_request_history(id,purchase_request_id,action,created_by_user_id,created_at,before_data,after_data);
+ CREATE TABLE factory_users(id TEXT PRIMARY KEY, role_title TEXT, is_active INTEGER);
+ CREATE TABLE role_permissions(role_title TEXT, view_id TEXT, can_view INTEGER, can_approve INTEGER);
+ CREATE TABLE user_permission_overrides(user_id TEXT, view_id TEXT, can_view INTEGER, can_approve INTEGER);
+ INSERT INTO factory_users VALUES('usr-milad-zamani','',1);
  INSERT INTO purchase_requests VALUES('P','purchased','','','2026-10-14 06:00:00','usr-saghian','2026-10-10 06:00:00');
  INSERT INTO purchase_request_history VALUES('H','P','mark-purchased','usr-saghian','2026-10-14 06:00:00','{"status":"purchasing"}','{"status":"purchased"}');`);
  const adapter={prepare(sql){return {bind(...args){return {all:async()=>({results:db.prepare(sql).all(...args)})}}}}};
@@ -83,6 +91,10 @@ test('PUR05 status calendar age refuses missing, malformed, contradictory and fu
 test('PUR05 SQL selects the last status change by insertion order, including malformed and contradictory same-second events',async()=>{
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE purchase_requests(id,status,approved_at,approved_by_user_id,purchased_at,buyer_user_id,created_at);
  CREATE TABLE purchase_request_history(id,purchase_request_id,action,created_by_user_id,created_at,before_data,after_data);
+ CREATE TABLE factory_users(id TEXT PRIMARY KEY, role_title TEXT, is_active INTEGER);
+ CREATE TABLE role_permissions(role_title TEXT, view_id TEXT, can_view INTEGER, can_approve INTEGER);
+ CREATE TABLE user_permission_overrides(user_id TEXT, view_id TEXT, can_view INTEGER, can_approve INTEGER);
+ INSERT INTO factory_users VALUES('usr-milad-zamani','',1);
  INSERT INTO purchase_requests VALUES('P','purchasing','2026-10-14 06:00:00','usr-milad-zamani','','','2026-10-10 06:00:00');`);
  const adapter={prepare(sql){return{bind(...args){return{all:async()=>({results:db.prepare(sql).all(...args)})}}}}};
  const add=(id,action,before,after,at='2026-10-14 06:00:00')=>db.prepare('INSERT INTO purchase_request_history VALUES(?,?,?,?,?,?,?)').run(id,'P',action,'usr-milad-zamani',at,before,after);

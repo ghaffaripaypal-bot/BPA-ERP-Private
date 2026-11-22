@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import {randomBytes} from 'node:crypto';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
 import {pushSchema} from '../deployment/node-host/push-schema.mjs';
@@ -10,7 +11,7 @@ let SqliteBinding,createFullBackup,verifyFullBackup;
 try{({SqliteBinding}=await import('../deployment/node-host/sqlite.mjs'));({createFullBackup,verifyFullBackup}=await import('../deployment/node-host/backup.mjs'));}catch(error){if(error.code!=='ERR_MODULE_NOT_FOUND')throw error;}
 test('Push preferences, dedupe receipts, device keys and pending leases survive full backup restore',{skip:!SqliteBinding&&'Install deployment/node-host dependencies'},async t=>{
  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-push-backup-')),db=new SqliteBinding(path.join(folder,'source.sqlite'));t.after(async()=>{db.close();await fs.rm(folder,{recursive:true,force:true});});
- assert.equal(pushSchema,await fs.readFile(new URL('../drizzle/0078_web_push.sql',import.meta.url),'utf8'));
+ assert.equal(pushSchema.replace(/\r\n/g,'\n'),(await fs.readFile(new URL('../drizzle/0078_web_push.sql',import.meta.url),'utf8')).replace(/\r\n/g,'\n'));
  await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY);INSERT INTO factory_users VALUES('test');"+pushSchema);
  await db.exec("INSERT INTO push_preferences VALUES('test',1,0,1,0);INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,session_hash) VALUES('device','test','https://fcm.googleapis.com/fcm/send/synthetic','public-test','auth-test','session-hash-test');INSERT INTO push_events VALUES('event','test','action','key','/?view=dashboard',1,999999);INSERT INTO push_seen VALUES('device','key');INSERT INTO push_outbox(id,event_id,subscription_id,lease_until,lease_owner,attempts) VALUES('job','event','device',99999,'owner',2);");
  const bucket=new FileBucket(path.join(folder,'files')),snapshot=path.join(folder,'snapshot');await bucket.init();await createFullBackup({db,bucket,directory:snapshot,barrier:new OperationBarrier()});assert.equal((await verifyFullBackup(snapshot)).ok,true);
@@ -34,4 +35,31 @@ test('full backup restores security tables and all private object bytes and meta
  const files=new FileBucket(path.join(backup,'objects')),object=await files.head('profiles/synthetic');await fs.writeFile(path.join(backup,'objects/blobs',object.blob),'corrupt');await assert.rejects(verifyFullBackup(backup),/BACKUP_OBJECT_HASH_MISMATCH/);
  await fs.writeFile(path.join(backup,'objects/blobs',object.blob),'private');
  const changedSchema=new SqliteBinding(path.join(backup,'erp.sqlite'));await changedSchema.exec('CREATE INDEX changed_schema ON private_auth(hash)');changedSchema.close();await assert.rejects(verifyFullBackup(backup),/BACKUP_DATABASE_HASH_MISMATCH/);
+});
+test('host full archive restores a synthetic database above the in-app record cap with the child foreign key intact',{skip:!SqliteBinding&&'Install deployment/node-host dependencies',timeout:120000},async t=>{
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-cap-backup-'));
+ const db=new SqliteBinding(path.join(folder,'source.sqlite'));
+ t.after(async()=>{db.close();await fs.rm(folder,{recursive:true,force:true});});
+ const childCount=15001;
+ await db.exec("CREATE TABLE parent(id TEXT PRIMARY KEY);CREATE TABLE child(id TEXT PRIMARY KEY,parent_id TEXT NOT NULL REFERENCES parent(id));INSERT INTO parent(id) VALUES('row-1');");
+ db.database.transaction(count=>{const insert=db.database.prepare('INSERT INTO child(id,parent_id) VALUES(?,?)');for(let i=1;i<=count;i++)insert.run(`row-${i+1}`,'row-1');})(childCount);
+ const bucket=new FileBucket(path.join(folder,'files'));await bucket.init();
+ const snapshot=path.join(folder,'snapshot');
+ const report=await createFullBackup({db,bucket,directory:snapshot,barrier:new OperationBarrier()});
+ assert.equal(report.rows,1+childCount);assert.ok(report.rows>15000);assert.equal((await verifyFullBackup(snapshot)).ok,true);
+ const {packEncryptedBackup,restoreEncryptedBackup}=await import('../deployment/node-host/cloud-backups.mjs');
+ const key=randomBytes(32).toString('base64'),archive=path.join(folder,'archive.bpaenc');
+ const packed=await packEncryptedBackup(snapshot,archive,key);
+ const restoredDir=path.join(folder,'restored');
+ assert.equal((await restoreEncryptedBackup(archive,restoredDir,key,packed.sha256)).ok,true);
+ const restored=new SqliteBinding(path.join(restoredDir,'erp.sqlite'),{readonly:true});
+ try{
+  assert.equal((await restored.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").first()).n,2);
+  assert.equal((await restored.prepare('SELECT COUNT(*) AS n FROM parent').first()).n,1);
+  assert.equal((await restored.prepare('SELECT id FROM parent').first()).id,'row-1');
+  assert.equal((await restored.prepare('SELECT COUNT(*) AS n FROM child').first()).n,childCount);
+  assert.equal((await restored.prepare("SELECT parent_id FROM child WHERE id='row-2'").first()).parent_id,'row-1');
+  assert.equal((await restored.prepare("SELECT COUNT(*) AS n FROM child WHERE parent_id='row-1'").first()).n,childCount);
+  assert.equal(restored.database.pragma('foreign_key_check').length,0);
+ }finally{restored.close();}
 });

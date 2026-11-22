@@ -9,6 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {createHost} from '../deployment/node-host/http.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
+import {apiTokenUseStub} from './helpers/api-token-last-used.mjs';
 
 async function hostFixture(t,routesFactory){
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-api-routing-'));
@@ -63,7 +64,7 @@ async function realApi(t){
  const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(row=>row.name);
  const snapshot=()=>JSON.stringify(tables.map(name=>db.prepare(`SELECT * FROM ${name}`).all())),before=snapshot(),statements=[];
  db.exec('PRAGMA query_only=ON');
- const runtime={getRuntimeD1:()=>({prepare(sql){assert.match(sql,/^\s*SELECT\b/i,'HTTP GET attempted a database mutation');statements.push(sql);const statement=db.prepare(sql);let bindings=[];return {bind(...values){bindings=values;return this;},async first(){return statement.get(...bindings)??null;},async all(){return {results:statement.all(...bindings)};},run(){assert.fail('HTTP API attempted run');}};},batch(){assert.fail('HTTP API attempted batch');}})};
+ const runtime={getRuntimeD1:()=>({prepare(sql){const usage=apiTokenUseStub(sql);if(usage){statements.push(sql);return usage;}assert.match(sql,/^\s*SELECT\b/i,'HTTP GET attempted a database mutation');statements.push(sql);const statement=db.prepare(sql);let bindings=[];return {bind(...values){bindings=values;return this;},async first(){return statement.get(...bindings)??null;},async all(){return {results:statement.all(...bindings)};},run(){assert.fail('HTTP API attempted run');}};},batch(){assert.fail('HTTP API attempted batch');}})};
  let store;
  const host=await hostFixture(t,async directory=>{store=new FileBucket(path.join(directory,'private'));return {'/api/v1/[...resource]':loadCatchAll(store,runtime)};});
  async function request(pathname,{auth=token,method='GET'}={}){return host.request(pathname,{method,headers:auth?{authorization:'Bearer '+auth}:{}});}
