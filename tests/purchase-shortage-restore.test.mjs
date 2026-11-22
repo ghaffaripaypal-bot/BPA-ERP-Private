@@ -36,7 +36,7 @@ test('maintenance backup includes purchase group and failed reset rolls all thre
  const {db,d1}=fixture();globalThis.__purchaseReset={d1};let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8').replace('"../../../lib/maintenance-reset-snapshot.mjs"',JSON.stringify(new URL('../app/lib/maintenance-reset-snapshot.mjs',import.meta.url).href))
  .replace('"../../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__purchaseReset.d1;')))
  .replace('"../../../../db/auth"',JSON.stringify(mod("export const requireSessionUser=async()=>({id:'TEST',displayName:'TEST'});export const hasRolePermission=async()=>true;")))
- .replace('"../../../../db/audit"',JSON.stringify(mod('export const writeAudit=async()=>{};')))
+ .replace('"../../../../db/audit"',JSON.stringify(mod('export const ensureAuditSchema=async()=>{};export const prepareAudit=d1=>d1.prepare("SELECT 1");')))
  .replace('"../../../lib/monthly-plan-policy.mjs"',JSON.stringify(mod('export const canReadMonthlyPlan=()=>true;export const canManageMonthlyPlan=()=>true;')));
  const api=await import(mod(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
  const backup=await(await api.GET(new Request('http://test.invalid/?action=backup'))).json();assert.equal(backup.backup.data.purchase_shortage_claims?.length,1);assert.equal(backup.backup.data.purchase_request_sources?.length,1);

@@ -158,7 +158,7 @@ for(const kind of ['receipt','brand','late foreign key'])test('reset '+kind+' fa
  let source=readFileSync(new URL('../app/api/admin/system-maintenance/route.ts',import.meta.url),'utf8').replace('"../../../lib/maintenance-reset-snapshot.mjs"',JSON.stringify(new URL('../app/lib/maintenance-reset-snapshot.mjs',import.meta.url).href))
  .replace('"../../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__assemblyReset.d1;')))
  .replace('"../../../../db/auth"',JSON.stringify(mod("export const requireSessionUser=async()=>({id:'TEST',displayName:'TEST'});export const hasRolePermission=async()=>true;")))
- .replace('"../../../../db/audit"',JSON.stringify(mod('export const writeAudit=async()=>{};')))
+ .replace('"../../../../db/audit"',JSON.stringify(mod('export const ensureAuditSchema=async()=>{};export const prepareAudit=d1=>d1.prepare("SELECT 1");')))
  .replace('"../../../lib/monthly-plan-policy.mjs"',JSON.stringify(mod('export const canManageMonthlyPlan=()=>true;')));
  const api=await import(mod(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
  const backup=await(await api.GET(new Request('http://test.invalid/?action=backup'))).json();

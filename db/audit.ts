@@ -24,12 +24,17 @@ function json(value: unknown) {
   try { return JSON.stringify(value ?? {}); } catch { return "{}"; }
 }
 
-export async function writeAudit(user: AuthUser, event: {
+type AuditEvent = {
   area: string; action: string; entityType: string; entityId?: string; summary: string; before?: unknown; after?: unknown;
-}) {
-  const d1 = await ensureAuditSchema();
-  await d1.prepare(`INSERT INTO audit_events (id, area, action, entity_type, entity_id, summary,
+};
+
+export function prepareAudit(d1: D1Database, user: AuthUser, event: AuditEvent) {
+  return d1.prepare(`INSERT INTO audit_events (id, area, action, entity_type, entity_id, summary,
     before_data, after_data, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(`AUD-${crypto.randomUUID()}`, event.area, event.action, event.entityType, event.entityId || "", event.summary,
-      json(event.before), json(event.after), user.id, user.displayName).run();
+      json(event.before), json(event.after), user.id, user.displayName);
+}
+
+export async function writeAudit(user: AuthUser, event: AuditEvent) {
+  await prepareAudit(await ensureAuditSchema(),user,event).run();
 }

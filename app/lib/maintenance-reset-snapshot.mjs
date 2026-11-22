@@ -12,33 +12,23 @@ export async function ensureMaintenanceResetTokenSchema(d1){
  return d1;
 }
 
-export async function operationalFingerprint(d1, tables){
- const rows=[];
+const activeTokens = "used_at='' AND snapshot_json GLOB 'reset-v2:*'";
+export function resetSeal(tables) {
+ return 'reset-v2:'+JSON.stringify(tables);
+}
+
+export async function installResetFences(d1,tables){
+ const statements=[d1.prepare(`CREATE INDEX IF NOT EXISTS idx_pending_reset_fence ON maintenance_reset_tokens(id) WHERE ${activeTokens}`)];
  for(const table of tables){
-  const result=await d1.prepare(`SELECT COUNT(*) as total, MAX(rowid) as maxRowid FROM "${String(table).replaceAll('"','')}"`).first();
-  rows.push({table, total:Number(result?.total||0), maxRowid:Number(result?.maxRowid||0)});
+  if(!/^[a-z_][a-z0-9_]*$/.test(table))throw Error('INVALID_RESET_TABLE');
+  for(const operation of ['INSERT','UPDATE','DELETE']){
+   // The partial index covers only outstanding safety exports. A write expires them
+   // in its own transaction; a rolled-back write therefore preserves their validity.
+   statements.push(d1.prepare(`CREATE TRIGGER IF NOT EXISTS reset_fence_${table}_${operation}
+    AFTER ${operation} ON "${table}" BEGIN
+     UPDATE maintenance_reset_tokens SET snapshot_json='reset-stale' WHERE ${activeTokens};
+    END`));
+  }
  }
- return rows;
-}
-
-export function serializeFingerprint(rows){
- return JSON.stringify(rows||[]);
-}
-
-export function parseFingerprint(value){
- try{
-  const rows=JSON.parse(String(value||''));
-  return Array.isArray(rows)?rows:[];
- }catch{
-  return [];
- }
-}
-
-export function fingerprintGrew(before, after){
- const previous=new Map((before||[]).map(row=>[row.table,row]));
- return (after||[]).some(row=>{
-  const prior=previous.get(row.table);
-  if(!prior) return Number(row.total)>0 || Number(row.maxRowid)>0;
-  return Number(row.total)>Number(prior.total) || Number(row.maxRowid)>Number(prior.maxRowid);
- });
+ await d1.batch(statements);
 }
