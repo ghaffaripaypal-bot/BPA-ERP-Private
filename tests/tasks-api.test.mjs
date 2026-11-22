@@ -8,7 +8,9 @@ import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs'
 
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 let db,actor,denied,audits;
-const adapter={prepare(sql){let args=[];return {sql,bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},
+// Real D1 rejects a placeholder/bind mismatch (node:sqlite silently binds NULL), so fail loudly here too.
+const placeholders=sql=>(sql.replace(/'[^']*'/g,'').match(/\?/g)||[]).length;
+const adapter={prepare(sql){let args=[];return {sql,bind(...values){if(placeholders(sql)!==values.length)throw new Error(`Wrong number of parameter bindings: ${placeholders(sql)} vs ${values.length} in ${sql.slice(0,80)}`);args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},
  async batch(statements){db.exec('BEGIN');try{const results=[];for(const row of statements)results.push(/^\s*(SELECT|PRAGMA)/i.test(row.sql)?await row.all():await row.run());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}}};
 globalThis.__tasks={adapter,get user(){return actor;},can:(view,action)=>!denied.has(view+':'+action),audit:event=>audits.push(event)};
 const routeUrl=new URL('app/api/tasks/route.ts',root);
@@ -205,7 +207,8 @@ test('escalation climbs supervisor, manager and factory manager once each and re
  as('sup');
  const escalated=(await get({scope:'inbox'})).body.reminders.find(row=>row.kind==='escalation');
  assert.equal((await post({action:'reminder-act',reminderId:escalated.id,choice:'done'})).status,200);
- assert.equal(db.prepare('SELECT status FROM tasks WHERE id=?').get(taskId).status,'todo','an escalation acknowledgement must not complete the task');
+ assert.equal(db.prepare('SELECT status FROM tasks WHERE id=?').get(taskId).status,'done','«انجام شد» on an escalation card closes the task itself');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM task_reminders WHERE task_id=? AND status<>'done'").get(taskId).n,0,'closing the task closes every open reminder');
  as('op');
  assert.equal((await post({action:'reminder-act',reminderId:escalated.id,choice:'done'})).status,404);
 });
@@ -291,4 +294,59 @@ test('home scope gives «کارهای من» counters and only the user\'s open 
  assert.equal((await get({scope:'home'})).body.tasks.length,0);
  as('out');
  assert.equal((await get({scope:'home'})).body.tasks.length,0);
+});
+
+test('anyone with task access assigns to anyone and creates projects, with no org-chart restriction',async()=>{
+ setup();
+ as('out');
+ const project=await post({action:'create-project',title:'انبارگردانی پایان سال'});
+ assert.equal(project.status,200,JSON.stringify(project.body));
+ // «بیرونی» has no org-chart link to the factory manager, yet may give them a task.
+ const task=await post({action:'create-task',projectId:project.body.result,title:'تأیید فهرست شمارش',assigneeUserId:'u-fm'});
+ assert.equal(task.status,200,JSON.stringify(task.body));
+ const byPosition=await post({action:'create-task',title:'بررسی قالب',assigneePositionId:'POS-SUP'});
+ assert.equal(byPosition.status,200,JSON.stringify(byPosition.body));
+ as('fm');
+ assert.ok((await get({scope:'home'})).body.tasks.some(row=>row.id===task.body.result));
+ denied.add('dashboard:tasks:view');
+ as('op');
+ assert.equal((await post({action:'create-project',title:'بدون دسترسی'})).status,403);
+});
+
+test('«انجام شد» on a reminder needs change rights on the task',async()=>{
+ setup();
+ const {taskId}=await seedTask();
+ as('pm');
+ assert.equal((await post({action:'set-followers',taskId,followerUserIds:['u-out']})).status,200);
+ db.prepare(`INSERT INTO task_reminders(id,task_id,user_id,kind,level,detail,dedupe_key) VALUES('R-X',?,'u-out','overdue',0,'','x')`).run(taskId);
+ as('out');
+ assert.equal((await post({action:'reminder-act',reminderId:'R-X',choice:'done'})).status,403);
+ assert.equal(db.prepare('SELECT status FROM tasks WHERE id=?').get(taskId).status,'todo');
+});
+
+test('each project has one «گروه پروژه» room in the existing chat tables that follows membership',async()=>{
+ setup();
+ const {projectId}=await seedTask();
+ const roomId='CNV-PROJECT-'+projectId;
+ const room=db.prepare('SELECT type,title FROM conversations WHERE id=?').get(roomId);
+ assert.deepEqual({...room},{type:'project',title:'راه‌اندازی خط تزریق ۲'});
+ const members=()=>db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id=? ORDER BY user_id').all(roomId).map(row=>row.user_id);
+ assert.deepEqual(members(),['u-op','u-pm','u-sup']);
+ as('pm');
+ // Giving a project task to a non-member makes them a member and brings them into the room (like Mizito).
+ assert.equal((await post({action:'create-task',projectId,title:'شمارش مواد',assigneeUserId:'u-out'})).status,200);
+ assert.ok(db.prepare("SELECT 1 FROM task_project_members WHERE project_id=? AND user_id='u-out'").get(projectId));
+ assert.deepEqual(members(),['u-op','u-out','u-pm','u-sup']);
+ assert.equal((await post({action:'update-project',projectId,title:'خط تزریق ۲',memberUserIds:['u-op','u-out']})).status,200);
+ assert.deepEqual(members(),['u-op','u-out','u-pm'],'a removed member leaves the room');
+ assert.equal(db.prepare('SELECT title FROM conversations WHERE id=?').get(roomId).title,'خط تزریق ۲');
+ as('op');
+ const opened=await post({action:'project-chat',projectId});
+ assert.equal(opened.status,200);assert.equal(opened.body.result,roomId);
+ as('sup');
+ assert.equal((await post({action:'project-chat',projectId})).status,404,'non-members cannot open the room');
+ as('fm');
+ assert.equal((await post({action:'project-chat',projectId})).status,200,'oversight may join the room');
+ assert.ok(members().includes('u-fm'));
+ assert.equal(audits.some(event=>event.action==='project-chat'),false);
 });

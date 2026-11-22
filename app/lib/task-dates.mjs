@@ -46,4 +46,17 @@ export function timestampToTehran(value){
  if(Number.isNaN(date.getTime()))return '';
  return new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
 }
+// Mizito-style stamp for report log entries: «دوشنبه ۲۶ آبان · ۰۹:۵۲» plus a relative age.
+const stampFormat=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',weekday:'long',day:'numeric',month:'long'});
+const clockFormat=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const tehranIso=date=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+export function reportStamp(value,now=Date.now()){
+ const raw=String(value||'');if(!raw)return {when:'',ago:''};
+ const date=new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(raw)?raw:raw.replace(' ','T')+'Z');
+ if(Number.isNaN(date.getTime()))return {when:'',ago:''};
+ const minutes=Math.max(0,Math.floor((now-date.getTime())/60000));
+ const days=dayDiff(tehranIso(date),tehranIso(new Date(now)));
+ const ago=minutes<1?'همین حالا':minutes<60?`${faDigits(minutes)} دقیقه قبل`:days===0?`${faDigits(Math.floor(minutes/60))} ساعت قبل`:days===1?'دیروز':days<30?`${faDigits(days)} روز قبل`:days<365?`${faDigits(Math.floor(days/30))} ماه قبل`:`${faDigits(Math.floor(days/365))} سال قبل`;
+ return {when:`${stampFormat.format(date)} · ${clockFormat.format(date)}`,ago};
+}
 export {faDigits,toLatin};

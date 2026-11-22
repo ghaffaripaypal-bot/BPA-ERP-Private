@@ -17,12 +17,15 @@ export default function HomeTasks({ onOpenTask, onOpenTasks, onOpenAssistant }: 
       const response = await fetch("/api/tasks?scope=home", { cache: "no-store", credentials: "same-origin" });
       const data = await response.json().catch(() => ({})) as Home & { error?: string };
       if (!response.ok) throw new Error(data.error || "دریافت وظایف انجام نشد.");
+      // Ignore anything that is not a tasks payload (old server, proxy page, test double) instead of crashing «کارهای من».
+      if (!data || typeof data.counters !== "object" || !data.counters || !Array.isArray(data.tasks)) { setHome(null); setError("hidden"); return; }
       setHome(data); setError("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "دریافت وظایف انجام نشد."); }
   }, []);
   const changed = useCallback(() => { void load(); window.dispatchEvent(new Event("bpa:tasks-changed")); }, [load]);
   const { done, node } = useTaskDone(changed);
   useEffect(() => { void load(); const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60000); return () => window.clearInterval(timer); }, [load]);
+  if (error === "hidden" && !home) return null;
   if (error && !home) return <div className="role-home-tasks-block" role="alert"><p className="field-error">{error}</p><button type="button" className="secondary" onClick={() => void load()}>تلاش دوباره</button></div>;
   if (!home) return <div className="role-home-tasks-block" role="status" aria-label="در حال دریافت وظایف"><p className="muted">در حال دریافت وظایف…</p></div>;
   const c = home.counters;

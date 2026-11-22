@@ -39,7 +39,7 @@ test('tasks: my tasks, one-tap done with undo, kanban move, detail drawer and cr
    await drawer.getByRole('checkbox',{name:'پولیش حفره‌ها'}).check();
    await drawer.locator('.cl-i.dn',{hasText:'پولیش حفره‌ها'}).waitFor();
    assert.equal(await drawer.getByRole('checkbox',{name:'افزودن به گزارش کار روزانهٔ من'}).isChecked(),true);
-   await drawer.getByRole('textbox',{name:'متن گزارش پیشرفت'}).fill('حفره‌ها پولیش شد.');
+   await drawer.getByRole('textbox',{name:'متن گزارش'}).fill('حفره‌ها پولیش شد.');
    await drawer.getByRole('button',{name:'ثبت گزارش'}).click();
    await drawer.getByText('حفره‌ها پولیش شد.').waitFor();
    const report=await page.evaluate(()=>window.tasksFixture.writes.find(w=>w.action==='add-report'));

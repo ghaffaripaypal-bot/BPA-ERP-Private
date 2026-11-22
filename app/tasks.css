@@ -205,3 +205,40 @@
 .role-home-tasks-block .nt-strip i{font-weight:900;font-size:16px}
 .role-home-tasks-title{margin:4px 0 0;font-size:14px;display:flex;align-items:center;gap:8px}
 @media(max-width:1100px){.role-home-tasks-block .nt-strip{grid-template-columns:1fr 1fr}}
+/* «ثبت گزارش»: Mizito-style progress-report log inside each task */
+.rlog{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:12px 14px;display:grid;gap:10px}
+.rlog-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rlog-head h3{margin:0}
+.rlog-progress{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);min-inline-size:220px;flex:1 1 220px;max-inline-size:340px}
+.rlog-progress .pj-bar{flex:1}.rlog-progress .pj-bar i{background:var(--success,#2f7a4b)}.rlog-progress b{color:var(--ink);font-variant-numeric:tabular-nums}
+.rlog-compose{display:grid;gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.rlog-label{font-size:12px;font-weight:700;color:var(--muted)}
+.rlog-compose textarea{width:100%;min-height:52px;font:inherit;resize:vertical;background:var(--surface)}
+.rlog-compose .r{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;flex-wrap:wrap}
+.rlog-compose .r label{display:flex;gap:6px;align-items:center;font-weight:700}.rlog-compose select{min-height:38px}
+.rlog-list{list-style:none;margin:0;padding:0;display:grid;border-radius:12px;background:var(--bg)}
+.rlog-entry{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:10px 12px;border-block-end:1px solid var(--line);scroll-margin-block:80px}
+.rlog-entry:last-child{border-block-end:0}
+.rlog-entry .avatar-dot{width:30px;height:30px;min-width:30px;font-size:12px}
+.rlog-meta{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.rlog-meta b{color:var(--ink);font-size:13px}
+.rlog-meta .ago{color:var(--blue)}
+.rlog-body p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:13.5px}
+.rlog-empty{margin:0;padding:12px;border-radius:12px;background:var(--bg);color:var(--muted);font-size:13px}
+.nt-tag.prog{background:#e8f4ec;border-color:#bfdcc8;color:#256a3e}
+.nt-tag.daily{background:#eef1f6;color:var(--navy)}
+/* «گروه پروژه»: the regular chat room embedded in the project view */
+.pj-chat{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:14px;align-items:start}
+.pj-chat-side{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:12px 14px;display:grid;gap:10px;position:sticky;top:12px}
+.pj-chat-side h3{margin:4px 0 0;font-size:13.5px;display:flex;gap:6px;align-items:center}.pj-chat-side h3 small{color:var(--muted);font-weight:700}
+.pj-chat-side .pj-stats{grid-template-columns:repeat(3,1fr)}
+.pj-chat-mine,.pj-chat-members{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.pj-chat-mine button{inline-size:100%;text-align:start;display:grid;gap:2px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font:inherit;cursor:pointer;color:var(--ink)}
+.pj-chat-mine button:hover{border-color:var(--navy)}.pj-chat-mine b{font-size:12.5px}.pj-chat-mine small{font-size:11.5px;color:var(--muted)}.pj-chat-mine small.late{color:var(--danger)}
+.pj-chat-members li{display:flex;align-items:center;gap:8px;font-size:12.5px}.pj-chat-members small{margin-inline-start:auto;color:var(--muted)}
+.chat-minimal.chat-embedded{display:block;padding:0;margin:0}
+.chat-minimal.chat-embedded .chat-layout.panel{display:block;grid-template-columns:none;height:min(70dvh,660px);min-height:380px;margin:0;border-radius:14px}
+.chat-minimal.chat-embedded .chat-layout.panel .chat-room{display:grid;height:100%}
+@media(max-width:900px){.pj-chat{grid-template-columns:1fr}.pj-chat-side{position:static}}
+@media(max-width:760px){.chat-minimal.chat-embedded .chat-layout.panel{height:min(72dvh,600px);min-height:340px}.rlog{padding:10px}.rlog-entry{padding:10px}}
+.rlog-compose .r>label:first-child{white-space:nowrap}

@@ -1,7 +1,9 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { containDialogFocus } from "../lib/dialog-focus.mjs";
-import { addIsoDays, displayTaskDate, dueLabel, faDigits, isoToJalali, jalaliToIso, timestampToTehran } from "../lib/task-dates.mjs";
+import { addIsoDays, displayTaskDate, dueLabel, faDigits, isoToJalali, jalaliToIso, reportStamp, timestampToTehran } from "../lib/task-dates.mjs";
+// The project room is the regular «گفت‌وگو» room, embedded (no second chat system).
+const ChatRoom = lazy(() => import("./chat-view"));
 import "../tasks.css";
 
 export type TaskStatus = "todo" | "doing" | "waiting" | "done";
@@ -32,7 +34,7 @@ type Detail = {
   events: { actorName: string; action: string; detail: string; createdAt: string }[];
   escalation: EscalationStep[];
 };
-export type TaskFocus = { taskId: string; reportId?: string; token: number };
+export type TaskFocus = { taskId: string; reportId?: string; projectId?: string; token: number };
 
 export const STATUS_LABELS: Record<TaskStatus, string> = { todo: "برای انجام", doing: "در حال انجام", waiting: "منتظر دیگران", done: "انجام‌شده" };
 const STATUS_ORDER: TaskStatus[] = ["todo", "doing", "waiting", "done"];
@@ -393,15 +395,22 @@ function TaskDetailDrawer({ taskId, focusReportId, today, directory, loadDirecto
           {detail.access.edit && <form className="cl-add" onSubmit={(event) => { event.preventDefault(); if (newItem.trim()) void act({ action: "add-checklist", taskId: task.id, title: newItem }, "مورد چک‌لیست افزوده شد.").then(() => setNewItem("")); }}>
             <label className="sr-only" htmlFor="new-checklist">مورد تازهٔ چک‌لیست</label><input id="new-checklist" value={newItem} maxLength={300} onChange={(event) => setNewItem(event.target.value)} placeholder="افزودن مورد…" /><button type="submit" className="secondary" disabled={busy || !newItem.trim()}>افزودن</button></form>}
         </section>
-        <section aria-labelledby="reports-title"><h3 id="reports-title">گزارش پیشرفت <small>به‌طور پیش‌فرض در «گزارش کار روزانه» هم ثبت می‌شود</small></h3>
-          {detail.access.participate && <form className="composer" onSubmit={(event) => { event.preventDefault(); if (!report.trim()) return; void act({ action: "add-report", taskId: task.id, body: report, progressPercent: progress === "" ? undefined : Number(progress), addToDaily: toDaily }, "گزارش ثبت شد.").then(() => { setReport(""); setProgress(""); setToDaily(true); }); }}>
-            <label className="sr-only" htmlFor="task-report">متن گزارش پیشرفت</label>
-            <textarea id="task-report" rows={2} value={report} maxLength={4000} onChange={(event) => setReport(event.target.value)} placeholder="گزارش پیشرفت امروز را بنویسید…" />
+        <section className="rlog" aria-labelledby="reports-title">
+          <div className="rlog-head"><h3 id="reports-title">ثبت گزارش <small>{num(detail.reports.length)} گزارش</small></h3>
+            {task.progress >= 0 && <div className="rlog-progress"><span>درصد پیشرفت</span><div className="pj-bar" role="progressbar" aria-valuenow={task.progress} aria-valuemin={0} aria-valuemax={100} aria-label="درصد پیشرفت وظیفه"><i style={{ inlineSize: `${task.progress}%` }} /></div><b>{num(task.progress)}٪</b></div>}</div>
+          {detail.access.participate && <form className="rlog-compose" onSubmit={(event) => { event.preventDefault(); if (!report.trim()) return; void act({ action: "add-report", taskId: task.id, body: report, progressPercent: progress === "" ? undefined : Number(progress), addToDaily: toDaily }, "گزارش ثبت شد.").then(() => { setReport(""); setProgress(""); setToDaily(true); }); }}>
+            <label className="rlog-label" htmlFor="task-report">متن گزارش</label>
+            <textarea id="task-report" rows={2} value={report} maxLength={4000} onChange={(event) => setReport(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder="درج گزارش و یا نظر شما…" />
             <div className="r"><label><input type="checkbox" checked={toDaily} onChange={(event) => setToDaily(event.target.checked)} /> افزودن به گزارش کار روزانهٔ من</label>
               <label>پیشرفت <select value={progress} onChange={(event) => setProgress(event.target.value)}><option value="">بدون تغییر</option>{[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((value) => <option key={value} value={value}>{num(value)}٪</option>)}</select></label>
               <button className="primary" type="submit" disabled={busy || !report.trim()}>ثبت گزارش</button></div>
           </form>}
-          <ul className="rep-list">{detail.reports.map((row) => <li key={row.id} id={`report-${row.id}`} className={`rep${focusReportId === row.id ? " landed" : ""}`}><div className="h"><b>{row.authorName}</b><span>{timestampToTehran(row.createdAt)}{row.progressPercent >= 0 ? ` · ${num(row.progressPercent)}٪` : ""}{row.addToDaily ? " · در گزارش روزانه" : ""}</span></div><p dir="auto">{row.body}</p></li>)}</ul>
+          {detail.reports.length ? <ol className="rlog-list" aria-label="گزارش‌های ثبت‌شده">{detail.reports.map((row) => { const stamp = reportStamp(row.createdAt); return <li key={row.id} id={`report-${row.id}`} className={`rlog-entry${focusReportId === row.id ? " landed" : ""}`}>
+            <span className="avatar-dot" aria-hidden="true">{initial(row.authorName)}</span>
+            <div className="rlog-body"><div className="rlog-meta"><b>{row.authorName}</b><time dateTime={row.createdAt} title={stamp.when}>{stamp.when} <span className="ago">({stamp.ago})</span></time>
+              {row.progressPercent >= 0 && <span className="nt-tag prog">پیشرفت {num(row.progressPercent)}٪</span>}{row.addToDaily && <span className="nt-tag daily">در گزارش روزانه</span>}</div>
+              <p dir="auto">{row.body}</p></div>
+          </li>; })}</ol> : <p className="rlog-empty">هنوز گزارشی ثبت نشده است. اولین گزارش پیشرفت یا نظر خود را بنویسید.</p>}
         </section>
         <details className="task-history"><summary>تاریخچهٔ تغییرات</summary><ul>{detail.events.map((row, index) => <li key={index}><b>{row.actorName}</b> · {row.action} {row.detail ? `· ${row.detail}` : ""} <small>{timestampToTehran(row.createdAt)}</small></li>)}</ul></details>
         {detail.access.edit && <TaskEditor task={task} today={today} directory={directory} loadDirectory={loadDirectory} busy={busy} onSave={(payload) => void act({ action: "update-task", taskId: task.id, expectedRevision: task.revision, ...payload }, "تغییرات ذخیره شد.")} onAddLink={(kind, refId) => void act({ action: "add-link", taskId: task.id, kind, refId, label: LINK_LABELS[kind] || "" }, "سند پیوند شد.")} onFollowers={(ids) => void act({ action: "set-followers", taskId: task.id, followerUserIds: ids }, "پیگیری‌کننده‌ها به‌روز شد.")} followers={detail.followers.filter((row) => row.reason === "manual" || row.reason === "mention").map((row) => row.userId)} />}
@@ -456,6 +465,37 @@ export function useTaskDone(onChanged: () => void) {
   return { done, node };
 }
 
+type ChatRoomUser = ComponentProps<typeof ChatRoom>["currentUser"];
+function ProjectChat({ project, tasks, currentUser, today, onOpenTask }: { project: ProjectRow; tasks: TaskRow[]; currentUser: { id: string; displayName: string }; today: string; onOpenTask: (taskId: string, reportId?: string) => void }) {
+  const [conversationId, setConversationId] = useState("");
+  const [error, setError] = useState("");
+  const open = useCallback(async () => {
+    setError("");
+    try { const data = await postTask({ action: "project-chat", projectId: project.id }); setConversationId(String(data.result || "")); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "گفت‌وگوی پروژه باز نشد."); }
+  }, [project.id]);
+  useEffect(() => { void open(); }, [open]);
+  const mine = tasks.filter((task) => task.mine && task.status !== "done");
+  const late = tasks.filter((task) => task.isOverdue).length;
+  return <div className="pj-chat">
+    <section className="pj-chat-room" aria-label={`گروه پروژهٔ ${project.title}`}>
+      {error ? <div className="panel field-error" role="alert">{error} <button type="button" className="secondary" onClick={() => void open()}>تلاش دوباره</button></div>
+        : conversationId ? <Suspense fallback={<p className="muted" role="status">در حال بازکردن گفت‌وگوی پروژه…</p>}>
+          <ChatRoom currentUser={currentUser as unknown as ChatRoomUser} users={[]} initialMode="task" tasksEnabled embeddedConversationId={conversationId} onOpenTask={onOpenTask} />
+        </Suspense> : <p className="muted" role="status">در حال بازکردن گفت‌وگوی پروژه…</p>}
+    </section>
+    <aside className="pj-chat-side" aria-label="خلاصهٔ پروژه">
+      <h3>وضعیت پروژه</h3>
+      <div className="pj-bar" role="progressbar" aria-valuenow={project.progress} aria-valuemin={0} aria-valuemax={100} aria-label={`پیشرفت ${project.title}`}><i style={{ inlineSize: `${project.progress}%` }} /></div>
+      <div className="pj-stats"><div><b>{num(project.totalTasks)}</b>وظیفه</div><div><b>{num(project.doneTasks)}</b>انجام‌شده</div><div className={late ? "r" : ""}><b>{num(late)}</b>با تأخیر</div></div>
+      <h3>کارهای من در این پروژه <small>{num(mine.length)}</small></h3>
+      {mine.length ? <ul className="pj-chat-mine">{mine.slice(0, 5).map((task) => <li key={task.id}><button type="button" onClick={() => onOpenTask(task.id)}><b>{task.title}</b><small className={task.isOverdue ? "late" : ""}>{dueLabel(task.dueDate, today)}</small></button></li>)}</ul> : <p className="muted">کار بازی در این پروژه به شما سپرده نشده است.</p>}
+      <h3>اعضا <small>{num(project.members.length)}</small></h3>
+      <ul className="pj-chat-members">{project.members.map((member) => <li key={member.userId}><span className="avatar-dot" aria-hidden="true">{initial(member.name)}</span>{member.name}{member.role === "owner" && <small>مالک</small>}</li>)}</ul>
+    </aside>
+  </div>;
+}
+
 export default function TasksView({ currentUser, onOpenConversation, focus }: { currentUser: { id: string; displayName: string }; onOpenConversation?: (conversationId: string) => void; focus?: TaskFocus }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState("");
@@ -463,7 +503,7 @@ export default function TasksView({ currentUser, onOpenConversation, focus }: { 
   const [projectId, setProjectId] = useState("");
   const [projectTasks, setProjectTasks] = useState<TaskRow[]>([]);
   const [projectError, setProjectError] = useState("");
-  const [layout, setLayout] = useState<"board" | "list">("board");
+  const [layout, setLayout] = useState<"board" | "list" | "chat">("board");
   const [lateOnly, setLateOnly] = useState(false);
   const [detail, setDetail] = useState<{ taskId: string; reportId?: string } | null>(null);
   const [createTask, setCreateTask] = useState<{ projectId?: string; status?: TaskStatus } | null>(null);
@@ -485,6 +525,7 @@ export default function TasksView({ currentUser, onOpenConversation, focus }: { 
   useEffect(() => { void refresh(); const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 60000); return () => window.clearInterval(timer); }, [refresh]);
   useEffect(() => { void refreshProject(projectId); }, [projectId, refreshProject]);
   useEffect(() => { if (focus?.taskId) setDetail({ taskId: focus.taskId, reportId: focus.reportId }); }, [focus?.taskId, focus?.reportId, focus?.token]);
+  useEffect(() => { if (focus?.projectId) { setTab("projects"); setProjectId(focus.projectId); setLayout("chat"); } }, [focus?.projectId, focus?.token]);
   const today = overview?.today || new Date().toISOString().slice(0, 10);
   const project = overview?.projects.find((row) => row.id === projectId);
   const counters = overview?.counters;
@@ -521,13 +562,15 @@ export default function TasksView({ currentUser, onOpenConversation, focus }: { 
     {project && <div className="tasks-project-bar">
       <button type="button" className="ghost" onClick={() => { setProjectId(""); setTab("projects"); }}>‹ همهٔ پروژه‌ها</button>
       <div className="tasks-layout" role="group" aria-label="چیدمان">
+        <button type="button" aria-pressed={layout === "chat"} onClick={() => setLayout("chat")}><Icon name="chat" />گروه پروژه</button>
         <button type="button" aria-pressed={layout === "board"} onClick={() => setLayout("board")}><Icon name="board" />بُرد</button>
         <button type="button" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><Icon name="list" />فهرست</button>
-        <button type="button" aria-pressed={lateOnly} onClick={() => setLateOnly(!lateOnly)}>فقط با تأخیر</button>
+        {layout !== "chat" && <button type="button" aria-pressed={lateOnly} onClick={() => setLateOnly(!lateOnly)}>فقط با تأخیر</button>}
       </div>
     </div>}
     {project && projectError && <p className="field-error" role="alert">{projectError}</p>}
-    {project && (layout === "board"
+    {project && layout === "chat" && <ProjectChat project={project} tasks={projectTasks} currentUser={currentUser} today={today} onOpenTask={(taskId, reportId) => setDetail({ taskId, reportId })} />}
+    {project && layout !== "chat" && (layout === "board"
       ? <KanbanBoard tasks={boardTasks} today={today} onOpen={(task) => setDetail({ taskId: task.id })} onMove={(task, status) => void move(task, status)} onAdd={(status) => openCreate({ projectId, status })} />
       : <ul className="task-list">{boardTasks.map((task) => <TaskRowItem key={task.id} task={task} today={today} onOpen={(row) => setDetail({ taskId: row.id })} onDone={(row) => void done(row)} />)}</ul>)}
     {!project && tab === "mine" && overview && <section className="panel" aria-labelledby="mine-title">

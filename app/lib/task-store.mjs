@@ -207,6 +207,42 @@ export async function syncTaskConversation(db,taskId,actor){
  return conversationId;
 }
 
+// One «گروه پروژه» room per project, stored in the existing «گفت‌وگو» tables (type 'project').
+export const projectConversationId=projectId=>'CNV-PROJECT-'+projectId;
+export async function syncProjectConversation(db,projectId,actor,{removeUserIds=[],extraUserIds=[]}={}){
+ const project=await first(db,'SELECT id,title,owner_user_id FROM task_projects WHERE id=?',[String(projectId||'')]);
+ if(!project)fail(404,'پروژه پیدا نشد.','TASK_PROJECT_NOT_FOUND');
+ const conversationId=projectConversationId(project.id);
+ const members=(await all(db,'SELECT user_id AS id,role FROM task_project_members WHERE project_id=?',[project.id])).map(row=>({id:String(row.id),role:String(row.role)}));
+ for(const id of extraUserIds)if(id&&!members.some(row=>row.id===id))members.push({id,role:'member'});
+ await db.batch([
+  db.prepare(`INSERT OR IGNORE INTO conversations(id,type,title,description,created_by_user_id,created_by_name) VALUES(?,'project',?,?,?,?)`)
+   .bind(conversationId,project.title,'گروه پروژه',actor.id,actor.displayName),
+  db.prepare(`UPDATE conversations SET title=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND type='project' AND title<>?`).bind(project.title,conversationId,project.title),
+  ...members.map(row=>db.prepare(`INSERT OR IGNORE INTO conversation_members(id,conversation_id,user_id,role)
+   SELECT ?,?,u.id,? FROM factory_users u WHERE u.id=? AND u.is_active=1`).bind(newId('CM'),conversationId,row.role==='owner'?'owner':'member',row.id)),
+  // Only colleagues explicitly removed from the project lose the room; messages stay in history.
+  ...removeUserIds.map(userId=>db.prepare(`DELETE FROM conversation_members WHERE conversation_id=? AND user_id=? AND role<>'owner'`).bind(conversationId,userId)),
+ ]);
+ return conversationId;
+}
+export async function openProjectChat(db,context,payload){
+ const {project,access}=await requireProject(db,context,payload.projectId,'view');
+ // Oversight (factory manager / system owner) may join a project room they are not a member of.
+ const extra=access.role?[]:[context.user.id];
+ return syncProjectConversation(db,project.id,context.user,{extraUserIds:extra});
+}
+// Like Mizito, whoever is given a task inside a project becomes a project member (and joins its room).
+async function joinProjectStatements(db,projectId,userIds,actor,title){
+ if(!projectId)return {statements:[],added:[]};
+ const current=new Set((await all(db,'SELECT user_id AS id FROM task_project_members WHERE project_id=?',[projectId])).map(row=>String(row.id)));
+ const added=[...new Set(userIds)].filter(id=>id&&!current.has(id));
+ return {added,statements:added.flatMap(userId=>[
+  db.prepare(`INSERT OR IGNORE INTO task_project_members(project_id,user_id,role,added_by_user_id) SELECT ?,u.id,'member',? FROM factory_users u WHERE u.id=? AND u.is_active=1`).bind(projectId,actor.id,userId),
+  notifyStatement(db,{key:`task-project:${projectId}:${userId}`,userId,title:`عضو پروژهٔ «${title}» شدید`,detail:`با سپردن وظیفه توسط ${actor.displayName}`}),
+ ])};
+}
+
 // ---------- projects ----------
 export async function createProject(db,context,payload){
  const actor=context.user;
@@ -226,6 +262,7 @@ export async function createProject(db,context,payload){
   eventStatement(db,{taskId:'',projectId:id,actor,action:'project-created',detail:title}),
  ]);
  context.projects.set(id,'owner');
+ await syncProjectConversation(db,id,actor);
  return id;
 }
 export async function updateProject(db,context,payload){
@@ -236,6 +273,7 @@ export async function updateProject(db,context,payload){
  const dueDate=payload.dueDate===undefined?project.due_date:normalizeTaskDate(payload.dueDate);
  const escalation=payload.escalation===undefined?project.escalation_json:JSON.stringify(normalizeEscalation(payload.escalation));
  const status=payload.status===undefined?project.status:pick(payload.status,['active','archived'],'active','وضعیت پروژه');
+ const removed=[];
  const statements=[db.prepare(`UPDATE task_projects SET title=?,description=?,due_date=?,escalation_json=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
   .bind(title,description,dueDate,escalation,status,project.id)];
  if(payload.memberUserIds!==undefined){
@@ -243,6 +281,7 @@ export async function updateProject(db,context,payload){
   for(const id of wanted)if(!await activeUser(db,id))fail(400,'عضو انتخاب‌شده فعال نیست.','TASK_MEMBER_INVALID');
   const current=(await all(db,'SELECT user_id AS id,role FROM task_project_members WHERE project_id=?',[project.id]));
   const keep=new Set([...wanted,...current.filter(row=>row.role==='owner').map(row=>String(row.id))]);
+  for(const row of current)if(!keep.has(String(row.id)))removed.push(String(row.id));
   for(const row of current)if(!keep.has(String(row.id)))statements.push(db.prepare(`DELETE FROM task_project_members WHERE project_id=? AND user_id=? AND role='member'`).bind(project.id,row.id));
   for(const id of wanted)if(!current.some(row=>String(row.id)===id)){
    statements.push(db.prepare(`INSERT OR IGNORE INTO task_project_members(project_id,user_id,role,added_by_user_id) VALUES(?,?,'member',?)`).bind(project.id,id,actor.id));
@@ -251,6 +290,7 @@ export async function updateProject(db,context,payload){
  }
  statements.push(eventStatement(db,{taskId:'',projectId:project.id,actor,action:'project-updated',detail:title}));
  await db.batch(statements);
+ await syncProjectConversation(db,project.id,actor,{removeUserIds:removed});
  return project.id;
 }
 export async function listProjects(db,context,{includeArchived=false}={}){
@@ -320,8 +360,12 @@ export async function createTask(db,context,payload){
  ];
  const recipients=new Set([assignee.userId,...await positionHolderUserIds(db,assignee.positionId)].filter(userId=>userId&&userId!==actor.id));
  for(const userId of recipients)statements.push(notifyStatement(db,{key:`task-assigned:${id}:${userId}`,userId,title:`وظیفهٔ تازه: ${title}`,detail:`ارجاع از ${actor.displayName}`}));
+ const projectTitle=projectId?String((await first(db,'SELECT title FROM task_projects WHERE id=?',[projectId]))?.title||''):'';
+ const joined=await joinProjectStatements(db,projectId,[...recipients],actor,projectTitle);
+ statements.push(...joined.statements);
  await db.batch(statements);
  await syncTaskConversation(db,id,actor);
+ if(joined.added.length)await syncProjectConversation(db,projectId,actor);
  return id;
 }
 
@@ -370,10 +414,18 @@ export async function updateTask(db,context,payload){
   for(const userId of await supervisorUserIdsForAssignee(db,{userId:next.assignee_user_id,positionId:next.assignee_position_id}))statements.push(followerStatement(db,task.id,userId,'supervisor',actor.id));
   for(const userId of newAssignees)statements.push(notifyStatement(db,{key:`task-assigned:${task.id}:r${task.revision+1}:${userId}`,userId,title:`وظیفه به شما سپرده شد: ${next.title}`,detail:`از طرف ${actor.displayName}`}));
  }
+ let joined={statements:[],added:[]};
+ if(next.project_id&&(newAssignees.length||next.project_id!==task.project_id)){
+  const holders=[next.assignee_user_id,...await positionHolderUserIds(db,next.assignee_position_id)].filter(id=>id&&id!==actor.id);
+  const projectTitle=String((await first(db,'SELECT title FROM task_projects WHERE id=?',[next.project_id]))?.title||'');
+  joined=await joinProjectStatements(db,next.project_id,holders,actor,projectTitle);
+  statements.push(...joined.statements);
+ }
  if(completing&&task.created_by_user_id!==actor.id)statements.push(notifyStatement(db,{key:`task-done:${task.id}:r${task.revision+1}:${task.created_by_user_id}`,userId:task.created_by_user_id,title:`انجام شد: ${next.title}`,detail:`توسط ${actor.displayName}`}));
  const results=await db.batch(statements);
  if(!results[0]?.meta?.changes)fail(409,'این وظیفه هم‌زمان تغییر کرده است؛ صفحه را تازه کنید.','TASK_REVISION_CONFLICT');
  if(newAssignees.length||changes.includes('عنوان'))await syncTaskConversation(db,task.id,actor);
+ if(joined.added.length)await syncProjectConversation(db,next.project_id,actor);
  return {taskId:task.id,changed:true,revision:Number(task.revision)+1,previousStatus:task.status};
 }
 export async function moveTask(db,context,payload){
@@ -527,7 +579,9 @@ export async function actOnReminder(db,context,payload){
  const today=tehranDay();
  if(choice==='done'){
   const {task,access}=await requireTask(db,context,reminder.task_id,'view');
-  if(access.assignee&&task.status!=='done'&&reminder.kind!=='escalation')await updateTask(db,context,{taskId:task.id,status:'done'});
+  // «انجام شد» closes the task itself (escalation cards too) when the user may change it.
+  if(task.status!=='done'&&!(access.edit||access.assignee))fail(403,'بستن این وظیفه فقط برای مسئول، سازنده یا مدیران بالادست ممکن است.','TASK_ACCESS_DENIED');
+  if(task.status!=='done')await updateTask(db,context,{taskId:task.id,status:'done'});
   await db.prepare(`UPDATE task_reminders SET status='done',acted_at=CURRENT_TIMESTAMP WHERE id=?`).bind(reminder.id).run();
  }else{
   const until=choice==='today'?today:addDays(today,1);
@@ -615,7 +669,7 @@ export async function taskCounters(db,context){
   (SELECT COUNT(*) FROM task_reminders r JOIN tasks t ON t.id=r.task_id WHERE r.user_id=? AND t.status<>'done' AND (r.status='open' OR (r.status='snoozed' AND r.snooze_until<?))) AS openReminders,
   (SELECT COUNT(*) FROM conversation_messages m JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id=? JOIN conversations c ON c.id=m.conversation_id AND c.type='task'
     WHERE m.deleted_at='' AND m.sender_user_id<>? AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)) AS unreadTaskMessages`,
-  [me,positions,today,me,positions,today,me,positions,me,positions,me,me,positions,me,me,today,me,me]);
+  [me,positions,today,me,positions,today,me,positions,me,positions,me,me,positions,me,me,positions,me,me,today,me,me]);
  return Object.fromEntries(Object.entries(row||{}).map(([key,value])=>[key,Number(value||0)]));
 }
 export async function directory(db){

@@ -4,7 +4,7 @@ import { requireRolePermission, requireSessionUser, type AuthUser } from "../../
 import { isFactoryManager, isSystemOwner } from "../../lib/system-access.mjs";
 import { tehranDay } from "../../lib/daily-work-report.mjs";
 import {
-  TaskError, actOnReminder, addChecklistItem, addTaskLink, addTaskReport, createProject, createTask, dailyTaskProgress, directory,
+  TaskError, actOnReminder, openProjectChat, addChecklistItem, addTaskLink, addTaskReport, createProject, createTask, dailyTaskProgress, directory,
   ensureTaskSchema, inbox, listProjects, listTasks, markMentionsSeen, markProjectSeen, moveTask, removeTaskLink, setFollowers,
   taskContext, taskCounters, taskDetail, toggleChecklistItem, updateProject, updateTask,
 } from "../../lib/task-store.mjs";
@@ -74,6 +74,7 @@ export async function GET(request: Request) {
 const writeActions: Record<string, (db: D1Database, context: Awaited<ReturnType<typeof taskContext>>, payload: Payload) => Promise<unknown>> = {
   "create-project": createProject,
   "update-project": updateProject,
+  "project-chat": openProjectChat,
   "project-seen": (db, context, payload) => markProjectSeen(db, context, String(payload.projectId || "")),
   "create-task": createTask,
   "update-task": updateTask,
@@ -87,7 +88,7 @@ const writeActions: Record<string, (db: D1Database, context: Awaited<ReturnType<
   "reminder-act": actOnReminder,
   "mentions-seen": (db, context, payload) => markMentionsSeen(db, context.user.id, payload.mentionIds as string[]),
 };
-const quietActions = new Set(["project-seen", "mentions-seen"]);
+const quietActions = new Set(["project-seen", "mentions-seen", "project-chat"]);
 
 export async function POST(request: Request) {
   try {

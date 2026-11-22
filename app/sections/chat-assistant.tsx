@@ -117,7 +117,7 @@ export function AssistantRoom({ inbox, onBack, onRefresh, onOpenMessage, onOpenT
         <div className="k"><span>{REMINDER_TITLES[card.row.kind]}{card.row.kind === "escalation" ? ` · پلهٔ ${num(card.row.level)}` : ""}</span><span className="new">یادآوری</span></div>
         <p><b>{card.row.taskTitle}</b>{card.row.detail ? ` — ${card.row.detail}` : ""}</p>
         <div className="acts">
-          <button type="button" className="ok" disabled={busy === card.row.id} onClick={() => void act(card.row.id, { action: "reminder-act", reminderId: card.row.id, choice: "done" }, card.row.kind === "escalation" ? "پیگیری ثبت شد." : "انجام شد.")}>انجام شد</button>
+          <button type="button" className="ok" disabled={busy === card.row.id} onClick={() => void act(card.row.id, { action: "reminder-act", reminderId: card.row.id, choice: "done" }, "انجام شد؛ وظیفه بسته شد.")}>انجام شد</button>
           <button type="button" className="secondary" disabled={busy === card.row.id} onClick={() => void act(card.row.id, { action: "reminder-act", reminderId: card.row.id, choice: "today" }, "تا پایان امروز یادآوری نمی‌شود.")}>امروز</button>
           <button type="button" className="secondary" disabled={busy === card.row.id} onClick={() => void act(card.row.id, { action: "reminder-act", reminderId: card.row.id, choice: "later" }, "فردا دوباره یادآوری می‌شود.")}>بعداً</button>
           <button type="button" className="ghost" onClick={() => onOpenTask(card.row.taskId)}>مشاهده وظیفه</button>

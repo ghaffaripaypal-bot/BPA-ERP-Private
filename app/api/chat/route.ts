@@ -5,7 +5,7 @@ import { storePrivateAttachment } from "../../../db/files";
 import { isFactoryManager, isSystemOwner } from "../../lib/system-access.mjs";
 import { ensureTaskSchema, recordChatMentions, taskContext } from "../../lib/task-store.mjs";
 
-type ConversationType = "direct" | "group" | "channel" | "task";
+type ConversationType = "direct" | "group" | "channel" | "task" | "project";
 function chatTimestamp(date=new Date()){
   const pad=(n:number,w=2)=>String(n).padStart(w,"0");
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth()+1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}.${pad(date.getUTCMilliseconds(),3)}`;
