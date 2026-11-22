@@ -47,6 +47,8 @@ async function pinHash(pin: string) {
 
 // Cloudflare Workers currently reject PBKDF2 iteration counts above 100,000.
 const PIN_ITERATIONS = 100_000;
+// Public equalizer for an identity that resolves to nobody. Not an account credential.
+const UNKNOWN_LOGIN_PIN_SALT = "bpa-erp-unknown-login-pin";
 
 function randomSalt() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -223,7 +225,7 @@ export async function startSession(identity: string, pin: string, request?:Reque
     pin_iterations as pinIterations, failed_login_count as failedLoginCount, locked_until as lockedUntil
     FROM factory_users WHERE id = ? AND is_active = 1`)
     .bind(account.id).first<AuthUser & { pinHash: string; pinSalt: string; pinIterations: number; failedLoginCount: number; lockedUntil: string }>() : null;
-  if (!user) { await pinHash(pin); return null; }
+  if (!user) { await strongPinHash(pin, UNKNOWN_LOGIN_PIN_SALT, PIN_ITERATIONS); return null; }
   if (user.lockedUntil && user.lockedUntil > new Date().toISOString().replace("T", " ").slice(0, 19)) return { locked: true as const };
   const valid = Number(user.pinIterations) > 0 && user.pinSalt
     ? user.pinHash === await strongPinHash(pin, user.pinSalt, Number(user.pinIterations))
@@ -434,16 +436,50 @@ function normalizedMobile(value: string) {
   return /^09\d{9}$/.test(local) ? local : "";
 }
 
+function digitScript(value: string, digits: string) {
+  return value.replace(/\d/g, (digit) => digits[Number(digit)] ?? digit);
+}
+
+// Compact forms normalizedMobile already accepts, so SQLite can seek the mobile index.
+function mobileLookupKeys(identity: string, mobile: string) {
+  const national = mobile.slice(1);
+  const forms = [mobile, national, `98${national}`, `0098${national}`, `+98${national}`];
+  const keys = new Set<string>([identity, mobile]);
+  for (const form of forms) {
+    keys.add(form);
+    keys.add(digitScript(form, "۰۱۲۳۴۵۶۷۸۹"));
+    keys.add(digitScript(form, "٠١٢٣٤٥٦٧٨٩"));
+  }
+  return [...keys];
+}
+
+function loginIdentityMatches(user: AuthUser, identity: string, mobile: string) {
+  return user.username.toLowerCase() === identity || !!user.email && user.email.toLowerCase() === identity || !!mobile && (normalizedMobile(user.mobile) === mobile || normalizedMobile(user.username) === mobile);
+}
+
 async function findLoginUser(identityValue: string) {
   const identity = String(identityValue || "").trim().toLowerCase();
   if (!identity) return null;
   const mobile = normalizedMobile(identity);
+  const d1 = getRuntimeD1();
   // Fetch no password hashes until the identity resolves to exactly one active account.
-  const rows = await getRuntimeD1().prepare(`SELECT ${userFields} FROM factory_users
-    WHERE is_active=1 AND (lower(username)=? OR lower(email)=? OR ?<>'')`)
-    .bind(identity, identity, mobile).all<AuthUser>();
-  const matches = rows.results.filter(u => u.username.toLowerCase() === identity || !!u.email && u.email.toLowerCase() === identity || !!mobile && (normalizedMobile(u.mobile) === mobile || normalizedMobile(u.username) === mobile));
+  const rows = !mobile
+    ? await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE is_active=1 AND (lower(username)=? OR lower(email)=?)`).bind(identity, identity).all<AuthUser>()
+    : await lookupActiveMobileIdentity(d1, identity, mobile);
+  const matches = rows.results.filter((user) => loginIdentityMatches(user, identity, mobile));
   return matches.length === 1 ? matches[0] : null;
+}
+
+async function lookupActiveMobileIdentity(d1: ReturnType<typeof getRuntimeD1>, identity: string, mobile: string) {
+  const keys = mobileLookupKeys(identity, mobile);
+  const marks = keys.map(() => "?").join(",");
+  const [byMobile, byUsername] = await Promise.all([
+    d1.prepare(`SELECT ${userFields} FROM factory_users WHERE is_active=1 AND mobile IN (${marks})`).bind(...keys).all<AuthUser>(),
+    d1.prepare(`SELECT ${userFields} FROM factory_users WHERE is_active=1 AND username IN (${marks})`).bind(...keys).all<AuthUser>(),
+  ]);
+  const byId = new Map<string, AuthUser>();
+  for (const user of [...byMobile.results, ...byUsername.results]) byId.set(user.id, user);
+  return { results: [...byId.values()] };
 }
 
 async function assertIdentityAvailable(id: string, username: string, email: string, mobile: string) {

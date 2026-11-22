@@ -108,7 +108,9 @@ export const factoryUsers = sqliteTable("factory_users", {
   failedLoginCount: integer("failed_login_count").notNull().default(0),
   lockedUntil: text("locked_until").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => [
+  index("idx_factory_users_mobile").on(table.mobile),
+]);
 
 export const personnel = sqliteTable("personnel", {
   id: text("id").primaryKey(),

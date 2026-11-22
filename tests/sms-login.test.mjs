@@ -18,13 +18,13 @@ import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
 import * as mfa from '../app/lib/mfa-service.mjs';
 import {totpAt,decryptFactorSecret} from '../app/lib/totp.mjs';
-async function load(file,mocks){
+async function load(file,mocks,sandboxCrypto=crypto){
  mocks={'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8'),mod={exports:{}};
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- vm.runInNewContext(code,{module:mod,exports:mod.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(key==='../app/lib/system-access.mjs')return systemAccess;if(key==='../app/lib/jk4-access-names.mjs')return jk4Names;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return mod.exports;
+ vm.runInNewContext(code,{module:mod,exports:mod.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(key==='../app/lib/system-access.mjs')return systemAccess;if(key==='../app/lib/jk4-access-names.mjs')return jk4Names;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto:sandboxCrypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return mod.exports;
 }
-async function fixture(){
+async function fixture(options={}){
  const sql=new DatabaseSync(':memory:');
  sql.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,username TEXT,display_name TEXT,role_title TEXT,email TEXT DEFAULT '',mobile TEXT,avatar_key TEXT DEFAULT '',must_change_pin INTEGER DEFAULT 0,is_active INTEGER DEFAULT 1,pin_hash TEXT,pin_salt TEXT DEFAULT '',pin_iterations INTEGER DEFAULT 0,failed_login_count INTEGER DEFAULT 0,locked_until TEXT DEFAULT '');
  CREATE TABLE app_sessions(id TEXT PRIMARY KEY,user_id TEXT,expires_at TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -36,14 +36,15 @@ async function fixture(){
  sql.exec(await readFile(new URL('../drizzle/0107_password_policy_rollout.sql',import.meta.url),'utf8'));
  sql.exec(await readFile(new URL('../drizzle/0109_session_management.sql',import.meta.url),'utf8'));
  sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run('test-user','test.user','کاربر آزمایشی','آزمایشی','09120000000',createHash('sha256').update('test-password').digest('hex'));
- const d1={prepare(text){let args=[];const statement={bind(...v){args=v;return statement;},async first(){return sql.prepare(text).get(...args)||null;},async all(){return {results:sql.prepare(text).all(...args)};},async run(){const r=sql.prepare(text).run(...args);return {meta:{changes:Number(r.changes)}};}};return statement;},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
- const auth=await load('db/auth.ts',{'../app/lib/access-policy.mjs':accessPolicy,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection});
+ const executed=[];
+ const d1={prepare(text){let args=[];const statement={bind(...v){args=v;return statement;},async first(){executed.push({text,args:[...args]});return sql.prepare(text).get(...args)||null;},async all(){executed.push({text,args:[...args]});return {results:sql.prepare(text).all(...args)};},async run(){executed.push({text,args:[...args]});const r=sql.prepare(text).run(...args);return {meta:{changes:Number(r.changes)}};}};return statement;},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ const auth=await load('db/auth.ts',{'../app/lib/access-policy.mjs':accessPolicy,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection},options.crypto||crypto);
  const user=await auth.smsLoginUser('test.user'),sent=[],audits=[];
  const profile=await load('app/api/profile/login-methods/route.ts',{'../../../../db/auth':auth,'../../../../db':{getD1:()=>d1},'../../../../db/audit':{writeAudit:async(_u,a)=>audits.push(a)},'../../../../db/login-sms':{sendLoginCodeSms:async(mobile,code)=>sent.push({mobile,code})}});
  const login=await load('app/api/auth/sms-login/route.ts',{'../../../../db/auth':auth,'../../../../db/login-sms':{sendLoginCodeSms:async(mobile,code)=>sent.push({mobile,code})}});
  sql.prepare("INSERT INTO app_sessions(id,user_id,expires_at,created_at) VALUES('local-session','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)").run();
  const request=(path,payload,origin='https://erp.invalid')=>new Request('https://erp.invalid'+path,{method:'POST',headers:{cookie:'bpa_session=local-session',origin,'Content-Type':'application/json'},body:JSON.stringify(payload)});
- return {sql,d1,auth,user,profile,login,sent,audits,request};
+ return {sql,d1,auth,user,profile,login,sent,audits,request,queries:executed};
 }
 test('SMS opt-in requires own password and mobile verification; login is single-use and password remains usable',async()=>{
  const f=await fixture();try{
@@ -226,5 +227,57 @@ test('admin creates phone-enabled accounts without forced password change, preve
   await assert.rejects(f.auth.updateUserProfile(f.user,{mobile:'+989130000000',currentPin:'test-password'}),/MOBILE_TAKEN/);
   await assert.rejects(f.auth.updateUserProfile(f.user,{username:'09130000000'}),/USERNAME_TAKEN/);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM factory_users').get().n,2);
+ }finally{f.sql.close();}
+});
+
+function watchCrypto(){
+ const state={digests:0,calls:[]};
+ const subtle={
+  digest:async(...args)=>{state.digests+=1;return crypto.subtle.digest(...args);},
+  importKey:(...args)=>crypto.subtle.importKey(...args),
+  deriveBits:async(algorithm,key,length)=>{state.calls.push({iterations:algorithm.iterations,salt:new TextDecoder().decode(algorithm.salt)});return crypto.subtle.deriveBits(algorithm,key,length);},
+ };
+ return {state,crypto:{subtle,getRandomValues:crypto.getRandomValues.bind(crypto),randomUUID:crypto.randomUUID.bind(crypto)}};
+}
+async function pbkdf(pin,salt,iterations){
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations},key,256);
+ return Array.from(new Uint8Array(bits),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+test('mobile login seeks the mobile index and an unknown identity pays the strong pin hash',async()=>{
+ const watch=watchCrypto(),f=await fixture({crypto:watch.crypto});
+ try{
+  const migration=await readFile(new URL('../drizzle/0141_factory_user_mobile_index.sql',import.meta.url),'utf8');
+  assert.equal(migration,await readFile(new URL('../deployment/node-host/release-migrations/0141_factory_user_mobile_index.sql',import.meta.url),'utf8'));
+  assert.match(migration,/CREATE INDEX IF NOT EXISTS idx_factory_users_mobile ON factory_users\(mobile\);/);
+  assert.match(await readFile(new URL('../deployment/node-host/release-migrations.mjs',import.meta.url),'utf8'),/\{id:'0141-factory-user-mobile-index',file:'0141_factory_user_mobile_index\.sql',mode:'additive'\}/);
+  f.sql.exec(migration);
+  f.queries.length=0;watch.state.digests=0;watch.state.calls.length=0;
+  assert.equal((await f.auth.startSession('۰۹۱۲۰۰۰۰۰۰۰','test-password')).user.id,'test-user');
+  const mobileSql=f.queries.filter(query=>/mobile\s+in\s*\(/i.test(query.text));
+  assert.equal(mobileSql.length,1);
+  assert.equal(mobileSql[0].text.includes("?<>''"),false);
+  for(const query of f.queries)assert.equal(query.text.includes("?<>''"),false);
+  for(const form of ['09120000000','9120000000','989120000000','00989120000000','+989120000000','۰۹۱۲۰۰۰۰۰۰۰','٠٩١٢٠٠٠٠٠٠٠'])assert.equal(mobileSql[0].args.includes(form),true,form);
+  const plan=f.sql.prepare('EXPLAIN QUERY PLAN '+mobileSql[0].text).all(...mobileSql[0].args).map(row=>row.detail).join('\n');
+  assert.match(plan,/idx_factory_users_mobile/);assert.doesNotMatch(plan,/SCAN/);
+  const sessions=()=>f.sql.prepare('SELECT count(*) AS n FROM app_sessions').get().n,before=sessions();
+  f.queries.length=0;watch.state.digests=0;watch.state.calls.length=0;
+  assert.equal(await f.auth.startSession('nobody-unknown','not-a-real-pin'),null);
+  assert.equal(sessions(),before);assert.equal(watch.state.digests,0);assert.equal(watch.state.calls.length,1);
+  assert.equal(watch.state.calls[0].iterations,100000);assert.equal(watch.state.calls[0].salt,'bpa-erp-unknown-login-pin');
+  for(const query of f.queries)assert.equal(query.text.includes("?<>''"),false);
+  f.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run('second-mobile','second.user','دیگر','آزمایشی','+989120000000',f.sql.prepare('SELECT pin_hash AS pinHash FROM factory_users WHERE id=?').get('test-user').pinHash);
+  assert.equal(await f.auth.startSession('09120000000','test-password'),null);assert.equal(await f.auth.startSession('missing-mobile-user','test-password'),null);
+  assert.equal(sessions(),before);
+  const modernSalt='modern-account-salt',modernIterations=100000;
+  f.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash,pin_salt,pin_iterations) VALUES(?,?,?,?,?,?,?,?)').run('modern-user','modern.user','کاربر مدرن','آزمایشی','09121111111',await pbkdf('modern-password',modernSalt,modernIterations),modernSalt,modernIterations);
+  watch.state.digests=0;watch.state.calls.length=0;
+  assert.equal(await f.auth.startSession('modern.user','wrong-password'),null);
+  assert.equal(watch.state.calls.length,1);assert.equal(watch.state.calls[0].salt,modernSalt);assert.equal(watch.state.calls[0].iterations,modernIterations);
+  assert.notEqual(watch.state.calls[0].salt,'bpa-erp-unknown-login-pin');assert.equal(sessions(),before);
+  watch.state.calls.length=0;
+  assert.equal((await f.auth.startSession('09121111111','modern-password')).user.id,'modern-user');
+  assert.equal(watch.state.calls.at(-1).salt,modernSalt);assert.equal(watch.state.calls.at(-1).iterations,modernIterations);
  }finally{f.sql.close();}
 });
