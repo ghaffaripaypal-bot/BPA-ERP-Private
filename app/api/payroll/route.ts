@@ -795,7 +795,7 @@ export async function POST(request: Request) {
         try {
           await d1.prepare("UPDATE payroll_import_batches SET detail_json = ? WHERE id = ? AND json_extract(detail_json,'$.status')='pending'")
             .bind(payrollImportReceiptDetail({status: 'failed', unmatched, error: 'هیچ ردیفی از این ورود ثبت نشد'}),batchId).run();
-        } catch {}
+        } catch { /* Preserve the original transaction error if the receipt database is unavailable. */ }
         throw importError;
       }
       operationSummary = { type: "payroll-import", totalRows: rows.length, matchedRows, unmatchedRows, omittedRows, unmatched: [...unmatched].slice(0, 20) };
