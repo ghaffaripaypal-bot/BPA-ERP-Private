@@ -1,3 +1,4 @@
+import {prepareAudit} from './helpers/prepared-audit.mjs';
 import {authoritativePersonnel,personnelAssemblyEligible} from '../db/personnel-source.mjs';
 import {loadApiV1Auth} from './helpers/api-v1-modules.mjs';
 import test from 'node:test';
@@ -11,7 +12,7 @@ const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return thi
 async function load(path,bindings={}){const source=readFileSync(new URL(path,root),'utf8');const imports=[...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(m=>m[1]);const modules={...bindings};for(const name of imports)if(!(name in modules))modules[name]=await import(new URL(name,new URL(path,root)));const mod={exports:{}};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{module:mod,exports:mod.exports,require:name=>modules[name],Error,crypto,TextEncoder,Uint8Array,Request,Response,Headers,Date,console,URL});return mod.exports;}
 const auth=await load('db/auth.ts',{'./api-v1-auth':loadApiV1Auth({getRuntimeD1:()=>adapter}),'./runtime-schema':{getRuntimeD1:()=>adapter},'./audit':{writeAudit:async()=>{}}});
 const auditEvents=[];
-const api=await load('app/api/payroll/route.ts',{'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/audit':{writeAudit:async(user,event)=>{auditEvents.push(event);}},'../../../db/personnel-source.mjs':{authoritativePersonnel:[],personnelAssemblyEligible}});
+const api=await load('app/api/payroll/route.ts',{'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/audit':{writeAudit:async(user,event)=>{auditEvents.push(event);},prepareAudit(d1,user,event){const statement=prepareAudit(d1,user,event);return {sql:statement.sql,async run(){const result=await statement.run();auditEvents.push(event);return result;}};}},'../../../db/personnel-source.mjs':{authoritativePersonnel:[],personnelAssemblyEligible}});
 for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
 for(const [name,type] of [['email',"TEXT NOT NULL DEFAULT ''"],['mobile',"TEXT NOT NULL DEFAULT ''"],['avatar_key',"TEXT NOT NULL DEFAULT ''"],['must_change_pin','INTEGER NOT NULL DEFAULT 0']])if(!db.prepare('PRAGMA table_info(factory_users)').all().some(c=>c.name===name))db.exec(`ALTER TABLE factory_users ADD COLUMN ${name} ${type}`);
 db.exec('CREATE TABLE IF NOT EXISTS user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER)');

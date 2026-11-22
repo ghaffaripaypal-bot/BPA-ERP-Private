@@ -11,7 +11,7 @@ globalThis.__leavePrivacy={adapter,get user(){return actor;},can:(view,action)=>
 let source=readFileSync(new URL('app/api/payroll/route.ts',root),'utf8')
  .replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__leavePrivacy.adapter;')))
  .replace('"../../../db/auth"',JSON.stringify(data(`export const requireSessionUser=async()=>globalThis.__leavePrivacy.user;export const hasRolePermission=async(u,v,a='view')=>globalThis.__leavePrivacy.can(v,a);export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};`)))
- .replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{};')))
+ .replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{};export {prepareAudit} from '+JSON.stringify(new URL('tests/helpers/prepared-audit.mjs',root).href)+';')))
  .replace('"../../../db/personnel-source.mjs"',JSON.stringify(data('export const authoritativePersonnel=[];export const personnelAssemblyEligible=()=>false;')))
  .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('app/api/payroll/route.ts',root)).href));
 const api=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));

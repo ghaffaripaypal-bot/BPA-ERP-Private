@@ -62,7 +62,7 @@ async function route(name) {
     .replaceAll('"../../../db/qc-definitions"', JSON.stringify(url(compile((await readFile(new URL("db/qc-definitions.ts", root), "utf8")).replace('"../app/lib/qc-workspace-data.mjs"',JSON.stringify(new URL("app/lib/qc-workspace-data.mjs",root).href)).replace('import sourceTemplates from "../app/data/qc-source-templates.json";',`const sourceTemplates = ${await readFile(new URL('app/data/qc-source-templates.json',root),'utf8')};`)))))
     .replaceAll('"../../../db/auth"' , JSON.stringify(authUrl))
     .replaceAll('"cloudflare:workers"', JSON.stringify(url("export const env = {};")))
-    .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};")))
+    .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};export {prepareAudit} from "+JSON.stringify(new URL("tests/helpers/prepared-audit.mjs",root).href)+";")))
     .replaceAll('"../../data/factory-source-data"', JSON.stringify(url(compile(await readFile(new URL("app/data/factory-source-data.ts", root), "utf8")))));
   const accessSource=(await readFile(new URL("db/warehouse-access.ts",root),"utf8"))
     .replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL("app/lib/cleanroom-custody.mjs",root).href))
