@@ -156,6 +156,27 @@ test('stale source allocation cannot cross a concurrent work-order identity chan
 
 test('prepared component consumption cannot consume stock renamed into another part',async()=>{const m=fixture();await importAssemblyFlow(db,m,owner);const ss=await assemblyConversionStatements(db,params);sql.exec("UPDATE inventory_items SET item_name='قطعه دیگر' WHERE catalog_item_id='P' AND warehouse_id='A'");await assert.rejects(db.batch(ss));assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().n,0);});
 
+
+test('operational clip press consumes unwashed same-size assembly once and outputs separate WIP in all three sizes',async()=>{
+ for(const [product,size] of [['Large','لارج'],['Medium','مدیوم'],['XLarge','ایکس لارج']]){
+  const m=fixture(),productName='هموکلیپس '+product,montage='ماژول مونتاژ '+size,press='ماژول پرس '+size,glue='ماژول چسب '+size;
+  m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});
+  m.recipes.push({family:'clips',parent:montage,component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:glue,component:montage,quantity:1,sourceRow:21});
+  m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);
+  const options=await assemblyRouteOptions(db,productName);
+  assert.deepEqual(options.routes.find(r=>r.label===press)?.parts,[montage]);
+  assert.ok(!(await assemblyRouteOptions(db,productName+' تیتانیوم')).routes.some(r=>r.label===press));
+  const plan=(id,moduleName,n)=>assemblyConversionStatements(db,{...params,productName,moduleName,recordId:id,totalCount:n,healthyCount:n});
+  await db.batch(await plan('MONT',montage,3));
+  const before=sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE catalog_item_id='P'").get().n;
+  const first=await plan('PRESS',press,2),racer=await plan('PRESS-OTHER',press,2);
+  await db.batch(first);await assert.rejects(db.batch(racer));
+  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-MONT'").get().current_qty,1);
+  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PRESS'").get().current_qty,2);
+  assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE catalog_item_id='P'").get().n,before);
+ }
+});
+
 test('new pressed clip output must be washed before glue; historic opening modules stay usable',async()=>{const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/شست/);});
 
 test('pressed clip wash keeps scrap history and unlocks only the actual good stock',async()=>{

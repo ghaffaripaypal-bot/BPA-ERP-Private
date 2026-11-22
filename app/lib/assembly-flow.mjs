@@ -1,5 +1,6 @@
 import {DANESH_LABEL_HANDOFF_RULE,DANESH_LABEL_HANDOFF_SOURCE,readLabelHandoff,moduleDeferredInputs} from './assembly-label-handoff.mjs';
 import {normalizeModuleText,moduleWasteParts,moduleOperationTitle,isRecordOnlyModule} from './module-context.mjs';
+import {clipPressContract,installClipPress} from './clip-press-flow.mjs';
 import {readNailExtension,nailInputs,nailExtensionStatements} from './assembly-nail-extension.mjs';
 import {STAPLER_WIP_ITEMS,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
@@ -81,19 +82,24 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false}
  const version=await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first();if(!version)return {active:false,routes:[]};
  const family=familyOf(productName),size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(normalizeModuleText(productName))?.[1];
  const rows=(await db.prepare("SELECT e.* FROM assembly_flow_entities e WHERE e.version_id=? AND e.family=? AND e.kind IN ('module','ready') AND EXISTS(SELECT 1 FROM assembly_flow_inputs i WHERE i.version_id=e.version_id AND i.parent_key=e.entity_key)").bind(version.id,family).all()).results;
- const inputs=(await db.prepare('SELECT i.parent_key,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
+ const inputs=(await db.prepare('SELECT i.parent_key,i.component_key,i.quantity,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
  const routes=rows.filter(e=>{if(!includeRetired&&retiredNewRoute(e))return false;if(family==='clips'){const clipSize=n=>/ایکس|xlarge|(?:^|[^a-z])xl(?:[^a-z]|$)/i.test(n)?'xl':/لارج|large|(?:^|[^a-z])l(?:[^a-z]|$)/i.test(n)?'l':/مدیوم|medium|(?:^|[^a-z])m(?:[^a-z]|$)/i.test(n)?'m':'';const a=clipSize(productName),b=clipSize(e.name);return !a||!b||a===b;}if(family!=='trocar')return true;if(e.kind==='ready'){
  const dual=n=>/دوقلو|دابل|double/i.test(n),single=n=>/سینگل|single/i.test(n);
  if((single(productName)&&dual(e.name))||(dual(productName)&&single(e.name)))return false;
  if(/استیل/.test(productName)!==/استیل/.test(e.name))return false;
  const valve=n=>/ولو\s*(?:یک|1)\s*تکه/.test(n)?'one':/ولو\s*(?:4|چهار)\s*تکه/.test(n)?'four':'';const v=valve(productName);if(v&&valve(e.name)!==v)return false;
  }if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;if(/اپتیک/.test(e.name)!==/اپتیک/.test(productName)&&!(['10','12'].includes(size)&&e.kind==='module'&&['trocar:پیش تولید ولو یک تکه','trocar:پیش تولید ولو 4 تکه'].includes(e.entity_key)))return false;const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;}).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>i.name)}));
+ const clipPress=family==='clips'?clipPressContract(productName,rows,inputs):null;
+ if(clipPress&&!routes.some(r=>r.entityKey===clipPress.press.entity_key)){
+  const {press,assembly}=clipPress;
+  routes.push({label:press.name,title:press.name,family:'clips',group:'main',entityKey:press.entity_key,parts:[assembly.name]});
+ }
  if(family==='trocar'&&['10','12'].includes(size)&&!/اپتیک/.test(productName)){
   const nail=await readNailExtension(db,version.id);
   if(nail){if(!routes.some(r=>r.entityKey===nail.entity.entity_key))routes.push(nail.routeOption);
    for(const row of routes)if(nail.parentKeys.includes(row.entityKey))row.parts=[...row.parts.filter(name=>!nail.rawInputs.some(e=>e.name===name)),nail.entity.name];}
  }
- return {active:Boolean(family),versionId:version.id,routes:routes.map(row=>({...row,title:moduleOperationTitle(row.label)}))};
+ return {active:Boolean(family),versionId:version.id,clipPress,routes:routes.map(row=>({...row,title:moduleOperationTitle(row.label)}))};
 }
 export class AssemblyInputAuthorityError extends Error {}
 export async function assemblyConversionStatements(db,p){
@@ -113,7 +119,8 @@ export async function assemblyConversionStatements(db,p){
  const prior=p.restored?await db.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(p.recordId).first():null;
  let priorDetails={};try{priorDetails=JSON.parse(prior?.details_json||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }
  const useNail=Boolean(nailContext&&(!p.restored||(priorDetails.assemblyNailExtension?.rule===nailContext.rule&&priorDetails.assemblyNailExtension?.versionId===options.versionId))&&selected&&(selected.entityKey===nailContext.entity.entity_key||nailContext.parentKeys.includes(selected.entityKey)));
- const route=selected?(await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first()||(useNail&&selected.entityKey===nailContext.entity.entity_key?nailContext.entity:null)):{name:moduleName,kind:'qc'};
+ const clipPress=options.clipPress,isClipPress=Boolean(clipPress&&selected?.entityKey===clipPress.press.entity_key);
+ const route=isClipPress?clipPress.press:selected?(await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first()||(useNail&&selected.entityKey===nailContext.entity.entity_key?nailContext.entity:null)):{name:moduleName,kind:'qc'};
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
  const catalog=(await db.prepare('SELECT id,code,base_unit,is_active FROM inventory_catalog').all()).results;
@@ -134,6 +141,7 @@ export async function assemblyConversionStatements(db,p){
   if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
   return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity&&!frozenBlade&&!priorBladeIdentity)});
  }):[];
+ if(isClipPress)inputs=[{...clipPress.assembly,quantity:1}];
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
  const deferred=labelHandoff?moduleDeferredInputs(inputs):null;
@@ -155,7 +163,7 @@ export async function assemblyConversionStatements(db,p){
  }
  const washed=new Set((await db.prepare('SELECT item_id FROM assembly_module_washes').all()).results.map(r=>r.item_id));
  const stock=(await db.prepare(`
-  SELECT i.*,s.entity_key,e.family counted_family,e.name counted_stage
+  SELECT i.*,s.entity_key,s.version_id AS stock_version,e.family counted_family,e.name counted_stage
   FROM inventory_items i
   LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id
   LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
@@ -171,15 +179,18 @@ export async function assemblyConversionStatements(db,p){
  for(const s of stock)s.current_qty=p.captureInputs&&!reservationState.some(r=>r.id===s.id)?0:Math.max(0,Number(s.current_qty)-Number(reservationState.find(r=>r.id===s.id)?.reserved||0));
  for(const s of stock)s.current_qty+=p.restored?.get(s.id)||0;
  const statements=useNail&&!p.preview&&!p.captureInputs?nailExtensionStatements(db,nailContext,p.recordId,{install:route.entity_key===nailContext.entity.entity_key}):[],needed=inputs.map(e=>({...e,need:e.quantity*p.totalCount*(e.unitApproval?.factor||1)}));
+ if(isClipPress&&!p.preview&&!p.captureInputs)statements.push(...installClipPress(db,clipPress.press));
  if(packIndicator&&!p.preview&&!p.captureInputs)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='WH-PACK' AND is_active=1) AND (SELECT COUNT(*) FROM warehouses WHERE code='WH-PACK' AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(packing.id));
  for(const w of p.wasteRows||[]){const e=inputs.find(e=>e.name===normalizeModuleText(w.part));if(!e)error('قطعهٔ ضایعات باید از ورودی همین مسیر باشد.');const row=needed.find(r=>r.entity_key===e.entity_key);row.need+=w.count*(e.unitApproval?.factor||1);}
  if(p.preview){p.preview.output=route.name;p.preview.outputQty=recordOnly?0:p.healthyCount;p.preview.destination=recordOnly?'ثبت فعالیت بدون تولید موجودی':route.kind==='ready'?'آماده اعلام تولید':'انبار مونتاژ';}
  for(const e of needed){if((e.unit!=='عدد'&&!e.unitApproval)||!['linked'].includes(e.stock_status)){error(`نگاشت کد یا واحد «${e.name}» نیازمند تکمیل است؛ تبدیل واحد یا موجودی فرضی اعمال نشد.`);}
   if(p.captureInputs&&e.kind==='raw'&&(!catalog.some(c=>c.id===e.catalog_id&&c.is_active&&c.code===e.catalog_code&&c.base_unit===e.unit)||catalog.filter(c=>c.is_active&&c.code.toUpperCase()===String(e.catalog_code).toUpperCase()).length!==1))error('کد و واحد فعال و یکتای قطعه در مرجع تأیید نشده است.');
-  const needsWash=e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name);
+  const pressInput=isClipPress&&e.entity_key===clipPress.assembly.entity_key;
+  const needsWash=!pressInput&&e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name);
   const candidates=stock.filter(s=>{
    const requiredWarehouse=packIndicator&&e.kind==='raw'&&e.catalog_code==='EO864'?packing.id:assembly.id;
    if(s.warehouse_id!==requiredWarehouse)return false;
+   if(pressInput)return s.entity_key===e.entity_key&&s.stock_version===options.versionId&&!washed.has(s.id);
    const sameIdentity=e.kind==='raw'?s.catalog_item_id===e.catalog_id:s.entity_key===e.entity_key;
    const countedWip=!needsWash&&e.kind==='module'&&s.counted_family===e.family&&s.counted_stage===e.name&&s.unit===e.unit;
    return (sameIdentity||countedWip)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id));
@@ -190,6 +201,7 @@ export async function assemblyConversionStatements(db,p){
   for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
    const stockEntityKey=e.kind==='raw'?'':s.entity_key;
    if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey});if(left<=1e-7)break;continue;}
+   if(pressInput)statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id));
    if(stockEntityKey&&stockEntityKey!==e.entity_key){
     statements.push(db.prepare(`
      SELECT CASE WHEN EXISTS(
