@@ -91,7 +91,9 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false}
  }if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;if(/اپتیک/.test(e.name)!==/اپتیک/.test(productName)&&!(['10','12'].includes(size)&&e.kind==='module'&&['trocar:پیش تولید ولو یک تکه','trocar:پیش تولید ولو 4 تکه'].includes(e.entity_key)))return false;const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;}).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>i.name)}));
  const clipPress=family==='clips'?clipPressContract(productName,rows,inputs):null;
  if(clipPress&&!routes.some(r=>r.entityKey===clipPress.press.entity_key)){
-  const {press,assembly}=clipPress;
+  const {press,assembly,glue}=clipPress;
+  const glueRoute=routes.find(r=>r.entityKey===glue.entity_key);
+  if(glueRoute)glueRoute.parts=glueRoute.parts.map(name=>name===assembly.name?press.name:name);
   routes.push({label:press.name,title:press.name,family:'clips',group:'main',entityKey:press.entity_key,parts:[assembly.name]});
  }
  if(family==='trocar'&&['10','12'].includes(size)&&!/اپتیک/.test(productName)){
@@ -120,6 +122,7 @@ export async function assemblyConversionStatements(db,p){
  let priorDetails={};try{priorDetails=JSON.parse(prior?.details_json||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }
  const useNail=Boolean(nailContext&&(!p.restored||(priorDetails.assemblyNailExtension?.rule===nailContext.rule&&priorDetails.assemblyNailExtension?.versionId===options.versionId))&&selected&&(selected.entityKey===nailContext.entity.entity_key||nailContext.parentKeys.includes(selected.entityKey)));
  const clipPress=options.clipPress,isClipPress=Boolean(clipPress&&selected?.entityKey===clipPress.press.entity_key);
+ const useClipGlue=Boolean(clipPress&&selected?.entityKey===clipPress.glue.entity_key&&(!p.restored||priorDetails.clipGluePressVersion===options.versionId));
  const route=isClipPress?clipPress.press:selected?(await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first()||(useNail&&selected.entityKey===nailContext.entity.entity_key?nailContext.entity:null)):{name:moduleName,kind:'qc'};
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
@@ -141,6 +144,7 @@ export async function assemblyConversionStatements(db,p){
   if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
   return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity&&!frozenBlade&&!priorBladeIdentity)});
  }):[];
+ if(useClipGlue)inputs=inputs.map(input=>input.entity_key===clipPress.assembly.entity_key?{...clipPress.press,quantity:1}:input);
  if(isClipPress)inputs=[{...clipPress.assembly,quantity:1}];
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
@@ -161,7 +165,8 @@ export async function assemblyConversionStatements(db,p){
    inputs.push({...resolveApprovedAssemblyIdentity(entity,catalog),quantity:0,wasteOnly:true});
   }
  }
- const washed=new Set((await db.prepare('SELECT item_id FROM assembly_module_washes').all()).results.map(r=>r.item_id));
+ const washes=(await db.prepare('SELECT item_id,source_product,source_module FROM assembly_module_washes').all()).results;
+ const washed=new Map(washes.map(r=>[r.item_id,r]));
  const stock=(await db.prepare(`
   SELECT i.*,s.entity_key,s.version_id AS stock_version,e.family counted_family,e.name counted_stage
   FROM inventory_items i
@@ -186,10 +191,16 @@ export async function assemblyConversionStatements(db,p){
  for(const e of needed){if((e.unit!=='عدد'&&!e.unitApproval)||!['linked'].includes(e.stock_status)){error(`نگاشت کد یا واحد «${e.name}» نیازمند تکمیل است؛ تبدیل واحد یا موجودی فرضی اعمال نشد.`);}
   if(p.captureInputs&&e.kind==='raw'&&(!catalog.some(c=>c.id===e.catalog_id&&c.is_active&&c.code===e.catalog_code&&c.base_unit===e.unit)||catalog.filter(c=>c.is_active&&c.code.toUpperCase()===String(e.catalog_code).toUpperCase()).length!==1))error('کد و واحد فعال و یکتای قطعه در مرجع تأیید نشده است.');
   const pressInput=isClipPress&&e.entity_key===clipPress.assembly.entity_key;
-  const needsWash=!pressInput&&e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name);
+  const glueInput=useClipGlue&&e.entity_key===clipPress.press.entity_key;
+  const needsWash=glueInput||(!pressInput&&e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name));
   const candidates=stock.filter(s=>{
    const requiredWarehouse=packIndicator&&e.kind==='raw'&&e.catalog_code==='EO864'?packing.id:assembly.id;
    if(s.warehouse_id!==requiredWarehouse)return false;
+   if(glueInput){
+    const receipt=washed.get(s.id);
+    const source=s.entity_key===clipPress.press.entity_key?clipPress.press:s.entity_key===clipPress.assembly.entity_key?clipPress.assembly:null;
+    return Boolean(source&&s.id.startsWith('ASMOUT-')&&s.stock_version===options.versionId&&receipt?.source_product===p.productName&&receipt.source_module===source.name);
+   }
    if(pressInput)return s.entity_key===e.entity_key&&s.stock_version===options.versionId&&!washed.has(s.id);
    const sameIdentity=e.kind==='raw'?s.catalog_item_id===e.catalog_id:s.entity_key===e.entity_key;
    const countedWip=!needsWash&&e.kind==='module'&&s.counted_family===e.family&&s.counted_stage===e.name&&s.unit===e.unit;
@@ -202,7 +213,8 @@ export async function assemblyConversionStatements(db,p){
    const stockEntityKey=e.kind==='raw'?'':s.entity_key;
    if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey});if(left<=1e-7)break;continue;}
    if(pressInput)statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id));
-   if(stockEntityKey&&stockEntityKey!==e.entity_key){
+   if(glueInput)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=? AND source_product=? AND source_module=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id,p.productName,washed.get(s.id).source_module));
+   if(!glueInput&&stockEntityKey&&stockEntityKey!==e.entity_key){
     statements.push(db.prepare(`
      SELECT CASE WHEN EXISTS(
       SELECT 1 FROM inventory_items i
@@ -221,6 +233,7 @@ export async function assemblyConversionStatements(db,p){
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
  if(p.preview)return [];
+ if(useClipGlue&&!p.restored)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.clipGluePressVersion',?) WHERE record_id=? AND record_type='module'").bind(options.versionId,p.recordId));
  if(!p.restored&&inputs.some(e=>e.ownerSpringApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerSpringApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.mandrelSpringApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(!p.restored&&inputs.some(e=>e.ownerBladeApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerBladeApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.bladeFiveApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(labelHandoff){const marker={rule:DANESH_LABEL_HANDOFF_RULE,source:DANESH_LABEL_HANDOFF_SOURCE,sourceModuleId:p.recordId,deferredInputs:deferred.deferred.map(e=>({entityKey:e.entity_key,name:e.name,catalogCode:e.catalog_code,quantityPerUnit:e.quantity,unit:e.unit}))};

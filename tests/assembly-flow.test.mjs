@@ -1,4 +1,4 @@
-import {washClipModule} from '../app/lib/assembly-module-wash.mjs';
+import {clipWashBatches,washClipModule} from '../app/lib/assembly-module-wash.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync} from 'node:fs';
 import {importAssemblyFlow,assemblyConversionStatements,assemblyRouteOptions,assemblyReadySources,allocateAssemblyReady} from '../app/lib/assembly-flow.mjs';
 let sql;const owner={id:'usr-milad-zamani',displayName:'مدیر'};
@@ -174,15 +174,39 @@ test('operational clip press consumes unwashed same-size assembly once and outpu
   assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-MONT'").get().current_qty,1);
   assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PRESS'").get().current_qty,2);
   assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE catalog_item_id='P'").get().n,before);
+  // Existing wash receipts belong to exact legacy assembly lots. They are usable only once.
+  const historical=(id,source,quantity)=>sql.prepare(`INSERT INTO assembly_module_washes(id,item_id,source_quantity,good,scrap,source_product,source_module,source_work_date,work_date,reason,actor_id,actor_name)
+   VALUES(?,?,?,?,0,?,?,'1405/07/30','1405/07/30','رسید قبلی معتبر','usr-yazdan','آزمون')`).run('W-'+id,'ASMOUT-'+id,quantity,quantity,productName,source);
+  const stale=await plan('STALE-PRESS',press,1);
+  historical('MONT',montage,1);
+  await assert.rejects(db.batch(stale));await assert.rejects(plan('PRESS-AGAIN',press,1));
+  await db.batch(await plan('OLD-GLUE',glue,1));
+  await assert.rejects(plan('GLUE-NOW',glue,1),/شست/);
+  const insert=sql.prepare(`INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes)
+   VALUES('PRESS','1405/07/30','آزمون',?,?,'WO',2,2,'08:00','09:00',60)`);insert.run(press,productName);
+  assert.deepEqual((await clipWashBatches(db)).map(b=>b.id),['ASMOUT-PRESS']);
+  const wash={id:'W-PRESS',itemId:'ASMOUT-PRESS',good:2,scrap:0,workDate:'1405/07/30',reason:'شستشوی بچ واقعی'};
+  await assert.rejects(washClipModule(db,{...wash,good:1},owner),/کل بچ/);
+  assert.equal((await washClipModule(db,wash,owner)).replayed,false);
+  assert.equal((await washClipModule(db,wash,owner)).replayed,true);
+  const glueFirst=await plan('GLUE-A',glue,1),glueAll=await plan('GLUE-B',glue,2);
+  await db.batch(glueFirst);await assert.rejects(db.batch(glueAll));await db.batch(await plan('GLUE-C',glue,1));
+  await assert.rejects(plan('GLUE-D',glue,1),/شست/);
  }
 });
 
-test('new pressed clip output must be washed before glue; historic opening modules stay usable',async()=>{const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/شست/);});
+test('unwashed assembly cannot feed glue directly',async()=>{const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/شست/);});
 
 test('pressed clip wash keeps scrap history and unlocks only the actual good stock',async()=>{
  const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));
  sql.exec("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('CLIP','1405/07/30','تست','ماژول مونتاژ لارج','هموکلیپس Large','WO',2,2,'08:00','09:00',60)");
- const input={id:'WASH-CLIP',itemId:'ASMOUT-CLIP',good:1,scrap:1,workDate:'1405/07/30',reason:'یک قطعه آسیب در شستشو'};await assert.rejects(washClipModule(db,input,{id:'usr-arefnia'}),/دسترسی/);await washClipModule(db,input,owner);assert.equal((await washClipModule(db,input,owner)).replayed,true);assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-CLIP'").get().current_qty,1);
+ assert.deepEqual(await clipWashBatches(db),[]);
+ await assert.rejects(washClipModule(db,{id:'OLD-WASH',itemId:'ASMOUT-CLIP',good:2,scrap:0,workDate:'1405/07/30',reason:'بررسی منبع واقعی'},owner),/منبع/);
+ await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول پرس لارج',recordId:'PRESSED',totalCount:2,healthyCount:2}));
+ sql.exec("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('PRESSED','1405/07/30','تست','ماژول پرس لارج','هموکلیپس Large','WO',2,2,'08:00','09:00',60)");
+ assert.deepEqual((await clipWashBatches(db)).map(b=>b.id),['ASMOUT-PRESSED']);
+ await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/شست/);
+ const input={id:'WASH-CLIP',itemId:'ASMOUT-PRESSED',good:1,scrap:1,workDate:'1405/07/30',reason:'یک قطعه آسیب در شستشو'};await assert.rejects(washClipModule(db,input,{id:'usr-arefnia'}),/دسترسی/);await washClipModule(db,input,owner);assert.equal((await washClipModule(db,input,owner)).replayed,true);assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PRESSED'").get().current_qty,1);
  await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}));assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-GLUE'").get().current_qty,1);assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_module_washes').get().n,1);
 });
 
