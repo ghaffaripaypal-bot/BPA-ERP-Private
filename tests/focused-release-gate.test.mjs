@@ -132,6 +132,7 @@ test('resume requires the exact failed unit to pass and rejects skipped or incom
   const tap=["not ok 1 - workbook limit","  ---","  location: '/repo/tests/bounds.test.mjs:2:1'","  ...","ok 2 - neighbor","# tests 2","# pass 1","# fail 1","# cancelled 0","# skipped 0"].join("\n");
   const failures=recoverableUnitFailures(tap,['bounds.test.mjs']);
   assert.deepEqual(failures,[{file:'bounds.test.mjs',name:'workbook limit'}]);
+  assert.deepEqual(recoverableUnitFailures(tap.replace('/repo/tests/',String.raw`C:\\repo\\tests\\`),['bounds.test.mjs']),failures);
   assert.throws(()=>recoverableUnitFailures(tap,['other.test.mjs']),/UNMAPPED/);
   assert.throws(()=>recoverableUnitFailures(tap.replace('# tests 2','# tests 3'),['bounds.test.mjs']),/INVALID/);
   const fixed="ok 1 - workbook limit\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0";

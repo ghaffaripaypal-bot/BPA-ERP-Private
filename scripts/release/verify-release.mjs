@@ -53,7 +53,7 @@ export function recoverableUnitFailures(tap, selected) {
   if (counts.tests <= 0 || counts.cancelled || counts.tests !== counts.pass + counts.fail + counts.skipped) throw Error('RESUME_UNIT_RESULTS_INVALID');
   for (const result of tap.matchAll(/^not ok \d+ - ([^\r\n]+)\r?\n([\s\S]*?)^  \.\.\./gm)) {
     const location = /^  location: ['"]([^'"]+)['"]\s*$/m.exec(result[2])?.[1];
-    const file = location?.replaceAll('\\','/').match(/\/tests\/([^/]+\.test\.mjs):\d+:\d+$/)?.[1];
+    const file = location?.replace(/[\\/]+/g,'/').match(/\/tests\/([^/]+\.test\.mjs):\d+:\d+$/)?.[1];
     if (!file || !selected.includes(file) || names.has(result[1])) throw Error('RESUME_UNIT_FAILURE_UNMAPPED');
     names.add(result[1]); failures.push({file, name:result[1]});
   }
