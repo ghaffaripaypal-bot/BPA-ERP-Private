@@ -2,16 +2,19 @@ import {jalaliMonthDays} from './production-period.mjs';
 
 // Reprice only the month enrolled by a payroll write or an actual final approval.
 // Work decisions call this in the same D1 batch, after changing status and auditing it.
-export const approvedOvertimeMinutesSql = `SELECT COALESCE(SUM(w.minutes),0)
-  FROM personnel_work_records w
-  JOIN personnel_work_approvals a ON a.work_id=w.id
-  WHERE w.personnel_id=p.personnel_id AND w.work_date LIKE p.period_label || '/%'
-    AND w.work_type='overtime' AND a.status='registered'
+// Both payroll and the final-decision overlap guard use the same approved evidence.
+export const approvedOvertimeEvidenceSql = `w.work_type='overtime' AND a.status='registered'
     AND a.final_user_id<>'' AND a.final_reviewed_at<>''
     AND EXISTS(SELECT 1 FROM audit_events e
       WHERE e.entity_type='personnel_work' AND e.entity_id=w.id AND e.action='approve_work'
         AND e.created_by_user_id=a.final_user_id
         AND json_extract(CASE WHEN json_valid(e.after_data) THEN e.after_data ELSE '{}' END,'$.approvalPolicy')='factory-manager-v1')`;
+
+export const approvedOvertimeMinutesSql = `SELECT COALESCE(SUM(w.minutes),0)
+  FROM personnel_work_records w
+  JOIN personnel_work_approvals a ON a.work_id=w.id
+  WHERE w.personnel_id=p.personnel_id AND w.work_date LIKE p.period_label || '/%'
+    AND ${approvedOvertimeEvidenceSql}`;
 
 function recalculate(db, person, period) {
   // 7 / 57600 = 1.4 / (192 hours × 60 minutes). Round only the monthly total.

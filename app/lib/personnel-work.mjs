@@ -1,4 +1,4 @@
-import {refreshWorkPayroll} from './payroll-overtime.mjs';
+import {approvedOvertimeEvidenceSql,refreshWorkPayroll} from './payroll-overtime.mjs';
 import {actualDateError} from './factory-integrity.mjs';
 import {canManageAllLeaves,canRegisterAllPersonnelHr,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
 import {leaveReviewContext} from './leave-approval.mjs';
@@ -184,8 +184,16 @@ export async function decideWorkRecord(d1,user,input,reject=false){
   const context=await leaveReviewContext(d1,user);
   if(!canReviewWork(context,user.id,view))fail('دسترسی بررسی این اضافه‌کاری فعال نیست.',403);
   const status=reject?'rejected':before.status==='pending_supervisor'?'pending_manager':'registered';
+  const overlapSql=`SELECT 1 FROM personnel_work_records w JOIN personnel_work_approvals a ON a.work_id=w.id
+    WHERE w.personnel_id=? AND w.work_date=? AND w.id<>? AND w.start_time<? AND w.end_time>?
+      AND ${approvedOvertimeEvidenceSql}`;
+  const range=[view.personnelId,view.workDate,id,view.endTime,view.startTime];
+  const overlaps=()=>d1.prepare(overlapSql+' LIMIT 1').bind(...range).first();
+  const overlapMessage='ساعت این درخواست با اضافه‌کاری تأییدشدهٔ همین فرد در همان روز هم‌پوشانی دارد.';
+  if(status==='registered'&&await overlaps())fail(overlapMessage,409);
   const statements=[
     workReviewAuthorityFence(d1,user,view),
+    ...(status==='registered'?[d1.prepare(`SELECT CASE WHEN NOT EXISTS(${overlapSql}) THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...range)]:[]),
     workRevisionFence(d1,before),
     workDecisionStatement(d1,user,view,reject,reason),
     d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel',?,'personnel_work',?,?,?,?,?,?)`)
@@ -193,5 +201,11 @@ export async function decideWorkRecord(d1,user,input,reject=false){
     workReviewNotice(d1,view,status),
     ...(status==='registered'?refreshWorkPayroll(d1,view.personnelId,view.workDate,{enroll:true}):[]),
   ];
-  try{await d1.batch(statements);}catch(error){if(String(error).includes('malformed JSON'))fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);throw error;}
+  try{await d1.batch(statements);}catch(error){
+    if(String(error).includes('malformed JSON')){
+      if(status==='registered'&&await overlaps())fail(overlapMessage,409);
+      fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
+    }
+    throw error;
+  }
 }
