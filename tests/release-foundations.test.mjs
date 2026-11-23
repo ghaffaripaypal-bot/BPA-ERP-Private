@@ -1719,7 +1719,10 @@ test('payroll prorates agreed monthly salary by the Jalali month and adds servic
  const saved=await post(api,{action:'save-payroll',periodLabel:'1405/07',personnelId:'PS-SERVICE',workDays:15,serviceDriverCost:500000,overtimeAmount:1000000,insuranceDeduction:200000});
  const savedBody=await saved.json();assert.equal(saved.status,200,JSON.stringify(savedBody));
  const row=savedBody.payrollEntries.find((entry)=>entry.personnelId==='PS-SERVICE');
- assert.equal(row.baseSalary,15500000);assert.equal(row.grossPay,17000000);assert.equal(row.totalDeductions,200000);assert.equal(row.netPay,16800000);assert.equal(row.serviceDriverCost,500000);
+ assert.equal(row.baseSalary,15500000);assert.equal(row.serviceDriverCost,500000);
+ assert.equal(row.overtimeAmount,0);
+ assert.equal(db.prepare('SELECT source_amount_rial AS amount FROM payroll_overtime_sources WHERE entry_id=?').get(row.id).amount,1000000);
+ assert.equal(row.grossPay,16000000);assert.equal(row.totalDeductions,200000);assert.equal(row.netPay,15800000);
 });
 
 
