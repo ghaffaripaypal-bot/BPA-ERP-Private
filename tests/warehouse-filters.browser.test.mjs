@@ -5,6 +5,19 @@ import {createServer} from 'vite';
 import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const out='output/warehouse-filters-02279';
+async function assertLocationButtonFits(button, label, width) {
+ assert.equal(await button.innerText(),label);
+ const fits=await button.evaluate(element=>{
+  const text=document.createRange();
+  text.selectNodeContents(element);
+  const lines=text.getClientRects();
+  const bounds=element.getBoundingClientRect();
+  const cell=element.closest('td').getBoundingClientRect();
+  return lines.length===1 && lines[0].left>=bounds.left && lines[0].right<=bounds.right &&
+   bounds.left>=cell.left && bounds.right<=cell.right;
+ });
+ assert.equal(fits,true,`location action "${label}" must fit on one line inside its cell at ${width}px`);
+}
 test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope and complete exports',{timeout:180000},async t=>{
  await mkdir(out,{recursive:true});
  const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:out+'/vite-cache',configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-filters.html']},server:{host:'127.0.0.1',port:0,watch:null}});
@@ -18,6 +31,8 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   assert.equal(await body.locator('tr').count(),width===390?20:100);
   const stockTable=p.locator('.warehouse-stock-table');
   await stockTable.getByRole('columnheader',{name:'محل قرارگیری',exact:true}).waitFor();
+  await p.evaluate(()=>document.fonts.ready);
+  await assertLocationButtonFits(stockTable.getByRole('button',{name:/ویرایش محل/}).first(),'تعیین',width);
   const stockSearch=p.getByLabel('جست‌وجوی موجودی',{exact:true});
   await stockSearch.fill('ولو آزمایشی');
   const editLocation=stockTable.getByRole('button',{name:'ویرایش محل ولو آزمایشی در مونتاژ آزمایشی',exact:true});
@@ -29,6 +44,7 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   await stockSearch.fill('A3');
   assert.equal(await body.locator('tr').count(),1);
   await body.getByText('A3',{exact:true}).waitFor();
+  await assertLocationButtonFits(editLocation,'تغییر',width);
   await editLocation.click();
   assert.equal(await locationField.inputValue(),'A3');
   await locationField.fill('');

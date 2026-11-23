@@ -2448,7 +2448,7 @@ export function WarehouseView({
                         <bdi>{item.storageLocation || "—"}</bdi>
                         {item.catalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
                           <small className="table-subline">
-                            <button type="button" className="row-edit"
+                            <button type="button" className="row-edit" style={{ whiteSpace: "nowrap" }}
                               aria-label={`ویرایش محل ${item.itemName} در ${warehouseName}`}
                               onClick={() => void setStockLocation(item,warehouseName)}>
                               {item.storageLocation ? "تغییر" : "تعیین"}
