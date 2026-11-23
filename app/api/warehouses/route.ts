@@ -311,14 +311,37 @@ async function updateStockLocation(d1: D1Database, user: AuthUser, payload: Reco
   return Response.json({...await readData(d1,user),storageLocation});
 }
 
+async function assignCatalogItem(d1: D1Database, user: AuthUser, payload: Record<string, unknown>) {
+  const warehouseId = text(payload, "warehouseId"), catalogItemId = text(payload, "catalogItemId");
+  if (!warehouseId || !catalogItemId) return Response.json({error: "انبار و شناسنامه را انتخاب کنید."}, {status: 400});
+  const global = isWarehouseManager(user);
+  if (!global && !await warehouseSettingTarget(d1,user,warehouseId))
+    return Response.json({error: "مجوز تخصیص کالا به این انبار فعال نیست."}, {status: 403});
+  const target = `SELECT 1 FROM warehouses w CROSS JOIN inventory_catalog c
+    WHERE w.id=? AND w.is_active=1 AND c.id=? AND c.is_active=1`;
+  if (!await d1.prepare(target).bind(warehouseId,catalogItemId).first())
+    return Response.json({error: "انبار یا شناسنامهٔ فعال پیدا نشد."}, {status: 404});
+  await d1.batch([
+    ...(global ? [] : [warehouseSettingFence(d1,user,warehouseId)]),
+    d1.prepare(`SELECT CASE WHEN EXISTS(${target}) THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(warehouseId,catalogItemId),
+    d1.prepare(`INSERT INTO warehouse_catalog_assignments(warehouse_id,catalog_item_id) VALUES(?,?)
+      ON CONFLICT(warehouse_id,catalog_item_id) DO NOTHING`).bind(warehouseId,catalogItemId),
+    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+      SELECT ?,'inventory','assign-catalog-item','warehouse_catalog_assignment',?,'تخصیص شناسنامهٔ کالا به انبار','{}',?,?,? WHERE changes()=1`)
+      .bind(`AUD-${crypto.randomUUID()}`,JSON.stringify([warehouseId,catalogItemId]),JSON.stringify({warehouseId,catalogItemId}),user.id,user.displayName),
+  ]);
+  return Response.json(await readData(d1,user));
+}
+
 async function readData(d1: D1Database, user?: AuthUser) {
-  const [warehouses, items, movements, allAccesses, catalog, reservations, availabilitySnapshot, lotState] = await Promise.all([
+  const [warehouses, items, movements, allAccesses, catalog, assignments, reservations, availabilitySnapshot, lotState] = await Promise.all([
     d1.prepare(`${selectWarehouses} ORDER BY is_active DESC, name`).all(),
     d1.prepare(`SELECT ${itemColumns}, ${stockLocation} AS storageLocation FROM inventory_items ORDER BY item_name, lot_number, id`).all(),
     d1.prepare(`${selectMovements} ORDER BY m.created_at DESC LIMIT 250`).all(),
     d1.prepare("SELECT warehouse_id as warehouseId, user_id as userId, can_view as canView, can_record as canRecord, can_edit as canEdit, can_approve as canApprove, updated_at as updatedAt FROM warehouse_user_access").all(),
     d1.prepare(`SELECT id, code, name, category, base_unit as baseUnit, barcode, description, is_active as isActive,
       created_by_name as createdByName, created_at as createdAt, updated_at as updatedAt FROM inventory_catalog ORDER BY is_active DESC, name`).all(),
+    d1.prepare("SELECT warehouse_id AS warehouseId, catalog_item_id AS catalogItemId FROM warehouse_catalog_assignments").all<{warehouseId:string;catalogItemId:string}>(),
     d1.prepare(`SELECT warehouse_id as warehouseId, catalog_item_id as catalogItemId, item_name as itemName,
       SUM(MAX(quantity - fulfilled_qty, 0)) as reservedQty FROM stock_reservations WHERE status = 'active'
       GROUP BY warehouse_id, catalog_item_id, item_name`).all(),
@@ -335,6 +358,12 @@ async function readData(d1: D1Database, user?: AuthUser) {
     return {...projected,storageLocation:sameLocationKey?item.storageLocation:'',
       outboundAvailability:warehouseOutboundAvailability({...snapshot,itemId:item.id,complete:Boolean(availabilitySnapshot)}),outboundLot:sameIdentity?lotState.metadata.get(String(item.id)):undefined};
   });
+  const assignmentsByCatalog = new Map<string,string[]>();
+  for (const {catalogItemId,warehouseId} of assignments.results) {
+    const ids = assignmentsByCatalog.get(catalogItemId);
+    if (ids) ids.push(warehouseId);
+    else assignmentsByCatalog.set(catalogItemId,[warehouseId]);
+  }
   const decorateCatalog = (visibleItems: Array<Record<string, unknown>>, allowedWarehouseIds?: Set<string>) => (catalog.results as Array<Record<string, unknown>>).map((row) => {
     const related = visibleItems.filter((item) => item.catalogItemId ? item.catalogItemId === row.id : item.itemName === row.name);
     const reservedQty = (reservations.results as Array<Record<string, unknown>>).filter((reservation) => (!allowedWarehouseIds || allowedWarehouseIds.has(String(reservation.warehouseId))) && (reservation.catalogItemId === row.id || reservation.itemName === row.name)).reduce((sum, reservation) => sum + Number(reservation.reservedQty || 0), 0);
@@ -344,7 +373,8 @@ async function readData(d1: D1Database, user?: AuthUser) {
       const reserved=(reservations.results as Array<Record<string,unknown>>).filter(r=>r.warehouseId===warehouseId&&(r.catalogItemId?r.catalogItemId===row.id:r.itemName===row.name)).reduce((sum,r)=>sum+Number(r.reservedQty||0),0);
       return {warehouseId,reservedQty:reserved};
     });
-    return { ...row, onHandQty, reservedQty, availableQty: Math.max(0, onHandQty - reservedQty),warehouseBalances };
+    const assignedWarehouseIds = (assignmentsByCatalog.get(String(row.id)) || []).filter(id => !allowedWarehouseIds || allowedWarehouseIds.has(id));
+    return { ...row, onHandQty, reservedQty, availableQty: Math.max(0, onHandQty - reservedQty),warehouseBalances,assignedWarehouseIds };
   });
   if (!user || isWarehouseManager(user)) return { warehouses: warehouses.results, items: projectedItems, movements: movements.results, accesses: allAccesses.results, catalogItems: decorateCatalog(projectedItems) };
   const own = (allAccesses.results as Array<{ warehouseId: string; userId: string; canView: number }>).filter((access) => access.userId === user.id && Number(access.canView));
@@ -456,8 +486,10 @@ export async function POST(request: Request) {
       :['set-access','remove-access'].includes(action)?'access'
       :['create-warehouse','update-warehouse','archive-warehouse'].includes(action)?'define'
       :['create-catalog-item','update-catalog-item','set-catalog-item-active'].includes(action)?'catalog'
+      :action==='assign-catalog-item'?'catalog'
       :action==='record-ledger-baseline'?'history':['set-reorder','set-stock-location'].includes(action)?'stock':null;
     if(section)await requireRolePermission(user,'warehouse:'+section,['record-movement','import-initial','create-catalog-item','create-warehouse'].includes(action)?'record':'edit');
+    if(action==='assign-catalog-item')return await assignCatalogItem(getRuntimeD1(),user,payload);
     if(action==='set-stock-location')return await updateStockLocation(getRuntimeD1(),user,payload);
     // Validate every numeric input before bootstrap, catalog creation or audit writes.
     if (action === "record-movement") amount(payload, "quantity");

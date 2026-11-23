@@ -699,6 +699,11 @@ export const inventoryCatalog = sqliteTable("inventory_catalog", {
   index("idx_inventory_catalog_active_name").on(table.isActive, table.name),
 ]);
 
+export const warehouseCatalogAssignments = sqliteTable("warehouse_catalog_assignments", {
+  warehouseId: text("warehouse_id").notNull().references(() => warehouses.id),
+  catalogItemId: text("catalog_item_id").notNull().references(() => inventoryCatalog.id),
+}, (table) => [primaryKey({ columns: [table.warehouseId, table.catalogItemId] })]);
+
 export const warehouseStockLocations = sqliteTable("warehouse_stock_locations", {
   warehouseId: text("warehouse_id").notNull().references(() => warehouses.id, { onDelete: "cascade" }),
   catalogItemId: text("catalog_item_id").notNull().references(() => inventoryCatalog.id, { onDelete: "cascade" }),

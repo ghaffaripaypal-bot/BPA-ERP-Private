@@ -92,3 +92,16 @@ test('0148 preserves populated historical payroll, runs twice and detects an inc
  db.exec("DELETE FROM host_schema_updates; ALTER TABLE payroll_overtime_sources ADD COLUMN extra TEXT");
  await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/PAYROLL_OVERTIME_SCHEMA_MISMATCH/);
 });
+
+test('0149 installs an empty assignment catalog and preserves existing stock on replay',async t=>{
+ const db=new Database(':memory:');t.after(()=>db.close());
+ db.exec("PRAGMA foreign_keys=ON; CREATE TABLE warehouses(id TEXT PRIMARY KEY); CREATE TABLE inventory_catalog(id TEXT PRIMARY KEY); CREATE TABLE inventory_items(id TEXT PRIMARY KEY, current_qty REAL); INSERT INTO inventory_items VALUES('existing',2.5)");
+ const migration=releaseMigrations.find(m=>m.id==='0149-warehouse-catalog-assignments');
+ const options={environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:[migration]};
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[migration.id]);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouse_catalog_assignments').get().n,0);
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);
+ assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,2.5);
+ db.exec('DELETE FROM host_schema_updates; ALTER TABLE warehouse_catalog_assignments ADD COLUMN extra TEXT');
+ await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/WAREHOUSE_CATALOG_ASSIGNMENTS_SCHEMA_MISMATCH/);
+});

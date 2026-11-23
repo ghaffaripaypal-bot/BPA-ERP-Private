@@ -21,7 +21,7 @@ import {FormReview,focusReviewTarget} from "../../components/FormReview";
 import {refreshCommittedRecord} from "../../lib/form-review.mjs";
 import {markFormSaved,requestFormContextChange,changeFormSelect} from "../../lib/form-context.mjs";
 import {warehouseQuantity,warehouseFormReview} from "../../lib/warehouse-form.mjs";
-import {warehouseCatalog} from '../../lib/warehouse-catalog.mjs';
+import {warehouseCatalog,unreceivedWarehouseItems} from '../../lib/warehouse-catalog.mjs';
 import { displayDigits } from "../../lib/display-format.mjs";
 import {sortOutboundLots,outboundLotSummary} from '../../lib/outbound-lot-metadata.mjs';
 import {
@@ -456,6 +456,29 @@ export function WarehouseView({
     markFormCommitted(formElement);formElement.reset();
     setMessage("شناسنامه مرکزی کالا ثبت شد.");
   };
+  const assignmentWarehouses = activeWarehouses.filter(w => canManageWarehouse(w.id) && permissionAllows(currentUser,'warehouse:catalog','edit'));
+  const assignCatalogItem = async (item: InventoryCatalogItem) => {
+    const targets = assignmentWarehouses.filter(w => !item.assignedWarehouseIds?.includes(w.id));
+    const label = (w: Warehouse) => `${w.name} (${w.code})`;
+    const answer = await openDialog({
+      title: "تخصیص شناسنامه به انبار",
+      description: `${item.code} · ${item.name}؛ فقط ارتباط با انبار ثبت می‌شود. موجودی و گردش تغییر نمی‌کند.`,
+      confirmLabel: "ثبت تخصیص",
+      fields: [{name:"warehouse", label:"انبار مقصد", type:"select", required:true, options:targets.map(label)}],
+    });
+    const target = targets.find(w => label(w)===answer?.warehouse);
+    if (!target) return;
+    setMovementError(""); setMessage("");
+    try {
+      const response = await fetch("/api/warehouses",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"assign-catalog-item",warehouseId:target.id,catalogItemId:item.id})});
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || "تخصیص کالا ثبت نشد.");
+      applyResponse(data);
+      setMessage(`${item.name} در فهرست ${target.name} قرار گرفت.`);
+    } catch (error) { setMovementError(readableError(error)); }
+  };
+
   const editCatalogItem = async (item: InventoryCatalogItem) => {
     const values = await openDialog({
       draftId: `warehouse:catalog:edit:${item.id}`,title: "ویرایش شناسنامه کالا",
@@ -975,7 +998,8 @@ export function WarehouseView({
     item.catalogItemId ? '' : item.itemName,
     item.unit,
   ]);
-  const scopedStockItems = (activeSection === "stock" ? items : []).filter(
+  const stockDisplayItems = activeSection === "stock" ? [...items,...unreceivedWarehouseItems(catalogItems,items)] : [];
+  const scopedStockItems = stockDisplayItems.filter(
     item => stockWarehouseId === "all" || item.warehouseId === stockWarehouseId,
   );
   const matchesStockQuery = (value: string | undefined) =>
@@ -1939,6 +1963,8 @@ export function WarehouseView({
                       </td>
                       <td>
                         <div className="row-actions">
+                          {Boolean(item.isActive) && assignmentWarehouses.some(w=>!item.assignedWarehouseIds?.includes(w.id)) &&
+                            <button type="button" className="row-edit" onClick={()=>void assignCatalogItem(item)}>تخصیص به انبار</button>}
                           <button
                             type="button"
                             className="row-edit"
@@ -2086,7 +2112,7 @@ export function WarehouseView({
                         value={centralItemPickerQuery}
                         onChange={(event) => setCentralItemPickerQuery(event.target.value)}
                       />
-                      <small>{includeNewWarehouseItem?'کاتالوگ مرکزی برای اولین ورود کالا به این انبار':'فقط کالاهای دارای سابقه در انبار انتخاب‌شده'}؛ حداکثر ۶۰ نتیجه</small>
+                      <small>{includeNewWarehouseItem?'کاتالوگ مرکزی برای اولین ورود کالا به این انبار':'کالاهای تخصیص‌یافته یا دارای سابقه در انبار انتخاب‌شده'}؛ حداکثر ۶۰ نتیجه</small>
                       <button type="button" className="secondary" onClick={()=>void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setIncludeNewWarehouseItem(v=>!v);})}>{includeNewWarehouseItem?'بازگشت به کالاهای همین انبار':'افزودن کالای جدید از کاتالوگ مرکزی'}</button>
                       <div className="central-item-picker-results" role="listbox">
                         {visibleCentralItems.length ? visibleCentralItems.slice(0, 60).map((item) => (
@@ -2328,7 +2354,7 @@ export function WarehouseView({
           {!!stockQuery && <button type="button" className="secondary" aria-label="حذف فیلتر جست‌وجوی موجودی" onClick={() => setStockQuery("")}>جست‌وجو: {stockQuery} ×</button>}
           {(!!stockQuery || stockWarehouseId !== "all") && <button type="button" className="secondary" onClick={clearStockFilters}>نمایش همه انبارهای مجاز</button>}
         </div>
-        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(stockGroupKey)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={clearStockFilters}/>
+        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(stockDisplayItems.map(stockGroupKey)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={clearStockFilters}/>
       </article>}
       {activeSection === "suggestions" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">
@@ -2441,12 +2467,12 @@ export function WarehouseView({
                         <small className="table-subline">
                           {item.lots.size
                             ? `${formatNumber(item.lots.size)} Lot`
-                            : "بدون Lot"}
+                            : item.id ? "بدون Lot" : "تخصیص‌یافته؛ بدون ردیف موجودی"}
                         </small>
                       </td>
                       <td style={{ maxWidth:"12rem", overflowWrap:"anywhere" }}>
                         <bdi>{item.storageLocation || "—"}</bdi>
-                        {item.catalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
+                        {item.id && item.catalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
                           <small className="table-subline">
                             <button type="button" className="row-edit" style={{ whiteSpace: "nowrap" }}
                               aria-label={`ویرایش محل ${item.itemName} در ${warehouseName}`}
@@ -2499,7 +2525,7 @@ export function WarehouseView({
                           <button
                             type="button"
                             className="row-edit"
-                            disabled={!canManageWarehouse(item.warehouseId)&&!permissions.reorderIds?.includes(item.warehouseId)}
+                            disabled={!item.id || (!canManageWarehouse(item.warehouseId)&&!permissions.reorderIds?.includes(item.warehouseId))}
                             onClick={() => void setReorder(item)}
                           >
                             تنظیم
