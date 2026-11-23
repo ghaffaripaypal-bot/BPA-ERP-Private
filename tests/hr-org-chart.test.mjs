@@ -132,6 +132,40 @@ test('pending requests survive missing manager; edit, role revocation and stale 
  assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action IN ('approve_leave','approve_work')").get().n,0);
 });
 
+test('real overtime decision, monthly payroll and material edit are atomic and never count imported minutes twice',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);
+ db.prepare(`INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,work_days,base_salary,overtime_minutes,overtime_amount,gross_pay,net_pay,created_by_user_id,created_by_name)
+   VALUES('test-salary','1405/08','ASSEMBLY','آزمون',30,19200000,120,9000,19209000,19209000,'test','test')`).run();
+ const salary=()=>db.prepare("SELECT overtime_minutes AS minutes,overtime_amount AS amount,net_pay AS net FROM payroll_entries WHERE id='test-salary'").get();
+ actor=user('usr-azizi');const created=await post(work('ASSEMBLY'),'work');
+ assert.equal(created.status,200,await created.clone().text());
+ const row=(await created.json()).rows.find(r=>r.personnelId==='ASSEMBLY');
+ assert.equal(row.status,'pending_manager');
+ assert.deepEqual({...salary()},{minutes:120,amount:9000,net:19209000});
+ actor=manager;
+ const decision={action:'approve-work',id:row.id,expectedRevision:row.revision};
+ const decided=await post(decision,'work');assert.equal(decided.status,200,await decided.clone().text());
+ assert.deepEqual({...salary()},{minutes:120,amount:280000,net:19480000});
+ assert.notEqual((await post(decision,'work')).status,200);
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='approve_work' AND entity_id=?").get(row.id).n,1);
+ actor=user('usr-milad-zamani','مدیر کارخانه');
+ let approved=(await(await get('work')).json()).rows.find(r=>r.id===row.id);
+ const edit={...work('ASSEMBLY'),action:'update-work',id:row.id,endTime:'17:00',expectedRevision:approved.revision,reason:'تصحیح ساعت پایان'};
+ db.exec("CREATE TRIGGER test_pricing_failure BEFORE UPDATE OF overtime_amount ON payroll_entries BEGIN SELECT RAISE(ABORT,'synthetic pricing error');END");
+ assert.equal((await post(edit,'work')).status,500);
+ assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=?').get(row.id).status,'registered');
+ assert.equal(db.prepare('SELECT end_time AS end FROM personnel_work_records WHERE id=?').get(row.id).end,'18:00');
+ assert.equal(salary().amount,280000);
+ db.exec("DROP TRIGGER test_pricing_failure");
+ assert.equal((await post(edit,'work')).status,200);
+ assert.deepEqual({...salary()},{minutes:0,amount:0,net:19200000});
+ actor=manager;
+ approved=(await(await get('work')).json()).rows.find(r=>r.id===row.id);
+ assert.equal(approved.status,'pending_manager');
+ assert.equal((await post({...decision,expectedRevision:approved.revision},'work')).status,200);
+ assert.deepEqual({...salary()},{minutes:60,amount:140000,net:19340000});
+});
+
 test('0139 migration creates grant and work-approval tables and can run twice',()=>{
  schema();
  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='hr_register_grants'").get()?.name,'hr_register_grants');

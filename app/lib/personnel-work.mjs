@@ -1,3 +1,4 @@
+import {refreshWorkPayroll} from './payroll-overtime.mjs';
 import {actualDateError} from './factory-integrity.mjs';
 import {canManageAllLeaves,canRegisterAllPersonnelHr,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
 import {leaveReviewContext} from './leave-approval.mjs';
@@ -164,6 +165,9 @@ export async function updateWorkRecord(d1,user,input) {
     }
   }
   statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','update_work','personnel_work',?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,'ویرایش کارکرد: '+reason,JSON.stringify(workResponse(before)),JSON.stringify(after),user.id,user.displayName));
+  if(termsChanged&&before.work_type==='overtime'&&workStatus(before)==='registered'){
+    statements.push(...refreshWorkPayroll(d1,before.personnel_id,before.work_date));
+  }
   try {await d1.batch(statements);}catch(error){if(String(error).includes('malformed JSON'))fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);throw error;}
 }
 
@@ -187,6 +191,7 @@ export async function decideWorkRecord(d1,user,input,reject=false){
     d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel',?,'personnel_work',?,?,?,?,?,?)`)
       .bind(crypto.randomUUID(),reject?'reject_work':'approve_work',id,reject?'رد اضافه‌کاری':'تأیید اضافه‌کاری',JSON.stringify(workResponse(before)),JSON.stringify({...workResponse(before),status,rejectionReason:reason,...(before.status==='pending_manager'?{approvalPolicy:'factory-manager-v1'}:{})}),user.id,user.displayName),
     workReviewNotice(d1,view,status),
+    ...(status==='registered'?refreshWorkPayroll(d1,view.personnelId,view.workDate,{enroll:true}):[]),
   ];
   try{await d1.batch(statements);}catch(error){if(String(error).includes('malformed JSON'))fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);throw error;}
 }
