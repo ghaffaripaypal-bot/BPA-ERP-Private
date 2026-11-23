@@ -30,7 +30,7 @@ test('actual management transport samples raw headers; successful UI stamp freez
 });
 test('actual notification callback accepts only parsed visible current owner/generation candidates',async()=>{
  const displayClock=clock(),notificationUser={current:'A'},notificationGeneration={current:0},doc={visibilityState:'visible'};let replies=[],calls=0,callback;
- const context={displayClock,notificationUser,notificationGeneration,notificationSeen:{current:null},notificationMutation:{current:false},document:doc,window:{location:{origin:'https://local.test'}},observeDisplayFetch,
+ const context={soundEnabled:()=>false,resetSound:()=>{},observePersonalSound:()=>{},displayClock,notificationUser,notificationGeneration,notificationSeen:{current:null},notificationMutation:{current:false},document:doc,window:{location:{origin:'https://local.test'}},observeDisplayFetch,
   useCallback:fn=>{callback=fn;return fn;},fetch:async()=>{calls++;return new Promise(resolve=>replies.push(resolve));},setNewNotification:()=>{},setUserNotifications:()=>{},Set};
  vm.runInNewContext(code('  const refreshNotifications = useCallback','  useEffect(()=>{'),context);
  const run=()=>callback(),deliver=(index,body={notifications:[]})=>replies[index](response(body,'/api/notifications'));
@@ -45,7 +45,7 @@ test('actual notification callback accepts only parsed visible current owner/gen
  context.notificationMutation.current=false;pending=run();deliver(8);await pending;assert.equal(displayClock.read().status,'fresh');assert.equal(calls,9);
 });
 test('clock lifecycle listener precedes notification visibility fetch and introduces no activity transport',()=>{
- assert.ok(page.indexOf('bindDisplayClockLifecycle(displayClock')>=0);assert.ok(page.indexOf('bindDisplayClockLifecycle(displayClock')<page.indexOf("document.addEventListener('visibilitychange',refresh)"));
+ assert.ok(page.indexOf('bindDisplayClockLifecycle(displayClock')>=0);assert.ok(page.indexOf('bindDisplayClockLifecycle(displayClock')<page.indexOf("installNotificationPolling(owner,refreshNotifications)"));
  const helper=readFileSync(new URL('../app/lib/display-clock.mjs',import.meta.url),'utf8');assert.doesNotMatch(helper,/setInterval|setTimeout|localStorage|auth\/activity|dispatchEvent/);
  const target=new EventTarget(),doc=new EventTarget();doc.visibilityState='visible';const c=clock();const dispose=bindDisplayClockLifecycle(c,{window:target,document:doc});let requests=0;doc.addEventListener('visibilitychange',()=>{requests++;const sample=c.beginSample();assert.ok(sample.epoch>0);});doc.visibilityState='hidden';doc.dispatchEvent(new Event('visibilitychange'));doc.visibilityState='visible';doc.dispatchEvent(new Event('visibilitychange'));assert.equal(requests,2);dispose();
 });
@@ -54,7 +54,7 @@ test('actual notification deferred JSON cannot consume a detectable sleep gap be
   let mono=0,wall=epoch,callback,releaseBody,bodyStarted,calls=0;
   const displayClock=createDisplayClock({monotonicNow:()=>mono,wallNow:()=>wall});
   if(anchored){const sample=displayClock.beginSample();mono+=100;wall+=100;assert.ok(displayClock.observe({...displayClock.finishSample(sample),date,cacheControl:'no-store'}));}
-  const context={displayClock,notificationUser:{current:'A'},notificationGeneration:{current:0},notificationSeen:{current:null},notificationMutation:{current:false},document:{visibilityState:'visible'},window:{location:{origin:'https://local.test'}},observeDisplayFetch,Set,
+  const context={soundEnabled:()=>false,resetSound:()=>{},observePersonalSound:()=>{},displayClock,notificationUser:{current:'A'},notificationGeneration:{current:0},notificationSeen:{current:null},notificationMutation:{current:false},document:{visibilityState:'visible'},window:{location:{origin:'https://local.test'}},observeDisplayFetch,Set,
    useCallback:fn=>{callback=fn;return fn;},setNewNotification:()=>{},setUserNotifications:()=>{},fetch:async()=>{calls++;mono+=100;wall+=100;const res=response({notifications:[]},'/api/notifications');res.headers.set('date',new Date(wall).toUTCString());res.json=()=>{bodyStarted();return new Promise(resolve=>{releaseBody=resolve;});};return res;}};
   vm.runInNewContext(code('  const refreshNotifications = useCallback','  useEffect(()=>{'),context);
   let headerReady=new Promise(resolve=>{bodyStarted=resolve;});let pending=callback();await headerReady;
