@@ -44,6 +44,30 @@ function parseTapCounts(text) {
   };
 }
 
+// Node's top-level TAP includes a source location on failure. Require an exact
+// selected file and unique case name so another passing test cannot stand in for it.
+export function recoverableUnitFailures(tap, selected) {
+  const counts = parseTapCounts(tap);
+  const failures = [];
+  const names = new Set();
+  if (counts.tests <= 0 || counts.cancelled || counts.tests !== counts.pass + counts.fail + counts.skipped) throw Error('RESUME_UNIT_RESULTS_INVALID');
+  for (const result of tap.matchAll(/^not ok \d+ - ([^\r\n]+)\r?\n([\s\S]*?)^  \.\.\./gm)) {
+    const location = /^  location: ['"]([^'"]+)['"]\s*$/m.exec(result[2])?.[1];
+    const file = location?.replaceAll('\\','/').match(/\/tests\/([^/]+\.test\.mjs):\d+:\d+$/)?.[1];
+    if (!file || !selected.includes(file) || names.has(result[1])) throw Error('RESUME_UNIT_FAILURE_UNMAPPED');
+    names.add(result[1]); failures.push({file, name:result[1]});
+  }
+  if (failures.length !== counts.fail) throw Error('RESUME_UNIT_FAILURE_UNMAPPED');
+  return failures;
+}
+
+export function verifyRecoveredCases(tap, failures) {
+  const counts = parseTapCounts(tap);
+  if (counts.tests <= 0 || counts.fail || counts.cancelled) throw Error('RESUME_UNIT_RERUN_FAILED');
+  const passed = [...tap.matchAll(/^ok \d+ - ([^\r\n]+)$/gm)].map(match=>match[1].trimEnd());
+  for (const failure of failures) if (passed.filter(name=>name===failure.name).length!==1) throw Error('RESUME_FAILED_CASE_NOT_VERIFIED');
+}
+
 function addCounts(left, right) {
   return {
     tests: left.tests + right.tests,
@@ -110,11 +134,19 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
   if (!subset(selected.unit, [...previous.unit, ...rerunUnit])) throw Error('RESUME_SELECTION_CHANGED');
   // Browser files that are newly selected have no reusable result and always run.
   let unitCounts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
+  let failedCases = [];
   if (selected.unit.length) {
-    unitCounts = parseTapCounts(await fs.readFile(path.join(repo, 'output/release-gate/focused-unit.tap'), 'utf8'));
-    if (unitCounts.tests <= 0 || unitCounts.fail !== 0 || unitCounts.cancelled !== 0) throw Error('RESUME_UNIT_RESULTS_INVALID');
+    const tap = await fs.readFile(path.join(repo, 'output/release-gate/focused-unit.tap'), 'utf8');
+    unitCounts = parseTapCounts(tap);
+    failedCases = recoverableUnitFailures(tap, previous.unit);
+    for (const {file} of failedCases) rerunUnit.add(file);
   }
-  const summary = JSON.parse(await fs.readFile(path.join(repo, 'output/release-gate/focused-browser/summary.json'), 'utf8'));
+  let summary = {files:previous.browser, tests:[]};
+  try {
+    summary = JSON.parse(await fs.readFile(path.join(repo, 'output/release-gate/focused-browser/summary.json'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT' || !failedCases.length) throw error;
+  }
   if (JSON.stringify([...(summary.files || [])].sort()) !== JSON.stringify([...previous.browser].sort())) throw Error('RESUME_BROWSER_SELECTION_CHANGED');
   const kept = [];
   for (const row of summary.tests || []) {
@@ -123,7 +155,7 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
     if (current === row.sourceSha256) kept.push(row);
   }
   const keptFiles = new Set(kept.map(row => row.file));
-  return {resumeFrom, unitCounts, kept, rerun: selected.browser.filter(file => !keptFiles.has(file)), rerunUnit: [...rerunUnit].sort()};
+  return {resumeFrom, unitCounts, failedCases, kept, rerun: selected.browser.filter(file => !keptFiles.has(file)), rerunUnit: [...rerunUnit].sort()};
 }
 
 function browserRowCounts(rows) {
@@ -212,11 +244,15 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
   if (resume?.rerunUnit.length) {
     const tapFile = path.join(repo, 'output/release-gate/resume-unit.tap');
     run(node, ['--test', '--test-reporter=spec', '--test-reporter=tap', '--test-reporter-destination', 'stdout', '--test-reporter-destination', tapFile, ...resume.rerunUnit.map(file => path.join('tests', file))], repo, env);
-    const rerunCounts = parseTapCounts(await fs.readFile(tapFile, 'utf8'));
+    const rerunTap = await fs.readFile(tapFile, 'utf8');
+    verifyRecoveredCases(rerunTap, resume.failedCases);
+    const rerunCounts = parseTapCounts(rerunTap);
+    counts.fail -= resume.failedCases.length;
+    counts.pass += resume.failedCases.length;
     if (rerunCounts.tests <= 0 || rerunCounts.fail !== 0 || rerunCounts.cancelled !== 0) throw Error('RESUME_UNIT_RERUN_FAILED');
     resume.rerunUnitCounts = rerunCounts;
   }
-  else if (selected.unit.length) {
+  else if (!resume && selected.unit.length) {
     const tapDirectory = path.join(repo, 'output/release-gate');
     await fs.mkdir(tapDirectory, {recursive: true});
     const tapFile = path.join(tapDirectory, 'focused-unit.tap');
