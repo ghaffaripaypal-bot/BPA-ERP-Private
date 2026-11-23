@@ -190,6 +190,11 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   type Attachment = { name: string; type: string; data: string };
   const [attachment,setAttachment]=useDraftState<Attachment|null>(`chat-compose:${selectedId}`,'attachment',null);
+  const pendingSend=useRef<{conversationId:string;bodyChanged:boolean}|null>(null);
+  const changeMessageBody=(value:string)=>{
+    if(pendingSend.current?.conversationId===selectedId)pendingSend.current.bodyChanged=true;
+    setDraft(value);
+  };
   const activeConversation = useRef(selectedId);
   // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
   activeConversation.current = selectedId;
@@ -366,7 +371,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     const caret = input?.selectionStart ?? draft.length;
     const insert = `@${option.label} `;
     const next = draft.slice(0, mentionQuery.start) + insert + draft.slice(caret);
-    setDraft(next); setMentionQuery(null); setMentionActive(0);
+    changeMessageBody(next); setMentionQuery(null); setMentionActive(0);
     setMentionTokens(current => current.some(token => token.kind === option.kind && token.id === option.id) ? current : [...current, { kind: option.kind, id: option.id, label: option.label }]);
     window.requestAnimationFrame(() => { const position = mentionQuery.start + insert.length; input?.focus(); input?.setSelectionRange(position, position); });
   };
@@ -424,6 +429,11 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     const input=composerRef.current;if(!input)return;
     input.style.height="auto";input.style.height=`${Math.min(input.scrollHeight+2,140)}px`;
   },[draft,selectedId]);
+  useLayoutEffect(()=>{
+    composerRef.current?.dispatchEvent(new CustomEvent('bpa:field-dirty',{
+      bubbles:true,detail:Boolean(draft.trim()||attachment),
+    }));
+  },[draft,attachment,selectedId]);
   useEffect(() => {
     if (!mobileRoomOpen) return;
     const resize=()=>{
@@ -489,9 +499,31 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     finally { setUploadingAttachment(false); }
   };
   const send = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); if (saving || uploadingAttachment || !selectedId || (!draft.trim() && !attachment)) return;
+    event.preventDefault();
+    if (pendingSend.current || saving || uploadingAttachment || !selectedId || (!draft.trim() && !attachment)) return;
+    const submission={conversationId:selectedId,bodyChanged:false};
+    pendingSend.current=submission;
     const mentions = mentionTokens.filter(token => draft.includes(`@${token.label}`)).map(({ kind, id }) => ({ kind, id }));
-    if (await post({ action: "send", conversationId: selectedId, body: draft, attachment, ...(mentions.length ? { mentions } : {}) })) { composeDraft.commit();setDraft(""); setAttachment(null); setMentionTokens([]); setMentionQuery(null); if (mentions.length) void refreshInbox(); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; if(activeConversation.current===selectedId) await loadMessages(selectedId, true); }
+    const saved=await post({ action: "send", conversationId: selectedId, body: draft, attachment, ...(mentions.length ? { mentions } : {}) });
+    pendingSend.current=null;
+    if(!saved)return;
+    if(mentions.length)void refreshInbox();
+    if(activeConversation.current!==selectedId){
+      if(!submission.bodyChanged)composeDraft.commit();
+      return;
+    }
+    if(!submission.bodyChanged){
+      const form=composerRef.current?.form;
+      if(form)markFormCommitted(form);else composeDraft.commit();
+      setDraft(""); setMentionTokens([]); setMentionQuery(null);
+    }
+    setAttachment(null);
+    const fileInput=attachmentInputRef.current;
+    if(fileInput?.value){
+      fileInput.value="";
+      if(submission.bodyChanged)fileInput.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    await loadMessages(selectedId,true);
   };
   const createDirect = async (userId: string) => {
     if (!userId) return;
@@ -552,13 +584,13 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
             </div></Fragment>;
           }) : <div className="chat-welcome"><ChatIcon name="chat" /><b>{messageSearch ? "پیامی پیدا نشد" : "شروع گفت‌وگو"}</b><span>{messageSearch ? "عبارت دیگری جست‌وجو کنید." : "اولین پیام را بنویسید."}</span></div>}
         </div>
-        {readOnly ? <div className="chat-readonly"><ChatIcon name="chat" />این کانال فقط برای مطالعه است.</div> : <DraftForm draftId={`chat-compose:${selectedId}`} className="chat-compose" onSubmit={send}>
+        {readOnly ? <div className="chat-readonly"><ChatIcon name="chat" />این کانال فقط برای مطالعه است.</div> : <DraftForm key={selectedId} draftId={`chat-compose:${selectedId}`} className="chat-compose" onSubmit={send}>
           {uploadingAttachment ? <span className="chat-attachment-preview" role="status">در حال بارگذاری فایل…</span> : attachment && <span className="chat-attachment-preview"><ChatIcon name="file" /><span>{attachment.name}</span><button type="button" aria-label="حذف پیوست پیش از ارسال" onClick={()=>{setAttachment(null);if(attachmentInputRef.current)attachmentInputRef.current.value="";}}><ChatIcon name="close" /></button></span>}
-          <input ref={attachmentInputRef} className="chat-file-input" type="file" onChange={event=>void chooseAttachment(event.target.files?.[0])} disabled={uploadingAttachment||saving} />
+          <input ref={attachmentInputRef} className="chat-file-input" data-form-controlled-dirty type="file" onChange={event=>void chooseAttachment(event.target.files?.[0])} disabled={uploadingAttachment||saving} />
           <button type="button" className="chat-attachment-button chat-icon-button" aria-label="پیوست فایل تا ۵۰ مگابایت" onClick={()=>attachmentInputRef.current?.click()} disabled={uploadingAttachment||saving}><ChatIcon name="file" /></button>
           {mentionQuery && <span id="chat-mention-help" className="chat-visually-hidden">با کلیدهای بالا و پایین انتخاب کنید و Enter بزنید.</span>}{mentionQuery && <MentionPicker options={options} active={Math.min(mentionActive,Math.max(options.length-1,0))} onChoose={chooseMention} loading={!mentionDirectory} />}
-          <textarea ref={composerRef} aria-label="متن پیام" value={draft} aria-describedby={mentionQuery?"chat-mention-help":undefined}
-            onChange={event=>{setDraft(event.target.value);const query=activeMentionQuery(event.target.value,event.target.selectionStart??event.target.value.length);setMentionQuery(query);if(query){setMentionActive(0);ensureMentionDirectory();}}}
+          <textarea ref={composerRef} data-form-controlled-dirty aria-label="متن پیام" value={draft} aria-describedby={mentionQuery?"chat-mention-help":undefined}
+            onChange={event=>{changeMessageBody(event.target.value);const query=activeMentionQuery(event.target.value,event.target.selectionStart??event.target.value.length);setMentionQuery(query);if(query){setMentionActive(0);ensureMentionDirectory();}}}
             onKeyDown={event=>{if(!mentionQuery||event.nativeEvent.isComposing)return;if(event.key==="ArrowDown"){event.preventDefault();setMentionActive(i=>Math.min(i+1,options.length-1));}else if(event.key==="ArrowUp"){event.preventDefault();setMentionActive(i=>Math.max(i-1,0));}else if((event.key==="Enter"||event.key==="Tab")&&options.length){event.preventDefault();chooseMention(options[Math.min(mentionActive,options.length-1)]);}else if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setMentionQuery(null);}}}
             onBlur={()=>window.setTimeout(()=>setMentionQuery(null),150)}
             placeholder={tasksEnabled?"پیام خود را بنویسید… (برای منشن @ بزنید)":"پیام خود را بنویسید…"} rows={1} />
