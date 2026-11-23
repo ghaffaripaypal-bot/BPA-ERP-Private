@@ -1,7 +1,8 @@
 "use client";
 // «دستیار BPA»: the pinned assistant conversation inside گفت‌وگو. It shows mention and
 // reminder cards built from /api/tasks?scope=inbox; there is no separate notifications page.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { normalizeSelectSearch } from "../lib/select-search.mjs";
 import { faDigits, timestampToTehran } from "../lib/task-dates.mjs";
 import "../tasks.css";
 
@@ -34,30 +35,47 @@ export async function postTaskAction(payload: Record<string, unknown>) {
 }
 
 /** Positions first (from the org chart), then people, matching the typed text after «@». */
-export function mentionOptions(directory: MentionDirectory | null, query: string, selfId: string) {
-  const q = query.trim();
-  const positions = (directory?.positions || []).filter((row) => !q || row.title.includes(q)).slice(0, 6)
-    .map((row) => ({ kind: "position" as const, id: row.id, label: row.title, hint: row.holders.map((holder) => holder.name).join("، ") || "بدون دارنده" }));
-  const people = (directory?.users || []).filter((row) => row.id !== selfId && (!q || row.name.includes(q) || row.roleTitle.includes(q))).slice(0, 8)
+export function mentionOptions(directory: MentionDirectory, query: string, selfId: string, memberIds: Set<string> | null) {
+  const q = normalizeSelectSearch(query);
+  const eligible = (id: string) => id !== selfId && (!memberIds || memberIds.has(id));
+  const positions = directory.positions.filter(row => normalizeSelectSearch(row.title).includes(q)).flatMap(row => {
+    const holders = row.holders.filter(holder => eligible(holder.userId));
+    return holders.length ? [{ kind: "position" as const, id: row.id, label: row.title, hint: holders.map(holder => holder.name).join("، ") }] : [];
+  });
+  const people = directory.users.filter(row => eligible(row.id) && normalizeSelectSearch(`${row.name} ${row.roleTitle}`).includes(q))
     .map((row) => ({ kind: "user" as const, id: row.id, label: row.name, hint: row.roleTitle }));
   return [...positions, ...people];
 }
 export type MentionOption = ReturnType<typeof mentionOptions>[number];
 
 /** Finds an «@query» that ends at the caret. */
-export function activeMentionQuery(text: string, caret: number) {
+export function activeMentionQuery(text: string, caret: number, tokens: MentionToken[], editingStart?: number) {
   const before = text.slice(0, caret);
-  const match = /(^|\s)@([^\s@]{0,30})$/.exec(before);
-  return match ? { start: caret - match[2].length - 1, query: match[2] } : null;
+  const start = before.lastIndexOf("@");
+  if (start < 0 || (start > 0 && !/\s/.test(before[start - 1]))) return null;
+  const query = before.slice(start + 1);
+  if (/^[ \t]|[\r\n،؛؟!.,;:?]/.test(query)) return null;
+  // Keep typing after a selection in the message, while allowing another @ to start a full name.
+  if (start !== editingStart && tokens.some(token => query.startsWith(token.label + " "))) return null;
+  return { start, query };
 }
 
-export function MentionPicker({ options, active, onChoose, loading }: { options: MentionOption[]; active: number; onChoose: (option: MentionOption) => void; loading: boolean }) {
+export function MentionPicker({ options, active, onChoose, loading, roomOnly }: { options: MentionOption[]; active: number; onChoose: (option: MentionOption) => void; loading: boolean; roomOnly: boolean }) {
   const firstPerson = options.findIndex((option) => option.kind === "user");
-  return <ul className="mpick chat-mention-picker" role="listbox" id="chat-mention-options" aria-label="منشن جایگاه یا همکار">
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const menu = list.current;
+    const row = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!menu || !row) return;
+    const bottom = row.offsetTop + row.offsetHeight;
+    if (row.offsetTop < menu.scrollTop) menu.scrollTop = row.offsetTop;
+    else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
+  }, [active]);
+  return <ul ref={list} className="mpick chat-mention-picker" role="listbox" id="chat-mention-options" aria-label="منشن جایگاه یا همکار">
     {loading && !options.length && <li className="h" role="presentation">در حال دریافت چارت سازمانی…</li>}
-    {!loading && !options.length && <li className="h" role="presentation">موردی پیدا نشد.</li>}
+    {!loading && !options.length && <li className="h" role="presentation">{roomOnly ? "عضو همخوانی در این گفت‌وگو پیدا نشد." : "موردی پیدا نشد."}</li>}
     {options.map((option, index) => <MentionRow key={option.kind + option.id} option={option} index={index} active={active}
-      heading={index === 0 && option.kind === "position" ? "جایگاه‌ها (همهٔ دارندگان)" : index === firstPerson ? "افراد" : ""} onChoose={onChoose} />)}
+      heading={index === 0 && option.kind === "position" ? (roomOnly ? "جایگاه‌های اعضای این گفت‌وگو" : "جایگاه‌ها (همهٔ دارندگان)") : index === firstPerson ? "افراد" : ""} onChoose={onChoose} />)}
   </ul>;
 }
 function MentionRow({ option, index, active, heading, onChoose }: { option: MentionOption; index: number; active: number; heading: string; onChoose: (option: MentionOption) => void }) {

@@ -264,6 +264,12 @@ test('chat send records @position mentions for the assistant inbox without faili
  as('pm');
  const sent=await send({conversationId,body:'@سرپرست تولید لطفاً پیگیری شود',mentions:[{kind:'position',id:'POS-SUP'},{kind:'user',id:'u-missing'}]});
  assert.equal(sent.status,200,JSON.stringify(sent.body));assert.equal(sent.body.mentioned,1);assert.equal(sent.body.mentionWarning,'');
+ db.exec(`INSERT INTO conversations(id,type,title,created_by_user_id,created_by_name) VALUES('G-CLOSED','group','گروه نمونه','u-pm','مدیر تولید');
+  INSERT INTO conversation_members(id,conversation_id,user_id) VALUES('member-sender','G-CLOSED','u-pm');`);
+ const outside=await send({conversationId:'G-CLOSED',body:'@همکار',mentions:[{kind:'user',id:'u-sup'}]});
+ assert.equal(outside.status,200);assert.equal(outside.body.mentioned,0);assert.match(outside.body.mentionWarning,/هیچ گیرنده/);
+ assert.ok(db.prepare("SELECT 1 FROM conversation_messages WHERE conversation_id='G-CLOSED' AND body='@همکار'").get());
+ assert.equal(db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id='G-CLOSED' AND user_id='u-sup'").get(),undefined);
  as('sup');
  const inboxed=(await get({scope:'inbox'})).body;
  assert.equal(inboxed.unseenMentions,1);
