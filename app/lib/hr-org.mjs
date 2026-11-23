@@ -252,7 +252,7 @@ export const workApprovalFields=/* SQL */`
  ${hasOccupiedSupervisorSql('personnel_work_records.personnel_id')} AS hasSupervisor`;
 
 export function canReviewWork(context,userId,row){
-  if(row.workType!=='overtime')return false;
+  if(!['overtime','mission'].includes(row.workType))return false;
   if(row.status==='pending_manager')return canFinalizeHr(context,row.personnelId);
   if(context.subjectIds.has(row.personnelId)||(!context.subjectIds.size&&row.createdByUserId===userId))return false;
   return row.status==='pending_supervisor'&&context.teamIds.has(row.personnelId);
@@ -297,21 +297,22 @@ export function workDecisionStatement(db,user,row,reject,reason){
 }
 
 export function workReviewNotice(db,row,stage){
+  const label=row.workType==='mission'?'مأموریت':'اضافه‌کاری';
   if(stage==='pending_supervisor')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-W-'||src.user_id||'-'||?,'work-review:'||?||':'||src.user_id,
-    src.user_id,'درخواست اضافه‌کاری در انتظار تأیید سرپرست','برای بررسی، زبانهٔ اضافه‌کاری را در مرخصی پرسنل باز کنید.','leave'
+    src.user_id,'درخواست اضافه‌کاری در انتظار تأیید سرپرست','برای بررسی، زبانهٔ اضافه‌کاری و مأموریت را در مرخصی پرسنل باز کنید.','leave'
     FROM (${supervisorNoticeSelectSql('?')}) src`).bind(row.id,row.id,row.personnelId,row.personnelId);
   if(stage==='pending_manager')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-WMGR-'||u.id||'-'||?,'work-final:'||?||':'||u.id,
-    u.id,'درخواست اضافه‌کاری در انتظار تأیید نهایی','برای بررسی، زبانهٔ اضافه‌کاری را در مرخصی پرسنل باز کنید.','leave'
+    u.id,?,'برای بررسی، زبانهٔ اضافه‌کاری و مأموریت را در مرخصی پرسنل باز کنید.','leave'
     FROM factory_users u WHERE u.id=(${hrReviewerSql('?')})
-    ON CONFLICT(dedupe_key) DO UPDATE SET is_read=0,read_at='',created_at=CURRENT_TIMESTAMP`)
-    .bind(row.id,row.id,row.personnelId);
+    ON CONFLICT(dedupe_key) DO UPDATE SET title=excluded.title,detail=excluded.detail,is_read=0,read_at='',created_at=CURRENT_TIMESTAMP`)
+    .bind(row.id,row.id,'درخواست '+label+' در انتظار تأیید نهایی',row.personnelId);
   return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-WORK-'||u.id||'-'||?,'work-result:'||?||':'||u.id,
-    u.id,?,'نتیجه را در زبانهٔ اضافه‌کاری مرخصی پرسنل ببینید.','leave' FROM factory_users u WHERE u.is_active=1 AND
+    u.id,?,'نتیجه را در زبانهٔ اضافه‌کاری و مأموریت مرخصی پرسنل ببینید.','leave' FROM factory_users u WHERE u.is_active=1 AND
     (u.id=? OR (u.id=? AND ?=?) OR EXISTS(SELECT 1 FROM daily_report_penalty_links l WHERE l.user_id=u.id AND l.personnel_id=?))
     ON CONFLICT(dedupe_key) DO UPDATE SET title=excluded.title,is_read=0,read_at='',created_at=CURRENT_TIMESTAMP`)
-    .bind(row.id,row.id,stage==='registered'?'اضافه‌کاری تأیید نهایی شد':'درخواست اضافه‌کاری رد شد',row.createdByUserId,factoryManagerAccountId,row.personnelId,factoryManagerPersonnelId,row.personnelId);
+    .bind(row.id,row.id,stage==='registered'?label+' تأیید نهایی شد':'درخواست '+label+' رد شد',row.createdByUserId,factoryManagerAccountId,row.personnelId,factoryManagerPersonnelId,row.personnelId);
 }
 

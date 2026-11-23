@@ -57,15 +57,15 @@ function workScopeFence(d1,user,person,before=null) {
 }
 async function workInsertStatements(d1,user,person,key,{date,type,start,end,minutes,notes}) {
   const id='PWORK-'+crypto.randomUUID();
-  const status=type==='overtime'?'pending_manager':'registered';
-  const row={id,personnelId:person.id,createdByUserId:user.id};
+  const status='pending_manager';
+  const row={id,personnelId:person.id,createdByUserId:user.id,workType:type};
   return [
     leaveScopeFence(d1,user,person.scope,person.id,type),
     workScopeFence(d1,user,person),
     d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),
     d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes,status}),user.id,user.displayName),
-    ...(type==='overtime'?[d1.prepare("INSERT INTO personnel_work_approvals(work_id,status) VALUES(?,'pending_manager')").bind(id),
-      workReviewNotice(d1,row,status)]:[]),
+    d1.prepare("INSERT INTO personnel_work_approvals(work_id,status) VALUES(?,'pending_manager')").bind(id),
+    workReviewNotice(d1,row,status),
   ];
 }
 function matchesWork(row,user,personId,{date,type,start,end,notes}) {
@@ -144,7 +144,7 @@ export async function updateWorkRecord(d1,user,input) {
   const after={...workResponse(before),personnelId:person.id,personnelName:person.name,workType:type,workDate:date,startTime:start,endTime:end,minutes,notes};
   const termsChanged=person.id!==before.personnel_id||type!==before.work_type||date!==before.work_date||start!==before.start_time||end!==before.end_time;
   if(termsChanged){
-    after.status=type==='overtime'?'pending_manager':'registered';
+    after.status='pending_manager';
     after.rejectionReason='';after.supervisorUserId='';
   }
   delete after.revision;
@@ -156,13 +156,9 @@ export async function updateWorkRecord(d1,user,input) {
 
   ];
   if(termsChanged){
-    if(type==='overtime'){
-      statements.push(d1.prepare(`INSERT INTO personnel_work_approvals(work_id,status) VALUES(?,'pending_manager')
+    statements.push(d1.prepare(`INSERT INTO personnel_work_approvals(work_id,status) VALUES(?,'pending_manager')
         ON CONFLICT(work_id) DO UPDATE SET status='pending_manager',supervisor_user_id='',supervisor_approved_at='',final_user_id='',final_reviewed_at='',rejection_reason=''`).bind(id));
-      statements.push(workReviewNotice(d1,after,'pending_manager'));
-    }else{
-      statements.push(d1.prepare('DELETE FROM personnel_work_approvals WHERE work_id=?').bind(id));
-    }
+    statements.push(workReviewNotice(d1,after,'pending_manager'));
   }
   statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','update_work','personnel_work',?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,'ویرایش کارکرد: '+reason,JSON.stringify(workResponse(before)),JSON.stringify(after),user.id,user.displayName));
   if(termsChanged&&before.work_type==='overtime'&&workStatus(before)==='registered'){
@@ -177,33 +173,34 @@ export async function decideWorkRecord(d1,user,input,reject=false){
   if(reject&&(!reason||reason.length>500))fail('دلیل رد درخواست را تا ۵۰۰ نویسه وارد کنید.');
   const before=await d1.prepare(`${workSelect} WHERE id=?`).bind(id).first();
   if(!before)fail('سابقه کارکرد پیدا نشد.',404);
-  if(before.work_type!=='overtime')fail('فقط اضافه‌کاری وارد مسیر تأیید می‌شود.');
   if(!['pending_supervisor','pending_manager'].includes(workStatus(before)))fail('این سابقه در انتظار بررسی نیست.');
   if(String(input.expectedRevision||'')!==workRevision(before))fail('سابقه کارکرد تغییر کرده است؛ فهرست را تازه کنید.',409);
   const view={...workResponse(before),createdByUserId:before.created_by_user_id};
   const context=await leaveReviewContext(d1,user);
-  if(!canReviewWork(context,user.id,view))fail('دسترسی بررسی این اضافه‌کاری فعال نیست.',403);
+  if(!canReviewWork(context,user.id,view))fail('دسترسی بررسی این درخواست فعال نیست.',403);
   const status=reject?'rejected':before.status==='pending_supervisor'?'pending_manager':'registered';
+  const settleOvertime = status==='registered' && view.workType==='overtime';
+  const workLabel=view.workType==='mission'?'مأموریت':'اضافه‌کاری';
   const overlapSql=`SELECT 1 FROM personnel_work_records w JOIN personnel_work_approvals a ON a.work_id=w.id
     WHERE w.personnel_id=? AND w.work_date=? AND w.id<>? AND w.start_time<? AND w.end_time>?
       AND ${approvedOvertimeEvidenceSql}`;
   const range=[view.personnelId,view.workDate,id,view.endTime,view.startTime];
   const overlaps=()=>d1.prepare(overlapSql+' LIMIT 1').bind(...range).first();
   const overlapMessage='ساعت این درخواست با اضافه‌کاری تأییدشدهٔ همین فرد در همان روز هم‌پوشانی دارد.';
-  if(status==='registered'&&await overlaps())fail(overlapMessage,409);
+  if(settleOvertime&&await overlaps())fail(overlapMessage,409);
   const statements=[
     workReviewAuthorityFence(d1,user,view),
-    ...(status==='registered'?[d1.prepare(`SELECT CASE WHEN NOT EXISTS(${overlapSql}) THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...range)]:[]),
+    ...(settleOvertime?[d1.prepare(`SELECT CASE WHEN NOT EXISTS(${overlapSql}) THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...range)]:[]),
     workRevisionFence(d1,before),
     workDecisionStatement(d1,user,view,reject,reason),
     d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel',?,'personnel_work',?,?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),reject?'reject_work':'approve_work',id,reject?'رد اضافه‌کاری':'تأیید اضافه‌کاری',JSON.stringify(workResponse(before)),JSON.stringify({...workResponse(before),status,rejectionReason:reason,...(before.status==='pending_manager'?{approvalPolicy:'factory-manager-v1'}:{})}),user.id,user.displayName),
+      .bind(crypto.randomUUID(),reject?'reject_work':'approve_work',id,(reject?'رد ':'تأیید ')+workLabel,JSON.stringify(workResponse(before)),JSON.stringify({...workResponse(before),status,rejectionReason:reason,...(before.status==='pending_manager'?{approvalPolicy:'factory-manager-v1'}:{})}),user.id,user.displayName),
     workReviewNotice(d1,view,status),
-    ...(status==='registered'?refreshWorkPayroll(d1,view.personnelId,view.workDate,{enroll:true}):[]),
+    ...(settleOvertime?refreshWorkPayroll(d1,view.personnelId,view.workDate,{enroll:true}):[]),
   ];
   try{await d1.batch(statements);}catch(error){
     if(String(error).includes('malformed JSON')){
-      if(status==='registered'&&await overlaps())fail(overlapMessage,409);
+      if(settleOvertime&&await overlaps())fail(overlapMessage,409);
       fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
     }
     throw error;
