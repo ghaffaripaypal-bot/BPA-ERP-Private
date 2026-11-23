@@ -12,7 +12,7 @@ const transactionTables = [
   "purchase_receipt_lines", "purchase_receipts", "purchase_shortage_claims", "purchase_request_sources", "purchase_requests", "purchase_request_history", "warehouse_transfers", "quality_releases",
   "qc_inspections", "qc_inspection_results", "qc_manual_trace_forms", "qc_product_report_inspections", "qc_product_reports", "quality_nonconformities", "quality_nonconformity_history",
   "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
-  "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
+  "user_notifications", "form_corrections", "injection_softener_deliveries", "injection_weekly_plans", "injection_material_requests",
   "conversation_messages", "conversation_members", "conversations",
   "attendance_records", "personnel_leaves", "payroll_overtime_sources", "payroll_entries", "finance_transaction_cancellations", "finance_transactions",
 ] as const;

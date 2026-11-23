@@ -465,6 +465,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                   <td>
                     {row.colorType || "—"} {row.colorName || ""}
                     {row.softenerWeightGrams!=null&&<small className="table-subline">نرم‌کننده درخواستی: {formatNumber(row.softenerWeightGrams)} گرم</small>}
+                    {row.deliveredAt&&<small className="table-subline">نرم‌کننده تحویلی: {row.deliveredSoftenerGrams==null?'نامشخص':`${formatNumber(row.deliveredSoftenerGrams)} گرم`}{row.deliveredSoftenerItemId&&` · ${row.deliveredSoftenerName} · Lot ${row.deliveredSoftenerLot||'—'}`}</small>}
                     <small className="table-subline">رنگ تحویلی: {row.deliveredColorGrams==null?"نامشخص":`${formatNumber(row.deliveredColorGrams)} گرم`}</small>
                     {row.deliveredColorItemId&&<small className="table-subline">{row.deliveredColorName} · Lot {row.deliveredColorLot||"—"}</small>}
                     <small className="table-subline">

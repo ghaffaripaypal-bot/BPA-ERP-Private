@@ -318,3 +318,38 @@ test('aggregate injection return cannot settle against a different linked progra
  assert.equal(success.status,201,await success.clone().text());
  assert.deepEqual(db.prepare('SELECT delivered_kg FROM injection_material_requests ORDER BY id').all().map(row=>row.delivered_kg),[0,2]);
 });
+
+function addSoftenerStock() {
+ db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('softener-cat','EM030','نرم کننده آزمون','کیلوگرم');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
+ VALUES('softener','raw','softener-cat','نرم کننده آزمون','کیلوگرم',1.5,'S1');
+ UPDATE injection_material_requests SET softener_weight_grams=140 WHERE id='req';`);
+}
+test('delivery tracks actual softener grams independently, converts quantity and replays the original receipt',async()=>{
+ const api=await setup();addSoftenerStock();
+ const data=await (await api.GET(new Request('http://test/api'))).json();
+ assert.equal(data.materials.find(x=>x.id==='softener').isSoftener,1);
+ assert.equal(data.materials.find(x=>x.id==='color').isSoftener,0);
+ assert.equal((await post(api,payload)).status,400);
+ const deliver={...payload,deliveredSoftenerGrams:'۱۲۵٫۵',softenerItemId:'softener'};
+ const response=await post(api,deliver);assert.equal(response.status,201,await response.clone().text());
+ const row=(await response.json()).requests[0];
+ assert.deepEqual([row.softenerWeightGrams,row.deliveredSoftenerGrams,row.deliveredSoftenerItemId,row.deliveredSoftenerName,row.deliveredSoftenerLot],[140,125.5,'softener','نرم کننده آزمون','S1']);
+ assert.equal(qty('softener'),1.3745);
+ assert.deepEqual({...db.prepare("SELECT quantity,unit,lot_number FROM inventory_movements WHERE item_id='softener'").get()},{quantity:.1255,unit:'کیلوگرم',lot_number:'S1'});
+ assert.equal((await post(api,deliver)).status,200);assert.equal((await post(api,{...deliver,deliveredSoftenerGrams:'10'})).status,409);
+ assert.equal((await post(api,payload)).status,409);assert.equal(qty('softener'),1.3745);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,3);
+});
+test('zero is explicit, old deliveries remain unknown, and invalid/insufficient softener cannot consume other inputs',async()=>{
+ const api=await setup();addSoftenerStock();
+ for(const patch of [{deliveredSoftenerGrams:10,softenerItemId:'mat'}, {deliveredSoftenerGrams:10,softenerItemId:'color'}, {deliveredSoftenerGrams:2000,softenerItemId:'softener'}, {deliveredSoftenerGrams:10}, {deliveredSoftenerGrams:0,softenerItemId:'softener'}])
+   assert.equal((await post(api,{...payload,...patch})).status,400);
+ db.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='softener-cat'");
+ assert.equal((await post(api,{...payload,deliveredSoftenerGrams:10,softenerItemId:'softener'})).status,400);
+ assert.equal(qty('mat'),10000);assert.equal(qty('softener'),1.5);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ const response=await post(api,{...payload,deliveredSoftenerGrams:0});assert.equal(response.status,201);
+ assert.equal((await response.json()).requests[0].deliveredSoftenerGrams,0);
+ assert.equal((await post(api,{...payload,deliveredSoftenerGrams:0})).status,200);
+ assert.equal(qty('softener'),1.5);
+});

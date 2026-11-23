@@ -105,3 +105,15 @@ test('0149 installs an empty assignment catalog and preserves existing stock on 
  db.exec('DELETE FROM host_schema_updates; ALTER TABLE warehouse_catalog_assignments ADD COLUMN extra TEXT');
  await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/WAREHOUSE_CATALOG_ASSIGNMENTS_SCHEMA_MISMATCH/);
 });
+
+test('0151 creates an empty softener-receipt table, preserves populated rows, repeats safely and detects drift',async t=>{
+ const db=new Database(':memory:');t.after(()=>db.close());
+ db.exec("CREATE TABLE injection_material_requests(id TEXT PRIMARY KEY); CREATE TABLE inventory_items(id TEXT PRIMARY KEY); INSERT INTO injection_material_requests VALUES('R');");
+ const migration=releaseMigrations.find(m=>m.id==='0151-injection-softener-deliveries'),options={environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:[migration]};
+ await applyPublisherReleaseMigrations(db,options);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_softener_deliveries').get().n,0);
+ assert.equal(db.prepare('SELECT id FROM injection_material_requests').get().id,'R');
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);
+ db.exec('DELETE FROM host_schema_updates; ALTER TABLE injection_softener_deliveries ADD COLUMN extra TEXT');
+ await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/INJECTION_SOFTENER_DELIVERIES_SCHEMA_MISMATCH/);
+});
