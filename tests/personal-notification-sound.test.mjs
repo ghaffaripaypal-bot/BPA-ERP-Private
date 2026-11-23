@@ -31,3 +31,20 @@ test('audio event scope rechecks the recipient, membership, sender, current assi
  assert.deepEqual((await snap()).events,[]);
  assert.deepEqual((await personalSoundSnapshot(db,user,rows,async()=>false,{},now)).events,[]);
 });
+
+test('three distinct notification motifs have measured sustain, audible RMS, smooth edges and unclipped headroom',async()=>{
+ const {notificationMotifs,renderMotif}=await import('../app/lib/notification-motifs.mjs');
+ const frequencies=[];
+ assert.equal(notificationMotifs.length,3);
+ for(const motif of notificationMotifs){
+  const samples=renderMotif(motif.id),rate=24000;
+  const rms=Math.sqrt(samples.reduce((sum,sample)=>sum+sample*sample,0)/samples.length);
+  const peak=samples.reduce((max,sample)=>Math.max(max,Math.abs(sample)),0);
+  const lastAudible=samples.findLastIndex(x=>Math.abs(x)>0.005)/rate;
+  assert.ok(rms>0.10&&rms<0.22);assert.ok(peak<0.61&&peak>0.51);
+  assert.ok(lastAudible>1.15&&samples.length/rate>=1.25);
+  assert.equal(samples[0],0);assert.ok(Math.abs(samples.at(-1))<0.00001);
+  frequencies.push(motif.notes.map(note=>note.slice(0,2).join('/')).join(','));
+ }
+ assert.equal(new Set(frequencies).size,3);
+});

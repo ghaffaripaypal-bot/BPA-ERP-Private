@@ -1,3 +1,13 @@
+import {defaultMotif,motifById,renderMotif} from './notification-motifs.mjs';
+const choiceKey=user=>'bpa:notification-motif:'+user;
+export function selectedMotif(user){
+ try{return motifById(localStorage.getItem(choiceKey(user))).id;}catch{return defaultMotif;}
+}
+export function selectMotif(user,id){
+ if(!user||motifById(id).id!==id)return false;
+ try{localStorage.setItem(choiceKey(user),id);window.dispatchEvent(new Event('bpa-notification-motif-changed'));return true;}
+ catch{return false;}
+}
 const prefKey=user=>'bpa:notification-sound:'+user;
 export const preferenceEvent='bpa-notification-sound-preference';
 let context,connection;
@@ -17,19 +27,31 @@ export async function unlockSound(){
   return context.state==='running';
  }catch{return false;}
 }
-function tone(){
+const buffers=new Map();
+let playing;
+function tone(id){
  if(context?.state!=='running')return false;
  try{
-  const oscillator=context.createOscillator(),gain=context.createGain(),at=context.currentTime;
-  oscillator.type='sine';oscillator.frequency.value=740;
-  gain.gain.setValueAtTime(0.0001,at);gain.gain.exponentialRampToValueAtTime(0.06,at+0.015);gain.gain.exponentialRampToValueAtTime(0.0001,at+0.19);
-  oscillator.connect(gain);gain.connect(context.destination);oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();};
-  oscillator.start(at);oscillator.stop(at+0.21);return true;
+  const motif=motifById(id),now=context.currentTime;
+  if(!buffers.has(motif.id)){
+   const rate=24000,data=renderMotif(motif.id,rate),buffer=context.createBuffer(1,data.length,rate);
+   buffer.copyToChannel(data,0);buffers.set(motif.id,buffer);
+  }
+  if(playing){
+   playing.gain.gain.cancelScheduledValues(now);
+   playing.gain.gain.setTargetAtTime(0,now,0.007);
+   playing.source.stop(now+0.035);
+  }
+  const source=context.createBufferSource(),gain=context.createGain();
+  source.buffer=buffers.get(motif.id);source.connect(gain);gain.connect(context.destination);
+  const voice={source,gain};playing=voice;
+  source.onended=()=>{source.disconnect();gain.disconnect();if(playing===voice)playing=undefined;};
+  source.start();return true;
  }catch{return false;}
 }
-export async function sampleSound(){return await unlockSound()&&tone();}
+export async function sampleSound(id=defaultMotif){return await unlockSound()&&tone(id);}
 export async function setSoundPreference(user,enabled){
- if(!user||enabled&&(!soundSupported()||!await sampleSound()))return false;
+ if(!user||enabled&&(!soundSupported()||!await sampleSound(selectedMotif(user))))return false;
  try{
   if(enabled)localStorage.setItem(prefKey(user),'on');else localStorage.removeItem(prefKey(user));
   resetSound(user);window.dispatchEvent(new Event(preferenceEvent));return true;
@@ -73,7 +95,7 @@ export async function observePersonalSound(user,snapshot,isCurrent=()=>true){
  }
  cursors.set(user,{time:now,seen});
  if(!previous||now-previous.time>30000||!fresh.length||context?.state!=='running')return;
- try{if(await claim(user,fresh)&&isCurrent()&&soundEnabled(user))tone();}catch{/* Storage is unavailable; preserve silent, private operation. */}
+ try{if(await claim(user,fresh)&&isCurrent()&&soundEnabled(user))tone(selectedMotif(user));}catch{/* Storage is unavailable; preserve silent, private operation. */}
 }
 
 export function installNotificationPolling(owner,refreshNotifications,interval=10000){
