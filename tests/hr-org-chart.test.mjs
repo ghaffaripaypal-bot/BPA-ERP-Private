@@ -299,7 +299,7 @@ test('a legacy request still waiting for its first review can progress to the de
  assert.equal(done.status,200,await done.clone().text());
  assert.equal((await done.json()).leaves.find(item=>item.id===row.id).status,'registered');
 });
-test('legacy pending overtime can complete its first review; new overtime goes direct and mission stays registered',async()=>{
+test('legacy pending overtime can complete its first review; new overtime goes direct and new missions also require final review',async()=>{
  schema();seedPeople();const manager=factoryManager(db);
  await backfillHrOrgDefaults(adapter);
  actor=user('usr-karimi');
@@ -323,9 +323,34 @@ test('legacy pending overtime can complete its first review; new overtime goes d
  assert.equal(skipped.status,200,await skipped.clone().text());
  assert.equal((await skipped.json()).rows.find(item=>item.personnelId==='PER-PAHLAVAN'&&item.status==='pending_manager').status,'pending_manager');
  actor=user('usr-azizi');
+ const beforeSources=db.prepare('SELECT count(*) n FROM payroll_overtime_sources').get().n;
  const mission=await post({...work('ASSEMBLY'),workType:'mission'},'work');
  assert.equal(mission.status,200,await mission.clone().text());
- assert.equal((await mission.json()).rows.find(item=>item.personnelId==='ASSEMBLY').status,'registered');
+ const missionRow=(await mission.json()).rows.find(item=>item.personnelId==='ASSEMBLY'&&item.workType==='mission');
+ assert.equal(missionRow.status,'pending_manager');
+ actor=manager;
+ const missionAccepted=await post({action:'approve-work',id:missionRow.id,expectedRevision:missionRow.revision},'work');
+ assert.equal(missionAccepted.status,200,await missionAccepted.clone().text());
+ assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=?').get(missionRow.id).status,'registered');
+ assert.equal(db.prepare('SELECT count(*) n FROM payroll_overtime_sources').get().n,beforeSources);
+});
+
+test('mission for the manager is decided only by Milad and a rejected mission has no payroll effect',async()=>{
+ schema();seedPeople();const manager=factoryManager(db),owner=user('usr-milad-zamani','مدیر کارخانه');
+ db.prepare("INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_approve) VALUES('test-mission-owner','مدیر کارخانه','leave',1,1)").run();
+ actor=owner;
+ const created=await post({...work('PER-75fb7cb1-b'),workType:'mission'},'work');
+ assert.equal(created.status,200,await created.clone().text());
+ const row=(await created.json()).rows.find(item=>item.workType==='mission');
+ assert.equal(row.status,'pending_manager');
+ assert.equal(db.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'work-final:%'").get().user_id,owner.id);
+ const decision={action:'reject-work',id:row.id,expectedRevision:row.revision,reason:'رد درخواست آزمایشی'};
+ actor=manager;
+ assert.equal((await post(decision,'work')).status,403);
+ actor=owner;
+ assert.equal((await post(decision,'work')).status,200);
+ assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=?').get(row.id).status,'rejected');
+ assert.equal(db.prepare('SELECT count(*) n FROM payroll_overtime_sources').get().n,0);
 });
 
 test('absence still registers immediately without a supervisor',async()=>{
