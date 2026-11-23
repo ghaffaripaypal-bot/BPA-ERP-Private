@@ -253,3 +253,59 @@ test('org chart screens and all writes use the dedicated grant even when payroll
  assert.ok(editor.people.find(p=>p.id==='FOREIGN').grants.some(g=>g.registrarUserId==='REGISTER-QA'));
  assert.equal((await post({action:'save-org-position',title:'جایگاه آزمایشی',holderIds:[]},'org-chart')).status,200);
 });
+
+test('shift definition grants control viewing, creation, editing and deactivation independently of payroll',async()=>{
+ schema();
+ actor=user('test-shift-role');
+ denied=new Set(['payroll:view','payroll:record','module:view','forms:view',
+  'shift-definitions:view','shift-definitions:record','shift-definitions:edit','shift-definitions:delete']);
+ const shift={action:'save-shift',code:'TEST',name:'شیفت نمونه',startTime:'08:00',endTime:'16:00',breakMinutes:30,isActive:true};
+ assert.equal((await get('shifts')).status,403);
+ assert.equal((await post(shift,'shifts')).status,403);
+ denied.delete('shift-definitions:view');
+ const read=await get('shifts');assert.equal(read.status,200);
+ const minimal=response=>assert.deepEqual(Object.keys(response).sort(),['shiftPermissions','shifts']);
+ const data=await read.json();minimal(data);
+ assert.deepEqual(data.shiftPermissions,{canRecord:false,canEdit:false,canDelete:false});
+ assert.equal((await post(shift,'shifts')).status,403);
+ assert.equal((await get('')).status,403);
+ assert.equal((await post({action:'save-personnel'},'shifts')).status,400);
+ denied.delete('shift-definitions:record');
+ const created=await post(shift,'shifts');assert.equal(created.status,200);
+ const after=await created.json();minimal(after);
+ const row=after.shifts.find(s=>s.code==='TEST');assert.ok(row?.id);
+ assert.deepEqual(Object.keys(row).sort(),['id','code','name','startTime','endTime','breakMinutes','isActive'].sort());
+ const edit={...shift,id:row.id,name:'نام اصلاح شده'};
+ assert.equal((await post(edit,'shifts')).status,403);
+ denied.add('shift-definitions:record');denied.delete('shift-definitions:edit');
+ assert.equal((await post({...shift,code:'NEW'},'shifts')).status,403);
+ assert.equal((await post({...edit,id:'missing'},'shifts')).status,404);
+ assert.equal((await post(edit,'shifts')).status,200);
+ assert.equal((await post({...edit,isActive:false},'shifts')).status,403);
+ denied.delete('shift-definitions:delete');
+ const archived=await post({...edit,isActive:false},'shifts');assert.equal(archived.status,200);
+ assert.equal((await archived.json()).shifts.find(s=>s.id===row.id).isActive,0);
+ denied.add('shift-definitions:edit');
+ assert.equal((await post(edit,'')).status,403);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM work_shifts WHERE code IN ('TEST','NEW')").get().n,1);
+});
+
+test('legacy payroll callers retain their authorized response; shift-only callers receive only shifts',async()=>{
+ schema();
+ const shift={action:'save-shift',code:'LEGACY',name:'شیفت تست',startTime:'08:00',endTime:'16:00'};
+ const first=await post(shift,'');assert.equal(first.status,200);
+ const full=await first.json();assert.ok(Array.isArray(full.payrollEntries));assert.ok(Array.isArray(full.personnel));
+ const id=full.shifts.find(row=>row.code==='LEGACY').id;
+ denied.add('payroll:view');
+ const restricted=await post({...shift,id},'');assert.equal(restricted.status,200);
+ assert.deepEqual(Object.keys(await restricted.json()).sort(),['shiftPermissions','shifts']);
+});
+
+test('standalone shift bootstrap preserves the established default on older local schemas',async()=>{
+ schema();
+ db.exec('DROP TABLE work_shifts');
+ const first=await get('shifts');assert.equal(first.status,200);
+ const {shifts}=await first.json();assert.equal(shifts.length,1);assert.equal(shifts[0].id,'SHIFT-1');
+ db.prepare("UPDATE work_shifts SET name='عنوان قبلی' WHERE id='SHIFT-1'").run();
+ const again=await(await get('shifts')).json();assert.equal(again.shifts[0].name,'عنوان قبلی');
+});

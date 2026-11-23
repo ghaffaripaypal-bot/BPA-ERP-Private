@@ -464,12 +464,12 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     group: "حقوق و دستمزد",
   },
   {id:"leave",label:"مرخصی و غیبت پرسنل",icon:"◷",group:"حقوق و دستمزد"},
-  {id:"org-chart",label:"چارت سازمانی و سِمت‌ها",icon:"◷",group:"حقوق و دستمزد"},
+  {id:"org-chart",label:"چارت سازمانی و سِمت‌ها",icon:"◷",group:"تعاریف پایه"},
   {
     id: "shift-definitions",
     label: "تعریف شیفت‌ها",
     icon: "◷",
-    group: "حقوق و دستمزد",
+    group: "تعاریف پایه",
   },
   {
     id: "admin",

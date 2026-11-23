@@ -71,24 +71,31 @@ const leaveStatusLabel=(leave:WorkflowLeave)=>{
   }
 };
 
+type ShiftDefinition=Omit<WorkShift,"createdAt"|"updatedAt">;
+const noShiftPermissions={canRecord:false,canEdit:false,canDelete:false};
+
 export function PayrollView({
   initialTab = "reconciliation",
   onTabChange,
-  leaveOnly=false,
+  leaveOnly=false,canViewOrgChart=false,
 }: {
   initialTab?: PayrollTab | "shifts";
   onTabChange?: (tab: PayrollTab) => void;
   leaveOnly?:boolean;
+  canViewOrgChart?:boolean;
 }) {
+  const shiftsOnly=initialTab==="shifts";
+  const [shiftPermissions,setShiftPermissions]=useState(noShiftPermissions);
   const { openDialog, dialogNode } = useActionDialog();
   useEffect(() => {
-    if(!leaveOnly)void loadXlsx();
-  }, [leaveOnly]);
+    if(!leaveOnly&&!shiftsOnly)void loadXlsx();
+  }, [leaveOnly,shiftsOnly]);
   const [personnelDefinitions,setPersonnelDefinitions]=useState<MasterDefinition[]>([]);
   const [personnelDefinitionsLoading,setPersonnelDefinitionsLoading]=useState(true);
   const [personnelDefinitionsError,setPersonnelDefinitionsError]=useState(false);
   const [personnelDefinitionsAttempt,setPersonnelDefinitionsAttempt]=useState(0);
   useEffect(()=>{
+    if(shiftsOnly)return;
     const controller=new AbortController();
     setPersonnelDefinitionsLoading(true);setPersonnelDefinitionsError(false);
     void (async()=>{
@@ -102,7 +109,7 @@ export function PayrollView({
       finally{if(!controller.signal.aborted)setPersonnelDefinitionsLoading(false);}
     })();
     return()=>controller.abort();
-  },[personnelDefinitionsAttempt]);
+  },[personnelDefinitionsAttempt,shiftsOnly]);
   const activeDefinitions=useCallback((category:string)=>personnelDefinitions
     .filter(row=>row.category===category&&Boolean(row.isActive))
     .sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name,'fa')),[personnelDefinitions]);
@@ -121,7 +128,7 @@ export function PayrollView({
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [leavePersonnel,setLeavePersonnel]=useState<PersonnelRecord[]>([]);
   const [leaveWriteScope,setLeaveWriteScope]=useState<{all:boolean;personnelIds:string[]}>({all:false,personnelIds:[]});
-  const [shifts, setShifts] = useState<WorkShift[]>([]);
+  const [shifts, setShifts] = useState<ShiftDefinition[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
   const [dailyReportPenalties,setDailyReportPenalties]=useState<DailyReportPenalty[]>([]);
   const penaltyGroups=useMemo(()=>groupDailyReportPenalties(dailyReportPenalties),[dailyReportPenalties]);
@@ -203,7 +210,7 @@ export function PayrollView({
   const personnelEditor=useRef<HTMLDetailsElement>(null);
   const personnelForm=useRef<HTMLFormElement>(null);
   const openPersonnelEditor=(person:PersonnelRecord|null)=>void requestFormContextChange(personnelForm.current,()=>{setSelectedPerson(person);if(personnelEditor.current)personnelEditor.current.open=true;requestAnimationFrame(()=>{personnelEditor.current?.scrollIntoView({block:"start",behavior:"smooth"});personnelForm.current?.querySelector<HTMLInputElement>("input")?.focus({preventScroll:true});});});
-  const [selectedShift, setSelectedShift] = useState<WorkShift | null>(null);
+  const [selectedShift, setSelectedShift] = useState<ShiftDefinition | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<PayrollEntry | null>(null);
   const [payrollDraftPersonId,setPayrollDraftPersonId]=useState("");
   const canViewPayrollLeave=leavePersonnel.some(person=>person.id===payrollPersonId);
@@ -242,9 +249,9 @@ export function PayrollView({
     if(page===1)setMissingAdvanceOnly(false);
     setError("");setRefreshingPayroll(true);
     try {
-      const response = complete&&!leaveOnly
+      const response = complete&&!leaveOnly&&!shiftsOnly
         ? await fetch("/api/payroll?complete=1",{cache:"no-store",signal:controller.signal})
-        : await fetch(leaveOnly?"/api/payroll?scope=leaves":`/api/payroll?pageSize=100&page=${page}`, { cache: "no-store",signal:controller.signal });
+        : await fetch(shiftsOnly?"/api/payroll?scope=shifts":leaveOnly?"/api/payroll?scope=leaves":`/api/payroll?pageSize=100&page=${page}`, { cache: "no-store",signal:controller.signal });
       const data = (await response.json()) as {
         pagination?:{page:number;pageSize:number;hasMore:boolean};
         snapshotComplete?:boolean;
@@ -252,7 +259,8 @@ export function PayrollView({
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
         leaveWriteScope?:{all:boolean;personnelIds:string[]};
-        shifts?: WorkShift[];
+        shifts?: ShiftDefinition[];
+        shiftPermissions?:typeof shiftPermissions;
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:DailyReportPenalty[];
         attendance?: AttendanceRecord[];
@@ -267,13 +275,19 @@ export function PayrollView({
         error?: string;
       };
       if(!payrollResponses.current.isCurrent(ticket))return;
-      if (!response.ok)
-        throw new Error(data.error || "دریافت اطلاعات حقوق انجام نشد.");
+      if (!response.ok){
+        if(shiftsOnly && (response.status===401||response.status===403)){
+          setShifts([]);setSelectedShift(null);
+          setShiftPermissions(noShiftPermissions);
+        }
+        throw new Error(data.error || (shiftsOnly?"دریافت فهرست شیفت‌ها انجام نشد.":"دریافت اطلاعات حقوق انجام نشد."));
+      }
       setCanRecordWork(Boolean(data.canRecordWork));
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setLeaveWriteScope(data.leaveWriteScope||{all:false,personnelIds:[]});
       setShifts(data.shifts || []);
+      if(shiftsOnly)setShiftPermissions(data.shiftPermissions||noShiftPermissions);
       setEntries(previous=>page>1&&!complete?mergeOperationalRows(previous,data.payrollEntries||[]):data.payrollEntries||[]);
       setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(previous=>page>1&&!complete?mergeOperationalRows(previous,data.attendance||[]):data.attendance||[]);
@@ -297,7 +311,7 @@ export function PayrollView({
     } finally {
       if(payrollResponses.current.isCurrent(ticket))setRefreshingPayroll(false);
     }
-  }, [leaveOnly]);
+  }, [leaveOnly,shiftsOnly]);
   useEffect(() => {
     setSaving(false);
     void load();
@@ -310,7 +324,7 @@ export function PayrollView({
     setError("");
     setMessage("");
     try {
-      const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", {
+      const response = await fetch(shiftsOnly?"/api/payroll?scope=shifts":leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -319,7 +333,8 @@ export function PayrollView({
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
         leaveWriteScope?:{all:boolean;personnelIds:string[]};
-        shifts?: WorkShift[];
+        shifts?: ShiftDefinition[];
+        shiftPermissions?:typeof shiftPermissions;
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:DailyReportPenalty[];
         attendance?: AttendanceRecord[];
@@ -352,6 +367,7 @@ export function PayrollView({
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setLeaveWriteScope(data.leaveWriteScope||{all:false,personnelIds:[]});
       setShifts(data.shifts || []);
+      if(shiftsOnly)setShiftPermissions(data.shiftPermissions||noShiftPermissions);
       setEntries(data.payrollEntries || []);
       setPayrollPage(1);setPayrollHasMore(false);setPayrollComplete((data.attendance?.length||0)<5000);
       setDailyReportPenalties(data.dailyReportPenalties||[]);
@@ -454,7 +470,7 @@ export function PayrollView({
         startTime: form.get("startTime"),
         endTime: form.get("endTime"),
         breakMinutes: form.get("breakMinutes"),
-        isActive: form.get("isActive") === "on",
+        isActive: (!shiftPermissions.canDelete && (!selectedShift||Boolean(selectedShift.isActive))) || form.get("isActive")==="on",
       });
       markFormCommitted(formElement);
       setSelectedShift(null);
@@ -1169,15 +1185,15 @@ export function PayrollView({
     <section ref={workspaceRef} className="payroll-page">
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">{leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
+          <p className="eyebrow">{shiftsOnly?"تعاریف پایه":leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
           <h1>{leaveOnly?"مرخصی و غیبت پرسنل":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
           {!leaveOnly&&initialTab!=="shifts"&&<p className="muted" data-payroll-money-policy>واحد ذخیره و ورود مبالغ حقوق و مساعده: {PAYROLL_MONEY_POLICY.label}؛ فایل دارای تومان یا واحد دیگر پذیرفته نمی‌شود.</p>}
           <p className="muted">
-            {leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
+            {shiftsOnly?"ساعت شروع، پایان و استراحت شیفت‌های کاری را اینجا ببینید.":leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
         </div>
         <button type="button" className="secondary" data-payroll-refresh disabled={saving||refreshingPayroll} onClick={()=>{setError("");void load();}}>{refreshingPayroll?"در حال تازه‌سازی…":"تازه‌سازی اطلاعات"}</button>
-        {!leaveOnly&&<div className="row-actions">
+        {!leaveOnly&&!shiftsOnly&&<div className="row-actions">
           {permissions.canExport&&<button type="button" className="secondary" disabled={!payrollComplete||refreshingPayroll} onClick={exportPayroll}>
             خروجی Excel
           </button>}
@@ -1191,7 +1207,7 @@ export function PayrollView({
         </div>}
       </div>
       {<WorkspaceSubnav
-        label={leaveOnly?"مرخصی و غیبت":"بخش‌های حقوق"}
+        label={shiftsOnly?"تعاریف پایه":leaveOnly?"مرخصی و غیبت":"بخش‌های حقوق"}
         items={tabs}
         active={tab}
         onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts")onTabChange?.(id as PayrollTab);});}}
@@ -1201,7 +1217,7 @@ export function PayrollView({
           {error ? readableError(error) : message}
         </div>
       )}
-      {!leaveOnly&&<div className="notice" role="status" aria-live="polite">
+      {!leaveOnly&&!shiftsOnly&&<div className="notice" role="status" aria-live="polite">
         {refreshingPayroll?"در حال دریافت اطلاعات؛ لطفاً منتظر بمانید…":payrollComplete?"اطلاعات حقوق و حضور و غیاب کامل دریافت شد.":`صفحهٔ ${formatNumber(payrollPage)} دریافت شد؛ ${formatNumber(entries.length)} ردیف حقوق و ${formatNumber(attendance.length)} تردد دریافت‌شده. جست‌وجو در ردیف‌های دریافت‌شده است؛ جمع و تطبیق پس از دریافت کامل نمایش داده می‌شوند.`}
         {payrollHasMore&&<button type="button" className="secondary" disabled={refreshingPayroll||saving} onClick={()=>void load(payrollPage+1)}>دریافت صفحهٔ بعد</button>}
         {!payrollComplete&&<button type="button" className="secondary" disabled={refreshingPayroll||saving} onClick={()=>void load(1,true)}>دریافت کامل برای محاسبه و خروجی</button>}
@@ -1370,7 +1386,7 @@ export function PayrollView({
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
-          {tab==="leaves"&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a> ویرایش می‌شود. اگر ثبت‌کننده همان سرپرست باشد، درخواست مستقیم به مدیر می‌رود.</p>}
+          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a> ویرایش می‌شود. اگر ثبت‌کننده همان سرپرست باشد، درخواست مستقیم به مدیر می‌رود.</p>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
@@ -1870,7 +1886,7 @@ export function PayrollView({
       )}
       {tab === "shifts" && (
         <>
-          <DraftForm draftId={`payroll-shift:${selectedShift?.id||'new'}`}
+          {(selectedShift?shiftPermissions.canEdit:shiftPermissions.canRecord)&&<DraftForm draftId={`payroll-shift:${selectedShift?.id||'new'}`}
             key={selectedShift?.id || "new-shift"}
             className="panel warehouse-form"
             onSubmit={saveShift}
@@ -1924,6 +1940,7 @@ export function PayrollView({
                   defaultChecked={
                     selectedShift ? Boolean(selectedShift.isActive) : true
                   }
+                  disabled={!shiftPermissions.canDelete && (!selectedShift||Boolean(selectedShift.isActive))}
                 />{" "}
                 فعال
               </label>
@@ -1933,7 +1950,7 @@ export function PayrollView({
                 ذخیره شیفت
               </button>
             </div>
-          </DraftForm>
+          </DraftForm>}
           <article className="panel table-panel">
             <PayrollTableDisclosure label="شیفت‌ها">
             <div className="responsive-table">
@@ -1957,13 +1974,13 @@ export function PayrollView({
                       <td>{formatBusinessTime(shift.endTime)}</td>
                       <td>{formatNumber(shift.breakMinutes)} دقیقه</td>
                       <td>
-                        <button
+                        {shiftPermissions.canEdit&&<button
                           type="button"
                           className="row-edit"
                           onClick={() => setSelectedShift(shift)}
                         >
                           ویرایش
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))}
