@@ -16,22 +16,23 @@ for(const width of [1440,390])test('direct message acknowledgement releases only
  const user={id:'CHAT-SELF',displayName:'کاربر آزمون',roleTitle:'کاربر آزمون',accessResolved:true,permissions:['dashboard','profile','chat','chat:direct'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:1}))};
  const names={A:'همکار الف',B:'همکار دوم'};
  const threads=Object.entries(names).map(([id,name])=>({id,type:'direct',title:'',description:'',currentRole:'member',unreadCount:0,updatedAt:'2026-11-22 08:00:00',members:[{userId:user.id,displayName:user.displayName},{userId:id,displayName:name}]}));
- const messages={A:[],B:[]};let fail=false,hold=null,release;
+ const sentPayloads=[]; const messages={A:[],B:[]};let fail=false,hold=null,release;
  await page.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url());
   if(url.origin!==origin)return route.abort();if(!url.pathname.startsWith('/api/'))return route.continue();
   if(url.pathname==='/api/auth/me'||url.pathname==='/api/profile')return route.fulfill({json:{user}});
   if(url.pathname==='/api/files'&&req.method()==='POST')return route.fulfill({json:{attachment:{name:'attachment.txt',type:'text/plain',data:'r2:local-fixture'}}});
+  if(url.pathname==='/api/tasks' && url.searchParams.get('scope')==='directory')return route.fulfill({json:{users:Object.entries(names).map(([id,name])=>({id,name,roleTitle:'همکار'})),positions:[]}});
   if(url.pathname==='/api/chat'){
    if(req.method()==='POST'){
     const p=req.postDataJSON();
     if(p.action==='mark-read')return route.fulfill({json:{ok:true}});
-    assert.equal(p.action,'send');if(hold)await hold;
+    assert.equal(p.action,'send');sentPayloads.push(p);if(hold)await hold;
     if(fail)return route.fulfill({status:503,json:{error:'ارسال آزمایشی ناموفق'}});
     messages[p.conversationId].push({id:'S'+messages[p.conversationId].length,conversationId:p.conversationId,senderUserId:user.id,senderName:user.displayName,body:p.body,attachmentData:p.attachment?.data||'',attachmentName:p.attachment?.name||'',createdAt:'2026-11-22 08:01:00'});
     return route.fulfill({json:{messages:messages[p.conversationId]}});
    }
-   const id=url.searchParams.get('conversationId');return route.fulfill({json:id?{messages:messages[id]||[],nextCursor:null}:{conversations:threads,users:[]}});
+   const id=url.searchParams.get('conversationId');return route.fulfill({json:id?{messages:messages[id]||[],nextCursor:null}:{conversations:threads,users:Object.entries(names).map(([id,displayName])=>({id,displayName,roleTitle:"همکار"}))}});
   }
   return route.fulfill({json:{groups:[],metrics:[],notifications:[],definitions:[],records:[],items:[],conversations:[],users:[],warehouses:[],preferences:{}}});
  });
@@ -40,6 +41,13 @@ for(const width of [1440,390])test('direct message acknowledgement releases only
  const open=async()=>{await page.goto(origin+'/tests/fixtures/planning-manual-refresh.html?view=chat');await page.locator('.chat-conversations>button').filter({hasText:names.A}).click();await body.waitFor();};
  const left=()=>page.waitForURL(url=>url.searchParams.get('view')==='profile',{timeout:4000});
  const assertSaved=async(text)=>{await page.locator('.chat-bubble').getByText(text,{exact:true}).waitFor();};
+ await open();
+ await body.fill('@');await page.getByRole('option',{name:/همکار الف/}).click();
+ await page.reload();
+ await page.locator('.chat-conversations>button').filter({hasText:names.A}).click();
+ await page.waitForFunction(()=>document.querySelector('.chat-compose textarea')?.value.includes('@همکار الف'));
+ await send.click();await assertSaved('@همکار الف');
+ assert.deepEqual(sentPayloads.at(-1)?.mentions,[{kind:'user',id:'A'}],'restoring the draft must retain its explicitly selected recipient');
  await open();assert.equal(await send.isDisabled(),true);await body.fill('موقت');await body.fill('');await nav.click();await left();
  await open();await form.locator('input[type=file]').setInputFiles({name:'attachment.txt',mimeType:'text/plain',buffer:Buffer.from('local test')});
  await form.getByRole('button',{name:'حذف پیوست پیش از ارسال'}).waitFor();await nav.click();await stay.click();
