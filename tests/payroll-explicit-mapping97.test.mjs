@@ -27,7 +27,7 @@ async function actualPayrollApi(){
 const four={baseSalary:20000000,overtimeAmount:1000000,undertimeAmount:100000,taxDeduction:300000};
 const headers={baseSalary:'حقوق پایه',overtimeAmount:'مبلغ اضافه‌کار',undertimeAmount:'مبلغ کسرکار',taxDeduction:'مالیات'};
 const seed={workDays:30,...four,overtimeMinutes:95,undertimeMinutes:17,insuranceDeduction:200000,otherEarnings:400000,lunchCost:10000,disciplinaryFine:20000,performanceFine:30000,performanceReward:500000,advanceDeduction:40000,otherDeductions:50000};
-const six=['base_salary','overtime_amount','undertime_amount','insurance_deduction','tax_deduction','other_earnings'];
+const six=['base_salary','source_amount_rial','undertime_amount','insurance_deduction','tax_deduction','other_earnings'];
 const results=[];
 async function scenario({name,agreed=0,suffix='',values=four,omit=false,unit,repeat=false}){
  const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
@@ -36,9 +36,10 @@ async function scenario({name,agreed=0,suffix='',values=four,omit=false,unit,rep
   db.prepare("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,is_active) VALUES('MAP97','MAP97','شخص ساختگی',?,1)").run(agreed);
   db.exec("INSERT INTO daily_report_penalties(id,user_id,personnel_id,report_date,period_label,ordinal,amount_rial,status,created_at) VALUES('MAP97-FINE','MAP97-USER','MAP97','2026-10-19','1405/07',1,2000000,'posted','synthetic-local-only')");
   const saved=await fixture.post(api,{action:'save-payroll',personnelId:'MAP97',periodLabel:'1405/07',...seed});assert.equal(saved.status,200,await saved.clone().text());
-  const read=()=>({...db.prepare("SELECT * FROM payroll_entries WHERE personnel_id='MAP97' AND period_label='1405/07'").get()});const before=read();
+  const read=()=>({...db.prepare("SELECT p.*,s.source_minutes,s.source_amount_rial FROM payroll_entries p JOIN payroll_overtime_sources s ON s.entry_id=p.id WHERE personnel_id='MAP97' AND period_label='1405/07'").get()});const before=read();
   for(const field of six)assert.ok(before[field]>0,field);
-  assert.equal(before.gross_pay,agreed?31900000:21900000);assert.equal(before.total_deductions,2750000);assert.equal(before.net_pay,agreed?29150000:19150000);
+  assert.equal(before.source_minutes,95);assert.equal(before.overtime_minutes,0);assert.equal(before.overtime_amount,0);
+  assert.equal(before.gross_pay,agreed?30900000:20900000);assert.equal(before.total_deductions,2750000);assert.equal(before.net_pay,agreed?28150000:18150000);
   const columns=[['نام و نام خانوادگی','شخص ساختگی'],['شماره پرسنلی','MAP97'],['روزهای کارکرد',30],['حقوق دریافتی',999],['ساعات اضافه کاری',95/60],['کسر کار دقیقه',17],['کسر بیمه تکمیلی',200000],['پاداش تشویقی',400000],['هزینه ناهار',10000],['جریمه انضباطی',20000],['جریمه عملکرد',30000],['پاداش عملکرد',500000],['کسر مساعده',40000],['سایر کسورات',50000],...omit?[]:Object.entries(values).map(([key,value])=>[headers[key]+(unit?` (${unit})`:suffix),value])];
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([columns.map(x=>x[0]),columns.map(x=>x[1])]),unit?'آبان':'مهر');const bytes=XLSX.write(wb,{type:'buffer',bookType:'xlsx'});
   const state={payloads:[],error:'',period:'1405/07',status:null};
@@ -49,10 +50,10 @@ async function scenario({name,agreed=0,suffix='',values=four,omit=false,unit,rep
   else{
    assert.equal(state.error,'');assert.equal(state.status,200);assert.equal(state.payloads.length,1);const row=state.payloads[0].rows[0];
    for(const key of Object.keys(four))if(omit)assert.equal(Object.hasOwn(row,key),false,key+' remains absent');else assert.equal(row[key],values[key],key+' explicit numeric value');
-   assert.equal(row.overtimeMinutes,95);assert.equal(after.daily_report_fine,2000000);assert.equal(after.disciplinary_fine,20000);
+   assert.equal(row.overtimeMinutes,95);assert.equal(after.source_minutes,95);assert.equal(after.overtime_minutes,0);assert.equal(after.overtime_amount,0);assert.equal(after.daily_report_fine,2000000);assert.equal(after.disciplinary_fine,20000);
    assert.equal(after.insurance_deduction,200000);assert.equal(after.other_earnings,400000);
    assert.equal(after.base_salary,agreed||(omit?before.base_salary:values.baseSalary));
-   for(const [dbKey,key]of [['overtime_amount','overtimeAmount'],['undertime_amount','undertimeAmount'],['tax_deduction','taxDeduction']])assert.equal(after[dbKey],omit?before[dbKey]:values[key]);
+   for(const [dbKey,key]of [['source_amount_rial','overtimeAmount'],['undertime_amount','undertimeAmount'],['tax_deduction','taxDeduction']])assert.equal(after[dbKey],omit?before[dbKey]:values[key]);
    if(omit||values.baseSalary){for(const field of [...six,'gross_pay','total_deductions','net_pay'])assert.equal(after[field],before[field],field+' retained through real API');}
    else{assert.equal(after.gross_pay,900000);assert.equal(after.total_deductions,2350000);assert.equal(after.net_pay,-1450000);}
    assert.notEqual(after.net_pay,999,'API recalculates rather than trusting file net');
