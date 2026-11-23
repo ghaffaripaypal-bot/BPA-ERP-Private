@@ -179,6 +179,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const [mentionActive,setMentionActive]=useState(0);
   const [mentionTokens,setMentionTokens]=useState<MentionToken[]>([]);
   const [mentionDirectory,setMentionDirectory]=useState<MentionDirectory|null>(null);
+  const [directoryLoading,setDirectoryLoading]=useState(false);
   const directoryRequested=useRef(false);
   const [showCreate, setShowCreate] = useState(false);
   const [directSearch, setDirectSearch] = useState("");
@@ -212,12 +213,16 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const modes: ChatMode[] = tasksEnabled || conversations.some(item=>modeOf(item.type)==="task") ? ["direct","group","channel","task"] : ["direct","group","channel"];
   const assistantSelected = selectedId === ASSISTANT_CONVERSATION_ID;
   const assistantBadge = (inbox?.unseenMentions||0) + (inbox?.openReminders||0);
-  const options: MentionOption[] = mentionQuery ? mentionOptions(mentionDirectory, mentionQuery.query, currentUser.id) : [];
+  const selected = conversations.find((item) => item.id === selectedId);
+  const roomOnly = selected?.type !== "task" && selected?.type !== "project";
+  const options: MentionOption[] = mentionQuery && selected ? mentionOptions(
+    (tasksEnabled && mentionDirectory) || { users: availableUsers.map(user => ({id:user.id,name:user.displayName,roleTitle:user.roleTitle})), positions: [] },
+    mentionQuery.query, currentUser.id, roomOnly ? new Set(selected.members.map(member => member.userId)) : null,
+  ) : [];
   const normalizedDirectSearch = directSearch.trim().replace(/\s+/g, " ").toLocaleLowerCase("fa-IR");
   const directCandidates = availableUsers.filter((user) => user.id !== currentUser.id && (
     !normalizedDirectSearch || `${user.displayName} ${user.roleTitle}`.toLocaleLowerCase("fa-IR").includes(normalizedDirectSearch)
   ));
-  const selected = conversations.find((item) => item.id === selectedId);
 
   function conversationTitle(item: ChatConversation) {
     if (item.type !== "direct") return item.title;
@@ -340,12 +345,14 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [tasksEnabled, refreshInbox]);
   const ensureMentionDirectory = useCallback(() => {
-    if (directoryRequested.current) return;
+    if (!tasksEnabled || directoryRequested.current) return;
     directoryRequested.current = true;
-    const people = () => setMentionDirectory({ users: availableUsers.map(user => ({ id: user.id, name: user.displayName, roleTitle: user.roleTitle })), positions: [] });
-    if (!tasksEnabled) { people(); return; }
-    void fetch("/api/tasks?scope=directory", { cache: "no-store" }).then(async response => { if (!response.ok) throw new Error(); setMentionDirectory(await response.json() as MentionDirectory); }).catch(people);
-  }, [tasksEnabled, availableUsers]);
+    setDirectoryLoading(true);
+    void fetch("/api/tasks?scope=directory", { cache: "no-store" }).then(async response => {
+      if (!response.ok) throw new Error();
+      setMentionDirectory(await response.json() as MentionDirectory);
+    }).catch(() => { directoryRequested.current = false; }).finally(() => setDirectoryLoading(false));
+  }, [tasksEnabled]);
   // Jump from a mention card to the exact message: keep loading older pages (large ones after the first few)
   // until it is on screen or the history ends; a hard cap only guards against a runaway loop.
   useEffect(() => {
@@ -588,9 +595,18 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
           {uploadingAttachment ? <span className="chat-attachment-preview" role="status">در حال بارگذاری فایل…</span> : attachment && <span className="chat-attachment-preview"><ChatIcon name="file" /><span>{attachment.name}</span><button type="button" aria-label="حذف پیوست پیش از ارسال" onClick={()=>{setAttachment(null);if(attachmentInputRef.current)attachmentInputRef.current.value="";}}><ChatIcon name="close" /></button></span>}
           <input ref={attachmentInputRef} className="chat-file-input" data-form-controlled-dirty type="file" onChange={event=>void chooseAttachment(event.target.files?.[0])} disabled={uploadingAttachment||saving} />
           <button type="button" className="chat-attachment-button chat-icon-button" aria-label="پیوست فایل تا ۵۰ مگابایت" onClick={()=>attachmentInputRef.current?.click()} disabled={uploadingAttachment||saving}><ChatIcon name="file" /></button>
-          {mentionQuery && <span id="chat-mention-help" className="chat-visually-hidden">با کلیدهای بالا و پایین انتخاب کنید و Enter بزنید.</span>}{mentionQuery && <MentionPicker options={options} active={Math.min(mentionActive,Math.max(options.length-1,0))} onChoose={chooseMention} loading={!mentionDirectory} />}
+          {mentionQuery && <span id="chat-mention-help" className="chat-visually-hidden">با کلیدهای بالا و پایین انتخاب کنید و Enter بزنید.</span>}{mentionQuery && <MentionPicker options={options} active={Math.min(mentionActive,Math.max(options.length-1,0))} onChoose={chooseMention} loading={directoryLoading} roomOnly={roomOnly} />}
           <textarea ref={composerRef} data-form-controlled-dirty aria-label="متن پیام" value={draft} aria-describedby={mentionQuery?"chat-mention-help":undefined}
-            onChange={event=>{changeMessageBody(event.target.value);const query=activeMentionQuery(event.target.value,event.target.selectionStart??event.target.value.length);setMentionQuery(query);if(query){setMentionActive(0);ensureMentionDirectory();}}}
+            onChange={event=>{
+              const input = event.currentTarget;
+              changeMessageBody(input.value);
+              const query = activeMentionQuery(input.value, input.selectionStart, mentionTokens, mentionQuery?.start);
+              setMentionQuery(query);
+              if (query) {
+                setMentionActive(0);
+                if (!mentionQuery) ensureMentionDirectory();
+              }
+            }}
             onKeyDown={event=>{if(!mentionQuery||event.nativeEvent.isComposing)return;if(event.key==="ArrowDown"){event.preventDefault();setMentionActive(i=>Math.min(i+1,options.length-1));}else if(event.key==="ArrowUp"){event.preventDefault();setMentionActive(i=>Math.max(i-1,0));}else if((event.key==="Enter"||event.key==="Tab")&&options.length){event.preventDefault();chooseMention(options[Math.min(mentionActive,options.length-1)]);}else if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setMentionQuery(null);}}}
             onBlur={()=>window.setTimeout(()=>setMentionQuery(null),150)}
             placeholder={tasksEnabled?"پیام خود را بنویسید… (برای منشن @ بزنید)":"پیام خود را بنویسید…"} rows={1} />

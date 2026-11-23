@@ -224,6 +224,7 @@ export async function POST(request: Request) {
           const tasksDb = await ensureTaskSchema(d1);
           const context = await taskContext(tasksDb, user, { oversight: isSystemOwner(user) || isFactoryManager(user) });
           mentioned = await recordChatMentions(tasksDb, context, { conversationId, messageId, body, mentions: payload.mentions.slice(0, 20) });
+          if (!mentioned) mentionWarning = "پیام ارسال شد، اما منشن به هیچ گیرنده‌ای نرسید.";
         } catch (mentionError) {
           mentionWarning = mentionError instanceof Error && /[\u0600-\u06FF]/.test(mentionError.message) ? mentionError.message : "پیام ارسال شد اما منشن‌ها ثبت نشد.";
         }
