@@ -3,7 +3,7 @@ import {inputNumber,latinDigits} from '../../lib/locale-format.mjs';
 import {jalaliMonthDays,isValidJalaliDate} from '../../lib/production-period.mjs';
 import {importRowWindow,ATTENDANCE_IMPORT_ROW_LIMIT,PAYROLL_IMPORT_ROW_LIMIT} from '../../lib/import-row-window.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
-import {approvedOvertimeMinutesSql,payrollSourceStatements} from "../../lib/payroll-overtime.mjs";
+import {approvedOvertimeMinutesSql,monthlyOvertimeBase,payrollSourceStatements} from "../../lib/payroll-overtime.mjs";
 import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {payrollImportReceiptDetail} from '../../lib/payroll-import-receipt.mjs';
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
@@ -889,14 +889,16 @@ export async function POST(request: Request) {
       for (const sourceRow of rows) {
         const person = findPersonnelIdentityMatch(personnel.results, sourceRow.personnelNo, sourceRow.personnelName) as typeof personnel.results[number] | undefined;
         if (!person) { preparedRows.push(sourceRow); continue; }
-        const existing = await d1.prepare("SELECT p.*,s.entry_id AS source_id,s.monthly_base_rial,s.agreed_basis,s.source_minutes,s.source_amount_rial FROM payroll_entries p LEFT JOIN payroll_overtime_sources s ON s.entry_id=p.id WHERE period_label=? AND personnel_id=?").bind(periodLabel, person.id).first<Record<string,unknown>>();
-        if(existing?.source_id && existing.monthly_base_rial == null)
+        const existing = await d1.prepare("SELECT p.*,s.entry_id AS source_id,s.legacy_hold,s.monthly_base_rial,s.agreed_basis,s.source_minutes,s.source_amount_rial FROM payroll_entries p LEFT JOIN payroll_overtime_sources s ON s.entry_id=p.id WHERE period_label=? AND personnel_id=?").bind(periodLabel, person.id).first<Record<string,unknown>>();
+        if(existing?.legacy_hold && existing.monthly_base_rial == null && !number(sourceRow,"overtimeMonthlyBase"))
           return Response.json({error:"مبنای ماهانهٔ اضافه‌کاری این ردیف تاریخی مشخص نیست. ابتدا مبنای مستند را در ویرایش ردیف حقوق ثبت کنید."},{status:422});
+        if(text(sourceRow,"overtimeMonthlyBase") && (!Number.isSafeInteger(number(sourceRow,"overtimeMonthlyBase")) || number(sourceRow,"overtimeMonthlyBase")<=0))
+          return Response.json({error:"مبنای ماهانهٔ مستند باید مبلغ صحیح و مثبت ریالی باشد."},{status:422});
         if(existing?.source_id) {
           existing.overtime_minutes=existing.source_minutes;
           existing.overtime_amount=existing.source_amount_rial;
         }
-        try { preparedRows.push({...mergePayrollImport(sourceRow, existing), savedMonthlyBase:existing?.monthly_base_rial, savedAgreedBasis:existing?.agreed_basis}); }
+        try { preparedRows.push({...mergePayrollImport(sourceRow, existing), hasSalaryRow:Boolean(existing), savedMonthlyBase:existing?.monthly_base_rial, savedAgreedBasis:existing?.agreed_basis}); }
         catch (error) { return Response.json({error:error instanceof Error?error.message:"ستون‌های مالی الزامی کامل نیست."},{status:400}); }
       }
       const statements: D1PreparedStatement[] = []; const unmatched = new Set<string>(); let matchedRows = 0;
@@ -923,7 +925,7 @@ export async function POST(request: Request) {
         }
         const privateBefore=canAccessLeavePerson(access,person.id)?null:await d1.prepare("SELECT reported_leave_days,reported_leave_minutes,total_leave_used_text FROM payroll_entries WHERE period_label=? AND personnel_id=?").bind(periodLabel,person.id).first();
         const leaveValues=payrollLeaveWriteValues(access,person.id,row,privateBefore);
-        const agreedSalary=row.savedMonthlyBase==null?person.agreedSalary:row.savedAgreedBasis?Number(row.savedMonthlyBase):0;
+        const agreedSalary=row.hasSalaryRow?(row.savedAgreedBasis?Number(row.savedMonthlyBase):0):person.agreedSalary;
         const calculated = payrollTotalsForPerson(row, {...person,agreedSalary}, periodLabel);
         const automatic=await reportPenaltyAmount(d1,person.id,periodLabel);
         const grossPay=calculated.grossPay,totalDeductions=calculated.totalDeductions+automatic,netPay=calculated.netPay-automatic;
@@ -963,7 +965,7 @@ export async function POST(request: Request) {
             integer(row, "advanceSequence"), number(row, "insuranceDeduction"), number(row, "taxDeduction"), number(row, "otherEarnings"),
             number(row, "otherDeductions"), calculated.serviceCost, grossPay, totalDeductions, netPay,
             String(row.notes ?? `ورود از ${text(payload, "sourceFile")}`), user.id, user.displayName,automatic));
-        statements.push(...payrollSourceStatements(d1,person.id,periodLabel,Number(row.savedMonthlyBase ?? (agreedSalary || calculated.baseSalary)),agreedSalary>0));
+        statements.push(...payrollSourceStatements(d1,person.id,periodLabel,monthlyOvertimeBase({saved:row.savedMonthlyBase,agreed:agreedSalary,explicit:number(row,"overtimeMonthlyBase"),earned:calculated.baseSalary,workDays:number(row,"workDays"),monthDays:jalaliMonthDays(periodLabel)}),agreedSalary>0));
       }
       const batchId = `IMP-${crypto.randomUUID()}`; const unmatchedRows = rows.length - matchedRows;
       await d1.prepare(`INSERT INTO payroll_import_batches (id, import_type, period_label, source_file, total_rows, matched_rows,
@@ -992,17 +994,17 @@ export async function POST(request: Request) {
       const person = await d1.prepare("SELECT id, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       if (jalaliMonthDays(periodLabel)===null || !person) return Response.json({ error: "دوره حقوق و پرسنل فعال را انتخاب کنید." }, { status: 400 });
       const id = text(payload, "id") || `PAY-${crypto.randomUUID().slice(0, 10)}`;
-      const basis=await d1.prepare(`SELECT s.monthly_base_rial,s.agreed_basis FROM payroll_overtime_sources s
-        JOIN payroll_entries p ON p.id=s.entry_id WHERE p.personnel_id=? AND p.period_label=?`).bind(personnelId,periodLabel).first<{monthly_base_rial:number|null;agreed_basis:number}>();
-      const missingBasis=Boolean(basis && basis.monthly_base_rial===null);
+      const basis=await d1.prepare(`SELECT s.monthly_base_rial,s.agreed_basis,s.legacy_hold FROM payroll_overtime_sources s
+        JOIN payroll_entries p ON p.id=s.entry_id WHERE p.personnel_id=? AND p.period_label=?`).bind(personnelId,periodLabel).first<{monthly_base_rial:number|null;agreed_basis:number;legacy_hold:number}>();
+      const missingBasis=Boolean(basis?.legacy_hold && basis.monthly_base_rial===null);
       const confirmedBasis=number(payload,"overtimeMonthlyBase");
-      if(missingBasis && (!Number.isSafeInteger(confirmedBasis)||confirmedBasis<=0))
+      if((missingBasis || text(payload,"overtimeMonthlyBase")) && (!Number.isSafeInteger(confirmedBasis)||confirmedBasis<=0))
         return Response.json({error:"مبنای ماهانهٔ مستند اضافه‌کاری را به ریال وارد کنید."},{status:422});
-      const agreedSalary=basis?(basis.agreed_basis?Number(basis.monthly_base_rial):0):person.agreedSalary;
+      const before = await d1.prepare("SELECT * FROM payroll_entries WHERE period_label = ? AND personnel_id = ?").bind(periodLabel, personnelId).first();
+      const agreedSalary=before?(basis?.agreed_basis?Number(basis.monthly_base_rial):0):person.agreedSalary;
       const calculated = payrollTotalsForPerson(payload,{...person,agreedSalary},periodLabel);
       const automatic=await reportPenaltyAmount(d1,person.id,periodLabel);
         const grossPay=calculated.grossPay,totalDeductions=calculated.totalDeductions+automatic,netPay=calculated.netPay-automatic;
-      const before = await d1.prepare("SELECT * FROM payroll_entries WHERE period_label = ? AND personnel_id = ?").bind(periodLabel, personnelId).first();
       // Foreign private leave values are immutable through salary operations,
       // including forged explicit inputs and creation of a new payroll period.
       const leaveValues=payrollLeaveWriteValues(access,personnelId,payload,before);
@@ -1041,7 +1043,7 @@ export async function POST(request: Request) {
         .bind(`AUD-${crypto.randomUUID()}`,before?"update_payroll":"create_payroll",`حقوق ${person.fullName} برای ${periodLabel} ذخیره شد`,
           JSON.stringify(before??{}),JSON.stringify({...leaveValues,dailyReportFine:automatic}),user.id,user.displayName,periodLabel,personnelId);
       await d1.batch([reportPenaltyFence(d1,personnelId,periodLabel,automatic),payrollWrite,
-        ...payrollSourceStatements(d1,personnelId,periodLabel,basis?.monthly_base_rial ?? (missingBasis?confirmedBasis:agreedSalary || calculated.baseSalary),agreedSalary>0),receipt]);
+        ...payrollSourceStatements(d1,personnelId,periodLabel,monthlyOvertimeBase({saved:basis?.monthly_base_rial,agreed:agreedSalary,explicit:confirmedBasis,earned:calculated.baseSalary,workDays:number(payload,"workDays"),monthDays:jalaliMonthDays(periodLabel)}),agreedSalary>0),receipt]);
     } else return Response.json({ error: "عملیات حقوق و پرسنل شناخته نشد." }, { status: 400 });
 
     const includePayroll=await hasRolePermission(user,"payroll","view");

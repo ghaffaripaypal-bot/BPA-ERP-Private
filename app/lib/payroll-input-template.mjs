@@ -1,7 +1,7 @@
 // Canonical raw payroll inputs; totals and automatic report penalties are calculated by the server.
 export const PAYROLL_INPUT_COLUMNS=Object.freeze([
  ['personnelNo','شماره پرسنلی'],['personnelName','نام و نام خانوادگی'],['workDays','روزهای کارکرد'],
- ['baseSalary','حقوق پایه (ریال)'],['overtimeMinutes','اضافه کار دقیقه'],['overtimeAmount','مبلغ اضافه کار (ریال)'],['undertimeMinutes','کسر کار دقیقه'],['undertimeAmount','مبلغ کسرکار (ریال)'],
+ ['baseSalary','حقوق پایه (ریال)'],['overtimeMonthlyBase','مبنای ماهانه اضافه کار (ریال)'],['overtimeMinutes','اضافه کار دقیقه'],['overtimeAmount','مبلغ اضافه کار (ریال)'],['undertimeMinutes','کسر کار دقیقه'],['undertimeAmount','مبلغ کسرکار (ریال)'],
  ['lunchCost','هزینه ناهار (ریال)'],['disciplinaryFine','جریمه انضباطی (ریال)'],['performanceFine','جریمه عملکرد (ریال)'],['performanceReward','پاداش عملکرد (ریال)'],
  ['advanceDeduction','کسر مساعده (ریال)'],['advanceSequence','نوبت مساعده سال'],['insuranceDeduction','کسر بیمه تکمیلی (ریال)'],['taxDeduction','مالیات (ریال)'],['otherEarnings','سایر مزایا (ریال)'],['otherDeductions','سایر کسورات (ریال)'],['serviceDriverCost','هزینه سرویس راننده (ریال)'],
  ['reportedLeaveDays','مرخصی گزارش روز'],['reportedLeaveMinutes','مرخصی گزارش دقیقه'],['totalLeaveUsedText','کل مرخصی استفاده شده'],['notes','توضیحات'],

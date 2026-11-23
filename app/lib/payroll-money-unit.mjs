@@ -1,7 +1,7 @@
 // Payroll API values and legacy plain headers are canonical Rial. No conversion mode.
 export const PAYROLL_MONEY_POLICY=Object.freeze({storage:'IRR',input:'IRR',label:'ریال'});
 export const PAYROLL_MONEY_COLUMNS=Object.freeze({
- baseSalary:['حقوق پایه'],overtimeAmount:['مبلغ اضافه کار'],undertimeAmount:['مبلغ کسرکار'],
+ overtimeMonthlyBase:['مبنای ماهانه اضافه کار'],baseSalary:['حقوق پایه'],overtimeAmount:['مبلغ اضافه کار'],undertimeAmount:['مبلغ کسرکار'],
  lunchCost:['هزینه ناهار'],disciplinaryFine:['جریمه انضباطی'],dailyReportFine:['جریمه عدم گزارش روزانه'],
  performanceFine:['جریمه عملکرد'],performanceReward:['پاداش عملکرد'],otherEarnings:['پاداش تشویقی','سایر مزایا'],
  insuranceDeduction:['کسر بیمه تکمیلی','بیمه'],taxDeduction:['مالیات'],advanceDeduction:['کسر مساعده'],
