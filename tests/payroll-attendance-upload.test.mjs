@@ -76,12 +76,13 @@ test('AUD14 spreadsheet loader failure is visible, releases saving state and sub
  assert.equal(state.posts.length,0);assert.equal(state.saving,false);
 });
 
-test('AUD12 shift definitions appear in payroll navigation rather than base definitions',()=>{
+test('shift and chart definitions share the base group while payroll and leave stay in payroll',()=>{
  const text=readFileSync(new URL('../app/components/workspaces/WorkspaceShared.tsx',import.meta.url),'utf8');
  const ast=ts.createSourceFile('WorkspaceShared.tsx',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  let initializer;function find(node){if(ts.isVariableDeclaration(node)&&node.name.getText(ast)==='navItems')initializer=node.initializer.getText(ast);ts.forEachChild(node,find);}find(ast);
  const nav=vm.runInNewContext(ts.transpileModule('globalThis.result='+initializer,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText+';result');
- assert.equal(nav.find(item=>item.id==='shift-definitions').group,'حقوق و دستمزد');
+ for(const id of ['org-chart','shift-definitions'])assert.equal(nav.find(item=>item.id===id).group,'تعاریف پایه');
+ for(const id of ['payroll','leave'])assert.equal(nav.find(item=>item.id===id).group,'حقوق و دستمزد');
 });
 
 test('impossible Mehr 31 in a flat attendance sheet is rejected and submits nothing',async()=>{

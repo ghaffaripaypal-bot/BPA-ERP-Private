@@ -501,17 +501,15 @@ function GlobalSelectSearch() {
 
 
 function PageContext({
-  item,
+  item,groupTarget,
   notice,
   onNavigate,
 }: {
   item?: { id: View; label: string; group: NavGroup };
+  groupTarget?: View;
   notice: string;
   onNavigate: (view: View) => void;
 }) {
-  const groupTarget = item
-    ? navItems.find((candidate) => candidate.group === item.group)?.id
-    : undefined;
   return (
     <>
       <nav className="page-context no-print" aria-label="مسیر فعلی صفحه">
@@ -3636,14 +3634,14 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    payroll: <PayrollView initialTab={payrollSection} onTabChange={section => {
+    payroll: <PayrollView canViewOrgChart={allowedViews.has("org-chart")} initialTab={payrollSection} onTabChange={section => {
       setPayrollSection(section);
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
-    leave: <PayrollView initialTab="leaves" leaveOnly />,
+    leave: <PayrollView canViewOrgChart={allowedViews.has("org-chart")} initialTab="leaves" leaveOnly />,
     "org-chart": <OrgChartView />,
     'daily-reports': <DailyWorkReports DatePicker={JalaliDatePicker} user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
-    "shift-definitions": <PayrollView initialTab="shifts" />,
+    "shift-definitions": <PayrollView key="shift-definitions" initialTab="shifts" />,
     admin: (
       <UserAdminView
         users={users}
@@ -3840,7 +3838,7 @@ export default function Home() {
         <div className="content" data-access-scope-root={activeView==='warehouse'?'warehouse:'+warehouseSection:activeView}>
           {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
           <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>
-          {!activePlanningView && <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />}
+          {!activePlanningView && <PageContext item={activeNavItem} groupTarget={visibleNavItems.find(item=>item.group===activeNavItem?.group)?.id} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />}
           {!activePlanningView && isManualPlanningView && <div className="form-actions">{planningRefreshButton}</div>}
           {activePlanningView
             ? <PlanningWorkspace key={currentUser.id} view={activePlanningView} available={availablePlanningViews}

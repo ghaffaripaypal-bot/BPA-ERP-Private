@@ -146,6 +146,24 @@ function payrollTotalsForPerson(payload: Record<string, unknown>, person: { agre
   return { baseSalary, serviceCost, grossPay, totalDeductions, netPay: Math.max(0, grossPay - totalDeductions) };
 }
 
+function shiftSchema(d1:D1Database){
+  return [
+    d1.prepare(`CREATE TABLE IF NOT EXISTS work_shifts (
+      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+      break_minutes INTEGER NOT NULL DEFAULT 90, is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    d1.prepare(`INSERT OR IGNORE INTO work_shifts
+      (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
+      VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
+  ];
+}
+
+async function ensureShiftSchema(){
+  const d1=getD1();
+  await d1.batch(shiftSchema(d1));
+  return d1;
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.prepare("CREATE TABLE IF NOT EXISTS personnel_work_records(id TEXT PRIMARY KEY NOT NULL,personnel_id TEXT NOT NULL,personnel_name TEXT NOT NULL,work_type TEXT NOT NULL CHECK(work_type IN ('overtime','mission')),work_date TEXT NOT NULL,start_time TEXT NOT NULL,end_time TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes>0),notes TEXT NOT NULL,request_key TEXT NOT NULL UNIQUE,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -157,10 +175,6 @@ async function ensureSchema() {
       created_by_user_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_personnel_department_active ON personnel(department, is_active, full_name)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS work_shifts (
-      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
-      break_minutes INTEGER NOT NULL DEFAULT 90, is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS payroll_entries (
       id TEXT PRIMARY KEY NOT NULL, period_label TEXT NOT NULL, personnel_id TEXT NOT NULL, personnel_name TEXT NOT NULL,
       work_days REAL NOT NULL DEFAULT 0, reported_leave_days REAL NOT NULL DEFAULT 0,
@@ -206,9 +220,7 @@ async function ensureSchema() {
       detail_json TEXT NOT NULL DEFAULT '[]', created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_payroll_import_batches_created ON payroll_import_batches(created_at DESC)"),
-    d1.prepare(`INSERT OR IGNORE INTO work_shifts
-      (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
-      VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
+    ...shiftSchema(d1),
   ]);
   const personnelColumns = await d1.prepare("PRAGMA table_info(personnel)").all<{ name: string }>();
   const existingColumns = new Set(personnelColumns.results.map((column) => column.name));
@@ -276,6 +288,17 @@ async function ensureSchema() {
 async function scopedLeaveBalances(d1:D1Database,access:Awaited<ReturnType<typeof leaveAccess>>){
  const rows=await d1.prepare('SELECT id FROM personnel ORDER BY id').all<{id:string}>();
  return Promise.all(rows.results.filter(row=>canAccessLeavePerson(access,row.id)).map(row=>leaveEntitlementSummary(d1,row.id)));
+}
+
+async function shiftDefinitions(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  const [shifts, canRecord, canEdit, canDelete] = await Promise.all([
+    d1.prepare(`SELECT id, code, name, start_time as startTime, end_time as endTime, break_minutes as breakMinutes,
+      is_active as isActive FROM work_shifts ORDER BY is_active DESC, code`).all(),
+    hasRolePermission(user, "shift-definitions", "record"),
+    hasRolePermission(user, "shift-definitions", "edit"),
+    hasRolePermission(user, "shift-definitions", "delete"),
+  ]);
+  return {shifts: shifts.results, shiftPermissions: {canRecord, canEdit, canDelete}};
 }
 
 async function responseData(d1: D1Database, includePayroll: boolean, access: Awaited<ReturnType<typeof leaveAccess>>, page:ReturnType<typeof operationalPage>=null, complete=false) {
@@ -370,10 +393,30 @@ async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<type
     permissions:{canManage:false,canRecord:access.canCreate,canEditPersonnel:false,canEditLeaves:access.canUpdate,canCreateLeaves:access.canCreate}};
 }
 
+async function fullPayrollAfterWrite(
+  d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>,
+  access: Awaited<ReturnType<typeof leaveAccess>>, operationSummary?: Record<string,unknown>,
+){
+  const permissions={
+    canManage:true,
+    canRecord:await hasRolePermission(user,"payroll","record"),
+    canEditPersonnel:await hasRolePermission(user,"payroll","edit"),
+    canExport:await hasRolePermission(user,"payroll","export"),
+    canPrint:await hasRolePermission(user,"payroll","print"),
+    canDelete:await hasRolePermission(user,"payroll","delete"),
+    canEditLeaves:access.canUpdate,canCreateLeaves:access.canCreate,
+  };
+  return Response.json({...await responseData(d1,true,access),permissions,operationSummary});
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const searchParams=new URL(request.url).searchParams;
+    if(searchParams.get("scope")==="shifts"){
+      if(!await hasRolePermission(user, "shift-definitions", "view"))return Response.json({error:"دسترسی مشاهدهٔ شیفت‌ها فعال نیست."},{status:403});
+      return Response.json(await shiftDefinitions(await ensureShiftSchema(),user));
+    }
     if(searchParams.get('scope')==='org-chart'){
       const d1=await ensureSchema();
       const canEdit=await hasRolePermission(user,'org-chart','edit');
@@ -420,6 +463,35 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    const shiftScope=new URL(request.url).searchParams.get("scope")==="shifts";
+    if(shiftScope && action!=="save-shift")return Response.json({error:"عملیات تعریف شیفت معتبر نیست."},{status:400});
+    if(action==="save-shift"){
+      await requireRolePermission(user, "shift-definitions", "view");
+      const existingId=text(payload,"id");
+      await requireRolePermission(user, "shift-definitions", existingId?"edit":"record");
+      if(payload.isActive===false)await requireRolePermission(user, "shift-definitions", "delete");
+      const d1=await ensureShiftSchema();
+      const id=existingId || `SHIFT-${crypto.randomUUID().slice(0, 8)}`;
+      const code=text(payload,"code"),name=text(payload,"name"),start=text(payload,"startTime"),end=text(payload,"endTime");
+      if(!code||!name||!start||!end)return Response.json({error:"کد، نام و ساعت شروع و پایان شیفت الزامی است."},{status:400});
+      const before=existingId ? await d1.prepare("SELECT * FROM work_shifts WHERE id=?").bind(id).first() : null;
+      if(existingId && !before)return Response.json({error:"شیفت پیدا نشد."},{status:404});
+      const values=[code,name,start,end,integer(payload,"breakMinutes"),payload.isActive===false?0:1];
+      if(existingId){
+        const changed=await d1.prepare(`UPDATE work_shifts SET code=?,name=?,start_time=?,end_time=?,break_minutes=?,is_active=?,updated_at=CURRENT_TIMESTAMP
+          WHERE id=?`).bind(...values,id).run();
+        if(!changed.meta.changes)return Response.json({error:"شیفت پیدا نشد."},{status:404});
+      }else{
+        await d1.prepare(`INSERT INTO work_shifts (code,name,start_time,end_time,break_minutes,is_active,id,created_by_user_id)
+          VALUES (?,?,?,?,?,?,?,?)`).bind(...values,id,user.id).run();
+      }
+      await writeAudit(user,{area:"payroll",action:before?"update_shift":"create_shift",entityType:"work_shift",entityId:id,summary:`شیفت ${name} ذخیره شد`,before,after:payload});
+      if(!shiftScope && await hasRolePermission(user,"payroll","view") && await hasRolePermission(user,"payroll","record")){
+        const payrollDb=await ensureSchema();
+        return fullPayrollAfterWrite(payrollDb,user,await leaveAccess(payrollDb,user));
+      }
+      return Response.json(await shiftDefinitions(d1,user));
+    }
     if(action==='save-org-node'){
       const d1=await ensureSchema();
       const canEdit=await hasRolePermission(user,'org-chart','edit');
@@ -521,17 +593,6 @@ export async function POST(request: Request) {
       await d1.prepare("UPDATE personnel SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(isActive, id).run();
       await writeAudit(user, { area: "payroll", action, entityType: "personnel", entityId: id,
         summary: `${String(before.full_name)} ${isActive ? "از بایگانی بازگردانده" : "بایگانی"} شد`, before, after: { isActive } });
-    } else if (action === "save-shift") {
-      const id = text(payload, "id") || `SHIFT-${crypto.randomUUID().slice(0, 8)}`;
-      const code = text(payload, "code"); const name = text(payload, "name");
-      if (!code || !name || !text(payload, "startTime") || !text(payload, "endTime")) return Response.json({ error: "کد، نام و ساعت شروع و پایان شیفت الزامی است." }, { status: 400 });
-      const before = await d1.prepare("SELECT * FROM work_shifts WHERE id = ?").bind(id).first();
-      await d1.prepare(`INSERT INTO work_shifts (id, code, name, start_time, end_time, break_minutes, is_active, created_by_user_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET code = excluded.code, name = excluded.name,
-        start_time = excluded.start_time, end_time = excluded.end_time, break_minutes = excluded.break_minutes,
-        is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
-        .bind(id, code, name, text(payload, "startTime"), text(payload, "endTime"), integer(payload, "breakMinutes"), payload.isActive === false ? 0 : 1, user.id).run();
-      await writeAudit(user, { area: "payroll", action: before ? "update_shift" : "create_shift", entityType: "work_shift", entityId: id, summary: `شیفت ${name} ذخیره شد`, before, after: payload });
     } else if (leaveAction) {
       const id=action==="save-leave"?`LEV-${crypto.randomUUID()}`:text(payload,"id");
       const before=action==="save-leave"?null:await d1.prepare(`SELECT id,personnel_id as personnelId,personnel_name as personnelName,
@@ -858,7 +919,7 @@ export async function POST(request: Request) {
 
     const includePayroll=await hasRolePermission(user,"payroll","view");
     if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,access,user),operationSummary});
-    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canExport:await hasRolePermission(user,"payroll","export"),canPrint:await hasRolePermission(user,"payroll","print"),canDelete:await hasRolePermission(user,"payroll","delete"),canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.canUpdate,canCreateLeaves:access.canCreate }, operationSummary });
+    return fullPayrollAfterWrite(d1,user,access,operationSummary);
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : (message.includes("LEAVE_CONFLICT")||message.includes("ADVANCE_CONFLICT")||message.includes("REPORT_FINE_CONFLICT")||message.includes("malformed JSON")) ? 409 : 500;
