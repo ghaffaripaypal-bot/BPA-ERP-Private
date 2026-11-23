@@ -1,3 +1,4 @@
+import {factoryManager} from './fixtures/factory-hr-manager.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 async function realApis(){
  const file=new URL('leave-privacy-api.test.mjs',import.meta.url);let support=fs.readFileSync(file,'utf8').split('\ntest(')[0];
  support=support.replace("const root=new URL('../',import.meta.url)",`const root=new URL(${JSON.stringify(new URL('../',import.meta.url).href)})`).replace("from 'typescript'",'from '+JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('typescript')).href));
+ support=support.replace("'./fixtures/factory-hr-manager.mjs'",JSON.stringify(new URL('./fixtures/factory-hr-manager.mjs',file).href));
  const fixture=await import(data(support+'\nexport {fixture,api,adapter};export const sql=()=>db;export const setActor=value=>actor=value;\n// isolated '+crypto.randomUUID()));
  await fixture.fixture();
  const route=new URL('../app/api/leave-entitlement/route.ts',import.meta.url);let source=fs.readFileSync(route,'utf8')
@@ -23,8 +25,7 @@ async function realApis(){
 for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLite and known/unknown approved leaves ${width}`,{timeout:180000},async()=>{
  const f=await realApis(),db=f.sql();
  const owner={id:'usr-milad-zamani',displayName:'مدیر آزمون',roleTitle:'آزمون',permissions:[{viewId:'admin:system-owner',canView:1},{viewId:'factory-manager',canView:1}]};
- const supervisor={id:'supervisor',displayName:'سرپرست آزمون',roleTitle:'آزمون'};
- const manager={id:'factory-manager',displayName:'مدیر کارخانه',roleTitle:'مدیر کارخانه',permissions:[{viewId:'factory-manager',canView:1},{viewId:'leave',canView:1,canApprove:1},{viewId:'leave:manage-all',canView:1}]};
+ const manager=factoryManager(db);
  f.setActor(owner);
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES
  ('usr-milad-zamani','owner','مدیر','آزمون'),('supervisor','supervisor','سرپرست','آزمون'),('factory-manager','manager','مدیر کارخانه','مدیر کارخانه');
@@ -56,10 +57,10 @@ for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLi
   const saveResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/payroll'&&r.request().method()==='POST');await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();await saveResponse;
   const approve=async note=>{
     const pending=responses.filter(r=>r.path==='/api/payroll').at(-1);
-    assert.equal(pending.body.operationSummary.status,'pending_supervisor');
+    assert.equal(pending.body.operationSummary.status,'pending_manager');
     const id=pending.body.operationSummary.id;
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM personnel_leave_allocations WHERE leave_id=?').get(id).n,0);
-    for(const [actor,label,status] of [[supervisor,'تأیید سرپرست','pending_manager'],[manager,'تأیید نهایی','registered']]){
+    for(const [actor,label,status] of [[manager,'تأیید نهایی','registered']]){
       f.setActor(actor);await page.reload();
       const row=page.locator('.payroll-leave-history tbody tr').filter({hasText:note});
       await row.waitFor({state:'attached'});

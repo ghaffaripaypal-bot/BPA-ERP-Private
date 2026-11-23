@@ -1,8 +1,9 @@
-import {saveLeaveSupervisor,validSupervisor,notSubject} from './leave-approval.mjs';
+import {factoryManagerPersonnelId,factoryManagerAccountId,hrReviewerSql,canFinalizeHr} from './factory-hr-approval.mjs';
+import {saveLeaveSupervisor,notSubject} from './leave-approval.mjs';
 import {
   all,archiveOrgPosition,ensureHrPositions,exec,first,hasOccupiedSupervisorSql,hrPositionSchemaStatements,
-  isResolvableFinalApproverSql,isUserSupervisorOfSql,resolvableFinalApproverExistsSql,saveOrgPosition,
-  supervisorNoticeSelectSql,finalApproverNoticeSelectSql,isAssignedPositionSupervisor,
+  isUserSupervisorOfSql,saveOrgPosition,
+  supervisorNoticeSelectSql,isAssignedPositionSupervisor,
   currentAssignment,supervisedPersonnelIds,supervisorUserIdsForPerson,
 } from './hr-position-tree.mjs';
 
@@ -250,23 +251,11 @@ export const workApprovalFields=/* SQL */`
  COALESCE((SELECT rejection_reason FROM personnel_work_approvals r WHERE r.work_id=personnel_work_records.id),'') AS rejectionReason,
  ${hasOccupiedSupervisorSql('personnel_work_records.personnel_id')} AS hasSupervisor`;
 
-export function workPendingStatus(workType,registrarIsSupervisor){
-  if(workType!=='overtime')return 'registered';
-  return registrarIsSupervisor?'pending_manager':'pending_supervisor';
-}
-
-export function workApprovalInsert(db,id,status,user){
-  if(status==='registered')return [];
-  const approved=status==='pending_manager'?1:0;
-  return [db.prepare(`INSERT INTO personnel_work_approvals(work_id,status,supervisor_user_id,supervisor_approved_at)
-    VALUES(?,?,?,CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE '' END)`).bind(id,status,approved?user.id:'',approved)];
-}
-
 export function canReviewWork(context,userId,row){
   if(row.workType!=='overtime')return false;
+  if(row.status==='pending_manager')return canFinalizeHr(context,row.personnelId);
   if(context.subjectIds.has(row.personnelId)||(!context.subjectIds.size&&row.createdByUserId===userId))return false;
-  if(row.status==='pending_supervisor')return context.teamIds.has(row.personnelId);
-  return row.status==='pending_manager'&&context.final&&Boolean(row.supervisorUserId&&row.supervisorUserId!==userId);
+  return row.status==='pending_supervisor'&&context.teamIds.has(row.personnelId);
 }
 export function workReviewAuthorityFence(db,user,row){
   const actor=`EXISTS(SELECT 1 FROM factory_users u WHERE u.id=? AND u.role_title=? AND u.is_active=1)
@@ -274,11 +263,10 @@ export function workReviewAuthorityFence(db,user,row){
     AND ${notSubject('?','?')}`;
   const stage=row.status==='pending_supervisor'
     ? isUserSupervisorOfSql('?','?')
-    :`EXISTS(SELECT 1 FROM personnel_work_approvals WHERE work_id=? AND supervisor_user_id<>? AND supervisor_user_id<>'' AND supervisor_approved_at<>'')
-      AND ((${resolvableFinalApproverExistsSql} AND ${isResolvableFinalApproverSql('?')}) OR (NOT ${resolvableFinalApproverExistsSql}))`;
+    :`?=(${hrReviewerSql('?')})`;
   const args=row.status==='pending_supervisor'
     ? bindSupervisorFence(user.id,row.personnelId)
-    :[row.id,user.id,user.id,user.id];
+    :[user.id,row.personnelId];
   return db.prepare(`SELECT CASE WHEN ${actor} AND ${stage} THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`)
     .bind(user.id,user.roleTitle,row.personnelId,user.id,row.personnelId,...args);
 }
@@ -308,29 +296,22 @@ export function workDecisionStatement(db,user,row,reject,reason){
     .bind(next,user.id,reason,row.id);
 }
 
-const fallbackManagerNotice=`FROM factory_users u WHERE u.is_active=1 AND u.id<>? AND ${notSubject('u.id','?')}
-    AND EXISTS(SELECT 1 FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id IN ('admin:system-owner','factory-manager') AND p.can_view=1)
-    AND COALESCE((SELECT o.can_approve FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='leave'),
-     (SELECT p.can_approve FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id='leave'),0)=1`;
-
-export function workReviewNotice(db,row,stage,actorId){
+export function workReviewNotice(db,row,stage){
   if(stage==='pending_supervisor')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-W-'||src.user_id||'-'||?,'work-review:'||?||':'||src.user_id,
-    src.user_id,'درخواست اضافه‌کاری در انتظار تأیید سرپرست','برای بررسی به کارکرد پرسنل بروید.','payroll'
+    src.user_id,'درخواست اضافه‌کاری در انتظار تأیید سرپرست','برای بررسی، زبانهٔ اضافه‌کاری را در مرخصی پرسنل باز کنید.','leave'
     FROM (${supervisorNoticeSelectSql('?')}) src`).bind(row.id,row.id,row.personnelId,row.personnelId);
   if(stage==='pending_manager')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-WMGR-'||u.id||'-'||?,'work-final:'||?||':'||u.id,
-    u.id,'درخواست اضافه‌کاری در انتظار تأیید نهایی','برای بررسی به کارکرد پرسنل بروید.','payroll'
-    FROM factory_users u WHERE u.is_active=1 AND u.id<>? AND ${notSubject('u.id','?')}
-    AND ((${resolvableFinalApproverExistsSql} AND ${isResolvableFinalApproverSql('u.id')})
-      OR (NOT ${resolvableFinalApproverExistsSql} AND EXISTS(SELECT 1 FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id IN ('admin:system-owner','factory-manager') AND p.can_view=1)
-        AND COALESCE((SELECT o.can_approve FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='leave'),
-         (SELECT p.can_approve FROM role_permissions p WHERE p.role_title=u.role_title AND p.view_id='leave'),0)=1))`)
-    .bind(row.id,row.id,actorId,row.personnelId);
+    u.id,'درخواست اضافه‌کاری در انتظار تأیید نهایی','برای بررسی، زبانهٔ اضافه‌کاری را در مرخصی پرسنل باز کنید.','leave'
+    FROM factory_users u WHERE u.id=(${hrReviewerSql('?')})
+    ON CONFLICT(dedupe_key) DO UPDATE SET is_read=0,read_at='',created_at=CURRENT_TIMESTAMP`)
+    .bind(row.id,row.id,row.personnelId);
   return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-WORK-'||u.id||'-'||?,'work-result:'||?||':'||u.id,
-    u.id,?,'نتیجهٔ درخواست را در بخش کارکرد ببینید.','payroll' FROM factory_users u WHERE u.is_active=1 AND
-    (u.id=? OR EXISTS(SELECT 1 FROM daily_report_penalty_links l WHERE l.user_id=u.id AND l.personnel_id=?))`)
-    .bind(row.id,row.id,stage==='registered'?'اضافه‌کاری تأیید نهایی شد':'درخواست اضافه‌کاری رد شد',row.createdByUserId,row.personnelId);
+    u.id,?,'نتیجه را در زبانهٔ اضافه‌کاری مرخصی پرسنل ببینید.','leave' FROM factory_users u WHERE u.is_active=1 AND
+    (u.id=? OR (u.id=? AND ?=?) OR EXISTS(SELECT 1 FROM daily_report_penalty_links l WHERE l.user_id=u.id AND l.personnel_id=?))
+    ON CONFLICT(dedupe_key) DO UPDATE SET title=excluded.title,is_read=0,read_at='',created_at=CURRENT_TIMESTAMP`)
+    .bind(row.id,row.id,stage==='registered'?'اضافه‌کاری تأیید نهایی شد':'درخواست اضافه‌کاری رد شد',row.createdByUserId,factoryManagerAccountId,row.personnelId,factoryManagerPersonnelId,row.personnelId);
 }
 

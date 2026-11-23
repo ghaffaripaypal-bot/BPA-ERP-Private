@@ -1,3 +1,4 @@
+import {factoryManager} from './fixtures/factory-hr-manager.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -162,13 +163,13 @@ test('FIN17 edit-only grant retains own update and cancel but does not permit cr
  row=(await response.json()).leaves.find(item=>item.id===row.id);assert.equal((await post({action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'اصلاح'})).status,200);
 });
 
-test('new leave waits for the assigned active supervisor and a different manager; no allocation or private leak before final',async()=>{
+test('legacy first-stage leave waits for the assigned supervisor and the designated manager; no allocation or private leak before final',async()=>{
  await fixture('employee');
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title)
  VALUES('employee','employee','کارمند','آزمون'),('supervisor','supervisor','سرپرست','آزمون'),('manager','manager','مدیر کارخانه','مدیر کارخانه'),
  ('outsider','outsider','دیگری','آزمون'),('usr-milad-zamani','owner','مالک','ممیز جامع سامانه')`);
  const user=(id,roleTitle='آزمون',grants=[])=>({id,roleTitle,displayName:id,permissions:grants.map(([viewId,canApprove=0])=>({viewId,canView:1,canApprove}))});
- const manager=user('manager','مدیر کارخانه',[['factory-manager'],['leave',1],['leave:manage-all']]);
+ const manager=factoryManager(db);
  actor=user('employee');
  denied.add('payroll:edit');
  const setSupervisor={action:'set-leave-supervisor',personnelId:'SELF',supervisorUserId:'supervisor',expectedSupervisorUserId:''};
@@ -176,6 +177,8 @@ test('new leave waits for the assigned active supervisor and a different manager
  const create=await post({...leave('SELF','1405/07/23'),notes:'شرح محرمانهٔ درخواست'});
  assert.equal(create.status,200,await create.clone().text());
  let row=(await create.json()).leaves.find(r=>r.personnelId==='SELF'&&r.leaveDate==='1405/07/23');
+ db.prepare("UPDATE personnel_leaves SET status='pending_supervisor' WHERE id=?").run(row.id);
+ row=(await(await get()).json()).leaves.find(r=>r.id===row.id);
  const decide=(action='approve-leave',reason)=>post({action,id:row.id,expectedRevision:row.revision,reason});
  const allocations=()=>db.prepare('SELECT COUNT(*) n FROM personnel_leave_allocations WHERE leave_id=?').get(row.id).n;
  assert.equal(row.status,'pending_supervisor');
@@ -227,7 +230,9 @@ test('stage-one rejection and concurrent supervisor revocation leave the balance
  INSERT INTO personnel_leave_supervisors(personnel_id,supervisor_user_id,updated_by_user_id) VALUES('SELF','supervisor','test');`);
  actor={id:'employee',displayName:'کارمند',roleTitle:'آزمون'};
  const response=await post(leave('SELF'));
- const row=(await response.json()).leaves.find(r=>r.leaveDate==='1405/07/23');
+ let row=(await response.json()).leaves.find(r=>r.leaveDate==='1405/07/23');
+ db.prepare("UPDATE personnel_leaves SET status='pending_supervisor' WHERE id=?").run(row.id);
+ row=(await(await get()).json()).leaves.find(r=>r.id===row.id);
  const payload={id:row.id,expectedRevision:row.revision,action:'reject-leave',reason:'درخواست ناقص است'};
  actor={id:'supervisor',displayName:'سرپرست',roleTitle:'آزمون'};
  const before=snapshot();

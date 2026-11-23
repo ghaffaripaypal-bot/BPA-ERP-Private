@@ -47,13 +47,11 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
  useEffect(()=>{if(!selected)return;const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow='hidden';editForm.current?.querySelector<HTMLElement>('h2')?.focus();
   const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!busy.current)setSelected(null);if(e.key==='Tab'){const fields=Array.from(editForm.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')||[]).filter(el=>el.getClientRects().length),first=fields[0],last=fields.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};document.addEventListener('keydown',handler);return()=>{document.removeEventListener('keydown',handler);document.body.style.overflow=overflow;if(previous?.isConnected)previous.focus();};
  },[selected]);
- const finishWork=(form:HTMLFormElement,count?:number,body?:Data)=>{
+ const finishWork=(form:HTMLFormElement,count?:number,workType?:string)=>{
   key.current=crypto.randomUUID();markFormCommitted(form);setGroupDraftId('');form.reset();setNewWorkType('overtime');setGroupPeople([]);setGroupMode(false);
   form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true}));
-  const rows=body?.rows||[];
-  const pending=rows.some(row=>row.status==='pending_supervisor'||row.status==='pending_manager');
-  if(count===undefined)setMessage(pending?(rows.some(row=>row.status==='pending_manager')&&!rows.some(row=>row.status==='pending_supervisor')?'چون ثبت‌کننده سرپرست این فرد است، درخواست مستقیم برای تأیید مدیر ارسال شد.':'درخواست اضافه‌کاری برای تأیید سرپرست ثبت شد.'):'کارکرد با نام ثبت‌کننده ذخیره شد.');
-  else setMessage(`اضافه‌کاری ${displayDigits(String(count))} نفر ثبت شد.`);
+  if(count===undefined)setMessage(workType==='mission'?'مأموریت ثبت شد.':'درخواست اضافه‌کاری برای تأیید نهایی مدیریت ارسال شد.');
+  else setMessage(`اضافه‌کاری ${displayDigits(String(count))} نفر برای تأیید نهایی مدیریت ثبت شد.`);
  };
  const save=async(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault();
@@ -80,7 +78,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
    }
    if(group&&(!Array.isArray(d?.rows)||d.groupReceipt?.status!=='committed'||d.groupReceipt.count!==groupPeople.length))throw Error('پاسخ کامل ثبت گروهی دریافت نشد؛ نتیجهٔ ثبت قبلی را بررسی کنید.');
    if(group)setSharedGroup(await finishPersonnelGroupDraft(groupOwner,issuedDraftId,requestKey));
-   setData(d);finishWork(form,group?groupPeople.length:undefined,d);
+   setData(d);finishWork(form,group?groupPeople.length:undefined,String(fields.workType));
   }catch(e){setError(e instanceof Error?e.message:'کارکرد ثبت نشد.');}
   finally{submittingWork.current=false;setSaving(false);}
  };
@@ -106,7 +104,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
   const reason=reject?window.prompt('دلیل رد درخواست را وارد کنید.')||'':'';
   if(reject&&reason.trim().length<1)return;
   setSaving(true);setError('');
-  try{const r=await timed('/api/payroll?scope=work',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:reject?'reject-work':'approve-work',id:row.id,expectedRevision:row.revision,reason})}),d=await r.json();if(!r.ok)throw Error(d.error||'بررسی کارکرد ذخیره نشد.');setData(d);setMessage(reject?'درخواست اضافه‌کاری رد شد.':d.rows?.find((item:WorkRow)=>item.id===row.id)?.status==='registered'?'اضافه‌کاری تأیید نهایی شد.':'درخواست برای تأیید نهایی مدیر ارسال شد.');}catch(e){setError(e instanceof Error?e.message:'بررسی کارکرد ذخیره نشد.');}finally{setSaving(false);}
+  try{const r=await timed('/api/payroll?scope=work',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:reject?'reject-work':'approve-work',id:row.id,expectedRevision:row.revision,reason})}),d=await r.json();if(!r.ok)throw Error(d.error||'بررسی کارکرد ذخیره نشد.');setData(d);setMessage(reject?'درخواست اضافه‌کاری رد شد.':row.status==='pending_manager'?'اضافه‌کاری تأیید نهایی شد.':'درخواست برای تأیید نهایی مدیر ارسال شد.');}catch(e){setError(e instanceof Error?e.message:'بررسی کارکرد ذخیره نشد.');}finally{setSaving(false);}
  };
  const workStatus= (status?:string)=>status==='pending_supervisor'?'در انتظار تأیید سرپرست':status==='pending_manager'?'در انتظار تأیید مدیر':status==='rejected'?'رد شده':'ثبت‌شده';
  const update=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(saving||!selected||!data.permissions.canEdit)return;setSaving(true);setEditError('');
@@ -114,7 +112,7 @@ export function PersonnelWorkRecords({DatePicker}:{DatePicker:ComponentType<any>
  };
  const fields=(row?:WorkRow)=>{const workType=row?editWorkType:newWorkType,people=workType==='mission'?(data.missionPersonnel||data.personnel):data.personnel;return <><div className="fields three">{!row&&group?<fieldset className="full-field"><legend>انتخاب پرسنل برای اضافه‌کاری گروهی</legend>{people.map(p=><label key={p.id}><input type="checkbox" checked={groupPeople.includes(p.id)} onChange={e=>setGroupPeople(ids=>e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))}/> {p.personnelNo} · {p.fullName}</label>)}</fieldset>:<label>پرسنل<select key={(row?.id||'new')+workType} name="personnelId" required defaultValue={row?.personnelId||''}><option value="" disabled>انتخاب پرسنل</option>{row&&!people.some(p=>p.id===row.personnelId)&&<option value={row.personnelId}>{row.personnelName}</option>}{people.map(p=><option key={p.id} value={p.id}>{p.personnelNo} · {p.fullName}</option>)}</select></label>}<label>نوع کارکرد<select name="workType" value={workType} onChange={e=>row?setEditWorkType(e.target.value):setNewWorkType(e.target.value)}><option value="overtime">اضافه‌کاری</option>{data.permissions.canRecordMission&&<option value="mission">مأموریت کاری</option>}</select></label><DatePicker name="workDate" label="تاریخ کارکرد" defaultValue={row?.workDate} required/><label>ساعت شروع<Time24Picker name="startTime" label="شروع کارکرد" required defaultValue={row?.startTime}/></label><label>ساعت پایان<Time24Picker name="endTime" label="پایان کارکرد" required defaultValue={row?.endTime}/></label></div><label>شرح کار<textarea aria-label="شرح کار" name="notes" required minLength={3} maxLength={1000} defaultValue={row?.notes||''}/></label></>;};
  const rows=data.rows.filter(row=>`${row.personnelName} ${row.workDate} ${row.notes} ${row.createdByName}`.includes(query));
- return <section className="panel"><h2>{data.permissions.canRecordMission?'اضافه‌کاری و مأموریت کاری':'اضافه‌کاری'}</h2><p className="form-hint">ثبت مستقیم ساعت و شرح کار برای خودتان و نیروهای مجاز؛ ثبت‌ها برای رستمی قابل مشاهده‌اند.</p>
+ return <section className="panel"><h2>{data.permissions.canRecordMission?'اضافه‌کاری و مأموریت کاری':'اضافه‌کاری'}</h2><p className="form-hint">اضافه‌کاری پس از تأیید مدیر کارخانه قطعی می‌شود. درخواست خود مدیر کارخانه را میلاد زمانی بررسی می‌کند.</p>
  {loading&&<p role="status">در حال دریافت کارکرد…</p>}{!loading&&!data.permissions.canRecord&&<p>برای ثبت شخصی، حساب باید به پروندهٔ پرسنلی شما متصل باشد.</p>}
  {data.permissions.canRecord&&<DraftForm draftId={newWorkDraft} ref={newWorkForm} onSubmit={save}><fieldset disabled={saving||restoringDraft}>{groupAvailable&&<label><input type="checkbox" checked={groupMode} disabled={!sharedGroup} onChange={e=>{setGroupMode(e.target.checked);if(e.target.checked&&!groupDraftId&&sharedGroup)setGroupDraftId(sharedGroup.id);}}/> ثبت اضافه‌کاری گروهی</label>}{groupAvailable&&groupStorageError&&<p className="form-hint">ذخیرهٔ ایمن پیش‌نویس گروهی در این مرورگر در دسترس نیست.</p>}{fields()}<button type="submit" className="primary" disabled={saving||restoringDraft||(group&&(!sharedGroup||!groupPeople.length))}>{saving?'در حال ثبت…':'ثبت کارکرد'}</button>{groupAttempt&&<div><button type="button" className="secondary" onClick={()=>void recoverGroup()}>بررسی نتیجهٔ ثبت گروهی قبلی</button><p className="form-hint">پیش از پاک کردن پیش‌نویس، رسید را بررسی کنید. پاک کردن پیش‌نویس عملیات ثبت‌شده را لغو نمی‌کند.</p></div>}</fieldset></DraftForm>}
  {error&&<p role="alert" className="form-error">{error}<button type="button" onClick={()=>void load()}>دریافت دوباره</button></p>}{message&&<p role="status">{message}</p>}

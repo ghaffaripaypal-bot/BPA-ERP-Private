@@ -1,3 +1,4 @@
+import {factoryManager} from './fixtures/factory-hr-manager.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -26,7 +27,7 @@ const work=(personnelId,extra={})=>({action:'save-work',personnelId,workType:'ov
 const leave=personnelId=>({action:'save-leave',personnelId,leaveType:'daily',leaveCategory:'annual',leaveDate:'1405/07/20'});
 const setActor=id=>{actor={id,displayName:'نام جعلی رستمی',roleTitle:'مدیر'};};
 const snapshot=()=>JSON.stringify([db.prepare('SELECT * FROM personnel_work_records ORDER BY id').all(),db.prepare('SELECT * FROM audit_events ORDER BY id').all(),db.prepare('SELECT * FROM user_notifications ORDER BY id').all()]);
-test('same factory HR grants allow direct final registration outside a personal team',async()=>{
+test('factory HR registration grants allow requests outside a personal team without final approval',async()=>{
  await fixture();
  for(const [index,id] of ['FACTORY-1','FACTORY-2'].entries()){
   setActor(id);
@@ -149,8 +150,8 @@ test('Abdoli and Karimi register and audit their own leave while team and foreig
  assert.equal((await post(leave('PER-HR-002'))).status,200);
  setActor('usr-karimi');for(const id of ['PER-SRC-045','PER-HR-008','PER-HR-002'])assert.equal((await post(leave(id))).status,403);
  assert.equal((await post(leave('PER-HR-007'))).status,200);
- // Annual leave now waits for supervisor approval (2026-11-19 approval workflow); it is still recorded for the audit trail.
- assert.deepEqual(db.prepare('SELECT DISTINCT status FROM personnel_leaves').all().map(r=>r.status),['pending_supervisor']);
+ // Both registrations must remain pending; each has an audit event.
+ assert.deepEqual(db.prepare('SELECT DISTINCT status FROM personnel_leaves').all().map(r=>r.status),['pending_manager']);
  assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,2);
 });
 test('team work registration remains private in GET and save responses and never changes financial records',async()=>{
@@ -171,7 +172,7 @@ test('group overtime commits the selected team atomically and replays only the s
  assert.deepEqual(db.prepare('SELECT personnel_id FROM personnel_work_records ORDER BY personnel_id').all().map(r=>r.personnel_id),['PER-HR-002','PER-HR-007']);
  assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,2);
  assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE user_id=?").get(rostami).n,0);
- assert.equal(db.prepare("SELECT count(*) n FROM personnel_work_approvals WHERE status='pending_supervisor'").get().n,2);
+ assert.equal(db.prepare("SELECT count(*) n FROM personnel_work_approvals WHERE status='pending_manager'").get().n,2);
  assert.equal((await post({...payload,personnelIds:[...payload.personnelIds].reverse()})).status,200);
  assert.equal((await post({...payload,personnelIds:['PER-HR-002']})).status,409);
  assert.equal((await post({...payload,notes:'شرح کارکرد متفاوت'})).status,409);
@@ -283,20 +284,21 @@ test('concurrent identical work retries produce exactly one record and mismatche
 });
 test('work audit or notification failure rolls back create and does not touch any financial values',async()=>{
  for(const table of ['audit_events','user_notifications']){await fixture();setActor('employee');
-  if(table==='user_notifications')db.prepare('INSERT INTO personnel_leave_supervisors(personnel_id,supervisor_user_id,updated_by_user_id) VALUES(?,?,?)').run('PER-HR-008','usr-abdoli','usr-milad-zamani');
+  if(table==='user_notifications')factoryManager(db);
   db.exec(`CREATE TRIGGER fail_create BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT,'LOCAL_CREATE_FAILURE');END`);const before=snapshot();assert.equal((await post(work('PER-HR-008'))).status,500);assert.equal(snapshot(),before);assert.equal(db.prepare('SELECT agreed_salary FROM personnel LIMIT 1').get().agreed_salary,999999);}
 });
 test('even an identical work edit advances revision and an old revision cannot repeat its audit',async()=>{
  await fixture();const payload=work('FOREIGN');assert.equal((await post(payload)).status,200);let row=(await (await get()).json()).rows[0];const edit={...payload,action:'update-work',id:row.id,expectedRevision:row.revision,reason:'بررسی و ثبت اصلاح'};assert.equal((await post(edit)).status,200);const after=(await (await get()).json()).rows[0];assert.notEqual(after.revision,row.revision);assert.equal((await post(edit)).status,409);assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,2);
 });
-test('new leave and overtime notify only actual Rostami once with no salary fields and no self notification',async()=>{
- await fixture();setActor(manager);const payload=work('FOREIGN');assert.equal((await post(payload)).status,200);assert.equal((await post(payload)).status,200);
+test('new leave and overtime notify the actual manager once per record without exposing salary fields',async()=>{
+ await fixture();const reviewer=factoryManager(db);setActor(manager);const payload=work('FOREIGN');assert.equal((await post(payload)).status,200);assert.equal((await post(payload)).status,200);
  setActor('usr-abdoli');assert.equal((await post(leave('PER-HR-002'))).status,200);
- assert.equal(db.prepare("SELECT status FROM personnel_leaves WHERE personnel_id='PER-HR-002' ORDER BY rowid DESC LIMIT 1").get().status,'pending_supervisor');
+ assert.equal(db.prepare("SELECT status FROM personnel_leaves WHERE personnel_id='PER-HR-002' ORDER BY rowid DESC LIMIT 1").get().status,'pending_manager');
  let notices=db.prepare('SELECT * FROM user_notifications').all();
  assert.equal(notices.filter(n=>String(n.dedupe_key||'').startsWith('hr-record:')).length,0);
+ assert.deepEqual(notices.map(n=>n.user_id),[reviewer.id,reviewer.id]);
  assert.doesNotMatch(JSON.stringify(notices),/999999|PRIVATE-|حقوق/);
  setActor(rostami);assert.equal((await post(work('PER-HR-001'))).status,200);assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE user_id=?").get(rostami).n,0);
  setActor('usr-abdoli');assert.equal((await post(work('PER-HR-007'))).status,200);
- assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=(SELECT id FROM personnel_work_records WHERE personnel_id=? ORDER BY rowid DESC LIMIT 1)').get('PER-HR-007').status,'pending_supervisor');
+ assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=(SELECT id FROM personnel_work_records WHERE personnel_id=? ORDER BY rowid DESC LIMIT 1)').get('PER-HR-007').status,'pending_manager');
 });

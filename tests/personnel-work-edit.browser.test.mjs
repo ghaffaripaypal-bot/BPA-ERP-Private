@@ -22,7 +22,7 @@ test('group overtime sends only checked people with one shared schedule',{timeou
  await page.getByLabel('دقیقه پایان کارکرد').selectOption('00');
  await page.getByLabel('شرح کار',{exact:true}).fill('شرح اضافه‌کاری گروهی');
  await submit.click();
- await page.getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+ await page.getByText('اضافه‌کاری ۱ نفر برای تأیید نهایی مدیریت ثبت شد.').waitFor();
  const writes=await page.evaluate(()=>window.__workWrites);
  assert.equal(writes.length,1);
  assert.equal(writes[0].action,'save-work-group');
@@ -67,7 +67,7 @@ test('group overtime reuses the restored draft key after a lost response and cle
  await changed(()=>hour.selectOption('17'),()=>hour.selectOption('16'));
  await changed(()=>person.check(),()=>person.uncheck());
  await submit.click();
- await page.getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+ await page.getByText('اضافه‌کاری ۱ نفر برای تأیید نهایی مدیریت ثبت شد.').waitFor();
  assert.deepEqual(await committedKeys(),[first],'restored draft must replay the committed key');
  await fill();await submit.click();
  await page.waitForFunction(()=>JSON.parse(sessionStorage.getItem('fixture-committed-work')).length===2);
@@ -96,7 +96,7 @@ test('group overtime recovery verifies the committed receipt without a second PO
  await page.getByRole('button',{name:'پاک کردن پیش‌نویس'}).click();
  assert.ok(await recovery.isVisible(),'clearing input cannot discard the unresolved shared attempt');
  await recovery.click();
- await page.getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+ await page.getByText('اضافه‌کاری ۱ نفر برای تأیید نهایی مدیریت ثبت شد.').waitFor();
  await recovery.waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.__workWrites.length),0);
  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture-committed-work')).length),1);
@@ -145,15 +145,15 @@ for(const rejectMode of ['none','first','both'])test(`two open tabs share an out
    const retry=await pages[1].evaluate(()=>window.__workWrites[1]);
    assert.notEqual(retry.requestKey,payloads[1].requestKey);
    await check.click();
-   await pages[1].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+   await pages[1].getByText('اضافه‌کاری ۱ نفر برای تأیید نهایی مدیریت ثبت شد.').waitFor();
   }else{
    await pages[1].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).click();
-   await pages[1].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+   await pages[1].getByText('اضافه‌کاری ۱ نفر برای تأیید نهایی مدیریت ثبت شد.').waitFor();
   }
  }else{
   await pages[0].getByText('پاسخ آزمایشی پس از ثبت قطع شد').waitFor();
   await pages[0].getByRole('button',{name:'بررسی نتیجهٔ ثبت گروهی قبلی'}).click();
-  await pages[0].getByText('اضافه‌کاری ۱ نفر ثبت شد.').waitFor();
+  await pages[0].getByText('اضافه‌کاری ۱ نفر برای تأیید نهایی مدیریت ثبت شد.').waitFor();
   await pages[1].getByRole('button',{name:'ثبت کارکرد'}).click();
   await pages[1].getByText(/این پیش‌نویس در تب دیگری/).waitFor();
   assert.equal(await pages[1].evaluate(()=>window.__workWrites.length),1);

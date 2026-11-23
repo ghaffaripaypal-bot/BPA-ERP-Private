@@ -1,3 +1,4 @@
+import {factoryManager} from './fixtures/factory-hr-manager.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -34,14 +35,14 @@ test('employee sees only own linked personnel and leaves despite payroll grants 
  await fixture();const body=await (await get()).json();assert.deepEqual(body.personnel.map(p=>p.id),['SELF']);assert.deepEqual(body.leaves.map(l=>l.personnelId),['SELF']);assert.equal(body.permissions.canEditLeaves,true);
 });
 
-test('FIN15 Rostami retains authorized historical correction with audit but a changed date requires two approvals',async()=>{
+test('FIN15 Rostami retains authorized historical correction with audit but a changed date requires fresh manager approval',async()=>{
  await fixture();actor={id:'usr-0a582200-0',displayName:'رستمی',roleTitle:'آزمون'};
  const initial=(await (await get()).json()).leaves.find(row=>row.personnelId==='OTHER');
  assert.equal(initial.status,'registered');
  const payload={...initial,action:'update-leave',expectedRevision:initial.revision,leaveDate:'1405/07/22',leaveEndDate:'1405/07/22',notes:'اصلاح مستقیم آزمون'};
  const response=await post(payload);assert.equal(response.status,200,await response.clone().text());
  const changed=(await response.json()).leaves.find(row=>row.id===initial.id);
- assert.equal(changed.status,'pending_supervisor');assert.equal(changed.leaveDate,'1405/07/22');
+ assert.equal(changed.status,'pending_manager');assert.equal(changed.leaveDate,'1405/07/22');
  const audit=db.prepare("SELECT before_data,after_data FROM audit_events WHERE entity_id=? AND action='update_leave'").get(initial.id);
  assert.equal(JSON.parse(audit.before_data).leaveDate,initial.leaveDate);assert.equal(JSON.parse(audit.after_data).leaveDate,'1405/07/22');
  const before=JSON.stringify(db.prepare('SELECT * FROM personnel_leaves').all());
@@ -54,15 +55,12 @@ test('FIN14 final approval allocates known surplus as unpaid and unknown basis s
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES
  ('supervisor','sup','سرپرست','آزمون'),('factory','mgr','مدیر','مدیر کارخانه');
  INSERT INTO personnel_leave_supervisors(personnel_id,supervisor_user_id,updated_by_user_id) VALUES('SELF','supervisor','test'),('OTHER','supervisor','test');`);
+ const manager=factoryManager(db);
  const approve=async person=>{
   const requester=actor;
   const created=await post(leave(person,'1405/07/22'));assert.equal(created.status,200);
   let row=(await created.json()).leaves.find(l=>l.personnelId===person&&l.leaveDate==='1405/07/22');
-  actor={id:'supervisor',roleTitle:'آزمون',displayName:'سرپرست'};
-  const review=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
-  assert.equal(review.status,200,await review.clone().text());
-  actor={id:'factory',roleTitle:'مدیر کارخانه',displayName:'مدیر',permissions:[
-   {viewId:'factory-manager',canView:1},{viewId:'leave',canView:1,canApprove:1},{viewId:'leave:manage-all',canView:1}]};
+  actor=manager;
   row=(await(await get()).json()).leaves.find(r=>r.id===row.id);
   const accepted=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
   actor=requester;

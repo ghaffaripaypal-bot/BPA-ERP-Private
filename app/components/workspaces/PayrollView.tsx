@@ -254,7 +254,7 @@ export function PayrollView({
       const data = (await response.json()) as {
         pagination?:{page:number;pageSize:number;hasMore:boolean};
         snapshotComplete?:boolean;
-        canRecordWork?:boolean;
+        canRecordWork?:boolean;canReviewWork?:boolean;
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
         leaveWriteScope?:{all:boolean;personnelIds:string[]};
@@ -281,7 +281,7 @@ export function PayrollView({
         }
         throw new Error(data.error || (shiftsOnly?"دریافت فهرست شیفت‌ها انجام نشد.":"دریافت اطلاعات حقوق انجام نشد."));
       }
-      setCanRecordWork(Boolean(data.canRecordWork));
+      setCanRecordWork(Boolean(data.canRecordWork||data.canReviewWork));
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setLeaveWriteScope(data.leaveWriteScope||{all:false,personnelIds:[]});
@@ -510,7 +510,7 @@ export function PayrollView({
       setLeaveEndDate(todayJalali);
       if(summary?.warning)setMessage(summary.warning);
       else if(summary?.status==="pending_supervisor")setMessage("درخواست برای تأیید سرپرست ثبت شد.");
-      else if(summary?.status==="pending_manager")setMessage("چون ثبت‌کننده سرپرست این فرد است، درخواست مستقیم برای تأیید مدیر ارسال شد.");
+      else if(summary?.status==="pending_manager")setMessage("درخواست برای تأیید نهایی مدیریت ارسال شد.");
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
@@ -1279,11 +1279,11 @@ export function PayrollView({
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
-          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a> ویرایش می‌شود. اگر ثبت‌کننده همان سرپرست باشد، درخواست مستقیم به مدیر می‌رود.</p>}
+          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a> ویرایش می‌شود. درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.</p>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
-            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"درخواست مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. پس از تأیید سرپرست و مدیر ثبت قطعی می‌شود."}</p></div></div>
+            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"درخواست مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. پس از تأیید مدیر کارخانه قطعی می‌شود. درخواست خود مدیر کارخانه را میلاد زمانی بررسی می‌کند."}</p></div></div>
             <div className="fields four">
               <label>جست‌وجوی پرسنل مرخصی<input type="search" aria-label="جست‌وجوی پرسنل مرخصی" placeholder="نام یا کد پرسنلی" value={leavePersonQuery} onChange={event=>setLeavePersonQuery(event.target.value)}/></label>
               <label>پرسنل<select name="personnelId" required value={leavePersonId} onChange={event=>setLeavePersonId(event.target.value)}><option value="">انتخاب پرسنل</option>{leavePersonChoices.map(person=><option key={person.id} value={person.id}>{person.personnelNo?`${person.personnelNo} · `:''}{person.fullName}</option>)}</select></label>

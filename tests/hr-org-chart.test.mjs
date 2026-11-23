@@ -1,3 +1,4 @@
+import {factoryManager} from './fixtures/factory-hr-manager.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -8,7 +9,7 @@ import {backfillHrOrgDefaults,LEGACY_OVERTIME_TEAMS} from '../app/lib/hr-org.mjs
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 let db,actor,denied,beforeWrite;
 const adapter={prepare(sql){let args=[];return {sql,bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(statements){
- if(beforeWrite&&statements.some(row=>/INSERT INTO personnel_leaves|UPDATE personnel_leaves|INSERT INTO personnel_work_records|UPDATE personnel_work_records/.test(row.sql))){const hook=beforeWrite;beforeWrite=null;hook();}
+ if(beforeWrite&&statements.some(row=>/INSERT INTO personnel_leaves|UPDATE personnel_leaves|INSERT INTO personnel_work_records|UPDATE personnel_work_records|UPDATE personnel_work_approvals/.test(row.sql))){const hook=beforeWrite;beforeWrite=null;hook();}
  db.exec('BEGIN');try{const results=[];for(const row of statements)results.push(/^\s*(SELECT|PRAGMA)/i.test(row.sql)?await row.all():await row.run());db.exec('COMMIT');return results;}catch(error){db.exec('ROLLBACK');throw error;}
 }};
 globalThis.__org47={adapter,get user(){return actor;},can:(view,action)=>!denied.has(view+':'+action)};
@@ -53,6 +54,83 @@ function seedPeople(){
    ('usr-azizi','AZIZI','test'),('employee','PER-HR-008','test'),
    ('usr-milad-zamani','FOREIGN','test');`);
 }
+
+test('workforce leave and group overtime reach only the designated manager, without requiring a daily report identity',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);
+ actor=user('usr-azizi');
+ const created=await post(leave('ASSEMBLY'));
+ assert.equal(created.status,200,await created.clone().text());
+ const row=(await created.json()).leaves.find(item=>item.personnelId==='ASSEMBLY');
+ assert.equal(row.status,'pending_manager');
+ assert.equal(db.prepare('SELECT count(*) n FROM personnel_leave_allocations WHERE leave_id=?').get(row.id).n,0);
+ const payload={...work('ASSEMBLY'),action:'save-work-group',personnelIds:['ASSEMBLY','PER-HR-011']};
+ for(let times=0;times<2;times++)assert.equal((await post(payload,'work')).status,200);
+ assert.equal(db.prepare("SELECT count(*) n FROM personnel_work_approvals WHERE status='pending_manager' AND supervisor_user_id=''").get().n,2);
+ const reviewers=db.prepare("SELECT DISTINCT user_id FROM user_notifications WHERE dedupe_key LIKE 'leave-final:%' OR dedupe_key LIKE 'work-final:%'").all();
+ assert.deepEqual(reviewers.map(item=>item.user_id),[manager.id]);
+ actor=user('usr-milad-zamani','مدیر کارخانه');
+ assert.equal((await post({action:'approve-leave',id:row.id,expectedRevision:row.revision})).status,403);
+ actor=manager;
+ const items=(await(await get('work')).json()).rows;
+ assert.equal(items.filter(item=>item.canReview).length,2);
+ assert.equal((await post({action:'reject-work',id:items[0].id,expectedRevision:items[0].revision,reason:'دلیل بررسی'},'work')).status,200);
+ const approved=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+ assert.equal(approved.status,200,await approved.clone().text());
+ assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(row.id).status,'registered');
+ assert.equal(db.prepare('SELECT final_user_id FROM personnel_leave_approvals WHERE leave_id=?').get(row.id).final_user_id,manager.id);
+ assert.ok([403,409].includes((await post({action:'approve-leave',id:row.id,expectedRevision:row.revision})).status));
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='approve_leave' AND entity_id=?").get(row.id).n,1);
+});
+test('manager beneficiary is routed to Milad even in a mixed group or when filed by a colleague',async()=>{
+ schema();seedPeople();const manager=factoryManager(db), selfId='PER-75fb7cb1-b';
+ const owner=user('usr-milad-zamani','مدیر کارخانه');
+ db.prepare("INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view,can_approve) VALUES('test-owner','مدیر کارخانه','leave',1,1)").run();
+ actor=owner;
+ const leaveResult=await post(leave(selfId));
+ assert.equal(leaveResult.status,200,await leaveResult.clone().text());
+ const row=(await leaveResult.json()).leaves.find(item=>item.personnelId===selfId);
+ actor=manager;
+ assert.equal((await post({action:'approve-leave',id:row.id,expectedRevision:row.revision})).status,403);
+ const payload={...work(selfId),action:'save-work-group',personnelIds:[selfId,'ASSEMBLY']};
+ for(let attempt=0;attempt<2;attempt++)assert.equal((await post(payload,'work')).status,200);
+ const records=(await(await get('work')).json()).rows;
+ const own=records.find(r=>r.personnelId===selfId),staff=records.find(r=>r.personnelId==='ASSEMBLY');
+ assert.equal(own.canReview,false);assert.equal(staff.canReview,true);
+ const routes=db.prepare("SELECT w.personnel_id AS person,n.user_id AS reviewer FROM personnel_work_records w JOIN user_notifications n ON n.dedupe_key='work-final:'||w.id||':'||n.user_id ORDER BY person").all();
+ assert.deepEqual(routes.map(x=>[x.person,x.reviewer]),[['ASSEMBLY',manager.id],[selfId,owner.id]]);
+ const approve=r=>post({action:'approve-work',id:r.id,expectedRevision:r.revision},'work');
+ actor=owner;
+ assert.equal((await approve(staff)).status,403);assert.equal((await approve(own)).status,200);
+ const rejected=await post({action:'reject-leave',id:row.id,expectedRevision:row.revision,reason:'دلیل آزمون'});
+ assert.equal(rejected.status,200,await rejected.clone().text());
+ assert.equal(db.prepare('SELECT final_user_id FROM personnel_leave_approvals WHERE leave_id=?').get(row.id).final_user_id,owner.id);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'leave-result:%' AND user_id=?").get(manager.id).n,1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_work_approvals WHERE status='registered'").get().n,1);
+ assert.equal(db.prepare("SELECT json_extract(after_data,'$.approvalPolicy') AS policy FROM audit_events WHERE entity_id=? AND action='approve_work'").get(own.id).policy,'factory-manager-v1');
+});
+
+test('pending requests survive missing manager; edit, role revocation and stale decisions cannot finalize them in a race',async()=>{
+ schema();seedPeople();actor=user('usr-azizi');
+ const created=await post(leave('ASSEMBLY'));assert.equal(created.status,200);
+ let row=(await created.json()).leaves.find(r=>r.personnelId==='ASSEMBLY');
+ assert.equal(row.status,'pending_manager');
+ const duplicate=await post(leave('ASSEMBLY'));assert.equal(duplicate.status,409);
+ assert.equal(db.prepare("SELECT count(*) n FROM personnel_leaves WHERE personnel_id='ASSEMBLY'").get().n,1);
+ const ot=await post(work('ASSEMBLY'),'work');assert.equal(ot.status,200);
+ const manager=factoryManager(db);actor=manager;
+ const item=(await(await get('work')).json()).rows.find(r=>r.personnelId==='ASSEMBLY');
+ assert.equal(item.canReview,true);
+ beforeWrite=()=>db.prepare('UPDATE role_permissions SET can_approve=0 WHERE role_title=?').run(manager.roleTitle);
+ assert.equal((await post({action:'approve-work',id:item.id,expectedRevision:item.revision},'work')).status,409);
+ assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=?').get(item.id).status,'pending_manager');
+ db.prepare('UPDATE role_permissions SET can_approve=1 WHERE role_title=?').run(manager.roleTitle);
+ beforeWrite=()=>db.prepare("UPDATE personnel_work_records SET end_time='20:00',minutes=240 WHERE id=?").run(item.id);
+ assert.equal((await post({action:'approve-work',id:item.id,expectedRevision:item.revision},'work')).status,409);
+ beforeWrite=()=>db.prepare("UPDATE hr_position_assignments SET ends_at=CURRENT_TIMESTAMP WHERE id='test-manager'").run();
+ assert.equal((await post({action:'approve-leave',id:row.id,expectedRevision:row.revision})).status,409);
+ assert.equal(db.prepare("SELECT count(*) n FROM personnel_leave_allocations WHERE leave_id=?").get(row.id).n,0);
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action IN ('approve_leave','approve_work')").get().n,0);
+});
 
 test('0139 migration creates grant and work-approval tables and can run twice',()=>{
  schema();
@@ -126,7 +204,7 @@ test('Pahlevanzadeh seed is a no-op when the name is ambiguous or a supervisor a
 });
 
 test('leave registered by the assigned supervisor skips to the manager and that supervisor cannot finalize it',async()=>{
- schema();seedPeople();
+ schema();seedPeople();const manager=factoryManager(db);
  await backfillHrOrgDefaults(adapter);
  actor=user('usr-abdoli');
  const created=await post(leave('PER-PAHLAVAN'));
@@ -134,44 +212,48 @@ test('leave registered by the assigned supervisor skips to the manager and that 
  const row=(await created.json()).leaves.find(item=>item.personnelId==='PER-PAHLAVAN'&&item.leaveDate==='1405/08/01');
  assert.equal(row.status,'pending_manager');
  assert.equal((await post({action:'approve-leave',id:row.id,expectedRevision:row.revision})).status,403);
- actor=user('usr-milad-zamani','مدیر کارخانه',{permissions:[{viewId:'leave',canView:1,canApprove:1},{viewId:'factory-manager',canView:1}]});
+ actor=manager;
  const approved=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
  assert.equal(approved.status,200,await approved.clone().text());
  assert.equal((await approved.json()).leaves.find(item=>item.id===row.id).status,'registered');
 });
 
-test('a register-only teammate sends leave to the supervisor first, then the manager',async()=>{
- schema();seedPeople();
+test('a legacy request still waiting for its first review can progress to the designated manager',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);
  await backfillHrOrgDefaults(adapter);
  actor=user('usr-karimi');
  const created=await post(leave('PER-PAHLAVAN'));
  assert.equal(created.status,200,await created.clone().text());
  let row=(await created.json()).leaves.find(item=>item.personnelId==='PER-PAHLAVAN'&&item.leaveDate==='1405/08/01');
+ db.prepare("UPDATE personnel_leaves SET status='pending_supervisor' WHERE id=?").run(row.id);
+ row=(await(await get()).json()).leaves.find(item=>item.id===row.id);
  assert.equal(row.status,'pending_supervisor');
  actor=user('usr-abdoli');
  const mid=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
  assert.equal(mid.status,200,await mid.clone().text());
  row=(await mid.json()).leaves.find(item=>item.id===row.id);
  assert.equal(row.status,'pending_manager');
- actor=user('usr-milad-zamani','مدیر کارخانه',{permissions:[{viewId:'leave',canView:1,canApprove:1},{viewId:'factory-manager',canView:1}]});
+ actor=manager;
  const done=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
  assert.equal(done.status,200,await done.clone().text());
  assert.equal((await done.json()).leaves.find(item=>item.id===row.id).status,'registered');
 });
-test('overtime follows the same two-stage path and mission stays immediately registered',async()=>{
- schema();seedPeople();
+test('legacy pending overtime can complete its first review; new overtime goes direct and mission stays registered',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);
  await backfillHrOrgDefaults(adapter);
  actor=user('usr-karimi');
  const waiting=await post(work('PER-PAHLAVAN'),'work');
  assert.equal(waiting.status,200,await waiting.clone().text());
  let row=(await waiting.json()).rows.find(item=>item.personnelId==='PER-PAHLAVAN');
+ db.prepare("UPDATE personnel_work_approvals SET status='pending_supervisor' WHERE work_id=?").run(row.id);
+ row=(await(await get('work')).json()).rows.find(item=>item.id===row.id);
  assert.equal(row.status,'pending_supervisor');
  actor=user('usr-abdoli');
  const mid=await post({action:'approve-work',id:row.id,expectedRevision:row.revision},'work');
  assert.equal(mid.status,200,await mid.clone().text());
  row=(await mid.json()).rows.find(item=>item.id===row.id);
  assert.equal(row.status,'pending_manager');
- actor=user('usr-milad-zamani','مدیر کارخانه',{permissions:[{viewId:'leave',canView:1,canApprove:1,canRecord:1},{viewId:'factory-manager',canView:1}]});
+ actor=manager;
  const done=await post({action:'approve-work',id:row.id,expectedRevision:row.revision},'work');
  assert.equal(done.status,200,await done.clone().text());
  assert.equal((await done.json()).rows.find(item=>item.id===row.id).status,'registered');

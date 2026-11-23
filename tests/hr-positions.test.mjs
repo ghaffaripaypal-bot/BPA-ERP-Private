@@ -1,3 +1,4 @@
+import {factoryManager} from './fixtures/factory-hr-manager.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -109,7 +110,7 @@ test('a uniquely named factory manager is seated on the marked manager position 
  assert.doesNotMatch(source,/usr-khodayari/);
 });
 
-test('any current holder of the supervisor position may approve leave and overtime',async()=>{
+test('legacy first-stage leave and overtime may be reviewed by any current supervisor position holder',async()=>{
  schema();seedPeople();
  await backfillHrOrgDefaults(adapter);
  actor=user('usr-milad-zamani','مدیر کارخانه');
@@ -126,6 +127,8 @@ test('any current holder of the supervisor position may approve leave and overti
  const waiting=await post(leave('PER-PAHLAVAN'));
  assert.equal(waiting.status,200,await waiting.clone().text());
  let row=(await waiting.json()).leaves.find(item=>item.personnelId==='PER-PAHLAVAN'&&item.leaveDate==='1405/08/01');
+ db.prepare("UPDATE personnel_leaves SET status='pending_supervisor' WHERE id=?").run(row.id);
+ row=(await(await get()).json()).leaves.find(item=>item.id===row.id);
  assert.equal(row.status,'pending_supervisor');
  actor=user('usr-abdoli');
  const mid=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
@@ -136,6 +139,8 @@ test('any current holder of the supervisor position may approve leave and overti
  const overtime=await post(work('PER-PAHLAVAN'),'work');
  assert.equal(overtime.status,200,await overtime.clone().text());
  let workRow=(await overtime.json()).rows.find(item=>item.personnelId==='PER-PAHLAVAN');
+ db.prepare("UPDATE personnel_work_approvals SET status='pending_supervisor' WHERE work_id=?").run(workRow.id);
+ workRow=(await(await get('work')).json()).rows.find(item=>item.id===workRow.id);
  assert.equal(workRow.status,'pending_supervisor');
  actor=user('usr-karimi');
  const workMid=await post({action:'approve-work',id:workRow.id,expectedRevision:workRow.revision},'work');
@@ -144,11 +149,8 @@ test('any current holder of the supervisor position may approve leave and overti
  assert.equal(workRow.status,'pending_manager');
 });
 
-test('a seated factory-manager position is the final approver and permission fallback is unused',async()=>{
- schema();seedPeople(`
-  INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-khodayari','khodayari','علی خدایاری','آزمون',1);
-  INSERT INTO personnel(id,personnel_no,full_name,department,job_title,is_active) VALUES('PER-FACTORY-MGR','50','علی خدایاری','اداری','مدیر کارخانه',1);
-  INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('usr-khodayari','PER-FACTORY-MGR','test');`);
+test('only the confirmed seated factory manager can finalize a staff request',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);
  await backfillHrOrgDefaults(adapter);
  actor=user('usr-abdoli');
  const created=await post(leave('PER-PAHLAVAN'));
@@ -157,7 +159,7 @@ test('a seated factory-manager position is the final approver and permission fal
  assert.equal(row.status,'pending_manager');
  actor=user('usr-milad-zamani','مدیر کارخانه',{permissions:[{viewId:'leave',canView:1,canApprove:1},{viewId:'factory-manager',canView:1}]});
  assert.equal((await post({action:'approve-leave',id:row.id,expectedRevision:row.revision})).status,403);
- actor=user('usr-khodayari','آزمون');
+ actor=manager;
  const done=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
  assert.equal(done.status,200,await done.clone().text());
  actor=user('usr-milad-zamani','ممیز جامع سامانه');

@@ -50,7 +50,7 @@ test('org chart positions are editable in RTL and leave/overtime follow two-stag
   assert.equal(saved.parentId,'POS-PER-HR-007');
   assert.equal(saved.grants.find(row=>row.registrarUserId==='usr-abdoli').canRegisterOvertime,false);
   await page.getByRole('tab',{name:'ثبت مرخصی برای تیم',exact:true}).click();
-  await page.getByText('اگر ثبت‌کننده همان سرپرست باشد، درخواست مستقیم به مدیر می‌رود.').waitFor();
+  await page.getByText('درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.').waitFor();
   await page.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();
   const leave=JSON.parse(await page.locator('#last-payload').textContent());
   assert.equal(leave.action,'save-leave');

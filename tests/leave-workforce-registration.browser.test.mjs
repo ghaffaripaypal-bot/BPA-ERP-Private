@@ -29,7 +29,8 @@ test('FIN17 actual Payroll UI exposes only permitted workforce and self for Aziz
    const response=await saved;assert.equal(response.status(),200,await response.text());
    if(width===390)await page.locator('.payroll-leave-history tbody tr').filter({hasText:'نیروی ساختگی'}).getByRole('button',{name:'نمایش جزئیات',exact:true}).click();
    await page.getByRole('button',{name:/ویرایش مرخصی نیروی ساختگی/}).waitFor();
-   assert.equal(writes.length,1);assert.equal(writes[0].personnelId,'WORKFORCE');assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leaves WHERE personnel_id='WORKFORCE' AND status='registered'").get().n,1);
+   assert.equal(writes.length,1);assert.equal(writes[0].personnelId,'WORKFORCE');assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leaves WHERE personnel_id='WORKFORCE' AND status='pending_manager'").get().n,1);
+   assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leave_allocations a JOIN personnel_leaves l ON l.id=a.leave_id WHERE l.personnel_id='WORKFORCE'").get().n,0);
    assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    await page.close();db.close();
   }

@@ -15,12 +15,6 @@ export const canRegisterAllPersonnelHr = user => hasAllPersonnelHrScope(user)
 const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتاژ','تزریق') OR (department='کلین روم' AND job_title IN ('مونتاژکار','تزریق کار')))";
 const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime','mission'].includes(purpose);
 const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && ['leave-registration','managed-leave'].includes(purpose);
-export function registersHrImmediately(user, purpose='leave'){
-  if(canRegisterAllPersonnelHr(user))return true;
-  if(purpose==='overtime'||purpose==='mission')return hasWorkforceScope(user,purpose);
-  return hasWorkforceScope(user,'leave')||hasLeaveRegistrationWorkforceScope(user,'leave-registration');
-}
-
 export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   if (canManageAllLeaves(user)) return { all: true, personnelId: '', personnelIds: [], leaveGrantIds: [], canEdit: Boolean(canEdit) };
   if (['managed-leave','leave-registration','overtime','mission'].includes(purpose) && hasAllPersonnelHrScope(user)) {
