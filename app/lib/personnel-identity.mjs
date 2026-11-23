@@ -71,10 +71,18 @@ export function findPersonnelIdentityMatch(personnel, deviceCode, personnelName)
 
 // Device reports use an independent employee number and displayed name. Resolve
 // both pieces of evidence before binding a day to a personnel record.
-export function resolveAttendanceIdentity(personnel,deviceCode,personnelName){
+export function resolveAttendanceIdentity(personnel,deviceCode,personnelName,aliases){
   const code=normalizePersonnelIdentity(deviceCode),name=normalizePersonnelIdentity(personnelName);
   const byCode=code?personnel.filter(p=>[p.personnelNo,p.deviceCode].some(v=>v&&normalizePersonnelIdentity(v)===code)):[];
   const byName=name?personnel.filter(p=>normalizePersonnelIdentity(p.fullName)===name):[];
+  const approved=name&&aliases?.get(name);
+  if(approved){
+    const person=personnel.find(candidate=>candidate.id===approved);
+    const conflictingCode=byCode.some(candidate=>candidate.id!==approved);
+    const conflictingName=byName.some(candidate=>candidate.id!==approved);
+    if(!person||conflictingCode||conflictingName)return {conflict:true};
+    return {person,conflict:false};
+  }
   if(byCode.length>1)return {conflict:true};
   if(byCode.length){
     const person=byCode[0];

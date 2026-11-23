@@ -12,7 +12,7 @@ import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import * as audit from "../../../db/audit";
 import { authoritativePersonnel, personnelAssemblyEligible } from "../../../db/personnel-source.mjs";
-import { findPersonnelIdentityMatch,resolveAttendanceIdentity } from "../../lib/personnel-identity.mjs";
+import { findPersonnelIdentityMatch,resolveAttendanceIdentity,normalizePersonnelIdentity } from "../../lib/personnel-identity.mjs";
 import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from "../../lib/payroll-leave.mjs";
 import {ensureLeaveEntitlementSchema,prepareLeaveAllocation,leaveEntitlementSummary} from "../../lib/leave-entitlement.mjs";
 import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/manual-attendance.mjs";
@@ -414,10 +414,61 @@ async function fullPayrollAfterWrite(
   return Response.json({...await responseData(d1,true,access),permissions,operationSummary});
 }
 
+const aliasRosterSql="SELECT json_group_array(json_array(id,full_name,personnel_no)) AS snapshot FROM (SELECT id,full_name,personnel_no FROM personnel ORDER BY id)";
+async function attendanceRoster(d1:D1Database){
+  const row=await d1.prepare(aliasRosterSql).first<{snapshot:string}>();
+  if(!row)throw new Error("دریافت فهرست هویت‌های پرسنل انجام نشد.");
+  const identities=JSON.parse(row.snapshot) as [string,string,string][];
+  return {snapshot:row.snapshot,people:identities.map(([id,fullName,personnelNo])=>({id,fullName,personnelNo}))};
+}
+const aliasConflict=()=>Response.json({error:"نام دستگاه با هویت دیگری تداخل دارد یا پرونده تغییر کرده است."},{status:409});
+
+async function confirmAttendanceAlias(d1:D1Database,user:Awaited<ReturnType<typeof requireSessionUser>>,payload:Record<string,unknown>){
+  const personnelId=text(payload,"personnelId"),printedName=text(payload,"printedName");
+  const sourceKey=normalizePersonnelIdentity(printedName);
+  if(!personnelId || !/\p{L}/u.test(sourceKey) || printedName.length>200)
+    return Response.json({error:"پرونده و نام چاپ‌شدهٔ دستگاه را وارد کنید."},{status:400});
+  const {snapshot,people}=await attendanceRoster(d1);
+  if(!people.some(person=>person.id===personnelId))return Response.json({error:"پروندهٔ پرسنل پیدا نشد."},{status:404});
+  if(people.some(person=>person.id!==personnelId&&normalizePersonnelIdentity(person.fullName)===sourceKey))return aliasConflict();
+
+  const existing=()=>d1.prepare("SELECT id,personnel_id AS personnelId FROM attendance_personnel_aliases WHERE source_key=?")
+    .bind(sourceKey).first<{id:string;personnelId:string}>();
+  const priorResponse=(prior:{id:string;personnelId:string})=>prior.personnelId===personnelId
+    ?Response.json({id:prior.id,personnelId,alreadyConfirmed:true}):aliasConflict();
+  const prior=await existing();
+  if(prior)return priorResponse(prior);
+  const id=`ATA-${crypto.randomUUID()}`;
+  try{
+    await d1.batch([
+      d1.prepare(`SELECT CASE WHEN (${aliasRosterSql})=? THEN 1 ELSE json('ATTENDANCE_ALIAS_CONFLICT') END`).bind(snapshot),
+      d1.prepare(`INSERT INTO attendance_personnel_aliases(id,source_key,printed_name,personnel_id,created_by_user_id)
+        VALUES(?,?,?,?,?)`).bind(id,sourceKey,printedName,personnelId,user.id),
+      audit.prepareAudit(d1,user,{area:"payroll",action:"confirm_attendance_alias",entityType:"attendance_personnel_alias",
+        entityId:id,summary:"تأیید نام چاپی دستگاه برای پروندهٔ پرسنل",after:{personnelId}}),
+    ]);
+  }catch(error){
+    if(String(error).includes("malformed JSON"))return aliasConflict();
+    const concurrent=await existing();
+    if(concurrent)return priorResponse(concurrent);
+    throw error;
+  }
+  return Response.json({id,personnelId,alreadyConfirmed:false});
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const searchParams=new URL(request.url).searchParams;
+    if(searchParams.get("scope")==="attendance-aliases"){
+      if(!await hasRolePermission(user,"payroll","view") || !await hasRolePermission(user,"payroll","edit"))
+        return Response.json({error:"اجازهٔ ویرایش پروندهٔ پرسنل لازم است."},{status:403});
+      const personnelId=(searchParams.get("personnelId")||"").trim();
+      if(!personnelId)return Response.json({error:"پروندهٔ پرسنل را مشخص کنید."},{status:400});
+      const rows=await getD1().prepare(`SELECT id,printed_name AS printedName,created_at AS createdAt
+        FROM attendance_personnel_aliases WHERE personnel_id=? ORDER BY printed_name`).bind(personnelId).all();
+      return Response.json({aliases:rows.results},{headers:{"Cache-Control":"no-store"}});
+    }
     if(searchParams.get("scope")==="shifts"){
       if(!await hasRolePermission(user, "shift-definitions", "view"))return Response.json({error:"دسترسی مشاهدهٔ شیفت‌ها فعال نیست."},{status:403});
       return Response.json(await shiftDefinitions(await ensureShiftSchema(),user));
@@ -470,6 +521,11 @@ export async function POST(request: Request) {
     const action = text(payload, "action");
     const shiftScope=new URL(request.url).searchParams.get("scope")==="shifts";
     if(shiftScope && action!=="save-shift")return Response.json({error:"عملیات تعریف شیفت معتبر نیست."},{status:400});
+    if(action==="confirm-attendance-alias"){
+      await requireRolePermission(user,"payroll","view");
+      await requireRolePermission(user,"payroll","edit");
+      return await confirmAttendanceAlias(getD1(),user,payload);
+    }
     if(action==="save-shift"){
       await requireRolePermission(user, "shift-definitions", "view");
       const existingId=text(payload,"id");
@@ -722,7 +778,7 @@ export async function POST(request: Request) {
     } else if (action === "import-attendance") {
       const {rows, omittedRows} = importRowWindow(payload.rows, ATTENDANCE_IMPORT_ROW_LIMIT) as {rows: Array<Record<string, unknown>>; omittedRows: number};
       if (!rows.length) return Response.json({ error: "ردیف معتبری از فایل حضور‌وغیاب پیدا نشد." }, { status: 400 });
-      const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
+      const roster=await attendanceRoster(d1);
       const unmatched = new Set<string>(); let matchedRows = 0;
       const statements: D1PreparedStatement[]=[];
       const datedRows=rows.filter((row)=>String(row.workDate||'').trim());
@@ -730,6 +786,13 @@ export async function POST(request: Request) {
       if(invalidDates.length)return Response.json({error:`تاریخ نامعتبر در فایل حضور: ${invalidDates.slice(0,5).join('، ')}. این روز در تقویم وجود ندارد.`},{status:400});
       // Device exports are daily summaries. An ambiguous identity/day would
       // overwrite other rows via ON CONFLICT instead of preserving them.
+      const aliasRows=(await d1.prepare("SELECT source_key AS sourceKey,personnel_id AS personnelId FROM attendance_personnel_aliases")
+        .all<{sourceKey:string;personnelId:string}>()).results;
+      const aliases=new Map(aliasRows.map(row=>[row.sourceKey,row.personnelId]));
+      const aliasTargets=new Set(aliases.values());
+      // Confirmations are append-only. A mapping confirmed during parsing requires matching the whole file again.
+      statements.push(d1.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM attendance_personnel_aliases)=? THEN 1 ELSE json('ATTENDANCE_ALIAS_CONFLICT') END").bind(aliases.size));
+      if(aliases.size)statements.push(d1.prepare(`SELECT CASE WHEN (${aliasRosterSql})=? THEN 1 ELSE json('ATTENDANCE_ALIAS_CONFLICT') END`).bind(roster.snapshot));
       const seenDeviceDays = new Set<string>();
       const seenPersonnelDays = new Set<string>();
       for(const row of datedRows) {
@@ -741,10 +804,15 @@ export async function POST(request: Request) {
         if (seenDeviceDays.has(deviceDay))
           return Response.json({error:"برای یک شناسهٔ دستگاه و یک تاریخ چند ردیف در همین فایل وجود دارد؛ برای جلوگیری از بازنویسی تردد هیچ ردیفی ثبت نشد."},{status:422});
         seenDeviceDays.add(deviceDay);
-        const {person,conflict}=resolveAttendanceIdentity(personnel.results,row.deviceCode,personnelName);
+        const {person,conflict}=resolveAttendanceIdentity(roster.people,row.deviceCode,personnelName,aliases);
         const personDay=person?JSON.stringify([person.id,String(row.workDate)]):'';
         if(personDay&&seenPersonnelDays.has(personDay))return Response.json({error:"برای یک پرسنل در یک روز چند ردیف با شناسه‌های متفاوت وجود دارد؛ هیچ ردیفی ثبت نشد."},{status:422});
         if(personDay)seenPersonnelDays.add(personDay);
+        if(person && aliasTargets.has(person.id)){
+          statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM attendance_records
+            WHERE work_date=? AND ((personnel_id=? AND device_code<>?) OR (device_code=? AND personnel_id NOT IN ('',?))))
+            THEN 1 ELSE json('ATTENDANCE_ALIAS_CONFLICT') END`).bind(String(row.workDate),person.id,deviceCode,deviceCode,person.id));
+        }
         if(conflict)return Response.json({error:"کد و نام پرسنل در فایل حضور با هویت یکتا تطبیق ندارد؛ اطلاعات فایل را بازبینی کنید. هیچ ردیفی ثبت نشد."},{status:422});
         const before=await d1.prepare("SELECT personnel_id,status,hourly_leave_minutes FROM attendance_records WHERE device_code=? AND work_date=?").bind(deviceCode,String(row.workDate || "")).first<Record<string,unknown>>();
         if(before && before.personnel_id!==(person?.id||"") && (Number(before.hourly_leave_minutes)>0||isPrivateLeaveStatus(before.status)) && (!canAccessLeavePerson(access,String(before.personnel_id))||!canAccessLeavePerson(access,person?.id||"")))return Response.json({error:"دسترسی تغییر هویت سابقهٔ خصوصی مرخصی فعال نیست."},{status:403});

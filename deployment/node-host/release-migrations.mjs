@@ -63,31 +63,31 @@ export const releaseMigrations=Object.freeze([
  {id:'0144-task-report-threads',file:'0144_task_report_threads.sql',mode:'additive'},
  {id:'0145-daily-report-reminder-structure',file:'0145_daily_report_reminder_structure.sql',mode:'additive'},
  {id:'0146-chat-read-cursor',file:'0146_chat_read_cursor.sql',mode:'additive'},
+ {id:'0147-attendance-personnel-aliases',file:'0147_attendance_personnel_aliases.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
  '0136-warehouse-stock-locations':{warehouse_stock_locations:'table'},
  '0137-two-stage-leave':{personnel_leave_supervisors:'table',idx_leave_supervisors_account:'index',personnel_leave_approvals:'table'},
 };
-function readAdditive0420Definitions(migration,source){
- const expected=schema0420[migration.id];
+function additiveDefinitions(source,expected,errorCode){
  const definitions=new Map();
  for(const statement of source.split(';').map(value=>value.trim()).filter(Boolean)){
   const match=/^CREATE\s+(TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+(\w+)\b/i.exec(statement);
   const name=match?.[2],type=match?.[1].toLowerCase();
-  if(!name||!Object.hasOwn(expected,name)||expected[name]!==type||definitions.has(name))throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+  if(!name||!Object.hasOwn(expected,name)||expected[name]!==type||definitions.has(name))throw Error(errorCode);
   definitions.set(name,{type,ddl:statement.replace(/^CREATE\s+(TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+/i,'CREATE $1 ').replace(/\r\n/g,'\n')});
  }
- if(definitions.size!==Object.keys(expected).length)throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+ if(definitions.size!==Object.keys(expected).length)throw Error(errorCode);
  return definitions;
 }
-function verifyAdditive0420Schema(database,definitions){
+function verifyAdditiveSchema(database,definitions,errorCode){
  const read=database.prepare('SELECT sql FROM sqlite_schema WHERE type=? AND name=?');
  const dependent=database.prepare("SELECT name FROM sqlite_schema WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL");
  for(const [name,{type,ddl}] of definitions){
-  if(read.get(type,name)?.sql?.replace(/\r\n/g,'\n')!==ddl)throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+  if(read.get(type,name)?.sql?.replace(/\r\n/g,'\n')!==ddl)throw Error(errorCode);
   if(type==='table'&&(dependent.all(name).some(row=>!definitions.has(row.name))||database.prepare(`PRAGMA foreign_key_check("${name}")`).all().length))
-   throw Error('RELEASE_0420_SCHEMA_MISMATCH');
+   throw Error(errorCode);
  }
 }
 // Compare the complete stored DDL with the reviewed migration, not just names:
@@ -125,10 +125,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    const installed=group.map(migration=>Boolean(hasMarker.get(migration.id)));
    if(group.length>1&&installed.some(Boolean)&&!installed.every(Boolean))throw Error('PARTIAL_RELEASE_MIGRATION_GROUP');
    for(const [index,migration] of group.entries()){
-    const additive0420=Object.hasOwn(schema0420,migration.id)?readAdditive0420Definitions(migration,contents[index]):null;
+    const additive0420=Object.hasOwn(schema0420,migration.id)?additiveDefinitions(contents[index],schema0420[migration.id],'RELEASE_0420_SCHEMA_MISMATCH'):null;
     if(installed[index]){
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
-     if(additive0420)verifyAdditive0420Schema(database,additive0420);
+     if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
     }
     // Execute the entire migration without intervening SQL. In particular,
@@ -222,8 +222,13 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(column){if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''")throw Error('CHAT_CURSOR_SCHEMA_MISMATCH');executable='';}
     }
     database.exec(executable);
+    if(migration.id==='0147-attendance-personnel-aliases'){
+      const code='ATTENDANCE_ALIAS_SCHEMA_MISMATCH';
+      const objects={attendance_personnel_aliases:'table',idx_attendance_personnel_alias_target:'index'};
+      verifyAdditiveSchema(database,additiveDefinitions(contents[index],objects,code),code);
+    }
     if(migration.id==='0145-daily-report-reminder-structure')verifyReportReminderStructure(database);
-    if(additive0420)verifyAdditive0420Schema(database,additive0420);
+    if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
     if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
     if(migration.id==='0121-api-v1-scopes')for(const [name,defaultValue] of [['scopes',"'[]'"],['expires_at',"''"]]){
      const column=database.prepare('PRAGMA table_xinfo(api_access_tokens)').all().find(c=>c.name===name);

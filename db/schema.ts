@@ -138,6 +138,15 @@ export const personnel = sqliteTable("personnel", {
   index("idx_personnel_department_active").on(table.department, table.isActive, table.fullName),
 ]);
 
+export const attendancePersonnelAliases = sqliteTable("attendance_personnel_aliases", {
+  id: text("id").primaryKey(),
+  sourceKey: text("source_key").notNull().unique(),
+  printedName: text("printed_name").notNull(),
+  personnelId: text("personnel_id").notNull().references(() => personnel.id),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [index("idx_attendance_personnel_alias_target").on(table.personnelId)]);
+
 export const workShifts = sqliteTable("work_shifts", {
   id: text("id").primaryKey(),
   code: text("code").notNull().unique(),

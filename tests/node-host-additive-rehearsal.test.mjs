@@ -57,3 +57,24 @@ test('a differently declared default and an unrelated migration cannot use the e
  assert.throws(wrong,/REHEARSAL_COLUMN_DECLARATION_CHANGED/);
  const unreviewed=await run(t,{markers:[]});assert.throws(unreviewed,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
 });
+
+test('0147 is an empty additive table; rehearsal preserves all old records and replay writes nothing',async t=>{
+ const db=new Database(':memory:');t.after(()=>db.close());
+ db.exec("PRAGMA foreign_keys=ON;CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY);CREATE TABLE personnel(id TEXT PRIMARY KEY, full_name TEXT);INSERT INTO personnel VALUES('A','Synthetic');");
+ const baseline=schemaState(db);
+ const migration=releaseMigrations.find(m=>m.id==='0147-attendance-personnel-aliases');
+ assert.equal(migration.mode,'additive');
+ const options={environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:[migration]};
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[migration.id]);
+ const after=schemaState(db);
+ assert.deepEqual(Object.keys(after.fingerprints).filter(name=>!Object.hasOwn(baseline.fingerprints,name)),['attendance_personnel_aliases']);
+ assert.equal(after.fingerprints.attendance_personnel_aliases.rows,0);
+ assert.equal(after.foreignKeyViolations,0);assert.equal(after.integrity,'ok');
+ assert.deepEqual(checkBusinessRecords(db,baseline.fingerprints,after.fingerprints,[]),{changedTables:[],additions:[]});
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);
+ assert.deepEqual(schemaState(db),after);
+ const malformed=new Database(':memory:');t.after(()=>malformed.close());
+ malformed.exec("CREATE TABLE personnel(id TEXT PRIMARY KEY);CREATE TABLE attendance_personnel_aliases(id TEXT,source_key TEXT,printed_name TEXT,personnel_id TEXT,created_by_user_id TEXT,created_at TEXT)");
+ await assert.rejects(()=>applyPublisherReleaseMigrations(malformed,options),/ATTENDANCE_ALIAS_SCHEMA_MISMATCH/);
+ assert.equal(malformed.prepare('SELECT COUNT(*) n FROM host_schema_updates').get().n,0);
+});

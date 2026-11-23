@@ -119,3 +119,48 @@ test('attendance rejects collapsed employee identities and duplicate device days
   }
  }finally{db.close();}
 });
+
+test('approved attendance aliases are private, idempotent, audit-atomic and cannot override a conflicting identity',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql(),api=await fixture.route('payroll');
+ const original=globalThis.__erpRegression.user;
+ const editor={...original,id:'ALIAS-EDITOR',permissions:[{viewId:'payroll',canView:1,canEdit:1,canRecord:1}]};
+ const add=(id,printedName)=>fixture.post(api,{action:'confirm-attendance-alias',personnelId:id,printedName});
+ const read=id=>api.GET(new Request('http://test.invalid/api/payroll?scope=attendance-aliases&personnelId='+id));
+ const importDays=rows=>fixture.post(api,{action:'import-attendance',periodLabel:'1405/08',sourceFile:'fixture.xlsx',rows});
+ try{
+  db.prepare('INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES(?,?,?,1),(?,?,?,1)').run('AL-A','901','نام رسمی الف','AL-B','902','نام رسمی ب');
+  globalThis.__erpRegression.user={...editor,permissions:[{viewId:'payroll',canView:1,canEdit:0,canRecord:1}]};
+  assert.equal((await add('AL-A','نام متفاوت دستگاه')).status,403);
+  assert.equal((await read('AL-A')).status,403);
+  globalThis.__erpRegression.user=editor;
+  assert.equal((await add('absent','چاپ نمونه')).status,404);
+  assert.equal((await add('AL-A','نام رسمی ب')).status,409);
+  const parallel=await Promise.all([add('AL-A','نام متفاوت دستگاه'),add('AL-A','نام متفاوت دستگاه')]);
+  assert.deepEqual(parallel.map(r=>r.status),[200,200]);
+  assert.equal((await add('AL-B','نام متفاوت دستگاه')).status,409);
+  const list=await(await read('AL-A')).json();assert.equal(list.aliases.length,1);assert.equal(list.aliases[0].printedName,'نام متفاوت دستگاه');
+  const audits=()=>db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='confirm_attendance_alias'").get().n;
+  assert.equal(audits(),1);
+  const competing=await Promise.all([add('AL-A','نام مشترک درخواست'),add('AL-B','نام مشترک درخواست')]);
+  assert.deepEqual(competing.map(r=>r.status).sort(),[200,409]);assert.equal(audits(),2);
+  const aliasesBefore=(await(await read('AL-A')).json()).aliases.length;
+  db.exec("CREATE TRIGGER fail_alias_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END");
+  assert.equal((await add('AL-A','چاپ دیگر')).status,500);
+  assert.equal((await(await read('AL-A')).json()).aliases.length,aliasesBefore);db.exec('DROP TRIGGER fail_alias_audit');
+  const row={personnelName:'نام متفاوت دستگاه',workDate:'1405/08/01',workedMinutes:420};
+  assert.equal((await importDays([row])).status,200);
+  assert.equal((await importDays([row])).status,200);
+  const saved=db.prepare('SELECT personnel_id,personnel_name,worked_minutes FROM attendance_records WHERE device_code=?').get(row.personnelName);
+  assert.equal(saved.personnel_id,'AL-A');assert.equal(saved.worked_minutes,420);
+  assert.equal(db.prepare('SELECT full_name FROM personnel WHERE id=?').get('AL-A').full_name,'نام رسمی الف');
+  assert.equal((await importDays([{...row,deviceCode:'902'}])).status,422);
+  assert.equal((await importDays([row,{...row,personnelName:'نام رسمی الف'}])).status,422);
+  assert.equal((await importDays([{...row,personnelName:'نام رسمی الف'}])).status,409);
+  db.prepare("UPDATE attendance_records SET personnel_id='AL-B' WHERE device_code=?").run(row.personnelName);
+  assert.equal((await importDays([row])).status,409);
+  assert.equal(db.prepare('SELECT personnel_id FROM attendance_records WHERE device_code=?').get(row.personnelName).personnel_id,'AL-B');
+  db.prepare('UPDATE personnel SET full_name=? WHERE id=?').run(row.personnelName,'AL-B');
+  assert.equal((await importDays([row])).status,422);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM attendance_records WHERE work_date=? AND personnel_id IN (?,?)').get(row.workDate,'AL-A','AL-B').n,1);
+ }finally{globalThis.__erpRegression.user=original;db.close();}
+});
