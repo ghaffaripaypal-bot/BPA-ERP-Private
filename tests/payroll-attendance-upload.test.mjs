@@ -4,12 +4,11 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import XLSX from 'xlsx-js-style';
-import {extractAttendanceBlockIdentity} from '../app/lib/personnel-identity.mjs';
-import {isValidJalaliDate} from '../app/lib/production-period.mjs';
+import {parseAttendanceWorkbook} from '../app/lib/attendance-workbook.mjs';
 
 const source=readFileSync(new URL('../app/components/workspaces/PayrollView.tsx',import.meta.url),'utf8');
 const ast=ts.createSourceFile('PayrollView.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
-const wanted=new Set(['normalizeWorkbookText','timeMinutes','importAttendance']);
+const wanted=new Set(['importAttendance']);
 const declarations=[];
 function visit(node){if(ts.isVariableDeclaration(node)&&ts.isIdentifier(node.name)&&wanted.has(node.name.text))declarations.push('const '+node.getText(ast)+';');ts.forEachChild(node,visit);}visit(ast);
 assert.equal(declarations.length,wanted.size);
@@ -17,7 +16,7 @@ const code=ts.transpileModule(declarations.join('\n')+'\nglobalThis.runImport=im
 
 async function upload(matrix,{rejectLoader=false}={}){
  const state={posts:[],saving:false,error:'',loads:0};
- const context=vm.createContext({Intl,Error,extractAttendanceBlockIdentity,isValidJalaliDate,periodLabel:'1405/07',
+ const context=vm.createContext({Intl,Error,parseAttendanceWorkbook,periodLabel:'1405/07',
   // A cold page has not populated the optional shared XLSX preload.
   XLSX:undefined,loadXlsx:async()=>{state.loads++;await Promise.resolve();if(rejectLoader)throw Error('بارگیری ابزار فایل انجام نشد');return XLSX;},
   setSaving:value=>{state.saving=value;},setError:value=>{state.error=value;},setMessage:()=>{},setPeriodLabel:()=>{},formatNumber:String,
@@ -90,4 +89,42 @@ test('impossible Mehr 31 in a flat attendance sheet is rejected and submits noth
  assert.match(state.error,/1405\/07\/31/);
  assert.equal(state.posts.length,0);
  assert.equal(state.saving,false);
+});
+
+// These two synthetic exports exercise the file-selection handler over real XLSX bytes.
+test('named device columns follow each report header, total overtime and ordered punches',async()=>{
+ const person=(name,code)=>[code,'کد پرسنلی',name,'پرسنل','گزارش فردی'];
+ const header=['تاریخ','اضافه کار آخر وقت','خروج ۳','کارکرد موظفی','ورود ٢','روز','خروج ۲','کارکرد','وضعیت','ورود ۱','مجموع اضافه کار','کسر کار','تأخیر','تعجیل','خروج ۱'];
+ const day=['۱۴۰۵/۰۸/۰۱','00:35','01:20','10:00','23:00','جمعه','23:50','۰۸:۱۵','حاضر','۲۰:۰۰','۰۰:۵۹','00:10','00:03','00:07','22:55'];
+ const other=['تاریخ','ورود ۱','خروج ۱','کارکرد','وضعیت','مرخصی ساعتی'];
+ const state=await upload([person('فرد ساختگی الف','۱۱۱'),header,day,[],person('فرد ساختگی ب','۲۲۲'),other,['١٤٠٥/٠٨/٠٢','07:00','16:00','09:00','حاضر','00:15']]);
+ assert.equal(state.error,'');assert.equal(state.posts.length,1);
+ assert.deepEqual(state.posts[0].rows,[{personnelName:'فرد ساختگی الف',deviceCode:'111',workDate:'1405/08/01',firstIn:'20:00',lastOut:'01:20',weekday:'جمعه',workedMinutes:495,status:'حاضر',overtimeMinutes:59,undertimeMinutes:10,delayMinutes:3,earlyLeaveMinutes:7},{personnelName:'فرد ساختگی ب',deviceCode:'222',workDate:'1405/08/02',firstIn:'07:00',lastOut:'16:00',workedMinutes:540,status:'حاضر',hourlyLeaveMinutes:15}]);
+});
+
+test('ambiguous device labels reject the whole workbook without submitting an earlier valid block',async()=>{
+ const identity=['123','کد پرسنلی','همکار آزمایشی','پرسنل','گزارش فردی'];
+ for(const header of [['تاریخ','کارکرد','کارکرد'],['تاریخ','ورود ۱','ورود 1'],['تاریخ','وضعیت','تاریخ']]){
+  const state=await upload([identity,['تاریخ','کارکرد'],['1405/08/01','09:00'],identity,header,['1405/08/02','12:00','13:00']]);
+  assert.ok(state.error);assert.equal(state.posts.length,0);
+ }
+});
+
+test('flat files omit missing fields and do not confuse required work or end-of-day overtime with totals',async()=>{
+ const state=await upload([['نام و نام خانوادگی','تاریخ','کارکرد موظفی','اضافه کار آخر وقت','کارکرد','روز هفته'],['فرد ساختگی','١٤٠٥-٠٨-٠٢','10:00','02:00','09:00','شنبه']]);
+ assert.equal(state.error,'');
+ assert.deepEqual(state.posts[0].rows,[{personnelName:'فرد ساختگی',deviceCode:'',workDate:'1405/08/02',workedMinutes:540,weekday:'شنبه'}]);
+});
+
+test('flat header unit suffixes accept elapsed time and explicitly labelled numeric minutes and hours',async()=>{
+ const state=await upload([['نام','تاریخ','کارکرد (ساعت)','اضافه‌کار (ساعت:دقیقه)','تاخیر [دقیقه]','کسر کار به دقیقه','تعجیل (ساعت)','اضافه کار آخر وقت (دقیقه)'],['نام نمونه','۱۴۰۵/۰۸/۰۷','8.5','01:05','۰۷','١٢','00:09','20']]);
+ assert.equal(state.error,'');assert.deepEqual(state.posts[0].rows,[{deviceCode:'',personnelName:'نام نمونه',workDate:'1405/08/07',workedMinutes:510,overtimeMinutes:65,delayMinutes:7,undertimeMinutes:12,earlyLeaveMinutes:9}]);
+ const unknown=await upload([['نام','تاریخ','کارکرد (ثانیه)','وضعیت'],['نام نمونه','1405/08/07','60','حاضر']]);
+ assert.match(unknown.error,/واحد/);assert.equal(unknown.posts.length,0);
+});
+
+test('standalone title rows and repeated daily headings do not create or discard individual records',async()=>{
+ const identity=['123','کد پرسنلی','نام نمونه','پرسنل','گزارش فردی'];
+ const state=await upload([['گزارش فردی'],identity,['تاریخ','کارکرد'],['1405/08/01','08:00'],['وضعیت','کارکرد','تاریخ'],['حاضر','09:00','1405/08/02']]);
+ assert.equal(state.error,'');assert.deepEqual(state.posts[0].rows.map(row=>[row.workDate,row.workedMinutes]),[['1405/08/01',480],['1405/08/02',540]]);
 });

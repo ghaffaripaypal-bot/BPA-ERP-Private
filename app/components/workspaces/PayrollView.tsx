@@ -2,7 +2,7 @@
 import {DraftForm,useDraftState} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {formatBusinessTime,latinDigits} from '../../lib/locale-format.mjs';
-import {isValidJalaliDate} from '../../lib/production-period.mjs';
+import {parseAttendanceWorkbook} from '../../lib/attendance-workbook.mjs';
 import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
@@ -47,7 +47,6 @@ import {
   normalizeSelectSearch,
 } from "../../lib/select-search.mjs";
 import {
-  extractAttendanceBlockIdentity,
   isDailyLeaveStatus,
 } from "../../lib/personnel-identity.mjs";
 
@@ -903,12 +902,6 @@ export function PayrollView({
       setSaving(false);
     }
   };
-  const timeMinutes = (value: unknown) => {
-    const match = String(value || "")
-      .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-      .match(/(\d+):(\d+)/);
-    return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
-  };
   const importAttendance = async (file?: File) => {
     if (!file) return;
     setSaving(true);
@@ -920,107 +913,7 @@ export function PayrollView({
         workbook.Sheets[workbook.SheetNames[0]],
         { header: 1, raw: false, defval: "" },
       );
-      const rows: Record<string, unknown>[] = [];
-      const identityIndexes = raw.flatMap((row, index) => {
-        const labels = row.map(normalizeWorkbookText);
-        return labels.some((label) => ["کدپرسنلی","شمارهپرسنلی","نامپرسنل","پرسنل","نامونامخانوادگی"].includes(label))
-          && labels.includes("گزارشفردی")
-          ? [index]
-          : [];
-      });
-      for (const [block,identityIndex] of identityIndexes.entries()) {
-        const nextIdentity = identityIndexes[block+1] ?? raw.length;
-        const { deviceCode, personnelName } = extractAttendanceBlockIdentity(
-          [raw[identityIndex]],
-        );
-        if(!deviceCode&&!personnelName)throw new Error("هویت یک گزارش فردی در فایل حضور خوانا نیست.");
-        const headerRowIndex = raw.slice(identityIndex + 1,nextIdentity)
-          .findIndex(row=>row.some(cell=>normalizeWorkbookText(cell)==="تاریخ"));
-        if(headerRowIndex<0)throw new Error("ستون تاریخ در یکی از گزارش‌های فردی حضور پیدا نشد.");
-        const headerIndex=identityIndex+headerRowIndex+1;
-        const dateColumn=raw[headerIndex].findIndex(cell=>normalizeWorkbookText(cell)==="تاریخ");
-        for (let rowIndex=headerIndex+1;rowIndex<nextIdentity;rowIndex++) {
-          const row = raw[rowIndex] || [];
-          const workDate=String(row[dateColumn]??"").trim().replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-            .replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replaceAll("-","/");
-          if(!/^\d{4}\/\d{2}\/\d{2}$/.test(workDate)){
-            if(/^\d{4}[/.]/.test(workDate))throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}.`);
-            continue;
-          }
-          if (!isValidJalaliDate(workDate)) {
-            throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}. این روز در تقویم وجود ندارد.`);
-          }
-          rows.push({
-            deviceCode,
-            personnelName,
-            workDate,
-            weekday: row[41],
-            status: row[29],
-            firstIn: row[27],
-            lastOut: row[23],
-            workedMinutes: timeMinutes(row[9]),
-            overtimeMinutes: timeMinutes(row[2]),
-            undertimeMinutes: timeMinutes(row[4]),
-            delayMinutes: timeMinutes(row[8]),
-            earlyLeaveMinutes: timeMinutes(row[6]),
-            hourlyLeaveMinutes: timeMinutes(row[1]),
-          });
-        }
-      }
-      if (!rows.length) {
-        const headerIndex = raw.findIndex((row) => {
-          const headers = row.map(normalizeWorkbookText);
-          return headers.some((header) => header.includes("تاریخ"))
-            && headers.some((header) => /نام|پرسنل|شناسه/.test(header));
-        });
-        if (headerIndex >= 0) {
-          const headers = raw[headerIndex].map(normalizeWorkbookText);
-          const column = (...aliases: string[]) => {
-            const expected = aliases.map(normalizeWorkbookText);
-            return headers.findIndex((header) => expected.some((alias) => header === alias || header.startsWith(alias)));
-          };
-          const columns = {
-            deviceCode: column("شماره پرسنلی", "کد پرسنلی", "شناسه", "کد"),
-            personnelName: column("نام و نام خانوادگی", "نام پرسنل", "نام"),
-            workDate: column("تاریخ", "تاریخ کارکرد"),
-            weekday: column("روز هفته", "روز"),
-            status: column("وضعیت"),
-            firstIn: column("اولین ورود", "ورود"),
-            lastOut: column("آخرین خروج", "خروج"),
-            workedMinutes: column("کارکرد", "مدت کارکرد"),
-            overtimeMinutes: column("اضافه کار", "اضافه کاری"),
-            undertimeMinutes: column("کسر کار", "کسری کار"),
-            delayMinutes: column("تاخیر", "تأخیر"),
-            earlyLeaveMinutes: column("تعجیل", "خروج زودهنگام"),
-            hourlyLeaveMinutes: column("مرخصی ساعتی"),
-          };
-          const value = (row: unknown[], index: number) => index >= 0 ? row[index] : "";
-          for (const row of raw.slice(headerIndex + 1)) {
-            const workDate = String(value(row, columns.workDate) || "")
-              .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-              .replaceAll("-", "/")
-              .slice(0, 10);
-            if (!/^1[34]\d{2}\/\d{2}\/\d{2}$/.test(workDate)) continue;
-            if (!isValidJalaliDate(workDate)) {
-              throw new Error(`تاریخ نامعتبر در فایل حضور: ${workDate}. این روز در تقویم وجود ندارد.`);
-            }
-            rows.push({
-              deviceCode: String(value(row, columns.deviceCode) || "").trim(),
-              personnelName: String(value(row, columns.personnelName) || "").trim(),
-              workDate,
-              weekday: value(row, columns.weekday), status: value(row, columns.status),
-              firstIn: value(row, columns.firstIn), lastOut: value(row, columns.lastOut),
-              workedMinutes: timeMinutes(value(row, columns.workedMinutes)),
-              overtimeMinutes: timeMinutes(value(row, columns.overtimeMinutes)),
-              undertimeMinutes: timeMinutes(value(row, columns.undertimeMinutes)),
-              delayMinutes: timeMinutes(value(row, columns.delayMinutes)),
-              earlyLeaveMinutes: timeMinutes(value(row, columns.earlyLeaveMinutes)),
-              hourlyLeaveMinutes: timeMinutes(value(row, columns.hourlyLeaveMinutes)),
-            });
-          }
-        }
-      }
-      if (!rows.length) throw new Error("ساختار فایل حضور‌وغیاب شناخته نشد.");
+      const rows=parseAttendanceWorkbook(raw);
       const detectedAttendancePeriod = String(rows[0]?.workDate || "").slice(0, 7);
       const attendancePeriod = /^1[34]\d{2}\/\d{2}$/.test(detectedAttendancePeriod)
         ? detectedAttendancePeriod
