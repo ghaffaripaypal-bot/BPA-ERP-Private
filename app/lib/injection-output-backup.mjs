@@ -1,7 +1,9 @@
+import {isInjectionVarianceReviewer} from './injection-output-stock.mjs';
 import {exactQuantityDifference,exactQuantitySum,compareExactQuantity} from './purchase-receipts.mjs';
 import {requiredProcessing} from './component-processing.mjs';
 export const injectionOutputBackupTables=['injection_output_receipts','injection_output_handoffs'];
-export const injectionOutputRestoreKeys={injection_output_receipts:'workflow_record_id',injection_output_handoffs:'workflow_record_id',component_processing_batches:'release_id',component_processing_events:'id',injection_material_allocations:'id',injection_plan_successions:'old_program_id',injection_workflow_program_links:'workflow_record_id'};
+const varianceTable='injection_receipt_variances';
+export const injectionOutputRestoreKeys={[varianceTable]:'release_id',injection_output_receipts:'workflow_record_id',injection_output_handoffs:'workflow_record_id',component_processing_batches:'release_id',component_processing_events:'id',injection_material_allocations:'id',injection_plan_successions:'old_program_id',injection_workflow_program_links:'workflow_record_id'};
 export const injectionOutputBackupGroup=[...injectionOutputBackupTables,'workflow_records','quality_releases','warehouses','inventory_catalog','inventory_items','inventory_movements','warehouse_transfers','component_processing_receipts','component_processing_batches','component_processing_events'];
 const records=(rows=[])=>rows.map(r=>JSON.stringify(Object.keys(r).sort().map(k=>[k,r[k]]))).sort();
 const same=(a,b)=>JSON.stringify(records(a))===JSON.stringify(records(b));
@@ -19,6 +21,11 @@ export function injectionOutputRestoreStaging(target,current){
 export function validateInjectionOutputSnapshot(data,invalid,baselineData={}){
  const bad=()=>invalid('رسید تولید تزریق، انتقال شمارشی و موجودی و گردش همان پشتیبان یکسان نیستند.');
  const receipts=data.injection_output_receipts||[],handoffs=data.injection_output_handoffs||[],stock=dictionary(data.inventory_items),movements=dictionary(data.inventory_movements),workflows=dictionary(data.workflow_records),warehouses=dictionary(data.warehouses),catalog=dictionary(data.inventory_catalog),transfers=dictionary(data.warehouse_transfers);
+ const variances=new Map();
+ for(const row of data[varianceTable]||[]){
+  if(variances.has(row.release_id)||!handoffs.some(h=>h.release_id===row.release_id)||!count(row.expected_quantity)||!count(row.counted_quantity)||row.expected_quantity===row.counted_quantity||!['open','closed'].includes(row.status)||(row.status==='closed'?!isInjectionVarianceReviewer(row.closed_by)||!String(row.resolution||'').trim()||!row.closed_by_name||!row.closed_at:[row.closed_by,row.closed_by_name,row.resolution,row.closed_at].some(v=>v!=null))||!String(row.reason||'').trim()||row.actor_id!=='usr-vahedi'||!row.actor_name||!row.created_at)bad();
+  variances.set(row.release_id,row);
+ }
  const receiptIds=new Set(),itemIds=new Set(),handoffIds=new Set(),releaseIds=new Set(),movementIds=new Set(),transferIds=new Set();
  const injectionWarehouses=(data.warehouses||[]).filter(w=>w.code==='WH-INJECTION'),cleanWarehouses=(data.warehouses||[]).filter(w=>w.code==='WH-CLEAN');
  if(receipts.length||injectionWarehouses.length){
@@ -60,9 +67,12 @@ export function validateInjectionOutputSnapshot(data,invalid,baselineData={}){
    movement(h.source_movement_id,r,q,h.received_quantity,'out',h.actor_id);
   }else if(h.transfer_id!==null||h.source_movement_id!==null)bad();
   if(h.scrap_quantity>0)movement(h.scrap_movement_id,r,q,-h.scrap_quantity,'processing_scrap',h.actor_id);else if(h.scrap_movement_id!==null)bad();
+  const variance=variances.get(q.id);
+  if(variance && (variance.expected_quantity!==capacity || variance.actor_id!==h.actor_id || variance.actor_name!==h.actor_name))bad();
+  const counted=variance?.counted_quantity??h.received_quantity;
   const entries=(data.inventory_movements||[]).filter(m=>m.reference_no===q.release_no&&m.warehouse_id===q.target_warehouse_id&&m.movement_type==='in');
-  if(entries.length!==(h.received_quantity>0?1:0))bad();
-  if(entries.length){const m=entries[0],destination=stock.get(m.item_id);if(!destination||m.quantity!==h.received_quantity||m.unit!==q.unit||m.lot_number!==q.lot_number||m.created_by_user_id!==h.actor_id||destination.warehouse_id!==q.target_warehouse_id||destination.catalog_item_id!==r.catalog_item_id||destination.unit!==q.unit||destination.lot_number!==q.lot_number)bad();
+  if(entries.length!==(counted>0?1:0))bad();
+  if(entries.length){const m=entries[0],destination=stock.get(m.item_id);if(!destination||m.quantity!==counted||m.unit!==q.unit||m.lot_number!==q.lot_number||m.created_by_user_id!==h.actor_id||destination.warehouse_id!==q.target_warehouse_id||destination.catalog_item_id!==r.catalog_item_id||destination.unit!==q.unit||destination.lot_number!==q.lot_number)bad();
    // Preserve an existing row's known legacy opening difference. A new row
    // absent from current authority must have complete ledger evidence, not an
    // inferred opening balance from a possibly edited target snapshot.
@@ -113,8 +123,16 @@ export async function prepareInjectionOutputBackup(db,target,current,allowed,inv
  const selected=injectionOutputBackupTables.filter(t=>allowed.includes(t));
  if(!installed.length&&!selected.length)return target;
  if(installed.length!==2||selected.length===1)invalid('بازیابی دفتر رسید و انتقال تزریق باید یکپارچه باشد.');
- if(!injectionOutputBackupGroup.some(t=>allowed.includes(t)))return target;
+ if(!injectionOutputBackupGroup.some(t=>allowed.includes(t))&&!allowed.includes(varianceTable))return target;
  const live={};for(const name of injectionOutputBackupGroup){const table=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").bind(name).first();live[name]=table?(await db.prepare(`SELECT * FROM "${name}"`).all()).results:[];}
+ if(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").bind(varianceTable).first()){
+  live[varianceTable]=(await db.prepare('SELECT * FROM injection_receipt_variances').all()).results;
+  if(allowed.includes(varianceTable)){
+   if(!Object.hasOwn(target?.data||{},varianceTable)&&!live[varianceTable].length)target={...target,tables:[...target.tables,varianceTable],data:{...target.data,[varianceTable]:[]}};
+   const saved=target?.data?.[varianceTable];
+   if(!Array.isArray(saved)||live[varianceTable].some(row=>!same([row],saved.filter(v=>v.release_id===row.release_id)))||(!selected.length&&!same(saved,live[varianceTable])))invalid('مغایرت شمارش تحویل تزریق باید همراه رسید آن حفظ شود.');
+  }
+ }
  live.factory_users=(await db.prepare('SELECT id,is_active FROM factory_users').all()).results;
  if(selected.length===2){
   if(injectionOutputBackupGroup.some(name=>!allowed.includes(name)))invalid('بازیابی رسید تزریق باید آمار، بچ، عملیات، حواله‌ها، موجودی و گردش همان نسخه را شامل شود.');

@@ -65,6 +65,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0146-chat-read-cursor',file:'0146_chat_read_cursor.sql',mode:'additive'},
  {id:'0147-attendance-personnel-aliases',file:'0147_attendance_personnel_aliases.sql',mode:'additive'},
  {id:'0148-payroll-overtime-sources',file:'0148_payroll_overtime_sources.sql',mode:'additive'},
+ {id:'0150-injection-receipt-variances',file:'0150_injection_receipt_variances.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -223,6 +224,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(column){if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''")throw Error('CHAT_CURSOR_SCHEMA_MISMATCH');executable='';}
     }
     database.exec(executable);
+    if(migration.id==='0150-injection-receipt-variances'){
+      const code='INJECTION_RECEIPT_VARIANCE_SCHEMA_MISMATCH';
+      verifyAdditiveSchema(database,additiveDefinitions(contents[index],{injection_receipt_variances:'table'},code),code);
+    }
     if(migration.id==='0148-payroll-overtime-sources'){
       const code='PAYROLL_OVERTIME_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{payroll_overtime_sources:'table'},code),code);

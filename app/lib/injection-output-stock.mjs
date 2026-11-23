@@ -1,3 +1,5 @@
+import {factoryManagerAccountId,ownerAccountId} from './factory-hr-approval.mjs';
+import {parseIntegerInput} from './integer-input.mjs';
 import {stockResultGuard} from './stock-transaction-guard.mjs';
 import {exactTransferAvailability} from './warehouse-transfer-exact.mjs';
 import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
@@ -107,6 +109,39 @@ export async function injectionOutputRevisionStatements(db,user,before,after){
  if(delta){statements.push(stockResultGuard(db,r.inventory_item_id,r.warehouse_id,delta),db.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(delta,after.work_date,r.inventory_item_id),
  movement(db,user,{id:'MOV-'+crypto.randomUUID(),warehouseId:r.warehouse_id,itemId:r.inventory_item_id,itemName:r.item_name,quantity:delta,lot:r.lot_number,date:after.work_date,reference:before.id,type:delta>0?'count_adjustment_in':'count_adjustment_out',notes:'اصلاح تعداد سالم گزارش تزریق با حفظ رسید اولیه'}));}
  statements.push(db.prepare('UPDATE injection_output_receipts SET quantity=? WHERE workflow_record_id=?').bind(after.accepted_count,before.id));return statements;
+}
+export const isInjectionVarianceReviewer = id => id===factoryManagerAccountId || id===ownerAccountId;
+
+export async function closeInjectionReceiptVariance(db,user,id,note){
+ if(!isInjectionVarianceReviewer(user.id))throw new InjectionOutputError('بستن مغایرت فقط برای تصمیم‌گیر تعیین‌شده مجاز است.',403);
+ const reason=typeof note==='string'?note.trim():'';
+ if(!reason||reason.length>1000)throw new InjectionOutputError('توضیح نهایی بین ۱ تا ۱۰۰۰ نویسه الزامی است.',400);
+ const row=await db.prepare('SELECT status,closed_by,resolution FROM injection_receipt_variances WHERE release_id=?').bind(id).first();
+ if(!row)throw new InjectionOutputError('مغایرت تحویل پیدا نشد.',404);
+ const active="EXISTS(SELECT 1 FROM factory_users WHERE id=? AND is_active=1)";
+ await db.batch([
+   fence(db,active,[user.id]),
+   db.prepare(`UPDATE injection_receipt_variances SET status='closed',closed_by=?,closed_by_name=?,closed_at=CURRENT_TIMESTAMP,resolution=?
+    WHERE release_id=? AND status='open'`).bind(user.id,user.displayName,reason,id),
+   db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+    SELECT ?,'inventory','close_injection_receipt_variance','quality_release',?,'بستن مغایرت تحویل تزریق','{"status":"open"}',?,?,? WHERE changes()=1`).bind('AUD-'+crypto.randomUUID(),id,JSON.stringify({status:'closed',resolution:reason}),user.id,user.displayName),
+   fence(db,"EXISTS(SELECT 1 FROM injection_receipt_variances WHERE release_id=? AND status='closed' AND closed_by=? AND resolution=?)",[id,user.id,reason])
+ ]);
+ return {status:'closed',releaseId:id};
+}
+
+export function injectionReceiptCount(payload, expected) {
+ if (!Object.hasOwn(payload, 'countedQuantity')) return {quantity: expected, difference: 0, reason: ''};
+ const input = payload.countedQuantity;
+ const parsed = parseIntegerInput(input);
+ if (!['number','string'].includes(typeof input) || !parsed.valid || parsed.empty)
+  throw new InjectionOutputError('تعداد واقعی تحویل باید عدد صحیح نامنفی باشد.',400);
+ const reason = typeof payload.varianceReason === 'string' ? payload.varianceReason.trim() : '';
+ if (parsed.value !== expected && !reason)
+  throw new InjectionOutputError('برای اختلاف تعداد تحویل، علت مغایرت را وارد کنید.',400);
+ if (reason.length > 1000)
+  throw new InjectionOutputError('علت مغایرت حداکثر ۱۰۰۰ نویسه است.',400);
+ return {quantity: parsed.value, difference: parsed.value - expected, reason};
 }
 /** Pin new cleanroom receipts to the exact production stock, never a name match. */
 export async function injectionOutputReceiptPin(db,current){
