@@ -444,6 +444,7 @@ export type InventoryCatalogItem = {
   reservedQty: number;
   availableQty: number;
   updatedAt: string;
+  assignedWarehouseIds?: string[];
   warehouseBalances?:{warehouseId:string;reservedQty:number}[];
 };
 

@@ -99,3 +99,49 @@ test('a concurrently committed opening blocks the losing import inside its trans
     assert.equal(db.prepare("SELECT count(*) n FROM inventory_catalog WHERE code='LOSER'").get().n,0);
   }finally{adapter.batch=original;}
 });
+
+test('catalog assignment is authorized, isolated and audited at zero before a receipt',async()=>{
+ fixture();
+ db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('MAT','EW061','PPA2','کیلوگرم'),('OLD','EW016','PPA','کیلوگرم')");
+ const assign=()=>post({action:'assign-catalog-item',warehouseId:'raw-empty',catalogItemId:'MAT'});
+ denied='warehouse:catalog:edit';
+ assert.equal((await assign()).status,403);
+ denied='';
+ actor={id:'observer',roleTitle:'مشاهده',displayName:'آزمایش'};
+ assert.equal((await assign()).status,403);
+ actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};
+ db.exec("CREATE TRIGGER fail_catalog_audit BEFORE INSERT ON audit_events WHEN NEW.action='assign-catalog-item' BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END;");
+ assert.equal((await assign()).status,500);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouse_catalog_assignments').get().n,0);
+ db.exec('DROP TRIGGER fail_catalog_audit');
+ for(let retry=0;retry<2;retry++){
+  const response=await assign(), body=await response.json();
+  assert.equal(response.status,200,JSON.stringify(body.error));
+  assert.deepEqual(body.catalogItems.find(row=>row.id==='MAT').assignedWarehouseIds,['raw-empty']);
+  assert.deepEqual(body.catalogItems.find(row=>row.id==='OLD').assignedWarehouseIds,[]);
+  assert.equal(body.items.filter(item=>item.catalogItemId==='MAT').length,0);
+ }
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='assign-catalog-item' AND created_by_user_id='manager'").get().n,1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
+ actor={id:'usr-vahedi',roleTitle:'انبار کلین‌روم',displayName:'آزمایش'};
+ const scoped=await api.GET(new Request('http://localhost/api'));
+ assert.equal(scoped.status,200);
+ assert.deepEqual((await scoped.json()).catalogItems.find(row=>row.id==='MAT').assignedWarehouseIds,[]);
+ const scopes=['warehouse','warehouse:manage-settings','warehouse:catalog'];
+ actor={id:'scoped-keeper',roleTitle:'انباردار کل',displayName:'مسئول آزمایشی',permissions:scopes.map(viewId=>({viewId,canView:1,canEdit:1,canRecord:1}))};
+ db.exec("UPDATE warehouses SET keeper_user_id='scoped-keeper' WHERE id='raw-empty'");
+ assert.equal((await assign()).status,200);
+ assert.equal((await post({action:'assign-catalog-item',warehouseId:'clean',catalogItemId:'MAT'})).status,403);
+ const authorized=await api.GET(new Request('http://localhost/api'));
+ assert.equal(authorized.status,200);
+ assert.deepEqual((await authorized.json()).catalogItems.find(row=>row.id==='MAT').assignedWarehouseIds,['raw-empty']);
+ db.exec("UPDATE inventory_catalog SET created_by_user_id='scoped-keeper' WHERE id='MAT'; INSERT INTO warehouse_catalog_assignments VALUES('clean','MAT')");
+ const shared=await api.GET(new Request('http://localhost/api'));
+ assert.equal(shared.status,200);
+ const sharedData=await shared.json();
+ assert.deepEqual(sharedData.catalogItems.find(row=>row.id==='MAT').assignedWarehouseIds,['raw-empty']);
+ assert.ok(!sharedData.permissions.catalogIds.includes('MAT'));
+ actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};
+ db.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='MAT'");
+ assert.equal((await assign()).status,404);
+});

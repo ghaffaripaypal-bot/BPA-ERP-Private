@@ -364,3 +364,16 @@ test('offline restore of an alternate purchase approver preserves the accepted r
  await assert.rejects(prepareBackupRestore(d1,bad,before,before.tables),/یادآور/);
  assert.equal(database.prepare("SELECT count(*) n FROM purchase_stage_reminder_events WHERE claim_key=?").get(key).n,2);
 });
+
+test('an older backup can omit warehouse assignments only before the first assignment',async()=>{
+ const d1=setup();
+ database.exec('CREATE TABLE warehouse_catalog_assignments(warehouse_id TEXT, catalog_item_id TEXT, PRIMARY KEY(warehouse_id,catalog_item_id))');
+ const current=await engine.createBackupSnapshot(d1,'test');
+ const legacy=structuredClone(current);
+ legacy.tables=legacy.tables.filter(t=>t!=='warehouse_catalog_assignments');delete legacy.data.warehouse_catalog_assignments;
+ await prepareBackupRestore(d1,legacy,current,current.tables);
+ database.exec("INSERT INTO warehouse_catalog_assignments VALUES('W','C')");
+ const assigned=await engine.createBackupSnapshot(d1,'test');
+ await assert.rejects(prepareBackupRestore(d1,legacy,assigned,assigned.tables),BackupValidationError);
+ await prepareBackupRestore(d1,assigned,assigned,assigned.tables);
+});

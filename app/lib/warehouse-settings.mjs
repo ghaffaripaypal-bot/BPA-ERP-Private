@@ -138,15 +138,19 @@ const catalogScope = `(c.created_by_user_id = ? OR EXISTS (
   SELECT 1 FROM inventory_items i WHERE i.catalog_item_id = c.id AND NOT EXISTS (
     SELECT 1 FROM warehouses w WHERE w.id = i.warehouse_id AND ${covers('w')}
   )
+) AND NOT EXISTS (
+  SELECT 1 FROM warehouse_catalog_assignments a WHERE a.catalog_item_id = c.id AND NOT EXISTS (
+    SELECT 1 FROM warehouses w WHERE w.id = a.warehouse_id AND ${covers('w')}
+  )
 )`;
 
 export async function scopedCatalogIds(db, user) {
   if (!warehouseSettingsAllowed(user, 'edit')) return [];
-  const rows = await db.prepare(`SELECT c.id FROM inventory_catalog c WHERE ${catalogScope}`).bind(user.id,user.id,user.id,user.id,user.id).all();
+  const rows = await db.prepare(`SELECT c.id FROM inventory_catalog c WHERE ${catalogScope}`).bind(user.id,user.id,user.id,user.id,user.id,user.id,user.id).all();
   return rows.results.map(row => row.id);
 }
 
 export function scopedCatalogFence(db, user, id) {
   return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=? AND ${catalogScope})
-    THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(id,user.id,user.id,user.id,user.id,user.id);
+    THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(id,user.id,user.id,user.id,user.id,user.id,user.id,user.id);
 }

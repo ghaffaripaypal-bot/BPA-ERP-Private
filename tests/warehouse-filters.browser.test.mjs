@@ -90,6 +90,21 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   await search.fill('SHIFT-2');assert.equal(await balance(),500,'lot search must stay at the matching physical row');
   await search.fill('SUPPLIER-3');assert.equal(await balance(),500,'supplier search must stay at the matching physical row');
   await search.fill('ES003');assert.equal(await connector.count(),2,'catalog search must keep unlike units in separate rows');
+  await p.goto(base+'?assignmentFixture');
+  await p.locator('[data-section=catalog]').click();
+  await p.getByPlaceholder('نام، کد، گروه، واحد یا بارکد').fill('TEST-3');
+  const newItem=p.locator('tr').filter({hasText:'کالای جدید'});
+  await newItem.getByRole('button',{name:'تخصیص به انبار'}).click();
+  await p.getByLabel('انبار مقصد').selectOption({label:'مونتاژ آزمایشی (WH-ASSEMBLY)'});
+  await p.getByRole('button',{name:'ثبت تخصیص'}).click();
+  await p.getByText('کالای جدید در فهرست مونتاژ آزمایشی قرار گرفت.').waitFor();
+  await p.locator('[data-section=stock]').click();
+  await p.getByLabel('جست‌وجوی موجودی',{exact:true}).fill('TEST-3');
+  const assigned=body.locator('tr').filter({hasText:'TEST-3'});
+  await assigned.getByText('تخصیص‌یافته؛ بدون ردیف موجودی').waitFor();
+  assert.equal((await assigned.locator('td').nth(4).innerText()).trim(),'۰');
+  assert.equal(await assigned.getByRole('button',{name:/ویرایش محل/}).count(),0);
+  assert.ok(await assigned.getByRole('button',{name:'تنظیم'}).isDisabled());
   await p.close();
  }
  await writeFile(out+'/checks.json',JSON.stringify({widths:[1440,390],synthetic:true,liveWrites:false,sameAccountScopeShrink:true,unrelatedUrlParameterPreserved:true,printCancelEventLifecycle:true,nativeOsPrintDialogTested:false},null,2));
