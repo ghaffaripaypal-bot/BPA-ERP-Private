@@ -281,3 +281,5 @@
 .unread-nav-dot,.sidebar nav .nav-section-items>a>i.unread-nav-dot{display:inline-block;flex:none;width:9px;height:9px;min-width:9px;padding:0;border-radius:50%;background:#d93025;box-shadow:0 0 0 1px var(--surface,#fff)}
 .sidebar.collapsed .nav-section-items>a .unread-nav-dot,.mobile-nav a>.unread-nav-dot{position:absolute;top:4px;inset-inline-end:4px;z-index:1}
 .menu-button{position:relative}.menu-button>.unread-nav-dot{position:absolute;inset-inline-end:3px;top:3px}
+
+.rlog-compose .chat-mention-picker{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
