@@ -199,6 +199,14 @@ export const payrollEntries = sqliteTable("payroll_entries", {
   index("idx_payroll_period_created").on(table.periodLabel, table.createdAt),
 ]);
 
+export const payrollOvertimeSources = sqliteTable("payroll_overtime_sources", {
+  entryId: text("entry_id").primaryKey().references(() => payrollEntries.id, {onDelete:"cascade"}),
+  monthlyBaseRial: real("monthly_base_rial"),
+  agreedBasis: integer("agreed_basis").notNull(),
+  sourceMinutes: integer("source_minutes").notNull(),
+  sourceAmountRial: real("source_amount_rial").notNull(),
+});
+
 export const personnelLeaves = sqliteTable("personnel_leaves", {
   id: text("id").primaryKey(),
   personnelId: text("personnel_id").notNull(),

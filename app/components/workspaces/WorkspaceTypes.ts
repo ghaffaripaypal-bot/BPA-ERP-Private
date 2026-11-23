@@ -232,6 +232,11 @@ export type PayrollEntry = {
   baseSalary: number;
   overtimeMinutes: number;
   overtimeAmount: number;
+  approvedLeave?: {sickMinutes:number; incentiveMinutes:number; absenceMinutes:number; unpaidMinutes:number|null};
+  sourceOvertimeMinutes?: number | null;
+  sourceOvertimeAmount?: number | null;
+  unratedOvertimeMinutes?: number;
+  overtimeMonthlyBase?: number | null;
   undertimeMinutes: number;
   undertimeAmount: number;
   lunchCost: number;

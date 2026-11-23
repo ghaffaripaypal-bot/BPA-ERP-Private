@@ -568,6 +568,7 @@ export function PayrollView({
         workDays: form.get("workDays"),
         ...(canViewPayrollLeave?{reportedLeaveDays:form.get("reportedLeaveDays"),reportedLeaveMinutes:form.get("reportedLeaveMinutes"),totalLeaveUsedText:form.get("totalLeaveUsedText")}:{}),
         baseSalary: form.get("baseSalary"),
+        ...(form.has("overtimeMonthlyBase")?{overtimeMonthlyBase:form.get("overtimeMonthlyBase")} : {}),
         overtimeMinutes: form.get("overtimeMinutes"),
         overtimeAmount: form.get("overtimeAmount"),
         undertimeMinutes: form.get("undertimeMinutes"),
@@ -672,11 +673,21 @@ export function PayrollView({
         روز_کارکرد_ثبت_شده: entry.workDays,
         استحقاقی_روزانه: typeof entry.leaveDays!=="undefined"?entry.leaveDays:"دسترسی ندارید",
         استحقاقی_ساعتی_دقیقه: typeof entry.leaveMinutes!=="undefined"?entry.leaveMinutes:"دسترسی ندارید",
+        استعلاجی_دقیقه: entry.approvedLeave?.sickMinutes ?? "دسترسی ندارید",
+        تشویقی_دقیقه: entry.approvedLeave?.incentiveMinutes ?? "دسترسی ندارید",
+        غیبت_ثبت_شده_دقیقه: entry.approvedLeave?.absenceMinutes ?? "دسترسی ندارید",
+        مازاد_بدون_حقوق_دقیقه: entry.approvedLeave ? (entry.approvedLeave.unpaidMinutes ?? "نامشخص") : "دسترسی ندارید",
         مرخصی_گزارش_فایل_روز: typeof entry.reportedLeaveDays!=="undefined"?entry.reportedLeaveDays:"دسترسی ندارید",
         مرخصی_گزارش_فایل_دقیقه: typeof entry.reportedLeaveMinutes!=="undefined"?entry.reportedLeaveMinutes:"دسترسی ندارید",
         کل_مرخصی_استفاده_شده: typeof entry.totalLeaveUsedText!=="undefined"?entry.totalLeaveUsedText:"دسترسی ندارید",
         کارکرد_ثبت_شده: Number(recordedWorkDays(entry).toFixed(3)),
         اضافه_کار_دقیقه: entry.overtimeMinutes,
+        "اضافه‌کار قابل پرداخت (ریال)": entry.unratedOvertimeMinutes ? "نیازمند محاسبه" : entry.overtimeAmount,
+        "دقیقه تأییدشده در انتظار نرخ": entry.unratedOvertimeMinutes || 0,
+        "وضعیت مبلغ حقوق": entry.unratedOvertimeMinutes ? "مبنای ماهانه نامشخص؛ ناخالص و خالص قبلی است" : "ثبت‌شده",
+        "مبنای ماهانه اضافه‌کار (ریال)": entry.overtimeMonthlyBase ?? "",
+        "دقیقه اضافه‌کار منبع": entry.sourceOvertimeMinutes ?? "",
+        "مبلغ اضافه‌کار منبع (ریال)": entry.sourceOvertimeAmount ?? "",
         کسر_کار_دقیقه: entry.undertimeMinutes,
         "هزینه_ناهار (ریال)": entry.lunchCost,
         "جریمه_انضباطی (ریال)": entry.disciplinaryFine,
@@ -1144,6 +1155,7 @@ export function PayrollView({
           <article className="panel">
             <span>خالص پرداختی ثبت‌شده</span>
             <strong>{formatNumber(visibleEntries.reduce((sum, entry) => sum + Number(entry.netPay || 0), 0))}</strong>
+            {visibleEntries.some(entry=>entry.unratedOvertimeMinutes) && <small>جمع شامل ردیف با مبلغ قبلی و نیازمند محاسبه اضافه‌کار است.</small>}
             <small>ریال</small>
           </article>
           <article className={`panel ${reconciliationMismatchCount ? "warning-card" : "ok-card"}`}>
@@ -2000,22 +2012,26 @@ export function PayrollView({
                   defaultValue={selectedEntry?.baseSalary || 0}
                 />
               </label>
+              {selectedEntry?.sourceOvertimeMinutes != null && selectedEntry.overtimeMonthlyBase==null && <label>
+                مبنای ماهانهٔ مستند اضافه‌کاری (ریال)
+                <NumericInput name="overtimeMonthlyBase" type="number" min="1" required />
+              </label>}
               <label>
-                اضافه‌کار (دقیقه)
+                اضافه‌کار منبع (دقیقه)
                 <NumericInput
                   name="overtimeMinutes"
                   type="number"
                   min="0"
-                  defaultValue={selectedEntry?.overtimeMinutes || 0}
+                  defaultValue={selectedEntry?.sourceOvertimeMinutes ?? selectedEntry?.overtimeMinutes ?? 0}
                 />
               </label>
               <label>
-                مبلغ اضافه‌کار (ریال)
+                مبلغ اضافه‌کار منبع (ریال)
                 <NumericInput
                   name="overtimeAmount"
                   type="number"
                   min="0"
-                  defaultValue={selectedEntry?.overtimeAmount || 0}
+                  defaultValue={selectedEntry?.sourceOvertimeAmount ?? selectedEntry?.overtimeAmount ?? 0}
                 />
               </label>
               <label>
@@ -2202,9 +2218,13 @@ export function PayrollView({
                           {typeof entry.leaveDays==="number"?<>{formatNumber(entry.leaveDays)} روز
                           <small className="table-subline">
                             {leaveBalanceLabel(0,entry.leaveMinutes)}
-                          </small></>:"دسترسی ندارید"}
+                          </small>
+                          {entry.approvedLeave && <small className="table-subline">
+                            استعلاجی {formatNumber(entry.approvedLeave.sickMinutes)}، تشویقی {formatNumber(entry.approvedLeave.incentiveMinutes)}،
+                            غیبت {formatNumber(entry.approvedLeave.absenceMinutes)} و مازاد بدون حقوق {entry.approvedLeave.unpaidMinutes===null?"نامشخص":formatNumber(entry.approvedLeave.unpaidMinutes)} دقیقه
+                          </small>}</>:"دسترسی ندارید"}
                         </td>
-                        <td>{formatNumber(entry.overtimeMinutes)} دقیقه</td>
+                        <td>{entry.unratedOvertimeMinutes ? <>{formatNumber(entry.unratedOvertimeMinutes)} دقیقه تأییدشده؛ مبنای ماهانه نامشخص</> : <>{formatNumber(entry.overtimeMinutes)} دقیقه · {formatNumber(entry.overtimeAmount)} ریال</>}</td>
                         <td>{formatNumber(entry.undertimeMinutes)} دقیقه</td>
                         <td data-label="پاداش (ریال)">{formatNumber(entry.performanceReward)}</td>
                         <td data-label="مساعده (ریال)">
@@ -2217,6 +2237,7 @@ export function PayrollView({
                         <td data-label="کسورات (ریال)">{formatNumber(entry.totalDeductions)}<small className="table-subline">جریمه گزارش روزانه: {formatNumber(entry.dailyReportFine||0)} ریال</small></td>
                         <td className="green-text" data-label="خالص (ریال)">
                           {formatNumber(entry.netPay)}
+                          {Boolean(entry.unratedOvertimeMinutes) && <small className="table-subline">مبلغ قبلی؛ نیازمند محاسبه اضافه‌کار</small>}
                         </td>
                         <td>
                           <button

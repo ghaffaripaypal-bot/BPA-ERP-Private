@@ -78,3 +78,17 @@ test('0147 is an empty additive table; rehearsal preserves all old records and r
  await assert.rejects(()=>applyPublisherReleaseMigrations(malformed,options),/ATTENDANCE_ALIAS_SCHEMA_MISMATCH/);
  assert.equal(malformed.prepare('SELECT COUNT(*) n FROM host_schema_updates').get().n,0);
 });
+
+test('0148 preserves populated historical payroll, runs twice and detects an incompatible basis table',async t=>{
+ const db=new Database(':memory:');t.after(()=>db.close());
+ db.exec("PRAGMA foreign_keys=ON;CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY);CREATE TABLE payroll_entries(id TEXT PRIMARY KEY, net_pay REAL);INSERT INTO payroll_entries VALUES('OLD',12345)");
+ const before=schemaState(db),migration=releaseMigrations.find(m=>m.id==='0148-payroll-overtime-sources');
+ const options={environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:[migration]};
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[migration.id]);
+ const after=schemaState(db);
+ assert.equal(after.fingerprints.payroll_overtime_sources.rows,0);
+ assert.deepEqual(checkBusinessRecords(db,before.fingerprints,after.fingerprints,[]),{changedTables:[],additions:[]});
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);assert.deepEqual(schemaState(db),after);
+ db.exec("DELETE FROM host_schema_updates; ALTER TABLE payroll_overtime_sources ADD COLUMN extra TEXT");
+ await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/PAYROLL_OVERTIME_SCHEMA_MISMATCH/);
+});

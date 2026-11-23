@@ -141,7 +141,7 @@ export function scopeLeaveResponse(data, access, leavesOnly = false) {
     personnel: leavesOnly ? personnel.filter(row => leaveAllowed(row.id)).map(leavePerson) : personnel.map(row => allowed(row.id) ? row : remove(row, ['leaveUsedDaysTo14050601', 'leaveUsedMinutesTo14050601'])),
     leavePersonnel: personnel.filter(row => leaveAllowed(row.id)).map(leavePerson),
     leaves: (data.leaves || []).filter(row => leaveAllowed(row.personnelId)),
-    ...(data.payrollEntries && { payrollEntries: data.payrollEntries.map(row => allowed(row.personnelId) ? row : remove(row, ['leaveDays', 'leaveMinutes', 'reportedLeaveDays', 'reportedLeaveMinutes', 'totalLeaveUsedText'])) }),
+    ...(data.payrollEntries && { payrollEntries: data.payrollEntries.map(row => allowed(row.personnelId) ? row : remove(row, ['approvedLeave', 'leaveDays', 'leaveMinutes', 'reportedLeaveDays', 'reportedLeaveMinutes', 'totalLeaveUsedText'])) }),
     ...(data.attendance && { attendance: scopeLeaveAttendance(data.attendance, access) }),
   };
 }
