@@ -834,6 +834,7 @@ export function PayrollView({
         monthlyLeave: columnIndex("مرخصی مرداد", "مرخصی ماه"),
         totalLeave: columnIndex("کل مرخصی استفاده شده"),
         baseSalary: columnIndex(...PAYROLL_MONEY_COLUMNS.baseSalary),
+        overtimeMonthlyBase: columnIndex(...PAYROLL_MONEY_COLUMNS.overtimeMonthlyBase),
         overtimeAmount: columnIndex(...PAYROLL_MONEY_COLUMNS.overtimeAmount),
         undertimeAmount: columnIndex(...PAYROLL_MONEY_COLUMNS.undertimeAmount),
         taxDeduction: columnIndex(...PAYROLL_MONEY_COLUMNS.taxDeduction),
@@ -871,6 +872,7 @@ export function PayrollView({
           iban: String(cell(row, indexes.iban) || "").trim(),
           bankName: String(cell(row, indexes.bankName) || "").trim(),
           ...(indexes.workDays>=0?{workDays:localizedNumber(cell(row,indexes.workDays))}:{}),
+          ...(indexes.overtimeMonthlyBase>=0 && String(cell(row,indexes.overtimeMonthlyBase)??"").trim()?{overtimeMonthlyBase:localizedNumber(cell(row,indexes.overtimeMonthlyBase))}:{}),
           ...(indexes.overtimeMinutes>=0||indexes.overtime>=0?{overtimeMinutes:indexes.overtimeMinutes>=0?localizedNumber(cell(row,indexes.overtimeMinutes)):Math.round(localizedNumber(cell(row,indexes.overtime))*60)}:{}),
           ...(indexes.undertimeMinutes>=0?{undertimeMinutes:localizedNumber(cell(row,indexes.undertimeMinutes))}:{}),
           ...(indexes.reportedLeaveDays>=0?{reportedLeaveDays:localizedNumber(cell(row,indexes.reportedLeaveDays))}:indexes.monthlyLeave>=0?{reportedLeaveDays:monthlyLeave.days}:{}),
@@ -2012,9 +2014,9 @@ export function PayrollView({
                   defaultValue={selectedEntry?.baseSalary || 0}
                 />
               </label>
-              {selectedEntry?.sourceOvertimeMinutes != null && selectedEntry.overtimeMonthlyBase==null && <label>
+              {selectedEntry?.overtimeMonthlyBase==null && <label>
                 مبنای ماهانهٔ مستند اضافه‌کاری (ریال)
-                <NumericInput name="overtimeMonthlyBase" type="number" min="1" required />
+                <NumericInput name="overtimeMonthlyBase" type="number" min="1" />
               </label>}
               <label>
                 اضافه‌کار منبع (دقیقه)

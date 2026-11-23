@@ -202,6 +202,7 @@ export const payrollEntries = sqliteTable("payroll_entries", {
 export const payrollOvertimeSources = sqliteTable("payroll_overtime_sources", {
   entryId: text("entry_id").primaryKey().references(() => payrollEntries.id, {onDelete:"cascade"}),
   monthlyBaseRial: real("monthly_base_rial"),
+  legacyHold: integer("legacy_hold").notNull().default(0),
   agreedBasis: integer("agreed_basis").notNull(),
   sourceMinutes: integer("source_minutes").notNull(),
   sourceAmountRial: real("source_amount_rial").notNull(),
