@@ -166,6 +166,33 @@ test('real overtime decision, monthly payroll and material edit are atomic and n
  assert.deepEqual({...salary()},{minutes:60,amount:140000,net:19340000});
 });
 
+test('final overtime decisions reject exact and partial overlap across different request keys, including a competing final decision',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);
+ const record=async(startTime,endTime)=>{
+   actor=user('usr-azizi');
+   const res=await post(work('ASSEMBLY',{startTime,endTime}),'work');
+   assert.equal(res.status,200,await res.clone().text());
+   const id=db.prepare('SELECT id FROM personnel_work_records ORDER BY rowid DESC LIMIT 1').get().id;
+   return (await res.json()).rows.find(r=>r.id===id);
+ };
+ const approve=async row=>{actor=manager;return post({action:'approve-work',id:row.id,expectedRevision:row.revision},'work');};
+ const a=await record('16:00','17:00'), same=await record('16:00','17:00'), partial=await record('16:30','18:00'), following=await record('17:00','18:00');
+ assert.equal((await approve(a)).status,200);
+ for(const other of [same,partial]){
+   const res=await approve(other);assert.equal(res.status,409);assert.match((await res.json()).error,/هم‌پوشانی/);
+ }
+ assert.equal((await approve(following)).status,200);
+ const later=await record('18:00','19:00'), racing=await record('18:30','19:30');
+ beforeWrite=()=>{
+    db.prepare("UPDATE personnel_work_approvals SET status='registered',final_user_id=?,final_reviewed_at=CURRENT_TIMESTAMP WHERE work_id=?").run(manager.id,racing.id);
+    db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name)
+      VALUES('test-racing','personnel','approve_work','personnel_work',?,'test','{"approvalPolicy":"factory-manager-v1"}',?,'test')`).run(racing.id,manager.id);
+ };
+ assert.equal((await approve(later)).status,409);
+ assert.equal(db.prepare("SELECT count(*) n FROM personnel_work_approvals WHERE status='registered'").get().n,3);
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='approve_work' AND entity_id IN (?,?,?)").get(same.id,partial.id,later.id).n,0);
+});
+
 test('0139 migration creates grant and work-approval tables and can run twice',()=>{
  schema();
  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='hr_register_grants'").get()?.name,'hr_register_grants');
