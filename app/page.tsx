@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
+import {installNotificationPolling,observePersonalSound,resetSound,soundEnabled} from './lib/personal-sound.mjs';
 import {FormDraftProvider,DraftForm} from './components/FormDraft';
 import {markFormCommitted} from './lib/form-draft-events.mjs';
 import {authorizeOutput} from './lib/access-output-client.mjs';
@@ -2519,11 +2520,14 @@ export default function Home() {
     let clockSample:DisplayClockSample|null=null;
     try {
     const notificationFetch=observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>path==='/api/notifications',onSample:sample=>{clockSample=sample;}});
-    const response = await notificationFetch("/api/notifications", { cache: "no-store" });
+    const response = await notificationFetch(soundEnabled(owner)?"/api/notifications?sound=1":"/api/notifications", { cache: "no-store" });
     const data = (await response.json()) as {
       notifications?: UserNotification[];
+      sound?: {serverTime:number;events:{id:string;at:number}[]}|null;
     };
     if (response.ok&&notificationUser.current===owner&&generation===notificationGeneration.current&&!notificationMutation.current&&Array.isArray(data.notifications)) {
+      if(data.sound)void observePersonalSound(owner,data.sound,()=>notificationUser.current===owner);
+      else if(data.sound===null)resetSound(owner);
       const notices=data.notifications??[];
       const incoming=notificationSeen.current?notices.find(notice=>!notice.isRead&&!notificationSeen.current!.has(notice.id)):null;
       if(incoming)setNewNotification(incoming);
@@ -2531,13 +2535,12 @@ export default function Home() {
       setUserNotifications(notices);
       if(generation===notificationGeneration.current&&document.visibilityState==='visible'&&clockSample)displayClock.observe(clockSample);
     }
-    }catch{/* retain the last successful inbox while offline */}
+    }catch{if(notificationUser.current===owner)resetSound(owner);/* Keep the last successful inbox while offline. */}
   }, [displayClock]);
   useEffect(()=>{
-    if(!loggedIn||!currentUser)return;
-    const refresh=()=>{if(document.visibilityState==='visible')void refreshNotifications();};
-    const timer=window.setInterval(refresh,10000);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
-    return()=>{window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+    const owner=notificationUser.current;
+    if(!loggedIn||!owner)return;
+    return installNotificationPolling(owner,refreshNotifications);
   },[loggedIn,currentUser?.id,refreshNotifications]);
 
   const refreshInjectionWeeklyPlans = useCallback(async () => {

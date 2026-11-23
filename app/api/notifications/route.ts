@@ -229,6 +229,13 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     const query=inboxQuery(request),d1 = getRuntimeD1();
     const notifications=await notificationList(d1,user);
+    if(!query&&new URL(request.url).searchParams.get('sound')==='1'){
+      const {personalSoundSnapshot}=await import('../../lib/personal-sound-events.mjs');
+      const {isFactoryManager,isSystemOwner}=await import('../../lib/system-access.mjs');
+      const sound=await personalSoundSnapshot(d1,user,notifications,(view:string,action:'view'|'approve'|'record'='view')=>hasRolePermission(user,view,action),
+        {oversight:isSystemOwner(user)||isFactoryManager(user),globalWarehouse:isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها')}).catch(()=>null);
+      return Response.json({notifications,sound},{headers:{'Cache-Control':'private, no-store'}});
+    }
     return Response.json(query?inboxPage(notifications,query):{notifications},{headers:{'Cache-Control':'private, no-store'}});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === 'INVALID_NOTIFICATION_QUERY') return Response.json({error:'فیلتر یا نشانگر صفحهٔ اعلان معتبر نیست.'},{status:400});

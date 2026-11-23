@@ -7,7 +7,7 @@ function setup(){
  const pending=[],posts=[],state={notices:[]},badgeRefreshes=[];
  const window=Object.assign(new EventTarget(),{location:{origin:'http://localhost'}});
  window.addEventListener('bpa:tasks-changed',()=>badgeRefreshes.push(state.notices.map(row=>row.id)));
- const deps={notificationUser:{current:'A'},notificationGeneration:{current:0},notificationMutation:{current:false},notificationSeen:{current:null},displayClock:{observe(){}},window,document:{visibilityState:'visible'},useCallback:fn=>fn,observeDisplayFetch:fetch=>fetch,fetch:()=>new Promise(resolve=>pending.push(resolve)),requestJson:()=>new Promise(resolve=>posts.push(resolve)),setUserNotifications:rows=>{state.notices=rows;},setNewNotification:()=>{}};
+ const deps={soundEnabled:()=>false,resetSound:()=>{},observePersonalSound:()=>{},notificationUser:{current:'A'},notificationGeneration:{current:0},notificationMutation:{current:false},notificationSeen:{current:null},displayClock:{observe(){}},window,document:{visibilityState:'visible'},useCallback:fn=>fn,observeDisplayFetch:fetch=>fetch,fetch:()=>new Promise(resolve=>pending.push(resolve)),requestJson:()=>new Promise(resolve=>posts.push(resolve)),setUserNotifications:rows=>{state.notices=rows;},setNewNotification:()=>{}};
  return {...new Function(...Object.keys(deps),code)(...Object.values(deps)),deps,pending,posts,state,badgeRefreshes};
 }
 test('late poll cannot undo confirmed read-all and polls cannot replace active mutation',async()=>{
