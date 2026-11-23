@@ -391,15 +391,12 @@ test('delivery void refuses missing authority, evidence, consumption and concurr
 });
 
 test('voiding a three-line issue retains and reverses its softener movement and original receipt',async()=>{
- const api=await setup();assert.equal((await post(api)).status,201);
- db.exec(`CREATE TABLE IF NOT EXISTS injection_softener_deliveries(request_id TEXT PRIMARY KEY, grams REAL, stock_item_id TEXT, item_name TEXT, lot_number TEXT);
- INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('soft','raw','نرم‌کننده','گرم',4,'SF');
- INSERT OR REPLACE INTO injection_softener_deliveries(request_id,grams,stock_item_id,item_name,lot_number) VALUES('req',6,'soft','نرم‌کننده','SF');
- INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,requester_name,deliverer_name,keeper_name,reference_no,notes,created_by_user_id,created_by_name)
- SELECT 'soft-out',movement_type,warehouse_id,'soft','نرم‌کننده','گرم',6,'SF',movement_date,requester_name,deliverer_name,keeper_name,reference_no,'تحویل نرم‌کننده برای برنامه تزریق',created_by_user_id,created_by_name FROM inventory_movements WHERE item_id='mat'`);
+ const api=await setup();addSoftenerStock();
+ const delivery=await post(api,{...payload,deliveredSoftenerGrams:125.5,softenerItemId:'softener'});
+ assert.equal(delivery.status,201,await delivery.clone().text());assert.equal(qty('softener'),1.3745);
  globalThis.__delivery.user=owner;
  const res=await post(api,{action:'void-delivery',id:'req',reason:'هیچ‌کدام تحویل نشده'});
- assert.equal(res.status,201,await res.clone().text());assert.equal(qty('soft'),10);assert.equal(qty('color'),2);assert.equal(qty('mat'),10000);
- assert.equal(db.prepare('SELECT grams FROM injection_softener_deliveries').get().grams,6);
+ assert.equal(res.status,201,await res.clone().text());assert.equal(qty('softener'),1.5);assert.equal(qty('color'),2);assert.equal(qty('mat'),10000);
+ assert.equal(db.prepare('SELECT grams FROM injection_softener_deliveries').get().grams,125.5);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='return'").get().n,3);
 });
