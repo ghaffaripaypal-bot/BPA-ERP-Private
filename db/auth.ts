@@ -33,6 +33,7 @@ export type RolePermission = {
   canApprove: number;
   canDelete?:number;canExport?:number;canPrint?:number;
   inheritedOrgChart?:boolean;
+  canRecordDirectChat?:boolean;
 };
 
 export type PermissionAction = "view" | "record" | "edit" | "approve" | "delete" | "export" | "print";
@@ -127,7 +128,9 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
       return {...row,canView:Number(edit||Boolean(result.find(permission=>permission.viewId==='leave')?.canView)),canEdit:Number(edit)};
     }
     const hidden=['admin','backup','finance','payroll'].includes(parent)||['purchase:buy','purchase:receive'].includes(row.viewId);
-    return {...effective,canView:hidden?0:effective.canView,
+    return {...effective,
+      ...(row.viewId==="chat" ? {canRecordDirectChat:Boolean(effective.canView && effective.canRecord)} : {}),
+      canView:hidden?0:effective.canView,
       canRecord:['leave','daily-reports'].includes(row.viewId)?effective.canRecord:0,
       canApprove:['leave','purchase'].includes(row.viewId)?effective.canApprove:0,
       canEdit:0,canDelete:0,canExport:0,canPrint:0};

@@ -57,3 +57,46 @@ for (const width of [1440,390]) test('opening a direct room survives an older in
   if(width===390)await page.getByRole('button',{name:'بازگشت به فهرست گفت‌وگوها'}).click();
   await open.click();await option.click();await composer.waitFor();
 });
+
+test('factory manager selects, sends and reopens through the real session permission resolver and chat route', {timeout:90000}, async t=>{
+  const {dailyApprovalFixture}=await import('./fixtures/daily-approval-auth-api.mjs');
+  const f=await dailyApprovalFixture(); t.after(()=>f.close());
+  const sql=f.db.database,role='مدیر کارخانه';
+  sql.prepare('UPDATE factory_users SET role_title=? WHERE id=?').run(role,f.actors.staff);
+  for(const scope of ['chat','factory-manager']){
+    sql.prepare('DELETE FROM role_permissions WHERE role_title=? AND view_id=?').run(role,scope);
+    sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,?,1,?,0,0)').run('UI-'+scope,role,scope,Number(scope==='chat'));
+  }
+  const external=process.env.BPA_BROWSER_ORIGIN;
+  if(external && new URL(external).hostname!=='127.0.0.1')throw Error('Local fixture only');
+  const server=external?null:await createServer({configFile:fileURLToPath(new URL('./fixtures/chat-discussion-vite.config.mjs',import.meta.url)),server:{host:'127.0.0.1',port:0}});
+  await server?.listen();t.after(()=>server?.close());
+  const origin=external||'http://127.0.0.1:'+server.httpServer.address().port;
+  const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+  for(const width of [390,1440]){
+    const page=await browser.newPage({viewport:{width,height:900},hasTouch:width===390});
+    await page.route('**/*',async route=>{
+      const request=route.request(),url=new URL(request.url());
+      if(url.origin!==origin)return route.abort();
+      if(!url.pathname.startsWith('/api/'))return route.continue();
+      const req=new Request(url,{method:request.method(),headers:{cookie:'bpa_session=DAILY-SESSION-staff','content-type':'application/json'},...(request.postData()?{body:request.postData()}:{})});
+      if(url.pathname==='/api/auth/me'||url.pathname==='/api/profile')return route.fulfill({json:{user:await f.auth.getSessionUser(req)}});
+      if(url.pathname==='/api/chat'){
+        const response=await f.chat[req.method==='POST'?'POST':'GET'](req);
+        return route.fulfill({status:response.status,json:await response.json()});
+      }
+      return route.fulfill({json:{groups:[],metrics:[],notifications:[],definitions:[],records:[],items:[],conversations:[],users:[],warehouses:[],preferences:{}}});
+    });
+    await page.goto(origin+'/tests/fixtures/planning-manual-refresh.html?view=chat');
+    await page.getByRole('button',{name:'گفت‌وگوی جدید',exact:true}).click();
+    const peer=page.getByRole('dialog').getByRole('option',{name:/owner/});
+    if(width===390)await peer.tap();else await peer.click();
+    const message='ارسال محلی '+width;
+    await page.getByLabel('متن پیام').fill(message);
+    await page.getByRole('button',{name:'ارسال پیام',exact:true}).click();
+    await page.locator('.chat-bubble').getByText(message,{exact:true}).waitFor();
+    await page.close();
+  }
+  assert.equal(sql.prepare("SELECT count(*) n FROM conversations WHERE type='direct'").get().n,1);
+  assert.equal(sql.prepare('SELECT count(*) n FROM conversation_messages WHERE sender_user_id=?').get(f.actors.staff).n,2);
+});

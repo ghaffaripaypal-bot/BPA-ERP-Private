@@ -9,7 +9,7 @@ const esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.res
 let modules;
 async function actualModules(){
  if(!modules)modules=(async()=>{
-  const bundle=await esbuild.build({stdin:{contents:"export * as auth from './db/auth.ts';export * as api from './app/api/daily-reports/route.ts';export * as store from './db/daily-work-reports.ts';",resolveDir:root},bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent',plugins:[{name:'synthetic-daily-db',setup(build){
+  const bundle=await esbuild.build({stdin:{contents:"export * as auth from './db/auth.ts';export * as chat from './app/api/chat/route.ts';export * as api from './app/api/daily-reports/route.ts';export * as store from './db/daily-work-reports.ts';",resolveDir:root},bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent',plugins:[{name:'synthetic-daily-db',setup(build){
    build.onResolve({filter:/runtime-schema$/},()=>({path:'db',namespace:'daily-fixture'}));
    build.onResolve({filter:/^(?:\.\.\/)+db$/},()=>({path:'db',namespace:'daily-fixture'}));
    build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'daily-fixture'}));
@@ -37,7 +37,7 @@ export async function dailyApprovalFixture({approval=1}={}){
  const request=(actor='owner',query='',body)=>new Request('http://local/api/daily-reports'+query,{method:body?'POST':'GET',headers:{cookie:'bpa_session=DAILY-SESSION-'+actor,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
  const snapshot=()=>JSON.stringify(['daily_work_reports','daily_report_approvals','daily_report_messages','daily_report_review_receipts','daily_report_reviews','daily_report_review_bands','user_notifications','audit_events','access_operation_grants'].map(table=>[table,db.database.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()]));
  const override=(actor,flags)=>db.database.prepare("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES(?,'daily-reports',1,?,0,?,'usr-milad-zamani') ON CONFLICT(user_id,view_id) DO UPDATE SET can_record=excluded.can_record,can_approve=excluded.can_approve").run(actors[actor],flags.record??1,flags.approve??0);
- return {db,actors,auth:loaded.auth,api:loaded.api,request,snapshot,override,
+ return {db,actors,auth:loaded.auth,chat:loaded.chat,api:loaded.api,request,snapshot,override,
   get:(actor='owner',query='?mode=inbox')=>loaded.api.GET(request(actor,query)),
   post:(actor,body)=>loaded.api.POST(request(actor,'',body)),
   close(){db.close();if(globalThis.__dailyApprovalTestDb===db)delete globalThis.__dailyApprovalTestDb;}};

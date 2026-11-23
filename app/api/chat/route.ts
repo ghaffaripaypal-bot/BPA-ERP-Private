@@ -136,6 +136,15 @@ export async function GET(request: Request) {
   }
 }
 
+async function requireChatRecord(user: Awaited<ReturnType<typeof requireSessionUser>>, direct: boolean) {
+  // Factory managers retain the configured direct-message grant while shared rooms stay under the general record policy.
+  if (direct && user.accessResolved && user.permissions?.some(row => row.viewId === "chat" && row.canRecordDirectChat === true)) {
+    await requireRolePermission(user, "chat", "view");
+    return;
+  }
+  await requireRolePermission(user, "chat", "record");
+}
+
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -144,7 +153,7 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     await d1.prepare("UPDATE factory_users SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id).run();
     if (action === "create-direct" || action === "create-space") {
-      await requireRolePermission(user, "chat", "record");
+      await requireChatRecord(user, action === "create-direct");
       const type: ConversationType = action === "create-direct" ? "direct" : String(payload.type) === "channel" ? "channel" : "group";
       const requestedIds = Array.isArray(payload.memberUserIds) ? payload.memberUserIds.map(String) : [];
       if (type === "direct") {
@@ -194,7 +203,7 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     if (action === "send") {
-      await requireRolePermission(user, "chat", "record");
+      await requireChatRecord(user, member.type === "direct" && Boolean(member.isActive));
       if (member.type === "channel" && !["owner", "admin"].includes(member.role)) return Response.json({ error: "ارسال پیام در این کانال فقط برای مدیران کانال فعال است." }, { status: 403 });
       const body = String(payload.body || "").trim();
       const rawAttachment = payload.attachment && typeof payload.attachment === "object" ? payload.attachment as Record<string, unknown> : null;
