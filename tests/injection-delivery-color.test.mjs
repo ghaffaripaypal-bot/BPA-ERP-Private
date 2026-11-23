@@ -96,11 +96,11 @@ test('explicit material-request grant works across titles; inherited forms alone
  assert.equal((await post(api,create)).status,403);
  db.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('test-explicit','warehouse:injection',1,1,0,0,'test-explicit')");
  const granted=await post(api,create);assert.equal(granted.status,201,await granted.clone().text());
- assert.deepEqual((await granted.json()).capabilities,{canCreate:true,canApprove:false,canReturn:false});
+ assert.deepEqual((await granted.json()).capabilities,{canCreate:true,canApprove:false,canReturn:false,canVoid:false});
  assert.equal((await post(api)).status,403);assert.equal(qty('mat'),10000);
  session.custody=true;session.deniedGrants.add('warehouse:edit');
  const flags=(await (await api.GET(new Request('http://test/api'))).json()).capabilities;
- assert.deepEqual(flags,{canCreate:true,canApprove:true,canReturn:false});
+ assert.deepEqual(flags,{canCreate:true,canApprove:true,canReturn:false,canVoid:false});
  assert.equal((await post(api)).status,201);assert.equal(qty('mat'),8000);
  assert.equal((await post(api,{action:'return-remainder',id:'req'})).status,403);assert.equal(qty('mat'),8000);
 });
@@ -317,4 +317,86 @@ test('aggregate injection return cannot settle against a different linked progra
  const success=await post(api,{...request,returnedKg:2},crypto.randomUUID());
  assert.equal(success.status,201,await success.clone().text());
  assert.deepEqual(db.prepare('SELECT delivered_kg FROM injection_material_requests ORDER BY id').all().map(row=>row.delivered_kg),[0,2]);
+});
+
+function addSoftenerStock() {
+ db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('softener-cat','EM030','نرم کننده آزمون','کیلوگرم');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
+ VALUES('softener','raw','softener-cat','نرم کننده آزمون','کیلوگرم',1.5,'S1');
+ UPDATE injection_material_requests SET softener_weight_grams=140 WHERE id='req';`);
+}
+test('delivery tracks actual softener grams independently, converts quantity and replays the original receipt',async()=>{
+ const api=await setup();addSoftenerStock();
+ const data=await (await api.GET(new Request('http://test/api'))).json();
+ assert.equal(data.materials.find(x=>x.id==='softener').isSoftener,1);
+ assert.equal(data.materials.find(x=>x.id==='color').isSoftener,0);
+ assert.equal((await post(api,payload)).status,400);
+ const deliver={...payload,deliveredSoftenerGrams:'۱۲۵٫۵',softenerItemId:'softener'};
+ const response=await post(api,deliver);assert.equal(response.status,201,await response.clone().text());
+ const row=(await response.json()).requests[0];
+ assert.deepEqual([row.softenerWeightGrams,row.deliveredSoftenerGrams,row.deliveredSoftenerItemId,row.deliveredSoftenerName,row.deliveredSoftenerLot],[140,125.5,'softener','نرم کننده آزمون','S1']);
+ assert.equal(qty('softener'),1.3745);
+ assert.deepEqual({...db.prepare("SELECT quantity,unit,lot_number FROM inventory_movements WHERE item_id='softener'").get()},{quantity:.1255,unit:'کیلوگرم',lot_number:'S1'});
+ assert.equal((await post(api,deliver)).status,200);assert.equal((await post(api,{...deliver,deliveredSoftenerGrams:'10'})).status,409);
+ assert.equal((await post(api,payload)).status,409);assert.equal(qty('softener'),1.3745);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,3);
+});
+test('zero is explicit, old deliveries remain unknown, and invalid/insufficient softener cannot consume other inputs',async()=>{
+ const api=await setup();addSoftenerStock();
+ for(const patch of [{deliveredSoftenerGrams:10,softenerItemId:'mat'}, {deliveredSoftenerGrams:10,softenerItemId:'color'}, {deliveredSoftenerGrams:2000,softenerItemId:'softener'}, {deliveredSoftenerGrams:10}, {deliveredSoftenerGrams:0,softenerItemId:'softener'}])
+   assert.equal((await post(api,{...payload,...patch})).status,400);
+ db.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='softener-cat'");
+ assert.equal((await post(api,{...payload,deliveredSoftenerGrams:10,softenerItemId:'softener'})).status,400);
+ assert.equal(qty('mat'),10000);assert.equal(qty('softener'),1.5);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ const response=await post(api,{...payload,deliveredSoftenerGrams:0});assert.equal(response.status,201);
+ assert.equal((await response.json()).requests[0].deliveredSoftenerGrams,0);
+ assert.equal((await post(api,{...payload,deliveredSoftenerGrams:0})).status,200);
+ assert.equal(qty('softener'),1.5);
+});
+
+const owner={...warehouseUser,roleTitle:'ممیز جامع سامانه',permissions:[{viewId:'admin',canView:true},{viewId:'admin:system-owner',canView:true}]};
+test('voiding an undelivered injection issue restores precisely the original stock rows and keeps all evidence',async()=>{
+ const api=await setup();assert.equal((await post(api)).status,201);
+ globalThis.__delivery.user=owner;
+ const body={action:'void-delivery',id:'req',reason:'مواد و رنگ تحویل نشده‌اند'};
+ const res=await post(api,body);assert.equal(res.status,201,await res.clone().text());
+ const request=db.prepare("SELECT status,delivered_kg,delivery_original_kg FROM injection_material_requests WHERE id='req'").get();
+ assert.deepEqual({...request},{status:'cancelled',delivered_kg:0,delivery_original_kg:2});
+ assert.equal(qty('mat'),10000);assert.equal(qty('color'),2);
+ const audit=db.prepare("SELECT * FROM audit_events WHERE action='void-delivery'").get();
+ assert.equal(audit.summary,body.reason);assert.equal(audit.created_by_user_id,warehouseUser.id);
+ for(const line of JSON.parse(audit.before_data).lines){
+  const source=db.prepare('SELECT * FROM inventory_movements WHERE id=?').get(line.movementId);
+  const reversal=db.prepare('SELECT * FROM inventory_movements WHERE id=?').get('MOV-VOID-'+line.movementId);
+  for(const key of ['warehouse_id','item_id','quantity','unit','reference_no','lot_number'])assert.equal(source[key],reversal[key]);
+ }
+ assert.equal((await post(api)).status,409);assert.equal((await post(api,body)).status,200);assert.equal((await post(api,{...body,reason:'توضیح دیگر'})).status,409);
+ assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,4);
+});
+test('delivery void refuses missing authority, evidence, consumption and concurrent changes without any partial reversal',async()=>{
+ for(const scenario of ['access','custody','reason','missing-color','extra','linked-program','consumed','concurrent-lot','audit-failure']){
+  const api=await setup();assert.equal((await post(api)).status,201);
+  if(scenario!=='access')globalThis.__delivery.user=owner;
+  if(scenario==='custody')globalThis.__delivery.custody=false;
+  if(scenario==='missing-color')db.exec("DELETE FROM inventory_movements WHERE item_id='color'");
+  if(scenario==='extra')db.exec("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,requester_name,deliverer_name,keeper_name,reference_no,notes,created_by_user_id,created_by_name,created_at) SELECT 'extra',movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,requester_name,deliverer_name,keeper_name,reference_no,notes,created_by_user_id,created_by_name,created_at FROM inventory_movements LIMIT 1");
+  if(scenario==='linked-program')beforeBatch=()=>db.exec("INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,announced_by_user_id,announced_by_name) VALUES('fixture-program','w','fixture',1,'tester','آزمون'); INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES('req','fixture-program','tester','آزمون');");
+  if(scenario==='consumed')beforeBatch=()=>db.exec("UPDATE injection_material_requests SET consumed_kg=0.01");
+  if(scenario==='concurrent-lot')beforeBatch=()=>db.exec("UPDATE inventory_items SET lot_number='changed' WHERE id='color'");
+  if(scenario==='audit-failure')db.exec("CREATE TRIGGER fail_void_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'simulated'); END");
+  const res=await post(api,{action:'void-delivery',id:'req',reason:scenario==='reason'?'':'ثبت آزمایشی'});
+  assert.ok(res.status>=400,scenario);assert.equal(qty('mat'),8000,scenario);assert.equal(qty('color'),1.75,scenario);
+  assert.equal(db.prepare("SELECT count(*) n FROM inventory_movements WHERE movement_type='return'").get().n,0);
+ }
+});
+
+test('voiding a three-line issue retains and reverses its softener movement and original receipt',async()=>{
+ const api=await setup();addSoftenerStock();
+ const delivery=await post(api,{...payload,deliveredSoftenerGrams:125.5,softenerItemId:'softener'});
+ assert.equal(delivery.status,201,await delivery.clone().text());assert.equal(qty('softener'),1.3745);
+ globalThis.__delivery.user=owner;
+ const res=await post(api,{action:'void-delivery',id:'req',reason:'هیچ‌کدام تحویل نشده'});
+ assert.equal(res.status,201,await res.clone().text());assert.equal(qty('softener'),1.5);assert.equal(qty('color'),2);assert.equal(qty('mat'),10000);
+ assert.equal(db.prepare('SELECT grams FROM injection_softener_deliveries').get().grams,125.5);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='return'").get().n,3);
 });

@@ -177,7 +177,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const [cameFromAssistant,setCameFromAssistant]=useState(false);
   const [mentionQuery,setMentionQuery]=useState<{start:number;query:string}|null>(null);
   const [mentionActive,setMentionActive]=useState(0);
-  const [mentionTokens,setMentionTokens]=useState<MentionToken[]>([]);
+  const [mentionTokens,setMentionTokens]=useDraftState<MentionToken[]>(`chat-compose:${selectedId}`, "mentions", []);
   const [mentionDirectory,setMentionDirectory]=useState<MentionDirectory|null>(null);
   const [directoryLoading,setDirectoryLoading]=useState(false);
   const directoryRequested=useRef(false);

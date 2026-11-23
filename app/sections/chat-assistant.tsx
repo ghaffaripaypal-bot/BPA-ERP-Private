@@ -51,16 +51,16 @@ export type MentionOption = ReturnType<typeof mentionOptions>[number];
 /** Finds an «@query» that ends at the caret. */
 export function activeMentionQuery(text: string, caret: number, tokens: MentionToken[], editingStart?: number) {
   const before = text.slice(0, caret);
-  const start = before.lastIndexOf("@");
-  if (start < 0 || (start > 0 && !/\s/.test(before[start - 1]))) return null;
+  const start = Math.max(before.lastIndexOf("@"), before.lastIndexOf("＠"));
+  if (start < 0 || (start > 0 && !/[\s،؛:!?؟(«]/u.test(before[start - 1]))) return null;
   const query = before.slice(start + 1);
-  if (/^[ \t]|[\r\n،؛؟!.,;:?]/.test(query)) return null;
+  if (/[\r\n،؛؟!.,;:?]/.test(query)) return null;
   // Keep typing after a selection in the message, while allowing another @ to start a full name.
   if (start !== editingStart && tokens.some(token => query.startsWith(token.label + " "))) return null;
   return { start, query };
 }
 
-export function MentionPicker({ options, active, onChoose, loading, roomOnly }: { options: MentionOption[]; active: number; onChoose: (option: MentionOption) => void; loading: boolean; roomOnly: boolean }) {
+export function MentionPicker({ id = "chat-mention-options", options, active, onChoose, loading, roomOnly }: { id?: string; options: MentionOption[]; active: number; onChoose: (option: MentionOption) => void; loading: boolean; roomOnly: boolean }) {
   const firstPerson = options.findIndex((option) => option.kind === "user");
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -71,17 +71,17 @@ export function MentionPicker({ options, active, onChoose, loading, roomOnly }: 
     if (row.offsetTop < menu.scrollTop) menu.scrollTop = row.offsetTop;
     else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
   }, [active]);
-  return <ul ref={list} className="mpick chat-mention-picker" role="listbox" id="chat-mention-options" aria-label="منشن جایگاه یا همکار">
+  return <ul ref={list} className="mpick chat-mention-picker" role="listbox" id={id} aria-label="منشن جایگاه یا همکار">
     {loading && !options.length && <li className="h" role="presentation">در حال دریافت چارت سازمانی…</li>}
     {!loading && !options.length && <li className="h" role="presentation">{roomOnly ? "عضو همخوانی در این گفت‌وگو پیدا نشد." : "موردی پیدا نشد."}</li>}
-    {options.map((option, index) => <MentionRow key={option.kind + option.id} option={option} index={index} active={active}
+    {options.map((option, index) => <MentionRow key={option.kind + option.id} option={option} rowId={id==="chat-mention-options" ? "chat-mention-"+index : id+"-"+index} index={index} active={active}
       heading={index === 0 && option.kind === "position" ? (roomOnly ? "جایگاه‌های اعضای این گفت‌وگو" : "جایگاه‌ها (همهٔ دارندگان)") : index === firstPerson ? "افراد" : ""} onChoose={onChoose} />)}
   </ul>;
 }
-function MentionRow({ option, index, active, heading, onChoose }: { option: MentionOption; index: number; active: number; heading: string; onChoose: (option: MentionOption) => void }) {
+function MentionRow({ option, rowId, index, active, heading, onChoose }: { rowId: string; option: MentionOption; index: number; active: number; heading: string; onChoose: (option: MentionOption) => void }) {
   return <>
     {heading && <li className="h" role="presentation">{heading}</li>}
-    <li id={`chat-mention-${index}`} role="option" aria-selected={index === active} className={`i${index === active ? " on" : ""}`} onMouseDown={(event) => { event.preventDefault(); onChoose(option); }}>
+    <li id={rowId} role="option" aria-selected={index === active} className={`i${index === active ? " on" : ""}`} onMouseDown={event=>event.preventDefault()} onClick={()=>onChoose(option)} onKeyDown={event=>{if(event.key==="Enter" || event.key===" "){event.preventDefault();onChoose(option);}}}>
       <span className={option.kind === "position" ? "pb" : "avatar-dot"} aria-hidden="true">{option.kind === "position" ? "⌂" : option.label.slice(0, 1)}</span>
       <span><b>{option.label}</b><small>{option.hint}</small></span>
     </li>

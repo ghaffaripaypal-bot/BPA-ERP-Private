@@ -18,6 +18,10 @@ for(const width of [1440,390])test('actual page delivery, scoped MRP and exact s
   await dialog.getByRole('button',{name:'ثبت تحویل واقعی',exact:true}).click();
   assert.equal((await page.evaluate(()=>window.__warehouseCalls.filter(c=>c.method==='POST'))).length,0,'color must select actual stock before submission');
   await dialog.getByLabel('موجودی واقعی رنگ / Lot',{exact:true}).selectOption('color');
+  await dialog.getByLabel('نرم‌کننده تحویلی (گرم)',{exact:true}).fill('75');
+  const softeners=dialog.getByLabel('موجودی واقعی نرم‌کننده / Lot',{exact:true});
+  assert.deepEqual(await softeners.locator('option').evaluateAll(options=>options.map(o=>o.value)),['','softener']);
+  await softeners.selectOption('softener');
   await dialog.getByRole('button',{name:'ثبت تحویل واقعی',exact:true}).click();
   await dialog.getByText('قطع ارتباط آزمایشی پس از ثبت؛ دوباره تلاش کنید.',{exact:true}).waitFor();
   assert.equal(await dialog.getByLabel('مواد تحویلی (کیلوگرم)',{exact:true}).isDisabled(),true);
@@ -25,6 +29,8 @@ for(const width of [1440,390])test('actual page delivery, scoped MRP and exact s
   await dialog.waitFor({state:'hidden'});
   const deliveries=await page.evaluate(()=>window.__warehouseCalls.filter(c=>c.method==='POST'));
   assert.equal(deliveries.length,2);assert.equal(deliveries[0].key,deliveries[1].key);assert.ok(deliveries[0].key);assert.deepEqual(deliveries[0].payload,deliveries[1].payload);assert.equal(deliveries[0].payload.deliveredColorGrams,'125');assert.equal(deliveries[0].payload.colorItemId,'color');
+  assert.equal(deliveries[0].payload.deliveredSoftenerGrams,'75');assert.equal(deliveries[0].payload.softenerItemId,'softener');
+  await page.getByText(/نرم‌کننده تحویلی:.*۷۵.*گرم.*S1/).waitFor();
   await page.getByText(/رنگ تحویلی:.*۱۲۵.*گرم/).waitFor();assert.equal(await page.getByText('رنگ تحویلی: نامشخص',{exact:true}).count(),1);
   await page.screenshot({path:fileURLToPath(new URL('../output/warehouse-qc-20261022/injection-delivery-'+width+'.png',import.meta.url)),fullPage:true});
   await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=mrp');

@@ -1044,6 +1044,7 @@ export type InjectionWeeklyPlan = {
 };
 
 export type InjectionMaterial = {
+  isSoftener?: number;
   id: string;
   itemName: string;
   lotNumber: string;
@@ -1072,6 +1073,7 @@ export type InjectionMaterialRequest = {
   requestedKg: number;
   approvedKg: number;
   deliveredKg: number;
+  deliveredAt?: string | null;
   deliveryOriginalKg?: number | null;
   deliveredColorGrams?: number | null;
   deliveredColorItemId?: string;
@@ -1083,6 +1085,10 @@ export type InjectionMaterialRequest = {
   colorCode: string;
   colorWeightKg: number;
   softenerWeightGrams: number | null;
+  deliveredSoftenerGrams?: number | null;
+  deliveredSoftenerItemId?: string | null;
+  deliveredSoftenerName?: string | null;
+  deliveredSoftenerLot?: string | null;
   colorPercent: number;
   dryingTemperature: number;
   dryingDurationMinutes: number;

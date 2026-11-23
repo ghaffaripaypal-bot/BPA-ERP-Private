@@ -377,3 +377,17 @@ test('an older backup can omit warehouse assignments only before the first assig
  await assert.rejects(prepareBackupRestore(d1,legacy,assigned,assigned.tables),BackupValidationError);
  await prepareBackupRestore(d1,assigned,assigned,assigned.tables);
 });
+
+test('restoring a snapshot from before physical softener tracking preserves recorded deliveries',async()=>{
+ const d1=setup();
+ database.exec('CREATE TABLE injection_softener_deliveries(request_id TEXT PRIMARY KEY, grams REAL NOT NULL)');
+ const empty=await engine.createBackupSnapshot(d1,'test');
+ const legacy=structuredClone(empty);
+ legacy.tables=legacy.tables.filter(table=>table!=='injection_softener_deliveries');
+ delete legacy.data.injection_softener_deliveries;
+ await prepareBackupRestore(d1,legacy,empty,empty.tables);
+ database.exec("INSERT INTO injection_softener_deliveries VALUES('receipt',125.5)");
+ const recorded=await engine.createBackupSnapshot(d1,'test');
+ await assert.rejects(prepareBackupRestore(d1,legacy,recorded,recorded.tables),BackupValidationError);
+ await prepareBackupRestore(d1,recorded,recorded,recorded.tables);
+});

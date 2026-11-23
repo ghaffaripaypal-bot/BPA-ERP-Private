@@ -76,7 +76,10 @@ async function prepareReturnOrigins(d1,target,current,allowed){
     for(const line of detail.settlements)requestIds.add(line.requestId);
   }
   for(const row of current.data.injection_material_requests||[]){
-    if(retainedItems.has(row.material_item_id))requestIds.add(row.id);
+    if(retainedItems.has(row.material_item_id)||retainedItems.has(row.color_item_id))requestIds.add(row.id);
+  }
+  for(const row of current.data.injection_softener_deliveries||[]){
+    if(retainedItems.has(row.stock_item_id))requestIds.add(row.request_id);
   }
   for(const row of current.data.workflow_records||[]){
     if(requestIds.has(row.injection_material_request_id))reportIds.add(row.id);
@@ -85,6 +88,7 @@ async function prepareReturnOrigins(d1,target,current,allowed){
     inventory_items:row=>retainedItems.has(row.id),
     inventory_movements:row=>retainedItems.has(row.item_id)||receiptIds.has(row.reference_no),
     injection_material_requests:row=>requestIds.has(row.id)||retainedItems.has(row.material_item_id),
+    injection_softener_deliveries:row=>requestIds.has(row.request_id)||retainedItems.has(row.stock_item_id),
     workflow_records:row=>reportIds.has(row.id)||requestIds.has(row.injection_material_request_id),
     record_operation_details:row=>reportIds.has(row.record_id),
     operation_requests:row=>reportIds.has(row.entity_id),
@@ -133,7 +137,7 @@ function validateReceiptSnapshot(data,lotExemptions){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
-  for (const table of ['payroll_overtime_sources','warehouse_catalog_assignments']) {
+  for (const table of ['payroll_overtime_sources','warehouse_catalog_assignments','injection_softener_deliveries']) {
     if (allowed.includes(table) && Array.isArray(target?.tables) && target.data &&
         !target.tables.includes(table) && !Object.hasOwn(target.data,table) &&
         Array.isArray(current?.data?.[table]) && current.data[table].length===0) {

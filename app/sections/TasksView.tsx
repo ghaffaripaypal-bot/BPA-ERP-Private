@@ -1,9 +1,10 @@
 "use client";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { containDialogFocus } from "../lib/dialog-focus.mjs";
 import { addIsoDays, displayTaskDate, dueLabel, faDigits, isoToJalali, jalaliToIso, reportStamp, timestampToTehran } from "../lib/task-dates.mjs";
 // The project room is the regular «گفت‌وگو» room, embedded (no second chat system).
 const ChatRoom = lazy(() => import("./chat-view"));
+import {activeMentionQuery, mentionOptions, MentionPicker, type MentionOption, type MentionToken} from "./chat-assistant";
 import "../tasks.css";
 
 // Reply/edit fields open from an explicit button press, so move focus there once (instead of autoFocus).
@@ -29,6 +30,7 @@ type Overview = { counters: TaskCounters; projects: ProjectRow[]; tasks: TaskRow
 type DirectoryUser = { id: string; name: string; roleTitle: string; avatarKey: string };
 type DirectoryPosition = { id: string; title: string; department: string; parentId: string; holders: { userId: string; name: string }[] };
 type Directory = { users: DirectoryUser[]; positions: DirectoryPosition[] };
+const ReportDirectory = createContext<{directory: Directory | null; selfId: string; load: () => void} | null>(null);
 type Detail = {
   assignmentNoticeIds?: string[];
   task: TaskRow; access: { edit: boolean; participate: boolean; assignee: boolean };
@@ -382,17 +384,47 @@ function ReportComposer({ taskId, parent, busy, onSubmit, onCancel }: { taskId: 
   const [body, setBody] = useState("");
   const [progress, setProgress] = useState("");
   const [toDaily, setToDaily] = useState(true);
+  const directory = useContext(ReportDirectory);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [tokens,setTokens] = useState<MentionToken[]>([]);
+  const [query,setQuery] = useState<ReturnType<typeof activeMentionQuery>>(null);
+  const [active,setActive] = useState(0);
+  const options = directory?.directory && query ? mentionOptions(directory.directory,query.query,directory.selfId,null) : [];
+  useEffect(() => { if(parent) input.current?.focus(); }, [parent]);
+  function choose(option: MentionOption) {
+    if (!query || !input.current) return;
+    const insertion = "@"+option.label+" ";
+    setBody(body.slice(0,query.start)+insertion+body.slice(input.current.selectionStart));
+    setTokens(current=>[...current.filter(token=>token.kind!==option.kind||token.id!==option.id),option]);
+    setQuery(null);
+    const caret = query.start + insertion.length;
+    requestAnimationFrame(()=>{input.current?.focus();input.current?.setSelectionRange(caret,caret);});
+  }
   const upload = useReportFiles(taskId);
   const ready = (body.trim() || upload.files.length) && !upload.uploading;
   const id = parent ? `reply-${parent.id}` : "task-report";
   const submit = async () => {
     if (!ready) return;
-    const ok = await onSubmit({ action: "add-report", taskId, body, attachments: upload.files, ...(parent ? { parentReportId: parent.id } : { progressPercent: progress === "" ? undefined : Number(progress), addToDaily: toDaily }) }, parent ? "پاسخ ثبت شد." : "گزارش ثبت شد.");
-    if (ok) { setBody(""); setProgress(""); setToDaily(true); upload.reset(); onCancel?.(); }
+    const mentions = tokens.filter(token=>body.includes("@"+token.label)).map(({kind,id})=>({kind,id}));
+    const ok = await onSubmit({ action: "add-report", taskId, body, ...(mentions.length ? {mentions} : {}), attachments: upload.files, ...(parent ? { parentReportId: parent.id } : { progressPercent: progress === "" ? undefined : Number(progress), addToDaily: toDaily }) }, parent ? "پاسخ ثبت شد." : "گزارش ثبت شد.");
+    if (ok) { setBody(""); setTokens([]); setQuery(null); setProgress(""); setToDaily(true); upload.reset(); onCancel?.(); }
   };
   return <form className={`rlog-compose${parent ? " reply" : ""}`} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <label className={parent ? "sr-only" : "rlog-label"} htmlFor={id}>{parent ? `پاسخ به گزارش ${parent.authorName}` : "متن گزارش"}</label>
-    <textarea id={id} rows={2} value={body} maxLength={4000} ref={parent ? focusWhenOpened : undefined} onChange={(event) => setBody(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } if (event.key === "Escape" && onCancel) { event.preventDefault(); event.stopPropagation(); onCancel(); } }} placeholder={parent ? "پاسخ خود را بنویسید…" : "درج گزارش و یا نظر شما…"} />
+    <textarea id={id} rows={2} value={body} maxLength={4000} ref={input} onBlur={()=>setQuery(null)} onChange={event=>{
+      const text=event.currentTarget.value;
+      setBody(text);
+      const next=activeMentionQuery(text,event.currentTarget.selectionStart,tokens,query?.start);
+      setQuery(next);setActive(0);
+      if(next && !query)directory?.load();
+    }} onKeyDown={(event) => {
+      if(query && !event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey){
+        if(event.key==="ArrowDown" || event.key==="ArrowUp"){event.preventDefault();setActive(i=>Math.max(0,Math.min(options.length-1,i+(event.key==="ArrowDown"?1:-1))));return;}
+        if((event.key==="Enter" || event.key==="Tab") && options.length){event.preventDefault();choose(options[Math.min(active,options.length-1)]);return;}
+        if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setQuery(null);return;}
+      }
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } if (event.key === "Escape" && onCancel) { event.preventDefault(); event.stopPropagation(); onCancel(); } }} placeholder={parent ? "پاسخ خود را بنویسید…" : "درج گزارش و یا نظر شما…"} />
+    {query && <MentionPicker id={id+"-mentions"} options={options} active={active} onChoose={choose} loading={!directory?.directory} roomOnly={false} />}
     <FilePicker id={`${id}-files`} label="پیوست" files={upload.files} uploading={upload.uploading} fileError={upload.fileError} disabled={busy} onPick={upload.add} onRemove={upload.remove} />
     <div className="r">
       {!parent && <><label><input type="checkbox" checked={toDaily} onChange={(event) => setToDaily(event.target.checked)} /> افزودن به گزارش کار روزانهٔ من</label>
@@ -695,7 +727,7 @@ export default function TasksView({ currentUser, onOpenConversation, focus }: { 
     </article>)}</div> : <div className="panel empty-state"><p>هنوز پروژه‌ای ندارید. پروژه کارهای مرتبط را با زنجیرهٔ ارجاع مشترک کنار هم نگه می‌دارد.</p><button className="primary" type="button" onClick={() => { loadDirectory(); setProjectDialog({}); }}>ساخت پروژه</button></div>)}
     <p className="sr-only" role="status" aria-live="polite">{moveMessage}</p>
     {doneNode}
-    {detail && <TaskDetailDrawer taskId={detail.taskId} focusReportId={detail.reportId} today={today} directory={directory} loadDirectory={loadDirectory} onClose={() => setDetail(null)} onChanged={changed} onOpenConversation={onOpenConversation} />}
+    {detail && <ReportDirectory.Provider value={{directory, selfId:currentUser.id, load:loadDirectory}}><TaskDetailDrawer taskId={detail.taskId} focusReportId={detail.reportId} today={today} directory={directory} loadDirectory={loadDirectory} onClose={() => setDetail(null)} onChanged={changed} onOpenConversation={onOpenConversation} /></ReportDirectory.Provider>}
     {createTask && overview && <CreateTaskDialog today={today} projects={overview.projects} directory={directory} preset={createTask} onClose={() => setCreateTask(null)} onCreated={(taskId) => { setCreateTask(null); changed(); setDetail({ taskId }); }} />}
     {projectDialog && <ProjectDialog today={today} directory={directory} project={projectDialog.project} currentUserId={currentUser.id} onClose={() => setProjectDialog(null)} onSaved={(id) => { setProjectDialog(null); void refresh(); setProjectId(id); }} />}
   </div>;

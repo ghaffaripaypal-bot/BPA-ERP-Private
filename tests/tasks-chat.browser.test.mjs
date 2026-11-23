@@ -7,7 +7,7 @@ test('tasks in گفت‌وگو: task tab, pinned assistant cards, jump to an old
  try{
   browser=await chromium.launch({channel:'chrome',headless:true});
   for(const width of [390,1440]){
-   const page=await browser.newPage({viewport:{width,height:860}});
+   const page=await browser.newPage({viewport:{width,height:860},hasTouch:width===390});
    const errors=[];page.on('pageerror',error=>errors.push(error.message));
    await page.goto(`${previewUrl}/tests/fixtures/tasks-chat.html`);
    const assistant=page.locator('.chat-assistant-item');await assistant.waitFor();
@@ -48,7 +48,7 @@ test('tasks in گفت‌وگو: task tab, pinned assistant cards, jump to an old
    const lateOption=picker.getByRole('option').filter({has:page.locator('b',{hasText:/^میلاد نمونه$/})});
    assert.equal(await lateOption.count(),1,'a task can mention an active colleague beyond the first eight, even before they join');
    await box.fill('برای @مِيلاد نمونه');
-   await lateOption.click();
+   if(width===390)await lateOption.tap();else await lateOption.click();
    assert.equal(await box.inputValue(),'برای @میلاد نمونه ');
    await box.pressSequentially('پیگیری');
    assert.equal(await picker.count(),0,'ordinary text after the selected full name must not reopen the picker');
@@ -76,7 +76,7 @@ test('tasks in گفت‌وگو: task tab, pinned assistant cards, jump to an old
    await lateOption.waitFor();
    assert.equal(await picker.getByRole('option',{name:/همکار ب/}).count(),0,'the chat directory fallback must not offer a non-member');
    await box.fill('@ميلاد نمونه');
-   await lateOption.click();
+   if(width===390)await lateOption.tap();else await lateOption.click();
    await box.pressSequentially('پیام آزمون');
    await box.press('Enter');
    await page.waitForFunction(()=>window.tasksChatFixture.writes.some(w=>w.action==='send'));

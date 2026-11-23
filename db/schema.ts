@@ -1424,6 +1424,17 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
 ]);
 
 
+export const injectionSoftenerDeliveries = sqliteTable('injection_softener_deliveries', {
+  requestId: text('request_id').primaryKey().notNull().references(() => injectionMaterialRequests.id),
+  grams: real('grams').notNull(),
+  stockItemId: text('stock_item_id').references(() => inventoryItems.id),
+  itemName: text('item_name').notNull().default(''),
+  lotNumber: text('lot_number').notNull().default(''),
+}, table => [
+  check('softener_grams_nonnegative', sql`${table.grams} >= 0`),
+  check('softener_stock_for_positive_weight', sql`(${table.grams} = 0 AND ${table.stockItemId} IS NULL) OR (${table.grams} > 0 AND ${table.stockItemId} IS NOT NULL)`),
+]);
+
 export const injectionMaterialAllocations = sqliteTable('injection_material_allocations',{
  id:text('id').primaryKey().notNull(),
  workflowRecordId:text('workflow_record_id').notNull().references(()=>workflowRecords.id),

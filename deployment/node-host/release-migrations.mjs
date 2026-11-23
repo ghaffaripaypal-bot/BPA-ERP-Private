@@ -67,6 +67,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0148-payroll-overtime-sources',file:'0148_payroll_overtime_sources.sql',mode:'additive'},
  {id:'0149-warehouse-catalog-assignments',file:'0149_warehouse_catalog_assignments.sql',mode:'additive'},
  {id:'0150-injection-receipt-variances',file:'0150_injection_receipt_variances.sql',mode:'additive'},
+ {id:'0151-injection-softener-deliveries',file:'0151_injection_softener_deliveries.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -225,6 +226,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(column){if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''")throw Error('CHAT_CURSOR_SCHEMA_MISMATCH');executable='';}
     }
     database.exec(executable);
+    if(migration.id==='0151-injection-softener-deliveries'){
+      const code='INJECTION_SOFTENER_DELIVERIES_SCHEMA_MISMATCH';
+      verifyAdditiveSchema(database,additiveDefinitions(contents[index],{injection_softener_deliveries:'table'},code),code);
+    }
     if(migration.id==='0149-warehouse-catalog-assignments'){
       const code='WAREHOUSE_CATALOG_ASSIGNMENTS_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{warehouse_catalog_assignments:'table'},code),code);
