@@ -26,6 +26,11 @@ import { canManageAllLeaves, hasAllPersonnelHrScope, resolveLeaveAccess, canAcce
 
 const {writeAudit} = audit;
 const personnelSeeds = authoritativePersonnel;
+const attendanceReportColumns = {
+  weekday: "weekday", firstIn: "first_in", lastOut: "last_out",
+  workedMinutes: "worked_minutes", overtimeMinutes: "overtime_minutes", undertimeMinutes: "undertime_minutes",
+  delayMinutes: "delay_minutes", earlyLeaveMinutes: "early_leave_minutes",
+};
 const privateAttendanceStatusSql=["مرخصی","استعلاجی","استحقاقی","تشویقی","غیبت","leave","sick","absence"].map(value=>`lower(attendance_records.status) LIKE '%${value}%'`).join(" OR ");
 
 async function leaveGrants(user: Awaited<ReturnType<typeof requireSessionUser>>) {
@@ -745,6 +750,16 @@ export async function POST(request: Request) {
         if(before && before.personnel_id!==(person?.id||"") && (Number(before.hourly_leave_minutes)>0||isPrivateLeaveStatus(before.status)) && (!canAccessLeavePerson(access,String(before.personnel_id))||!canAccessLeavePerson(access,person?.id||"")))return Response.json({error:"دسترسی تغییر هویت سابقهٔ خصوصی مرخصی فعال نیست."},{status:403});
         const leaveValues=attendanceLeaveWriteValues(access,person?.id||"",row,before);
         const canWriteLeaves=canAccessLeavePerson(access,person?.id||"");
+        // A device report can omit whole columns. Only supplied fields may replace an existing day.
+        const updates=Object.entries(attendanceReportColumns)
+          .filter(([field])=>row[field]!=null)
+          .map(([,column])=>`${column}=excluded.${column}`);
+        if(row.status!=null){
+          if(canWriteLeaves)updates.push("status=excluded.status");
+          else if(!isPrivateLeaveStatus(row.status))updates.push(`status=CASE WHEN ${privateAttendanceStatusSql} THEN attendance_records.status ELSE excluded.status END`);
+        }
+        if(canWriteLeaves&&row.hourlyLeaveMinutes!=null)updates.push("hourly_leave_minutes=excluded.hourly_leave_minutes");
+        updates.push("source_file=excluded.source_file","created_by_user_id=excluded.created_by_user_id","created_by_name=excluded.created_by_name");
         statements.push(manualAttendanceImportFence(d1,deviceCode,String(row.workDate||''),person?.id||''));
         if(!access.all)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM attendance_records WHERE device_code=? AND work_date=? AND personnel_id!=? AND (hourly_leave_minutes>0 OR ${privateAttendanceStatusSql})) THEN 1 ELSE json('LEAVE_CONFLICT') END`).bind(deviceCode,String(row.workDate || ""),person?.id||""));
         if (person) matchedRows += 1; else unmatched.add(String(row.personnelName || deviceCode || "ردیف بدون شناسه"));
@@ -752,10 +767,7 @@ export async function POST(request: Request) {
           worked_minutes, overtime_minutes, undertime_minutes, delay_minutes, early_leave_minutes, hourly_leave_minutes, source_file, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(device_code, work_date) DO UPDATE SET personnel_id=excluded.personnel_id, personnel_name=excluded.personnel_name,
-          weekday=excluded.weekday, status=${canWriteLeaves?"excluded.status":isPrivateLeaveStatus(row.status)?"attendance_records.status":`CASE WHEN ${privateAttendanceStatusSql} THEN attendance_records.status ELSE excluded.status END`}, first_in=excluded.first_in, last_out=excluded.last_out,
-          worked_minutes=excluded.worked_minutes, overtime_minutes=excluded.overtime_minutes, undertime_minutes=excluded.undertime_minutes,
-          delay_minutes=excluded.delay_minutes, early_leave_minutes=excluded.early_leave_minutes, hourly_leave_minutes=${canWriteLeaves?"excluded.hourly_leave_minutes":"attendance_records.hourly_leave_minutes"},
-          source_file=excluded.source_file, created_by_user_id=excluded.created_by_user_id, created_by_name=excluded.created_by_name`)
+          ${updates.join(", ")}`)
           .bind(`ATT-${crypto.randomUUID()}`, person?.id || "", person?.fullName || String(row.personnelName || `شناسه ${deviceCode}`), deviceCode,
             String(row.workDate || ""), String(row.weekday || ""), String(leaveValues.status || ""), String(row.firstIn || ""), String(row.lastOut || ""),
             integer(row, "workedMinutes"), integer(row, "overtimeMinutes"), integer(row, "undertimeMinutes"), integer(row, "delayMinutes"),

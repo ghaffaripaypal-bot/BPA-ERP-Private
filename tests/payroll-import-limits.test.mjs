@@ -5,6 +5,30 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {importRowWindow,ATTENDANCE_IMPORT_ROW_LIMIT,PAYROLL_IMPORT_ROW_LIMIT} from '../app/lib/import-row-window.mjs';
 
+test('a partial device report preserves missing daily fields, including approved-access hourly leave, but accepts explicit zero',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ const originalUser=globalThis.__erpRegression.user;
+ globalThis.__erpRegression.user={...originalUser,id:'usr-milad-zamani'};
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  db.prepare('INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES(?,?,?,1)').run('PARTIAL-ATT','T-900','پرسنل آزمون ستونی');
+  const key={deviceCode:'T-900',personnelName:'پرسنل آزمون ستونی',workDate:'1405/08/01'};
+  const post=fields=>fixture.post(api,{action:'import-attendance',periodLabel:'1405/08',sourceFile:'synthetic.xlsx',rows:[{...key,...fields}]});
+  const read=()=>({...db.prepare('SELECT weekday,status,first_in,last_out,worked_minutes,overtime_minutes,undertime_minutes,delay_minutes,early_leave_minutes,hourly_leave_minutes FROM attendance_records WHERE device_code=? AND work_date=?').get(key.deviceCode,key.workDate)});
+  assert.equal((await post({weekday:'جمعه',status:'مرخصی ساعتی',firstIn:'07:55',lastOut:'16:25',workedMinutes:450,overtimeMinutes:10,undertimeMinutes:15,delayMinutes:5,earlyLeaveMinutes:8,hourlyLeaveMinutes:35})).status,200);
+  const before=read();assert.equal(before.hourly_leave_minutes,35);
+  assert.equal((await post({workedMinutes:420,overtimeMinutes:0})).status,200);
+  assert.deepEqual(read(),{...before,worked_minutes:420,overtime_minutes:0});
+  assert.equal((await post({hourlyLeaveMinutes:0,lastOut:''})).status,200);
+  assert.deepEqual(read(),{...before,worked_minutes:420,overtime_minutes:0,hourly_leave_minutes:0,last_out:''});
+  globalThis.__erpRegression.user=originalUser;
+  db.prepare('UPDATE attendance_records SET hourly_leave_minutes=35 WHERE device_code=?').run(key.deviceCode);
+  assert.equal((await post({hourlyLeaveMinutes:0,status:'حاضر',workedMinutes:390})).status,200);
+  assert.equal(read().hourly_leave_minutes,35);
+  assert.equal(read().status,before.status);
+ }finally{globalThis.__erpRegression.user=originalUser;db.close();}
+});
+
 async function actualPayrollApi(){
  const file=new URL('./erp-production-regressions.test.mjs',import.meta.url);
  let support=readFileSync(file,'utf8').split('\ntest(')[0];
