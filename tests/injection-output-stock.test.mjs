@@ -406,3 +406,81 @@ test('independent full SQLite snapshot preserves new tables, manifest hashes and
   const restored=new host.SqliteBinding(path.join(snapshot,'erp.sqlite'));ctx.db=restored;try{let response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());const entries=restored.database.prepare('SELECT * FROM inventory_movements').all();response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());assert.deepEqual(restored.database.prepare('SELECT * FROM inventory_movements').all(),entries);assert.equal(restored.database.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='CLEAN'").get().n,8);assert.equal(restored.database.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='INJ'").get().n,0);assert.equal(restored.database.prepare('SELECT count(*) n FROM injection_output_handoffs').get().n,1);}finally{restored.close();ctx.db=f.db;}
  }
 });
+
+test('counted injection receipt validates count and discrepancy explanation before posting stock',async()=>{
+ const f=await fixture(),record=await create(f),release=good(record.id);
+ ctx.user=keeper;
+ for(const [countedQuantity,varianceReason] of [[-1,'اختلاف شمارش'],[1.5,'اختلاف شمارش'],['',''],[null,''],[7,'  ']]){
+  const response=await post(f.quality,{action:'receive',id:release.id,countedQuantity,varianceReason,receiptDate:todayInTehran()});
+  assert.equal(response.status,400,await response.clone().text());
+  assert.equal(balance('WH-CLEAN'),0);
+  assert.equal(balance('WH-INJECTION'),8);
+ }
+});
+
+test('Vahedi posts actual injection count, preserves production and source debit, and records every discrepancy exactly once',async()=>{
+ const f=await fixture();const snapshotEngine=await backupEngine();
+ const totals={clean:0};
+ for(const actual of [7,9,0,8]){
+  ctx.user=injector;
+  const record=await create(f,{...payload(),outputLotNumber:'COUNT-'+actual}),release=good(record.id);
+  ctx.user=keeper;
+  const update={action:'receive',id:release.id,receiptDate:todayInTehran(),countedQuantity:actual,varianceReason:'شمارش هنگام تحویل بچ'};
+  const response=await post(f.quality,update);assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await response.json()).release.quantity,actual);
+  totals.clean+=actual;
+  assert.equal(balance('WH-CLEAN'),totals.clean);
+  assert.equal(balance('WH-INJECTION'),0);
+  assert.equal(f.sql.prepare('SELECT accepted_count FROM workflow_records WHERE id=?').get(record.id).accepted_count,8);
+  assert.equal(f.sql.prepare("SELECT quantity FROM inventory_movements WHERE reference_no=? AND movement_type='out' AND warehouse_id='INJ'").get(release.release_no).quantity,8);
+  assert.equal(f.sql.prepare("SELECT COALESCE(SUM(quantity),0) n FROM inventory_movements WHERE reference_no=? AND movement_type='in' AND warehouse_id='CLEAN'").get(release.release_no).n,actual);
+  assert.equal((await post(f.quality,update)).status,200);
+  assert.equal((await post(f.quality,{...update,countedQuantity:actual+1})).status,409);
+  const proof=f.sql.prepare('SELECT * FROM injection_receipt_variances WHERE release_id=?').get(release.id);
+  if(actual===8)assert.equal(proof,undefined);
+  else assert.deepEqual([proof.expected_quantity,proof.counted_quantity,proof.reason,proof.status,proof.actor_id],[8,actual,update.varianceReason,'open',keeper.id]);
+ }
+ const list=await f.quality.GET(new Request('https://erp.test/api/quality-releases?scope=injection-receipt-variances'));
+ assert.equal(list.status,200,await list.clone().text());assert.equal((await list.json()).releases.length,3);
+ const snapshot=await snapshotEngine.createBackupSnapshot(f.db,'test');
+ await prepareBackupRestore(f.db,snapshot,snapshot,snapshot.tables);
+ const forged=structuredClone(snapshot);forged.data.injection_receipt_variances[0].counted_quantity++;
+ await assert.rejects(prepareBackupRestore(f.db,forged,snapshot,snapshot.tables));
+});
+
+test('only active designated variance reviewers can close once with a reason without changing custody',async()=>{
+ const f=await fixture(),r=await create(f),release=good(r.id);
+ ctx.user=keeper;
+ await post(f.quality,{action:'receive',id:release.id,countedQuantity:9,varianceReason:'شمارش واقعی مازاد',receiptDate:todayInTehran()});
+ const close=(reason='علت نهایی شمارش مجدد')=>post(f.quality,{action:'close-injection-receipt-variance',id:release.id,reason});
+ assert.equal((await close()).status,403);
+ const counts=()=>[balance('WH-INJECTION'),balance('WH-CLEAN'),f.sql.prepare('select count(*) n from inventory_movements').get().n];
+ const before=counts();
+ for(const id of ['usr-c25f4657-3','usr-milad-zamani']){
+  f.sql.prepare('INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(id,id,'تصمیم‌گیر','نقش تست');
+ }
+ ctx.user={id:'usr-c25f4657-3',displayName:'مدیر کارخانه',roleTitle:'نقش تست'};
+ assert.equal((await close(' ')).status,400);
+ f.sql.prepare('UPDATE factory_users SET is_active=0 WHERE id=?').run(ctx.user.id);
+ assert.notEqual((await close()).status,200);
+ f.sql.prepare('UPDATE factory_users SET is_active=1 WHERE id=?').run(ctx.user.id);
+ f.sql.exec("CREATE TRIGGER abort_close_audit BEFORE INSERT ON audit_events WHEN NEW.action='close_injection_receipt_variance' BEGIN SELECT RAISE(ABORT,'failure'); END;");
+ assert.notEqual((await close()).status,200);
+ assert.equal(f.sql.prepare('SELECT status FROM injection_receipt_variances WHERE release_id=?').get(release.id).status,'open');
+ f.sql.exec('DROP TRIGGER abort_close_audit');
+ const results=await Promise.all([close(),close()]);
+ assert.deepEqual(results.map(r=>r.status),[200,200]);
+ assert.equal((await close('توضیح دیگری')).status,409);
+ ctx.user={id:'usr-milad-zamani',displayName:'مالک',roleTitle:'نقش تست'};
+ assert.equal((await close()).status,409);
+ const closed=await f.quality.GET(new Request('https://erp.test/api/quality-releases?scope=injection-receipt-variances&status=closed'));
+ const {canCloseVariance,releases}=await closed.json();assert.equal(canCloseVariance,true);assert.equal(releases.length,1);
+ assert.deepEqual([releases[0].varianceStatus,releases[0].resolution,releases[0].countedQuantity],['closed','علت نهایی شمارش مجدد',9]);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='close_injection_receipt_variance' AND entity_id=?").get(release.id).n,1);
+ assert.deepEqual(counts(),before);
+ const snapshot=await (await backupEngine()).createBackupSnapshot(f.db,'test');await prepareBackupRestore(f.db,snapshot,snapshot,snapshot.tables);
+ ctx.user=injector;const second=await create(f,{...payload(),outputLotNumber:'B'}),q=good(second.id);
+ ctx.user=keeper;await post(f.quality,{action:'receive',id:q.id,countedQuantity:6,varianceReason:'کسری در شمارش',receiptDate:todayInTehran()});
+ ctx.user={id:'usr-milad-zamani',displayName:'مالک',roleTitle:'نقش تست'};
+ assert.equal((await post(f.quality,{action:'close-injection-receipt-variance',id:q.id,reason:'بررسی مالک'})).status,200);
+});

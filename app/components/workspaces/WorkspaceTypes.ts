@@ -770,6 +770,17 @@ export type WarehouseTransfer = {
 };
 
 export type QualityRelease = {
+  countableInjection?: boolean;
+  declaredQuantity?: number;
+  expectedQuantity?: number;
+  countedQuantity?: number;
+  varianceReason?: string;
+  varianceActor?: string;
+  varianceAt?: string;
+  varianceStatus?: "open"|"closed";
+  closedByName?: string;
+  closedAt?: string;
+  resolution?: string;
   id: string;
   releaseNo: string;
   sourceType: "injection" | "production" | "packaging" | "module_stapler_packaging" | "packaging_stapler";

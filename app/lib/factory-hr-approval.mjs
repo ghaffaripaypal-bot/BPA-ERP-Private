@@ -1,7 +1,7 @@
 // Owner-confirmed account and beneficiary identities. Display names and role titles are mutable.
 export const factoryManagerPersonnelId = 'PER-75fb7cb1-b';
 export const factoryManagerAccountId = 'usr-c25f4657-3';
-const ownerAccountId = 'usr-milad-zamani';
+export const ownerAccountId = 'usr-milad-zamani';
 
 // Resolves at most one authorized active reviewer. An unresolved manager leaves the request pending.
 // The alternate reviews only requests for the designated manager, regardless of who submitted them.

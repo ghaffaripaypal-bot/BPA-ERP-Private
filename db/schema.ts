@@ -893,6 +893,18 @@ export const injectionOutputHandoffs = sqliteTable('injection_output_handoffs',{
  actorId:text('actor_id').notNull(),actorName:text('actor_name').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 },table=>[check('injection_handoff_received_quantity',sql`${table.receivedQuantity}>=0 AND ${table.receivedQuantity}<=9007199254740991`),check('injection_handoff_scrap_quantity',sql`${table.scrapQuantity}>=0 AND ${table.scrapQuantity}<=9007199254740991`),check('injection_handoff_nonempty',sql`${table.receivedQuantity}+${table.scrapQuantity}>0`),check('injection_handoff_integer',sql`typeof(${table.receivedQuantity})='integer' AND typeof(${table.scrapQuantity})='integer'`),check('injection_handoff_transfer_lineage',sql`(${table.receivedQuantity}=0 AND ${table.transferId} IS NULL AND ${table.sourceMovementId} IS NULL) OR (${table.receivedQuantity}>0 AND ${table.transferId} IS NOT NULL AND ${table.sourceMovementId} IS NOT NULL)`),check('injection_handoff_scrap_lineage',sql`(${table.scrapQuantity}=0 AND ${table.scrapMovementId} IS NULL) OR (${table.scrapQuantity}>0 AND ${table.scrapMovementId} IS NOT NULL)`)]);
 
+export const injectionReceiptVariances = sqliteTable('injection_receipt_variances',{
+  releaseId:text('release_id').primaryKey().notNull().references(()=>injectionOutputHandoffs.releaseId),
+  closedBy:text('closed_by'), closedByName:text('closed_by_name'), closedAt:text('closed_at'), resolution:text('resolution'),
+  expectedQuantity:integer('expected_quantity').notNull(),
+  countedQuantity:integer('counted_quantity').notNull(),
+  reason:text('reason').notNull(),
+  status:text('status').notNull().default('open'),
+  actorId:text('actor_id').notNull(),
+  actorName:text('actor_name').notNull(),
+  createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const qcTemplates = sqliteTable("qc_templates", {
   catalogItemId: text("catalog_item_id").notNull().default(""),
   layoutJson: text("layout_json").notNull().default("{}"),

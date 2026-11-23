@@ -5,7 +5,7 @@ import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs
 import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,qcReceiptAllowedSql,hasQcStatusColumn,physicalReceiptLineageAvailableSql} from '../../lib/qc-receipt-policy.mjs';
 import { warehouseActionScope } from "../../../db/warehouse-access";
 import {processingReceipt} from '../../lib/component-processing-ledger.mjs';
-import {injectionOutputReceiptPin,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
+import {injectionOutputReceiptPin,injectionReceiptCount,closeInjectionReceiptVariance,isInjectionVarianceReviewer,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {readyPackingOutputPin,ReadyPackingError} from '../../lib/ready-product-packaging.mjs';
 import { getD1 } from "../../../db";
@@ -16,15 +16,21 @@ async function hasCartonStage(db:D1Database,batchId:string){
  return table?await db.prepare('SELECT packaging_batch_id FROM packaging_carton_stages WHERE packaging_batch_id=?').bind(batchId).first():null;
 }
 
-function releaseFields(hasQcStatus=true){return `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
+async function countedInjectionInstalled(db:D1Database){
+  return Boolean(await db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='injection_receipt_variances'").first());
+}
+
+function releaseFields(hasQcStatus=true,counted=false){return `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit,
-  CASE WHEN q.status='received' THEN COALESCE((SELECT r.received_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),q.quantity) ELSE q.quantity END AS quantity,
+  ${counted?`EXISTS(SELECT 1 FROM injection_output_receipts s WHERE s.workflow_record_id=q.source_record_id AND q.source_type='injection') AS countableInjection,
+  v.expected_quantity AS expectedQuantity, v.counted_quantity AS countedQuantity, v.reason AS varianceReason, v.actor_name AS varianceActor, v.created_at AS varianceAt, v.status AS varianceStatus, v.closed_by_name AS closedByName, v.closed_at AS closedAt, v.resolution AS resolution,`:''}
+  CASE WHEN q.status='received' THEN COALESCE(${counted?'v.counted_quantity,':''}(SELECT r.received_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),q.quantity) ELSE q.quantity END AS quantity,
   q.quantity AS declaredQuantity,COALESCE((SELECT r.scrap_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),0) AS processingScrap,q.lot_number as lotNumber,
   q.status, CASE WHEN ${qcReceiptAllowedSql('q')} AND ${physicalReceiptLineageAvailableSql('q')} THEN 1 ELSE 0 END AS canReceive, ${effectiveQcStatusSql('q',hasQcStatus)} as qcStatus, q.qc_by_name as qcByName, q.qc_comment as qcComment, q.qc_at as qcAt,
   q.received_by_name as receivedByName, q.received_at as receivedAt, q.created_by_user_id as createdByUserId,
   q.created_by_name as createdByName, q.created_at as createdAt, w.name as targetWarehouseName, w.keeper_user_id as targetKeeperUserId
-  FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id`;}
-const fields=releaseFields();
+  FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id ${counted?'LEFT JOIN injection_receipt_variances v ON v.release_id=q.id':''}`;}
+
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -86,8 +92,13 @@ export async function GET(request: Request) {
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20,Math.min(requestedSize,200)) : 100;
     const d1 = getD1();
     const alerts=url.searchParams.get('alerts')==='1';
-    const readFields=alerts?'':releaseFields(await hasQcStatusColumn(d1));
-    const canSeeAll = isProductionManager(user) || await hasRolePermission(user, "qc-inspections", "view") || user.roleTitle.includes("سرپرست انبارها");
+    const counted = !alerts && await countedInjectionInstalled(d1);
+    const varianceOnly = !alerts && url.searchParams.get('scope')==='injection-receipt-variances';
+    const readFields=alerts?'':releaseFields(await hasQcStatusColumn(d1),counted);
+    if(varianceOnly&&!counted)return Response.json({releases:[],nextCursor:null});
+    const canCloseVariance=varianceOnly && isInjectionVarianceReviewer(user.id) && await hasRolePermission(user,"transfer","view");
+    const varianceStatus=url.searchParams.get('status')==='closed'?'closed':'open';
+    const canSeeAll = canCloseVariance || isProductionManager(user) || await hasRolePermission(user, "qc-inspections", "view") || user.roleTitle.includes("سرپرست انبارها");
     const historical=existingWarehouseReadIds(user);
     const scope = `(? = 1 OR q.created_by_user_id = ? OR w.keeper_user_id = ? OR q.target_warehouse_id IN
       (SELECT warehouse_id FROM warehouse_user_access WHERE user_id = ? AND can_view = 1)
@@ -96,12 +107,12 @@ export async function GET(request: Request) {
     const values: (string|number)[] = [Number(canSeeAll),user.id,user.id,user.id,...historical];
     if (cursor) values.push(cursor[0],cursor[0],cursor[1]);
     if(alerts)return Response.json(await readQualityAlerts(d1,{canSeeAll,userId:user.id,cursor,pageSize,existingWarehouseIds:historical}),{headers:{'Cache-Control':'private, no-store'}});
-    const result = await d1.prepare(`${readFields} WHERE ${scope}${filter} ORDER BY q.created_at DESC, q.id DESC LIMIT ?`)
-      .bind(...values,pageSize+1).all<{id:string;createdAt:string;rawSourceType:string;sourceRecordId:string;canReceive:number}>();
+    const result = await d1.prepare(`${readFields} WHERE ${scope}${filter}${varianceOnly?' AND v.status=?':''} ORDER BY q.created_at DESC, q.id DESC LIMIT ?`)
+      .bind(...values,...(varianceOnly?[varianceStatus]:[]),pageSize+1).all<{id:string;createdAt:string;rawSourceType:string;sourceRecordId:string;canReceive:number}>();
     const releases = result.results.slice(0,pageSize);
     for(const release of releases)if(release.rawSourceType==='packaging'&&await hasCartonStage(d1,release.sourceRecordId))release.canReceive=0;
     const last = releases.at(-1);
-    return Response.json({releases,qcGracePolicy:await readQcGracePolicy(d1),nextCursor:result.results.length>pageSize&&last?JSON.stringify([last.createdAt,last.id]):null});
+    return Response.json({releases,...(varianceOnly?{canCloseVariance}:{}),qcGracePolicy:await readQcGracePolicy(d1),nextCursor:result.results.length>pageSize&&last?JSON.stringify([last.createdAt,last.id]):null});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
@@ -114,18 +125,32 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action ?? "");
+    if(action==="close-injection-receipt-variance"){
+      await requireRolePermission(user,"transfer","view");
+      return Response.json(await closeInjectionReceiptVariance(getD1(),user,String(payload.id??""),payload.reason));
+    }
     await requireRolePermission(user, action === "receive" ? "transfer" : "qc-inspections", "approve");
     if (action === "approve" || action === "reject") return Response.json({error:"تأیید یا رد مرحله QC غیرفعال است؛ نتیجه واقعی را در فرم بازرسی ثبت کنید. QC مانع عملیات نیست."},{status:409});
     const id = String(payload.id ?? "");
     const comment = String(payload.comment ?? "").trim();
     const d1 = await ensureSchema();
-    const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; qcStatus:string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
+    const counted = await countedInjectionInstalled(d1);
+    const fields = releaseFields(true,counted);
+    const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; qcStatus:string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; expectedQuantity?: number; countedQuantity?: number; varianceReason?: string; countableInjection?: number; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
     if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
     if (action === "receive") {
       if(current.rawSourceType==='packaging' && await hasCartonStage(d1,current.sourceRecordId))return Response.json({error:"این بچ از مسیر دریافت شمارش‌شده و تکمیل کارتن قوام‌زاده وارد محصول نهایی می‌شود."},{status:409});
       const canReceive = await warehouseActionScope(d1, user, current.targetWarehouseId, "approve");
       if (!canReceive) return Response.json({ error: "ثبت دریافت فقط برای مسئول انبار مقصد فعال است." }, { status: 403 });
-      if (current.status === 'received') return Response.json({release:current,replayed:true});
+      if (current.status === 'received') {
+        if(Object.hasOwn(payload,'countedQuantity')){
+          if(!current.countableInjection || user.id!=='usr-vahedi')return Response.json({error:'این سند قابل شمارش مجدد نیست.'},{status:403});
+          const replay=injectionReceiptCount(payload,current.expectedQuantity??current.quantity);
+          if(replay.quantity!==current.quantity || (replay.difference && replay.reason!==current.varianceReason))
+            return Response.json({error:'این بچ با شمارش دیگری تحویل شده است؛ تاریخچهٔ تحویل را بررسی کنید.'},{status:409});
+        }
+        return Response.json({release:current,replayed:true});
+      }
       const originTable=await hasInjectionReturnStockOrigins(d1);
       const ordinaryOrigin=ordinaryInventoryOriginSql(originTable);
       const receiptAllowed=await d1.prepare(`SELECT id FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')}`).bind(id).first();
@@ -162,8 +187,11 @@ export async function POST(request: Request) {
         return Response.json({error:'بخشی از همین بچ با سند تعیین تکلیف دریافت شده است؛ ثبت دوباره موجودی مجاز نیست. برای مانده باید سند تفکیک و تطبیق ثبت شود.'},{status:409});
       let processing;
       try{processing=await processingReceipt(d1,id);}catch(e){return Response.json({error:e instanceof Error?e.message:'عملیات پیش از ورود کامل نیست.'},{status:409});}
-      const receiptQuantity=processing.quantity??current.quantity;
+      const expectedQuantity=processing.quantity??current.quantity;
       const injectionPin=await injectionOutputReceiptPin(d1,current);
+      if(!injectionPin && Object.hasOwn(payload,"countedQuantity"))return Response.json({error:"شمارش تحویل فقط برای رسید تولید انبار تزریق فعال است."},{status:400});
+      const count=injectionReceiptCount(payload,expectedQuantity);
+      const receiptQuantity=count.quantity;
       const readyPin=await readyPackingOutputPin(d1,current);
       const catalogs = injectionPin ? {results:[{id:injectionPin.catalogId}]} : readyPin ? {results:[{id:readyPin.catalog.id}]} : await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
       if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
@@ -191,7 +219,10 @@ export async function POST(request: Request) {
       if(followup && !followup.originalId)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_items WHERE item_name=? AND lot_number=? AND current_qty>0)
         AND EXISTS(SELECT 1 FROM quality_nonconformities n WHERE n.id=? AND n.followup_release_id=? AND NOT EXISTS(SELECT 1 FROM quality_releases original WHERE original.id=n.source_release_id))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(current.itemName,current.lotNumber,followup.id,id));
-      if(injectionPin)statements.push(...await injectionPin.statements(user,{quantity:receiptQuantity,scrap:processing.scrap||0,date}));
+      if(injectionPin)statements.push(...await injectionPin.statements(user,{quantity:expectedQuantity,scrap:processing.scrap||0,date}));
+      if(count.difference)statements.push(d1.prepare(`INSERT INTO injection_receipt_variances
+        (release_id,expected_quantity,counted_quantity,reason,actor_id,actor_name) VALUES(?,?,?,?,?,?)`)
+        .bind(id,expectedQuantity,receiptQuantity,count.reason,user.id,user.displayName));
       if (!existing&&receiptQuantity>0) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at, catalog_item_id)
         VALUES (?, ?, ?, 'qc_release', ?, ?, 0, 0, 0, ?, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.lotNumber, date, catalogId));
       if(injectionPin&&receiptQuantity>0)statements.push(stockResultGuard(d1,itemId,current.targetWarehouseId,receiptQuantity));
@@ -205,7 +236,7 @@ export async function POST(request: Request) {
           current.releaseNo, `دریافت فیزیکی؛ نتیجه QC مستقل و اطلاعاتی است${processing.scrap?`؛ ضایعات ثبت‌شدهٔ عملیات پیش از ورود: ${processing.scrap}`:''}${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
         ),
       );
-      if(!processing.inactive&&!processing.grandfathered)statements.push(d1.prepare('INSERT INTO component_processing_receipts(release_id,declared_quantity,received_quantity,scrap_quantity,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind(id,current.quantity,receiptQuantity,processing.scrap||0,user.id,user.displayName));
+      if(!processing.inactive&&!processing.grandfathered)statements.push(d1.prepare('INSERT INTO component_processing_receipts(release_id,declared_quantity,received_quantity,scrap_quantity,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind(id,current.quantity,expectedQuantity,processing.scrap||0,user.id,user.displayName));
       statements.push(
         d1.prepare("UPDATE quality_releases SET qc_status=CASE WHEN status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN status WHEN qc_status<>'' THEN qc_status ELSE status END,status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id),
       );

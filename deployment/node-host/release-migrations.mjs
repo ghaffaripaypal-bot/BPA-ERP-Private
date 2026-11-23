@@ -66,6 +66,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0147-attendance-personnel-aliases',file:'0147_attendance_personnel_aliases.sql',mode:'additive'},
  {id:'0148-payroll-overtime-sources',file:'0148_payroll_overtime_sources.sql',mode:'additive'},
  {id:'0149-warehouse-catalog-assignments',file:'0149_warehouse_catalog_assignments.sql',mode:'additive'},
+ {id:'0150-injection-receipt-variances',file:'0150_injection_receipt_variances.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -227,6 +228,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     if(migration.id==='0149-warehouse-catalog-assignments'){
       const code='WAREHOUSE_CATALOG_ASSIGNMENTS_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{warehouse_catalog_assignments:'table'},code),code);
+    }
+    if(migration.id==='0150-injection-receipt-variances'){
+      const code='INJECTION_RECEIPT_VARIANCE_SCHEMA_MISMATCH';
+      verifyAdditiveSchema(database,additiveDefinitions(contents[index],{injection_receipt_variances:'table'},code),code);
     }
     if(migration.id==='0148-payroll-overtime-sources'){
       const code='PAYROLL_OVERTIME_SCHEMA_MISMATCH';

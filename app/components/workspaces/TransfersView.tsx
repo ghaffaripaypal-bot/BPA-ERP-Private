@@ -38,13 +38,80 @@ import {
 
 import type {FactoryUser,Warehouse,InventoryItem,TransferPermissions,WarehouseTransfer,QualityRelease} from './WorkspaceTypes';
 import {formatNumber,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
-import {ComponentProcessing} from './WorkspacePrivate';
+import {ComponentProcessing,formatJalaliDateTime} from './WorkspacePrivate';
 
 
-function ReleaseReceiptDraft({id,onDate,children}:{id:string;onDate:(id:string,date:string)=>void;children:React.ReactNode}){
- const [date,setDate]=useDraftState(`warehouse:release-receipt:${id}`,"date",()=>toJalaliString(new Date()));
+function InjectionReceiptVariances({reload}:{reload:number}) {
+  const [open,setOpen]=useState(false);
+  const [status,setStatus]=useState("open");
+  const [page,setPage]=useState<{rows:QualityRelease[];next:string|null;canClose:boolean}>({rows:[],next:null,canClose:false});
+  const [cursor,setCursor]=useState<string|null>(null);
+  const [error,setError]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+  const [saving,setSaving]=useState(false);
+  useEffect(()=>{
+    if(!open)return;
+    const controller=new AbortController();
+    setLoading(true);setError("");
+    const params=new URLSearchParams({scope:"injection-receipt-variances",status,pageSize:"40"});
+    if(cursor)params.set("cursor",cursor);
+    void fetch("/api/quality-releases?"+params,{cache:"no-store",signal:controller.signal}).then(async response=>{
+      if(!response.ok)throw Error("دریافت دفتر مغایرت انجام نشد.");
+      const data=await response.json() as {releases:QualityRelease[];nextCursor:string|null;canCloseVariance:boolean};
+      if(!controller.signal.aborted)setPage(previous=>({
+        rows:cursor?[...new Map([...previous.rows,...data.releases].map(row=>[row.id,row])).values()]:data.releases,
+        next:data.nextCursor,canClose:data.canCloseVariance
+      }));
+    }).catch(e=>{if(!controller.signal.aborted)setError(readableError(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[open,status,cursor,refresh,reload]);
+  async function closeVariance(event:FormEvent<HTMLFormElement>,id:string) {
+    event.preventDefault();
+    if(saving)return;
+    const form=event.currentTarget;
+    setSaving(true);setError("");
+    try {
+      const response=await fetch("/api/quality-releases",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"close-injection-receipt-variance",id,reason:new FormData(form).get("reason")})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||"بستن مغایرت انجام نشد.");
+      markFormCommitted(form);
+      setCursor(null);setRefresh(n=>n+1);
+    }catch(e){setError(e instanceof Error?e.message:"بستن مغایرت انجام نشد.");}
+    finally{setSaving(false);}
+  }
+  return <article className="panel table-panel">
+    <button type="button" className="secondary" aria-expanded={open} onClick={()=>{setCursor(null);setOpen(!open);}}>دفتر مغایرت تحویل تزریق به کلین‌روم</button>
+    {open&&<>
+      <label>وضعیت مغایرت<select value={status} onChange={e=>{setPage({rows:[],next:null,canClose:false});setCursor(null);setStatus(e.target.value);}}><option value="open">باز</option><option value="closed">بسته‌شده</option></select></label>
+      <div aria-live="polite">{loading&&"در حال دریافت…"}{error&&<><span role="alert">{error}</span> <button type="button" onClick={()=>setRefresh(n=>n+1)}>تلاش دوباره</button></>}{!loading&&!error&&!page.rows.length&&"مغایرتی با این وضعیت ثبت نشده است."}</div>
+      {page.rows.length>0&&<div className="responsive-table"><table><thead><tr>{["سند و بچ","کالا و Lot","اعلام تزریق","پس از عملیات","تحویل واقعی","اختلاف","علت","ثبت‌کننده","زمان ثبت","تعیین تکلیف"].map(label=><th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{page.rows.map(row=><tr key={row.id}><td>{row.releaseNo}<small className="table-subline">{row.sourceRecordId}</small></td><td>{row.itemName}<small className="table-subline">{row.lotNumber||"—"}</small></td>
+          <td>{formatNumber(row.declaredQuantity??0)}</td><td>{formatNumber(row.expectedQuantity??0)}</td><td>{formatNumber(row.countedQuantity??0)}</td><td dir="ltr">{formatNumber((row.countedQuantity??0)-(row.expectedQuantity??0))}</td>
+          <td>{row.varianceReason}</td><td>{row.varianceActor}</td><td>{formatJalaliDateTime(row.varianceAt||"")}</td>
+          <td>{row.varianceStatus==="closed"?<>{row.resolution}<small className="table-subline">{row.closedByName} · {formatJalaliDateTime(row.closedAt||"")}</small></>:
+            page.canClose?<DraftForm draftId={`warehouse:injection-variance:${row.id}`} onSubmit={event=>void closeVariance(event,row.id)}>
+              <label>توضیح نهایی<textarea name="reason" maxLength={1000} required/></label><button className="secondary" type="submit" disabled={saving}>بستن مغایرت</button>
+            </DraftForm>:"باز"}</td></tr>)}</tbody></table></div>}
+      {page.next&&<button type="button" className="secondary" disabled={loading} onClick={()=>setCursor(page.next)}>مشاهدهٔ بیشتر</button>}
+    </>}
+  </article>;
+}
+function ReleaseReceiptDraft({id,onDate,countable,children}:{id:string;onDate:(id:string,date:string)=>void;countable:boolean;children:React.ReactNode}){
+ const draftId = `warehouse:release-receipt:${id}`;
+ const [date,setDate]=useDraftState(draftId,"date",()=>toJalaliString(new Date()));
+ const [quantity,setQuantity]=useDraftState(draftId,"countedQuantity","");
+ const [reason,setReason]=useDraftState(draftId,"varianceReason","");
  useEffect(()=>{onDate(id,date);},[id,date,onDate]);
- return <DraftForm draftId={`warehouse:release-receipt:${id}`} onSubmit={event=>event.preventDefault()}><JalaliDatePicker label="تاریخ خروج / ورود انبار" value={date} onChange={setDate}/>{children}</DraftForm>;
+ return <DraftForm draftId={draftId} onSubmit={event=>event.preventDefault()}>
+   <JalaliDatePicker label="تاریخ خروج / ورود انبار" value={date} onChange={setDate}/>
+   {countable && <>
+     <label>تعداد واقعی تحویل به کلین‌روم<input type="text" inputMode="numeric" name="countedQuantity" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
+     <label>علت مغایرت تعداد<textarea name="varianceReason" maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>
+   </>}
+   {children}
+ </DraftForm>;
 }
 export function TransfersView({
   currentUser,
@@ -218,10 +285,13 @@ export function TransfersView({
     } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
     finally {operationBusy.current=false;setSaving(false);}
   };
+  const [varianceReload,setVarianceReload]=useState(0);
   const receiveRelease = async (release: QualityRelease,submittedForm:HTMLFormElement|null) => {
     if(operationBusy.current)return;operationBusy.current=true;
     setError("");setMessage("");setSaving(true);
     try {
+    const form = submittedForm && new FormData(submittedForm);
+    const counting = form?.has("countedQuantity");
     const response = await fetch("/api/quality-releases", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -229,6 +299,7 @@ export function TransfersView({
         action: "receive",
         receiptDate:receiptDates[release.id]||toJalaliString(new Date()),
         id: release.id,
+        ...(counting ? {countedQuantity:form!.get("countedQuantity"),varianceReason:form!.get("varianceReason")} : {}),
         comment: "دریافت فیزیکی؛ QC صرفاً اطلاعاتی است",
       }),
     });
@@ -238,6 +309,7 @@ export function TransfersView({
       return;
     }
     markFormCommitted(submittedForm);
+    setVarianceReload(value=>value+1);
     setMessage(data.reinspectionOnly ? "پیگیری دریافت‌شده ثبت شد؛ موجودی دوباره افزایش نیافت و نتیجهٔ QC تغییر نکرد." : "دریافت بچ و ورود به انبار ثبت شد.");
     const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     }catch(error){setError(error instanceof Error?error.message:"ثبت ورود بچ انجام نشد.");}
@@ -395,6 +467,7 @@ export function TransfersView({
         </div>
         </fieldset>
       </DraftForm>}
+      <InjectionReceiptVariances reload={varianceReload}/>
       <article className="panel table-panel quality-release-table">
         {releaseLoadError && <div className="form-error" role="alert">{readableError(releaseLoadError)}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
         {releaseLoading && <p role="status">در حال دریافت بچ‌های مجاز…</p>}
@@ -461,6 +534,7 @@ export function TransfersView({
                       </td>
                       <td>
                         {formatNumber(release.quantity)} {release.unit}
+                        {release.varianceReason&&<small className="table-subline">{release.varianceStatus==="closed"?"مغایرت بسته‌شده":"مغایرت باز"} · تعداد مورد انتظار {formatNumber(release.expectedQuantity??0)} · {release.varianceReason}</small>}
                       </td>
                       <td>
                         <span
@@ -485,7 +559,7 @@ export function TransfersView({
                         <div className="row-actions">
                           {(release.canReceive === undefined ? releaseCanReceive(release.status) : Boolean(release.canReceive)) &&
                             canReceiveRelease && (
-                              <ReleaseReceiptDraft id={release.id} onDate={onReceiptDate}><button
+                              <ReleaseReceiptDraft id={release.id} onDate={onReceiptDate} countable={Boolean(release.countableInjection && currentUser.id==="usr-vahedi")}><button
                                 type="button"
                                 className="row-edit"
                                 disabled={saving} onClick={event => void receiveRelease(release,event.currentTarget.form)}
