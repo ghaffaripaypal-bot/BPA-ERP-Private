@@ -1,0 +1,56 @@
+import {jalaliMonthDays} from './production-period.mjs';
+
+// Reprice only the month enrolled by a payroll write or an actual final approval.
+// Work decisions call this in the same D1 batch, after changing status and auditing it.
+export const approvedOvertimeMinutesSql = `SELECT COALESCE(SUM(w.minutes),0)
+  FROM personnel_work_records w
+  JOIN personnel_work_approvals a ON a.work_id=w.id
+  WHERE w.personnel_id=p.personnel_id AND w.work_date LIKE p.period_label || '/%'
+    AND w.work_type='overtime' AND a.status='registered'
+    AND a.final_user_id<>'' AND a.final_reviewed_at<>''
+    AND EXISTS(SELECT 1 FROM audit_events e
+      WHERE e.entity_type='personnel_work' AND e.entity_id=w.id AND e.action='approve_work'
+        AND e.created_by_user_id=a.final_user_id
+        AND json_extract(CASE WHEN json_valid(e.after_data) THEN e.after_data ELSE '{}' END,'$.approvalPolicy')='factory-manager-v1')`;
+
+function recalculate(db, person, period) {
+  // 7 / 57600 = 1.4 / (192 hours × 60 minutes). Round only the monthly total.
+  // Preserve the existing payroll floor for ordinary deductions and the separately posted fine.
+  return db.prepare(`WITH approved AS MATERIALIZED (
+    SELECT p.id,s.monthly_base_rial,(${approvedOvertimeMinutesSql}) AS minutes
+    FROM payroll_entries p JOIN payroll_overtime_sources s ON s.entry_id=p.id
+    WHERE p.personnel_id=? AND p.period_label=? AND s.monthly_base_rial IS NOT NULL
+  ), payable AS (
+    SELECT id,minutes,ROUND(monthly_base_rial * 7.0 * minutes / 57600) AS amount FROM approved
+  )
+  UPDATE payroll_entries AS p SET overtime_minutes=v.minutes,overtime_amount=v.amount,
+    gross_pay=p.gross_pay-p.overtime_amount+v.amount,
+    net_pay=MAX(0,p.gross_pay-p.overtime_amount+v.amount-(p.total_deductions-p.daily_report_fine))-p.daily_report_fine,
+    updated_at=CURRENT_TIMESTAMP
+  FROM payable v WHERE p.id=v.id`).bind(person,period);
+}
+
+export function payrollSourceStatements(db,person,period,monthlyBase,agreedBasis) {
+  // The immediately preceding upsert in this batch contains the untouched inputs.
+  return [
+    db.prepare(`INSERT INTO payroll_overtime_sources(entry_id,monthly_base_rial,agreed_basis,source_minutes,source_amount_rial)
+      SELECT id,?,?,overtime_minutes,overtime_amount FROM payroll_entries WHERE personnel_id=? AND period_label=?
+      ON CONFLICT(entry_id) DO UPDATE SET monthly_base_rial=excluded.monthly_base_rial,agreed_basis=excluded.agreed_basis,
+        source_minutes=excluded.source_minutes,source_amount_rial=excluded.source_amount_rial`)
+      .bind(monthlyBase,agreedBasis?1:0,person,period),
+    recalculate(db,person,period),
+  ];
+}
+
+export function refreshWorkPayroll(db,person,workDate,{enroll=false}={}) {
+  const period=workDate.slice(0,7);
+  const statements=[];
+  if(enroll) {
+    // A partial legacy payslip holds earned pay, not the full monthly rate.
+    statements.push(db.prepare(`INSERT INTO payroll_overtime_sources(entry_id,monthly_base_rial,agreed_basis,source_minutes,source_amount_rial)
+      SELECT id,CASE WHEN work_days>=? THEN base_salary END,0,overtime_minutes,overtime_amount FROM payroll_entries WHERE personnel_id=? AND period_label=?
+      ON CONFLICT(entry_id) DO NOTHING`).bind(jalaliMonthDays(period),person,period));
+  }
+  statements.push(recalculate(db,person,period));
+  return statements;
+}

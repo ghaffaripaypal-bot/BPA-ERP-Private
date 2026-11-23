@@ -139,8 +139,9 @@ test('actual downloadable template binary to actual importer to real API preserv
  const bytes=XLSX.write(workbook,{type:'buffer',bookType:'xlsx'}),file={name:'BPA-Payroll-Input-1405-07.xlsx',arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)};
  await context.runImport(file);assert.equal(state.error,'');assert.equal(state.writes.length,1);
  const get=()=>({...db.prepare("SELECT * FROM payroll_entries WHERE personnel_id='TEMPLATE' AND period_label='1405/07'").get()});const before=get();assert.ok(before.id,JSON.stringify({writes:state.writes,rows:db.prepare('SELECT personnel_id,period_label FROM payroll_entries').all()}));
- for(const key of PAYROLL_REQUIRED_INPUTS.filter(k=>k!=='baseSalary'))assert.equal(before[key.replace(/[A-Z]/g,c=>'_'+c.toLowerCase())],values[key],key);
- assert.equal(before.base_salary,30000000);assert.equal(before.gross_pay,31970000);assert.equal(before.daily_report_fine,2000000);assert.equal(before.total_deductions,2750000);assert.equal(before.net_pay,29220000);assert.equal(before.overtime_minutes,95);assert.equal(before.advance_sequence,2);
+ for(const key of PAYROLL_REQUIRED_INPUTS.filter(k=>k!=='baseSalary'&&k!=='overtimeAmount'))assert.equal(before[key.replace(/[A-Z]/g,c=>'_'+c.toLowerCase())],values[key],key);
+ assert.equal(before.base_salary,30000000);assert.equal(before.gross_pay,30970000);assert.equal(before.daily_report_fine,2000000);assert.equal(before.total_deductions,2750000);assert.equal(before.net_pay,28220000);assert.equal(before.overtime_minutes,0);assert.equal(before.overtime_amount,0);
+ const saved=db.prepare("SELECT source_minutes,source_amount_rial FROM payroll_overtime_sources WHERE entry_id=?").get(before.id);assert.equal(saved.source_minutes,95);assert.equal(saved.source_amount_rial,1000000);assert.equal(before.advance_sequence,2);
  assert.equal(db.prepare("SELECT bank_name FROM personnel WHERE id='TEMPLATE'").get().bank_name,'preserved-bank');
  await context.runImport(file);assert.equal(state.error,'');const after=get();for(const key of Object.keys(before).filter(k=>k!=='updated_at'))assert.equal(after[key],before[key],key);
  }finally{db.close();}

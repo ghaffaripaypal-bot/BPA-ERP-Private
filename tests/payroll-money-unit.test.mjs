@@ -1,4 +1,5 @@
 import {formatLocalNumber} from '../app/lib/locale-format.mjs';
+import {refreshWorkPayroll} from '../app/lib/payroll-overtime.mjs';
 import {readAppPageSource} from './helpers/app-page-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ import * as money from '../app/lib/payroll-money-unit.mjs';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 
+test.after(()=>{delete globalThis.__erpRegression;});
 const source=readAppPageSource();
 const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const wanted=new Set(['normalizeWorkbookText','localizedNumber','leaveBreakdown','importPayroll','exportPayroll','jalaliMonths','formatNumber']);
@@ -70,8 +72,8 @@ test('actual export binary report is rejected before POST and preserves all real
   const input={action:'save-payroll',personnelId:'FIN96',periodLabel:'1405/07',workDays:30,baseSalary:20000000,overtimeMinutes:95,overtimeAmount:1000000,undertimeMinutes:17,undertimeAmount:100000,insuranceDeduction:200000,taxDeduction:300000,otherEarnings:400000,performanceReward:500000,lunchCost:10000,disciplinaryFine:20000,performanceFine:30000,advanceDeduction:40000,otherDeductions:50000};
   const saved=await post(api,input);assert.equal(saved.status,200,await saved.clone().text());
   const before={...sql().prepare("SELECT * FROM payroll_entries WHERE personnel_id='FIN96'").get()};
-  for(const field of ['base_salary','overtime_amount','undertime_amount','insurance_deduction','tax_deduction','other_earnings'])assert.ok(before[field]>0,field);
-  assert.equal(before.gross_pay,21900000);assert.equal(before.total_deductions,750000);assert.equal(before.net_pay,21150000);
+  for(const field of ['base_salary','undertime_amount','insurance_deduction','tax_deduction','other_earnings'])assert.ok(before[field]>0,field);
+  assert.equal(before.overtime_amount,0);assert.equal(before.gross_pay,20900000);assert.equal(before.total_deductions,750000);assert.equal(before.net_pay,20150000);
   const data=await(await api.GET(new Request('http://test.invalid/api/payroll'))).json();
   const row=data.payrollEntries.find(row=>row.personnelId==='FIN96');assert.ok(row);
   const h=harness({entry:row,mutate:async payload=>{const response=await post(api,payload);assert.equal(response.status,200,await response.clone().text());return response.json();}});
@@ -79,7 +81,7 @@ test('actual export binary report is rejected before POST and preserves all real
   const workbook=XLSX.read(h.state.bytes,{type:'buffer'}),rows=XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{header:1});
   const monetaryHeaders=rows[0].filter(header=>/هزینه|جریمه|پاداش|کسر_مساعده|سایر_کسورات|ناخالص|^کسورات|^خالص/.test(header));
   assert.ok(monetaryHeaders.length>=11);assert.ok(monetaryHeaders.every(header=>header.includes('ریال')));
-  assert.equal(rows[1][rows[0].indexOf('خالص (ریال)')],21150000);assert.equal(rows[1][rows[0].indexOf('جریمه_انضباطی (ریال)')],20000);
+  assert.equal(rows[1][rows[0].indexOf('خالص (ریال)')],20150000);assert.equal(rows[1][rows[0].indexOf('جریمه_انضباطی (ریال)')],20000);
   const variants=[['گزارش فعلی',rows],['گزارش قدیمی بدون واحد',[rows[0].map(header=>String(header).replace(' (ریال)','')),...rows.slice(1)]],['گزارش با عنوان نام جایگزین',[rows[0].map(header=>header==='پرسنل'?'نام و نام خانوادگی':header),...rows.slice(1)]]];
   for(const [label,matrix]of variants){
    const check=harness({entry:row,mutate:async payload=>{const response=await post(api,payload);assert.equal(response.status,200,await response.clone().text());return response.json();}});
@@ -90,12 +92,84 @@ test('actual export binary report is rejected before POST and preserves all real
    assert.equal(check.state.writes.length,0,label+': گزارش ناقص نباید درخواست ثبت حقوق ایجاد کند');
    assert.match(check.state.error,/گزارش.*قالب ورودی/);assert.equal(check.state.period,'1405/07');
   }
- }finally{sql().close();delete globalThis.__erpRegression;}
+ }finally{sql().close();}
 });
 
 test('hour aliases convert once while hour/minute ambiguity stops before mutation',async()=>{
  const h=harness();await h.importMatrix([['نام و نام خانوادگی','ساعات اضافه کاری','اضافه کار دقیقه'],['شخص ساختگی',1.5,90]]);
  assert.equal(h.state.writes.length,0);assert.match(h.state.error,/ستون.*اضافه‌کاری.*ساعت.*دقیقه/);
+});
+
+
+test('monthly payroll and downloaded Excel use final approved time, frozen salary and scoped leave categories',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();
+ const db=fixture.sql(),api=await fixture.route('payroll');
+ const actor=globalThis.__erpRegression.user,oldId=actor.id;actor.id='usr-milad-zamani';
+ try{
+  await api.GET(new Request('http://local/api/payroll'));
+  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary) VALUES('RATE','RATE','Synthetic rate',19200000)");
+  const input={action:'save-payroll',periodLabel:'1405/07',personnelId:'RATE',workDays:15,overtimeMinutes:120,overtimeAmount:900000,taxDeduction:50000};
+  const save=async(payload)=>{const r=await fixture.post(api,payload);assert.equal(r.status,200,await r.clone().text());};
+  const read=async()=>{const r=await api.GET(new Request('http://local/api/payroll'));return (await r.json()).payrollEntries.find(p=>p.personnelId==='RATE'&&p.periodLabel==='1405/07');};
+  const insertWork=db.prepare(`INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name)
+    VALUES(?,'RATE','synthetic','overtime',?,'16:00','18:00',?,'',?,'actor','actor')`);
+  function work(id,date,minutes,status,policy){
+   insertWork.run(id,date,minutes,id);
+   db.prepare('INSERT INTO personnel_work_approvals(work_id,status,final_user_id,final_reviewed_at) VALUES(?,?,?,?)').run(id,status,'decider','2026-11-23');
+   db.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','approve_work','personnel_work',?,'',?,'decider','decider')").run(id,id,JSON.stringify({approvalPolicy:policy}));
+  }
+  work('pending','1405/07/01',180,'pending_manager','factory-manager-v1');
+  work('rejected','1405/07/02',90,'rejected','factory-manager-v1');
+  work('legacy','1405/07/03',120,'registered','legacy');
+  work('next-month','1405/08/01',180,'registered','factory-manager-v1');
+  await save(input);
+  let entry=await read();
+  assert.deepEqual([entry.overtimeMinutes,entry.overtimeAmount,entry.grossPay,entry.netPay],[0,0,9600000,9550000]);
+  assert.deepEqual([entry.sourceOvertimeMinutes,entry.sourceOvertimeAmount,entry.overtimeMonthlyBase],[120,900000,19200000]);
+  db.exec("UPDATE personnel SET agreed_salary=99000000 WHERE id='RATE'");
+  work('approved1','1405/07/04',31,'registered','factory-manager-v1');
+  work('approved2','1405/07/05',29,'registered','factory-manager-v1');
+  db.exec("INSERT INTO audit_events SELECT 'dup',area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name,created_at FROM audit_events WHERE id='approved1'");
+  const d1=globalThis.__erpRegression.d1();
+  await d1.batch(refreshWorkPayroll(d1,'RATE','1405/07/04',{enroll:true}));
+  await save({action:'import-payroll',periodLabel:'1405/07',rows:[{personnelNo:'RATE',notes:'partial'}]});
+  const leave=db.prepare(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_category,leave_type,leave_date,covered_dates,minutes,status,created_by_user_id,created_by_name)
+   VALUES(?,'RATE','synthetic',?,?,?,?,?,?,'actor','actor')`);
+  leave.run('sick','sick','daily','1405/07/30','["1405/07/30","1405/08/01"]',0,'registered');
+  leave.run('bonus','incentive','hourly','1405/07/12','[]',35,'registered');
+  leave.run('cancel','sick','hourly','1405/07/09','[]',60,'cancelled');
+  leave.run('pendingLeave','sick','hourly','1405/07/21','[]',90,'pending_manager');
+  leave.run('annual','annual','daily','1405/07/30','["1405/07/30","1405/08/01"]',0,'registered');
+  db.prepare(`INSERT INTO personnel_leave_allocations(leave_id,personnel_id,known_basis,annual_minutes,unpaid_minutes,portions)
+    VALUES('annual','RATE',1,240,840,?)`).run(JSON.stringify([{date:'1405/07/30',annualMinutes:240,unpaidMinutes:300},{date:'1405/08/01',annualMinutes:0,unpaidMinutes:540}]));
+  entry=await read();
+  assert.deepEqual([entry.overtimeMinutes,entry.overtimeAmount,entry.grossPay,entry.netPay,entry.sourceOvertimeMinutes],[60,140000,9740000,9690000,120]);
+  assert.deepEqual(entry.approvedLeave,{sickMinutes:540,incentiveMinutes:35,absenceMinutes:0,unpaidMinutes:300});
+  assert.deepEqual([entry.leaveDays,entry.leaveMinutes],[0,240]);
+  const h=harness({entry});await h.export();
+  const wb=XLSX.read(h.state.bytes,{type:'buffer'});
+  const [result]=XLSX.utils.sheet_to_json(wb.Sheets['حقوق و دستمزد']);
+  for(const [key,value] of Object.entries({'اضافه_کار_دقیقه':60,'اضافه‌کار قابل پرداخت (ریال)':140000,'دقیقه اضافه‌کار منبع':120,'مبلغ اضافه‌کار منبع (ریال)':900000,'خالص (ریال)':9690000,'استعلاجی_دقیقه':540,'تشویقی_دقیقه':35,'مازاد_بدون_حقوق_دقیقه':300,'استحقاقی_ساعتی_دقیقه':240}))assert.equal(result[key],value,key);
+  db.exec("UPDATE personnel_work_approvals SET status='pending_manager' WHERE work_id='approved1'");
+  await d1.batch(refreshWorkPayroll(d1,'RATE','1405/07/04'));
+  entry=await read();assert.equal(entry.overtimeMinutes,29);assert.equal(entry.overtimeAmount,67667);
+  db.exec("INSERT INTO payroll_entries(id,personnel_id,personnel_name,period_label,overtime_minutes,overtime_amount,net_pay,created_by_name,created_by_user_id) VALUES('OLD','RATE','synthetic','1404/01',120,777,888,'actor','actor')");
+  await read();await d1.batch(refreshWorkPayroll(d1,'RATE','1404/01/01'));
+  const legacy=db.prepare("SELECT overtime_minutes,overtime_amount,net_pay FROM payroll_entries WHERE id='OLD'").get();
+  assert.deepEqual(Object.values(legacy),[120,777,888]);
+  db.exec("UPDATE payroll_entries SET work_days=15,base_salary=9600000,gross_pay=9600777,net_pay=9600777 WHERE id='OLD'");
+  work('late','1404/01/03',60,'registered','factory-manager-v1');
+  await d1.batch(refreshWorkPayroll(d1,'RATE','1404/01/03',{enroll:true}));
+  const historic=async()=> (await (await api.GET(new Request('http://local/api/payroll'))).json()).payrollEntries.find(p=>p.id==='OLD');
+  let old=await historic();assert.equal(old.overtimeMonthlyBase,null);assert.equal(old.unratedOvertimeMinutes,60);assert.equal(old.netPay,9600777);
+  const pending=harness({entry:old});await pending.export();
+  const pendingBook=XLSX.read(pending.state.bytes,{type:'buffer'}),[pendingRow]=XLSX.utils.sheet_to_json(pendingBook.Sheets['حقوق و دستمزد']);
+  assert.equal(pendingRow['اضافه‌کار قابل پرداخت (ریال)'],'نیازمند محاسبه');assert.equal(pendingRow['دقیقه تأییدشده در انتظار نرخ'],60);
+  const resolve={...input,periodLabel:'1404/01',baseSalary:9600000,overtimeAmount:777,taxDeduction:0};
+  assert.equal((await fixture.post(api,resolve)).status,422);
+  await save({...resolve,overtimeMonthlyBase:19200000});
+  old=await historic();assert.equal(old.overtimeAmount,140000);assert.equal(old.netPay,9740000);assert.equal(old.unratedOvertimeMinutes,0);
+ }finally{actor.id=oldId;db.close();}
 });
 
 test('unit rejection preserves selected period even when filename and sheet infer another month',async()=>{
