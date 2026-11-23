@@ -1,3 +1,5 @@
+import {isSystemOwner} from '../../lib/system-access.mjs';
+import {voidInjectionDelivery} from '../../lib/injection-material-void.mjs';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {confirmInjectionReportReturn,injectionReturnDeclarations} from '../../lib/injection-report-return.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
@@ -66,7 +68,7 @@ async function data(d1: D1Database,user: SessionUser) {
     (async()=>await hasRolePermission(user,'warehouse','approve')&&await hasRolePermission(user,'warehouse:injection','approve')&&await rawCustody(d1,user,'approve'))(),
     (async()=>await hasRolePermission(user,'warehouse','edit')&&await hasRolePermission(user,'warehouse:injection','edit')&&await rawCustody(d1,user,'edit'))(),
   ]);
-  return { requests: requests.results, materials: materials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1,includeOrigins):[],capabilities:{canCreate,canApprove,canReturn} };
+  return { requests: requests.results, materials: materials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1,includeOrigins):[],capabilities:{canCreate,canApprove,canReturn,canVoid:canApprove&&isSystemOwner(user)} };
 }
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
@@ -94,7 +96,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = value(payload, "action") || "create";
-    await requireRolePermission(user,'warehouse:injection',action==='create'?'record':['approve','deliver','confirm-report-return'].includes(action)?'approve':'edit');
+    await requireRolePermission(user,'warehouse:injection',action==='create'?'record':['approve','deliver','void-delivery','confirm-report-return'].includes(action)?'approve':'edit');
     const d1 = await ensureSchema();
     if (action === "create") {
       await requireRolePermission(user, "forms", "record");
@@ -133,7 +135,7 @@ export async function POST(request: Request) {
         amount(payload, "dryingTemperature"), dryingMinutes, value(payload, "notes"), user.id, user.displayName);
       await d1.batch([...(program?[...injectionSourceOrderGuards(d1,[program.id]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress') AND machine_code=? AND mold_code=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(program.id,program.machine_code,program.mold_code)]:[]),insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
     } else {
-      const warehouseAction=['approve','deliver','confirm-report-return'].includes(action)?'approve':'edit';
+      const warehouseAction=['approve','deliver','void-delivery','confirm-report-return'].includes(action)?'approve':'edit';
       await requireRolePermission(user,"warehouse",warehouseAction);
       if(!await rawCustody(d1,user,warehouseAction))return Response.json({error:'مجوز این عملیات در انبار مواد اولیه فعال نیست.'},{status:403});
       if(action==='confirm-report-return'){
@@ -150,6 +152,7 @@ export async function POST(request: Request) {
           }
         },async()=>Response.json(await data(d1,user)));
       }
+      if(action==='void-delivery'&&!isSystemOwner(user))return Response.json({error:'ابطال تحویل اشتباه به اختیار مالک سامانه نیاز دارد.'},{status:403});
       const id = value(payload, "id");
       const current = await d1.prepare(`${fields()} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
       if (!current) return Response.json({ error: "درخواست مواد پیدا نشد." }, { status: 404 });
@@ -158,10 +161,14 @@ export async function POST(request: Request) {
         const approvedKg = amount(payload, "approvedKg") || Number(current.requestedKg);
         await d1.prepare("UPDATE injection_material_requests SET approved_kg = ?, status = 'approved', approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'requested'").bind(approvedKg, user.displayName, id).run();
       } else if (action === "deliver") {
+        if(current.status==="cancelled")return Response.json({error:"تحویل این درخواست ابطال شده است."},{status:409});
         const key = request.headers.get("Idempotency-Key")?.trim() || "";
         if (key.length > 200) return Response.json({error:"کلید ثبت معتبر نیست."},{status:400});
         const replayed = await deliverInjectionMaterial(d1, current, payload, user, key);
         return Response.json(await data(d1,user), {status: replayed ? 200 : 201, headers: {"Idempotency-Key":key,"Idempotency-Status":replayed?"replayed":"committed"}});
+      } else if (action === "void-delivery") {
+        const replayed=await voidInjectionDelivery(d1,current,user,typeof payload.reason==="string"?payload.reason.trim():"");
+        return Response.json(await data(d1,user),{status:replayed?200:201});
       } else if (action === "return-remainder") {
         const remainder = Math.max(0, Number(current.deliveredKg) - Number(current.consumedKg));
         if (!remainder) return Response.json({ error: "باقیمانده‌ای برای برگشت وجود ندارد." }, { status: 400 });
@@ -189,6 +196,7 @@ export async function POST(request: Request) {
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const message = error instanceof Error ? error.message : "ثبت درخواست مواد انجام نشد.";
     if (message.startsWith("INJECTION_INPUT:")) return Response.json({error:message.slice("INJECTION_INPUT:".length)},{status:400});
+    if (message==="INJECTION_VOID_CONFLICT")return Response.json({error:"ابطال ممکن نیست. وضعیت تحویل، گردش‌های خروج، هویت موجودی و سابقهٔ مصرف یا اتصال به برنامه را بررسی کنید."},{status:409});
     if (/malformed JSON|INJECTION_.*CONFLICT/i.test(message)) return Response.json({ error: "وضعیت درخواست یا موجودی تغییر کرده است؛ اطلاعات را تازه‌سازی کنید. هیچ تغییر ناقصی ثبت نشد." }, { status: 409 });
     return Response.json({ error: message }, { status: message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500 });
   }

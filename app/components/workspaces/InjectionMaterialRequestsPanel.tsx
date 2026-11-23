@@ -109,7 +109,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   const [returnNotice,setReturnNotice]=useState('');
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
   const [programOptions,setProgramOptions]=useState<any[]>([]);
-  const [authority,setAuthority]=useState<{userId:string;canCreate:boolean;canApprove:boolean;canReturn:boolean}|null>(null);
+  const [authority,setAuthority]=useState<{userId:string;canCreate:boolean;canApprove:boolean;canReturn:boolean;canVoid?:boolean}|null>(null);
   const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -124,7 +124,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     });
     const data = (await response.json()) as {
       requests?: InjectionMaterialRequest[];
-      capabilities?: {canCreate:boolean;canApprove:boolean;canReturn:boolean};
+      capabilities?: {canCreate:boolean;canApprove:boolean;canReturn:boolean;canVoid?:boolean};
       programOptions?:any[];
       materials?: InjectionMaterial[];
       returnDeclarations?:InjectionReturnDeclaration[];
@@ -182,6 +182,19 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     } finally {
       setSaving(false);
     }
+  };
+  const voidDelivery=async(row:InjectionMaterialRequest)=>{
+    const values=await openDialog({draftId:"injection:void-delivery:"+row.id,title:"ابطال تحویل اشتباه",
+      description:"اگر هیچ قلمی تحویل نشده، ابطال همهٔ خروج‌های این حواله را به همان ردیف‌های انبار برمی‌گرداند. "+row.requestNo,
+      confirmLabel:"تأیید ابطال تحویل",fields:[{name:"reason",label:"علت ابطال",type:"textarea",required:true}]});
+    if(!values)return;
+    setError("");setSaving(true);
+    try{
+      const response=await fetch("/api/injection-material-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"void-delivery",id:row.id,reason:values.reason})});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error||"ابطال تحویل انجام نشد.");
+      markFormCommitted(values);await load();
+    }catch(error){setError(error instanceof Error?error.message:"ابطال تحویل انجام نشد.");}finally{setSaving(false);}
   };
   const act = async (
     row: InjectionMaterialRequest,
@@ -271,6 +284,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     in_use: "در حال مصرف",
     consumed: "مصرف کامل",
     closed: "بسته / مانده برگشت",
+    cancelled: "تحویل ابطال‌شده",
   };
   return (
     <article
@@ -499,6 +513,8 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                           ثبت تحویل
                         </button>
                       )}
+                      {canWarehouse && authority?.canVoid && row.status==="delivered" && row.consumedKg===0 && !row.programRowId &&
+                        <button type="button" className="secondary small-action" disabled={saving} onClick={()=>void voidDelivery(row)}>ابطال تحویل اشتباه</button>}
                       {canReturn &&
                         row.status === "delivered" &&
                         row.deliveredKg > row.consumedKg && (
