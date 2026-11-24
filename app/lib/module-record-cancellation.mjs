@@ -27,6 +27,46 @@ async function assertNoOutputCustody(db, itemId, recordId, statements) {
 }
 
 
+async function reverseRequestConsumption(db,user,id,statements) {
+  const source='SELECT * FROM assembly_consumptions WHERE workflow_record_id=?';
+  const rows=(await db.prepare(source).bind(id).all()).results;
+  statements.push(guard(db,'(SELECT COUNT(*) FROM assembly_consumptions WHERE workflow_record_id=?)=?',id,rows.length));
+  const totals=new Map();
+  for(const row of rows){
+    const sameLine=`EXISTS(SELECT 1 FROM assembly_consumptions c
+      JOIN cleanroom_material_request_lines l ON l.id=c.request_line_id AND l.item_name=c.item_name AND l.unit=c.unit
+      JOIN cleanroom_material_requests r ON r.id=l.request_id AND r.id=c.cleanroom_request_id AND r.production_order_id=c.production_order_id
+      JOIN inventory_items i ON i.id='CRASM-'||l.id AND i.item_name=l.item_name AND i.unit=l.unit
+      WHERE c.id=? AND c.workflow_record_id=? AND c.production_order_id=? AND c.cleanroom_request_id=?
+        AND c.request_line_id=? AND c.item_name=? AND c.unit=? AND c.quantity=?)`;
+    const args=[row.id,id,row.production_order_id,row.cleanroom_request_id,row.request_line_id,row.item_name,row.unit,row.quantity];
+    if(!Number.isFinite(row.quantity)||!await db.prepare('SELECT 1 WHERE '+sameLine).bind(...args).first())
+      fail('هویت ردیف مصرف درخواست با حواله یا موجودی مونتاژ تطابق ندارد.');
+    statements.push(guard(db,sameLine,...args));
+    const line=totals.get(row.request_line_id)||{row,quantity:0};
+    line.quantity+=row.quantity;
+    totals.set(row.request_line_id,line);
+  }
+  const movementGroups=`SELECT item_id,SUM(quantity) AS net FROM inventory_movements
+    WHERE reference_no=? AND movement_type='production_consume' AND substr(item_id,1,6)='CRASM-' GROUP BY item_id`;
+  const movements=(await db.prepare(movementGroups).bind(id).all()).results;
+  if(movements.length!==totals.size||movements.some(m=>{
+    const line=totals.get(m.item_id.slice(6));
+    return !line||line.quantity<0||Math.abs(line.quantity+m.net)>1e-9;
+  }))fail('مصرف ثبت‌شدهٔ درخواست با گردش همان ردیف انبار تطابق ندارد.');
+  statements.push(guard(db,`(SELECT COUNT(*) FROM (${movementGroups}))=?`,id,movements.length));
+  for(const movement of movements)statements.push(guard(db,`EXISTS(SELECT 1 FROM (${movementGroups}) WHERE item_id=? AND net=?)`,id,movement.item_id,movement.net));
+  if(rows.length){
+    const routed='EXISTS(SELECT 1 FROM assembly_record_routes WHERE record_id=?)';
+    if(!await db.prepare('SELECT 1 WHERE '+routed).bind(id).first())fail(dependencyMessage);
+    statements.push(guard(db,routed,id));
+  }
+  // reverseLegacyStock independently fences every original movement and restores inventory once.
+  for(const {row,quantity} of totals.values())if(quantity>0)statements.push(db.prepare(`INSERT INTO assembly_consumptions
+    (id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,row.production_order_id,row.cleanroom_request_id,row.request_line_id,row.item_name,row.unit,-quantity,user.id,user.displayName));
+}
+
 async function reverseLegacyStock(db,user,record,statements) {
   const {results: movements} = await db.prepare(`SELECT m.id movementId,m.movement_type,m.quantity,m.warehouse_id movementWarehouse,
     m.unit movementUnit,m.item_name movementName,m.lot_number movementLot,i.*
@@ -123,7 +163,6 @@ export async function cancelOwnModuleRegistration(db,user,input,commit) {
   await assertNoDependency(db,'SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>0',[id],statements);
   await assertNoDependency(db,'SELECT 1 FROM workflow_module_outputs WHERE module_record_id=?',[id],statements);
   await assertNoDependency(db,'SELECT 1 FROM quality_releases WHERE source_record_id=?',[id],statements);
-  // A production order consumption edge has custody-level semantics; keep it intact for reconciliation.
   const direct=await readModuleReceipt(db,id);
   for(const output of direct?.receipt.outputs??[])await assertNoOutputCustody(db,output.itemId,id,statements);
   const receiptReversal=await reviseModuleExecution(db,user,before,before,[],{cancel:true});
@@ -133,7 +172,7 @@ export async function cancelOwnModuleRegistration(db,user,input,commit) {
     if(receipt?.status!=='applied')await assertNoDependency(db,'SELECT 1 FROM inventory_movements WHERE reference_no=?',[id],statements);
     statements.push(...await reviseConsumptionStatements(db,user,{recordId:id,sourceType:'module',workDate:before.work_date},{cancel:true}));
   } else {
-    await assertNoDependency(db,'SELECT 1 FROM assembly_consumptions WHERE workflow_record_id=? AND quantity<>0',[id],statements);
+    await reverseRequestConsumption(db,user,id,statements);
     if(details.staplerIndicatorApproval!==undefined)
       statements.unshift(await staplerIndicatorReversalFence(db,before,details.staplerIndicatorApproval));
     await reverseLegacyStock(db,user,before,statements);
