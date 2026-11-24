@@ -9,6 +9,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {canReadScopedKpis} from '../app/lib/report-plan-scope-client.mjs';
 import {canReadMonthlyPlan} from '../app/lib/monthly-plan-policy.mjs';
 import {roleAllowsView} from '../app/lib/role-policy.mjs';
+import {tehranPaymentsExportScope} from '../app/lib/access-operations.mjs';
 import {permissionAllows,resolveAccess,monthlyPlanScope} from '../app/lib/access-policy.mjs';
 import {isProductionPlanner,isFactoryManager} from '../app/lib/system-access.mjs';
 import {parsePlanScope} from '../app/lib/report-plan-scope.mjs';
@@ -32,7 +33,7 @@ function realFunction(relative,name,dependencies){
  return new Function(...Object.keys(dependencies),source+'\nreturn '+name)(...Object.values(dependencies));
 }
 const {managerSuiteRoles,managerSuiteUser}=compile(path.join(root,'tests/fixtures/manager-suite-actors.ts'));
-const userVisibleViews=realFunction('app/components/workspaces/WorkspaceShared.tsx','userVisibleViews',{roleAllowsView,canReadMonthlyPlan,permissionAllows,roleVisibleViews:()=>new Set(['dashboard','profile'])});
+const userVisibleViews=realFunction('app/components/workspaces/WorkspaceShared.tsx','userVisibleViews',{roleAllowsView,canReadMonthlyPlan,permissionAllows,tehranPaymentsExportScope,roleVisibleViews:()=>new Set(['dashboard','profile'])});
 const canViewProductionData=realFunction('db/auth.ts','canViewProductionData',{isProductionPlanner,isFactoryManager});
 const Empty=()=>null;
 const {ManagerOverview}=compile(path.join(root,'app/sections/ManagerOverview.tsx'),undefined,{
