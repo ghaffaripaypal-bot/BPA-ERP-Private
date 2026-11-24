@@ -54,8 +54,8 @@ function DataState<T>({read,children}:{read:Read<T>;children:(data:T)=>ReactNode
   return <p className="milad-muted" role={read.status==='error'?'alert':'status'}>{message}</p>;
 }
 
-function Panel({title,note,link,children,action}:{title:string;note?:string;link?:{href:string;label:string};children:ReactNode;action?:ReactNode}){
-  return <article className="milad-panel">
+function Panel({title,note,link,children,action,className=''}:{title:string;note?:string;link?:{href:string;label:string};children:ReactNode;action?:ReactNode;className?:string}){
+  return <article className={`milad-panel ${className}`}>
     <div className="milad-panel-head">
       <div><h2>{title}</h2>{note&&<p>{note}</p>}</div>
       {action??(link&&<a href={link.href}>{link.label} ←</a>)}
@@ -152,8 +152,8 @@ export function MiladDashboard({user,allowedViews}:{user:Actor;allowedViews:Set<
     if(![data?.decisions,data?.tasks,data?.mentions].every(group=>Array.isArray(group?.items)))throw Error('پاسخ کارتابل معتبر نیست.');
     return data;
   });
-  const cleanroom=workflow.value&&range?cleanroomProductionReport(workflow.value,range):null;
-  const injection=workflow.value&&range?injectionDashboard(workflow.value,range,machine):null;
+  const cleanroom=workflow.value&&range?cleanroomProductionReport(workflow.value.records,range):null;
+  const injection=workflow.value&&range?injectionDashboard(workflow.value.records,range,machine,workflow.value.injectionMachines):null;
   const chooseMode=(next:Mode)=>{
     setMode(next);
     if(next==='custom'&&range){setSelected(range.from);setEnd(range.to);}
@@ -189,11 +189,15 @@ export function MiladDashboard({user,allowedViews}:{user:Actor;allowedViews:Set<
               <GraphRows rows={cleanroom.groups.map(row=>({id:row.productName,name:row.productName,quantity:row.quantity})).sort((a,b)=>(b.quantity??-1)-(a.quantity??-1))}/>
             </>}</DataState>
           </Panel>
-          <Panel title="آمار تزریق" note="خروج ثبت‌شده به تفکیک دستگاه و تاریخ" action={<select aria-label="فیلتر دستگاه تزریق" value={machine} onChange={event=>setMachine(event.target.value)}><option value="">همهٔ دستگاه‌ها</option>{injection?.machines.map(id=><option key={id} value={id}>{fa(id)}</option>)}</select>}>
+          <Panel title="آمار تزریق" className="milad-injection" note="خروج ثبت‌شده به تفکیک دستگاه و تاریخ" action={<select aria-label="فیلتر دستگاه تزریق" value={machine} onChange={event=>setMachine(event.target.value)}><option value="">همهٔ دستگاه‌ها</option>{injection?.machines.map(row=><option key={row.id} value={row.id}>{fa(row.name)}</option>)}</select>}>
             <DataState read={workflow}>{()=>injection&&<>
               <p className="milad-value"><strong>{number(injection.total)}</strong> قطعه <small>{number(injection.accepted)} سالم · {number(injection.scrap)} ضایعات</small></p>
               <GraphRows tone="navy" rows={injection.groups.map(row=>({...row,name:fa(row.name),quantity:row.total}))}/>
-              <a className="milad-small-link" href={reportLink('injection',machine?{machine}:{})}>گزارش تزریق ←</a>
+              {injection.parts.length>0&&<div className="milad-injection-parts">
+                <h3>تولید به تفکیک قطعه</h3>
+                <ul className="milad-list">{injection.parts.map(row=><li key={row.id}><b>{row.name}</b><span>{number(row.total)} قطعه</span></li>)}</ul>
+              </div>}
+              <a className="milad-small-link" href={reportLink('injection',machine?{machine,...(injection.machineAlias?{machineAlias:injection.machineAlias}:{})}:{})}>گزارش تزریق ←</a>
             </>}</DataState>
           </Panel>
         </div>

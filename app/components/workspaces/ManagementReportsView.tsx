@@ -71,6 +71,7 @@ export function ManagementReportsView({
   const [product, setProduct] = useState(boot.get("product")||"");
   const [materialPart,setMaterialPart]=useState(boot.get("part")||"");
   const [reportMachine,setReportMachine]=useState(boot.get("machine")||"");
+  const [reportMachineAlias,setReportMachineAlias]=useState(boot.get("machineAlias")||"");
   const [person, setPerson] = useState(boot.get("person")||"");
   const [injectionRequests, setInjectionRequests] = useState<
     InjectionMaterialRequest[]
@@ -146,13 +147,13 @@ export function ManagementReportsView({
   },[tab,reload,tab==='audit'?fromDate:'',tab==='audit'?toDate:'',displayClock]);
   const inRange = (value: string) => inReportRange(value,fromDate,toDate);
   const rangeError=reportRangeError(draftFrom,draftTo);
-  const updateLocation=(nextTab:ManagementReportTab,from=fromDate,to=toDate,nextProduct=product,nextPerson=person,nextPart=materialPart,nextMachine=reportMachine)=>{
+  const updateLocation=(nextTab:ManagementReportTab,from=fromDate,to=toDate,nextProduct=product,nextPerson=person,nextPart=materialPart,nextMachine=reportMachine,nextMachineAlias=reportMachineAlias)=>{
     const url=new URL(window.location.href);url.searchParams.set('view','reports');url.searchParams.set('report',nextTab);
-    for(const [key,value] of Object.entries({from,to,part:nextTab==='injection'?nextPart:'',machine:nextTab==='injection'?nextMachine:'',product:nextTab==='inventory'?'':nextProduct,person:nextTab==='performance'?nextPerson:''})){if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);}
+    for(const [key,value] of Object.entries({from,to,part:nextTab==='injection'?nextPart:'',machine:nextTab==='injection'?nextMachine:'',machineAlias:nextTab==='injection'&&nextMachine?nextMachineAlias:'',product:nextTab==='inventory'?'':nextProduct,person:nextTab==='performance'?nextPerson:''})){if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);}
     pushAppLocation(window.history.state,'',url.pathname+url.search);
   };
   const chooseTab=(value:ManagementReportTab)=>{setTab(value);updateLocation(value);};
-  useEffect(()=>{const restore=()=>{const q=new URLSearchParams(location.search);const next=q.get('report') as ManagementReportTab;setTab(tabs.some(t=>t.id===next)?next:'cleanroom');if(!reportRangeError(q.get('from'),q.get('to'))){setFromDate(q.get('from')||'');setToDate(q.get('to')||'');setDraftFrom(q.get('from')||'');setDraftTo(q.get('to')||'');}setProduct(q.get('product')||'');setPerson(q.get('person')||'');setMaterialPart(q.get('part')||'');setReportMachine(q.get('machine')||'');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
+  useEffect(()=>{const restore=()=>{const q=new URLSearchParams(location.search);const next=q.get('report') as ManagementReportTab;setTab(tabs.some(t=>t.id===next)?next:'cleanroom');if(!reportRangeError(q.get('from'),q.get('to'))){setFromDate(q.get('from')||'');setToDate(q.get('to')||'');setDraftFrom(q.get('from')||'');setDraftTo(q.get('to')||'');}setProduct(q.get('product')||'');setPerson(q.get('person')||'');setMaterialPart(q.get('part')||'');setReportMachine(q.get('machine')||'');setReportMachineAlias(q.get('machineAlias')||'');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
   const products = Array.from(
     new Set(
       [
@@ -177,7 +178,7 @@ export function ManagementReportsView({
       laborProductMatches(row,product),
   );
   const injectionRows = filteredWorkflow.filter(
-    (row) => row.formType === "injection" && (!reportMachine || row.machineCode === reportMachine),
+    (row) => row.formType === "injection" && (!reportMachine || row.machineCode === reportMachine || Boolean(reportMachineAlias&&row.machineCode===reportMachineAlias)),
   );
   const materialRows = injectionRequests.filter((row) =>
     inRange(row.requestDate || row.createdAt) && (!materialPart || row.partName === materialPart),
@@ -351,7 +352,7 @@ export function ManagementReportsView({
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),reportTimestamp(r.createdAt)])]),'خرید باز لحظه‌ای');
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
     }
-    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['پرسنل',tab==='performance'?personLabel:'—'],['دستگاه آمار تزریق',tab==='injection'?reportMachine||'همه':'—'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['پرسنل',tab==='performance'?personLabel:'—'],['دستگاه آمار تزریق',tab==='injection'?[reportMachine,reportMachineAlias].filter(Boolean).join(' / ')||'همه':'—'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
@@ -459,10 +460,10 @@ export function ManagementReportsView({
             </label>
           )}
         </div>
-      {tab==='injection'&&<label>دستگاه آمار تزریق<select name="reportMachine" value={reportMachine} onChange={event=>{setReportMachine(event.target.value);updateLocation(tab,fromDate,toDate,product,person,materialPart,event.target.value);}}><option value="">همهٔ دستگاه‌ها</option>{[...new Set([reportMachine,...workflowRecords.filter(row=>row.formType==='injection').map(row=>row.machineCode)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa',{numeric:true})).map(machine=><option key={machine} value={machine}>{displayDigits(machine)}</option>)}</select></label>}
+      {tab==='injection'&&<label>دستگاه آمار تزریق<select name="reportMachine" value={reportMachine} onChange={event=>{setReportMachine(event.target.value);setReportMachineAlias('');updateLocation(tab,fromDate,toDate,product,person,materialPart,event.target.value,'');}}><option value="">همهٔ دستگاه‌ها</option>{[...new Set([reportMachine,...workflowRecords.filter(row=>row.formType==='injection').map(row=>row.machineCode)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa',{numeric:true})).map(machine=><option key={machine} value={machine}>{displayDigits(machine)}</option>)}</select></label>}
       {tab==='injection'&&<label>قطعهٔ درخواست مواد (مستقل از محصول آمار)<select name="reportMaterialPart" value={materialPart} onChange={e=>{setMaterialPart(e.target.value);updateLocation(tab,fromDate,toDate,product,person,e.target.value);}}><option value="">همه قطعات</option>{Array.from(new Set(injectionRequests.map(r=>r.partName).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fa')).map(name=><option key={name}>{name}</option>)}</select></label>}
       <p className="report-scope">{reportFilterSummary(fromDate,toDate,tab==='inventory'?'':product,tab)}{tab==='injection'?' · محصول فقط آمار تولید را محدود می‌کند؛ مواد با فیلتر مستقل قطعه و همین بازه نمایش داده می‌شوند.':''}{tab==='inventory'?' · تاریخ فقط برای گردش است؛ موجودی و خرید باز، وضعیت لحظه‌ای‌اند.':''}</p>
-      <div className="row-actions no-print"><button type="button" disabled={!!rangeError} onClick={()=>{setFromDate(draftFrom);setToDate(draftTo);updateLocation(tab,draftFrom,draftTo);}}>اعمال بازه</button><button type="button" className="secondary" onClick={()=>{setFromDate('');setToDate('');setDraftFrom('');setDraftTo('');setProduct('');setPerson('');setMaterialPart('');setReportMachine('');updateLocation(tab,'','','','','','');}}>پاک‌کردن فیلترها</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today);setToDate(today);setDraftFrom(today);setDraftTo(today);updateLocation(tab,today,today);}}>امروز</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today.slice(0,7)+'/01');setToDate(today);setDraftFrom(today.slice(0,7)+'/01');setDraftTo(today);updateLocation(tab,today.slice(0,7)+'/01',today);}}>این ماه</button></div>
+      <div className="row-actions no-print"><button type="button" disabled={!!rangeError} onClick={()=>{setFromDate(draftFrom);setToDate(draftTo);updateLocation(tab,draftFrom,draftTo);}}>اعمال بازه</button><button type="button" className="secondary" onClick={()=>{setFromDate('');setToDate('');setDraftFrom('');setDraftTo('');setProduct('');setPerson('');setMaterialPart('');setReportMachine('');setReportMachineAlias('');updateLocation(tab,'','','','','','','');}}>پاک‌کردن فیلترها</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today);setToDate(today);setDraftFrom(today);setDraftTo(today);updateLocation(tab,today,today);}}>امروز</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today.slice(0,7)+'/01');setToDate(today);setDraftFrom(today.slice(0,7)+'/01');setDraftTo(today);updateLocation(tab,today.slice(0,7)+'/01',today);}}>این ماه</button></div>
       {rangeError&&<p className="form-error" role="alert">{rangeError}</p>}
       </div></>}
       {loadError&&<p className="form-error" role="alert">{loadError}</p>}

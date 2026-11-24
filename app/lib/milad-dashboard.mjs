@@ -35,17 +35,38 @@ function injectionCounts(rows){
  };
 }
 
-export function injectionDashboard(records,range,machine){
- const rows=records.filter(row=>row.formType==='injection'&&row.result!=='cancelled'&&inReportRange(row.workDate,range.from,range.to));
- const machines=[...new Set(rows.map(row=>row.machineCode).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa',{numeric:true}));
- const filtered=machine?rows.filter(row=>row.machineCode===machine):rows;
+function injectionMachineOptions(rows,definitions){
+ const configured=new Map(definitions.map(row=>[row.code,{id:row.code,name:row.name}]));
+ const nameCounts=new Map();
+ for(const row of configured.values())nameCounts.set(row.name,(nameCounts.get(row.name)||0)+1);
+ const aliases=new Map([...configured.values()].filter(row=>row.name!==row.id&&!configured.has(row.name)&&nameCounts.get(row.name)===1).map(row=>[row.name,row.id]));
+ const historic=[...new Set(rows.map(row=>row.machineCode).filter(code=>code&&!configured.has(code)&&!aliases.has(code)))].sort((a,b)=>a.localeCompare(b,'fa',{numeric:true}));
+ return {options:[...configured.values(),...historic.map(id=>({id,name:id}))],aliases};
+}
+
+function groupInjection(rows,keyFor,nameFor){
  const groups=new Map();
- for(const row of filtered){
-  const key=machine?reportDate(row.workDate):row.machineCode;
+ for(const row of rows){
+  const key=keyFor(row);
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(row);
  }
- return {...injectionCounts(filtered),machines,groups:[...groups.entries()].map(([key,group])=>({id:key,name:key||'دستگاه نامشخص',...injectionCounts(group)})).sort((a,b)=>a.name.localeCompare(b.name,'fa',{numeric:true}))};
+ return [...groups.entries()].map(([id,group])=>({id,name:nameFor(id),...injectionCounts(group)}))
+  .sort((a,b)=>a.name.localeCompare(b.name,'fa',{numeric:true}));
+}
+
+export function injectionDashboard(records,range,machine,definitions=[]){
+ const rows=records.filter(row=>row.formType==='injection'&&row.result!=='cancelled'&&inReportRange(row.workDate,range.from,range.to));
+ const {options:machines,aliases}=injectionMachineOptions(rows,definitions);
+ const canonicalCode=row=>aliases.get(row.machineCode)||row.machineCode;
+ const filtered=machine?rows.filter(row=>canonicalCode(row)===machine):rows;
+ const names=new Map(machines.map(row=>[row.id,row.name]));
+ const groups=machine
+  ?groupInjection(filtered,row=>reportDate(row.workDate),date=>date)
+  :groupInjection(filtered,canonicalCode,code=>names.get(code)||code||'دستگاه نامشخص');
+ const parts=groupInjection(filtered,row=>row.productName||'',name=>name||'قطعهٔ نامشخص');
+ const machineAlias=[...aliases.entries()].find(([,id])=>id===machine)?.[0]||'';
+ return {...injectionCounts(filtered),machines,machineAlias,groups,parts};
 }
 
 export function finishedStock(warehouses,items){
@@ -108,11 +129,16 @@ export async function dashboardJson(fetcher,url,signal){
 export async function dashboardWorkflow(fetcher,range,signal){
  const params=new URLSearchParams({dashboard:'1',pageSize:'200',...range});
  const records=[],seen=new Set();
+ let injectionMachines=[];
  for(;;){
   const data=await dashboardJson(fetcher,'/api/workflow-records?'+params,signal);
   if(!Array.isArray(data.records))throw Error('پاسخ آمار تولید معتبر نیست.');
+  if(!params.has('cursor')){
+   if(!Array.isArray(data.injectionMachines)||data.injectionMachines.some(row=>!row||typeof row.code!=='string'||!row.code||typeof row.name!=='string'||!row.name))throw Error('پاسخ فهرست دستگاه‌ها معتبر نیست.');
+   injectionMachines=data.injectionMachines;
+  }
   records.push(...data.records);
-  if(!data.nextCursor)return records;
+  if(!data.nextCursor)return {records,injectionMachines};
   if(seen.has(data.nextCursor))throw Error('دریافت آمار تولید کامل نشد.');
   seen.add(data.nextCursor);
   params.set('cursor',data.nextCursor);

@@ -57,9 +57,15 @@ test('personal workflow snapshot is gated, date bounded, and returns only produc
    ['cancelled','production','1405/09/03','cancelled'],
    ['qc','qc','1405/09/04','ok'],
   ])insert.run(id,kind,date,'sample','M',2,2,state,'private note');
+  const addMachine=db.prepare("INSERT INTO master_definitions(id,category,code,name,sort_order,is_active) VALUES(?,'machine',?,?,?,?)");
+  addMachine.run('visible-one','SIM-2','دستگاه فعال دوم',20,1);
+  addMachine.run('visible-two','SIM-1','دستگاه فعال اول',10,1);
+  addMachine.run('inactive','SIM-0','دستگاه بایگانی',0,0);
+  db.exec("PRAGMA query_only=ON");
   const response=await request();
   assert.equal(response.status,200,await response.clone().text());
   const body=await response.json();
+  assert.deepEqual(body.injectionMachines.map(row=>row.code).filter(code=>code.startsWith('SIM-')),['SIM-1','SIM-2']);
   assert.deepEqual(body.records.map(row=>row.id).sort(),['in-gregorian','in-month']);
   assert.ok(body.records.every(row=>!Object.hasOwn(row,'notes')));
   assert.equal(body.nextCursor,null);

@@ -14,9 +14,42 @@ test('injection uses work date and machine and preserves unknown counts',()=>{
   const records=[row,{...row,machineCode:'120-2',totalCount:null},{...row,result:'cancelled'},{...row,workDate:'1405/09/02'},{...row,formType:'production'}];
   const scope={from:'1405/09/03',to:'1405/09/03'};
   const result=injectionDashboard(records,scope,'120-1');
-  assert.deepEqual(result.machines,['120-1','120-2']);
+  assert.deepEqual(result.machines.map(row=>row.id),['120-1','120-2']);
   assert.deepEqual([result.total,result.accepted,result.scrap],[10,8,2]);
   assert.equal(injectionDashboard(records,scope,'').total,null);
+});
+
+
+test('configured devices stay selectable with zero production, and exact code and legacy name use the same part totals',()=>{
+  const machineRows=[{code:'M-60',name:'۶۰ تن'},{code:'M-120-1',name:'120-1'},{code:'M-120-2',name:'120-2'}];
+  const base={formType:'injection',result:'ok',workDate:'1405/09/03',totalCount:10,acceptedCount:8,scrapCount:2};
+  const records=[
+    {...base,machineCode:'120-1',productName:'قطعهٔ الف'},
+    {...base,machineCode:'M-120-1',productName:'قطعهٔ الف'},
+    {...base,machineCode:'M-120-1',productName:'قطعهٔ ب'},
+    {...base,machineCode:'archived-machine',productName:'قطعهٔ تاریخی'},
+    {...base,machineCode:'M-60',productName:'قطعهٔ خارج از بازه',workDate:'1405/09/04'},
+    {...base,machineCode:'M-60',productName:'قطعهٔ ابطال‌شده',result:'cancelled'},
+  ];
+  const range={from:'1405/09/03',to:'1405/09/03'};
+  const result=injectionDashboard(records,range,'M-120-1',machineRows);
+  assert.deepEqual(result.machines.map(row=>row.id),['M-60','M-120-1','M-120-2','archived-machine']);
+  assert.equal(result.machineAlias,'120-1');
+  assert.deepEqual([result.total,result.accepted,result.scrap],[30,24,6]);
+  assert.deepEqual(result.parts.map(row=>[row.name,row.total]),[['قطعهٔ الف',20],['قطعهٔ ب',10]]);
+  const zero=injectionDashboard(records,range,'M-60',machineRows);
+  assert.deepEqual([zero.total,zero.accepted,zero.scrap,zero.parts.length],[0,0,0,0]);
+  assert.equal(injectionDashboard(records,range,'archived-machine',machineRows).parts[0].name,'قطعهٔ تاریخی');
+});
+
+test('ambiguous historical machine names stay distinct from configured device codes',()=>{
+  const raw={formType:'injection',result:'ok',workDate:'1405/09/03',machineCode:'هم‌نام',productName:'قطعهٔ نمونه',totalCount:8,acceptedCount:8,scrapCount:0};
+  const scope={from:'1405/09/03',to:'1405/09/03'};
+  const definitions=[{name:'هم‌نام',code:'M-1'},{name:'هم‌نام',code:'M-2'}];
+  assert.equal(injectionDashboard([raw],scope,'M-1',definitions).total,0);
+  const saved=injectionDashboard([raw],scope,'هم‌نام',definitions);
+  assert.equal(saved.total,8);
+  assert.equal(saved.machineAlias,'');
 });
 
 test('stock uses only active finished warehouse balances and separates catalog identity and units',()=>{

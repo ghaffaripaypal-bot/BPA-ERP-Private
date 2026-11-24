@@ -166,9 +166,21 @@ for(const width of [390,1440])test('personal home drives production periods, dev
   assert.equal(await home.getByRole('button',{name:'ماهانه',exact:true}).getAttribute('aria-pressed'),'true');
 
   const device=injection.getByLabel('فیلتر دستگاه تزریق');
+  assert.equal(await device.locator('option').count(),4);
+  await device.selectOption('SIM-60');
+  await injection.getByText('در این بازه ثبتی وجود ندارد.').waitFor();
+  await device.selectOption('SIM-120-1');
+  await injection.getByText('پوشر نمونه',{exact:true}).waitFor();
+  assert.equal(await injection.getByText('در کانولای نمونه',{exact:true}).count(),0);
+  const reportLink=new URL(await injection.getByRole('link',{name:/گزارش تزریق/}).getAttribute('href'),server.url);
+  assert.equal(reportLink.searchParams.get('machine'),'SIM-120-1');
+  assert.equal(reportLink.searchParams.get('machineAlias'),'120-1');
+  assert.equal(await device.evaluate(node=>getComputedStyle(node).fontFamily.split(',')[0].replaceAll('"','')),'BPA-Injection-Vazirmatn');
   await device.selectOption('160-2');
   await injection.getByText('۱۱۰',{exact:true}).waitFor();
   assert.equal(await injection.getByText('۲۱۰',{exact:true}).count(),0);
+  await injection.getByText('در کانولای نمونه',{exact:true}).waitFor();
+  await injection.getByText('بدنهٔ نمونه',{exact:true}).waitFor();
   await home.getByRole('button',{name:'روزانه',exact:true}).click();
   await cleanroom.getByText('۳۳',{exact:true}).first().waitFor();
   await injection.getByText('۱۷۰',{exact:true}).waitFor();

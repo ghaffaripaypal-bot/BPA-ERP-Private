@@ -318,7 +318,12 @@ export async function GET(request: Request) {
     const visibleParents = records.results.slice(0, pageSize);
     const last = visibleParents.at(-1);
     const nextCursor = records.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null;
-    if(dashboard)return Response.json({records:visibleParents,nextCursor},{headers:{'Cache-Control':'private, no-store'}});
+    if(dashboard){
+      const injectionMachines=!cursor&&(allowedTypes===null||allowedTypes.includes('injection'))
+        ? (await d1.prepare("SELECT code,name FROM master_definitions WHERE category='machine' AND is_active=1 ORDER BY sort_order,name,code").all<{code:string;name:string}>()).results
+        : [];
+      return Response.json({records:visibleParents,nextCursor,...(!cursor?{injectionMachines}:{})},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(url.searchParams.get('report')==='1')return Response.json({records:reportWireRows(await attachWorkflowOrderIds(d1,visibleParents),['createdAt']),nextCursor});
     const visibleIds = visibleParents.map(record => String(record.id || ""));
     const placeholders = visibleIds.map(() => "?").join(",");

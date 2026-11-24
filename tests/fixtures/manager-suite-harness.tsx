@@ -27,12 +27,13 @@ const ownerWork={
   mentions:{count:1,items:[{id:'SAMPLE-MENTION',label:'منشن آزمایشی',href:'/?view=chat&conversationId=SAMPLE-CHAT'}]},
   projects:{count:1},
 };
+const injectionMachines=[{code:'SIM-60',name:'۶۰ تن نمونه'},{code:'SIM-120-1',name:'120-1'},{code:'160-2',name:'۱۶۰-۲ نمونه'}];
 const productionRows=[
   {id:'LOCAL-CLEAN-1',formType:'production',workDate:'1405/09/03',productName:'محصول نمونهٔ کلین‌روم',acceptedCount:31,repairedCount:2},
   {id:'LOCAL-CLEAN-2',formType:'production',workDate:'1405/09/10',productName:'محصول نمونهٔ کلین‌روم',acceptedCount:19,repairedCount:0},
-  {id:'LOCAL-INJ-1',formType:'injection',workDate:'1405/09/03',machineCode:'120-1',totalCount:100,acceptedCount:90,scrapCount:10},
-  {id:'LOCAL-INJ-2',formType:'injection',workDate:'1405/09/03',machineCode:'160-2',totalCount:70,acceptedCount:60,scrapCount:10},
-  {id:'LOCAL-INJ-3',formType:'injection',workDate:'1405/09/10',machineCode:'160-2',totalCount:40,acceptedCount:30,scrapCount:10},
+  {id:'LOCAL-INJ-1',formType:'injection',workDate:'1405/09/03',machineCode:'120-1',productName:'پوشر نمونه',totalCount:100,acceptedCount:90,scrapCount:10},
+  {id:'LOCAL-INJ-2',formType:'injection',workDate:'1405/09/03',machineCode:'160-2',productName:'در کانولای نمونه',totalCount:70,acceptedCount:60,scrapCount:10},
+  {id:'LOCAL-INJ-3',formType:'injection',workDate:'1405/09/10',machineCode:'160-2',productName:'بدنهٔ نمونه',totalCount:40,acceptedCount:30,scrapCount:10},
 ];
 const notice=()=>({id:'NOTICE',title:'ابلاغ نمونهٔ محلی',detail:'اعلان خوانده‌شده هم وظیفهٔ باز را نمی‌بندد.',targetView:actor===roles.production?'injection-plan':'purchase',targetRecordId:actor===roles.production?injectionPlan.id:'P-0',isRead:1,createdAt:'2026-10-02 08:00:00'});
 const task=(groupId:string,id:string,label:string,targetView:string,status:string,recordType='')=>({groupId,id,label,detail:'اطلاعات نمونه؛ هیچ سند واقعی ساخته نشده است.',status,createdAt:'2026-10-02 08:00:00',dueDate:'',targetView,section:targetView==='injection-plan'?'schedule':targetView==='warehouse'?'injection':'',targetRecordType:recordType});
@@ -63,7 +64,7 @@ window.fetch=async(input,options)=>{
   if(url.pathname==='/api/milad-dashboard/work')return actor===roles.owner?response(ownerWork):response({error:'دسترسی مجاز نیست.'},403);
   if(actor===roles.owner&&url.pathname==='/api/workflow-records'&&url.searchParams.get('dashboard')==='1'){
     const from=url.searchParams.get('from')||'',to=url.searchParams.get('to')||'';
-    return response({records:productionRows.filter(row=>row.workDate>=from&&row.workDate<=to),nextCursor:null});
+    return response({records:productionRows.filter(row=>row.workDate>=from&&row.workDate<=to),injectionMachines,nextCursor:null});
   }
   if(actor===roles.owner&&url.pathname==='/api/warehouses'&&url.searchParams.get('report')==='1')return response({
     warehouses:[{id:'LOCAL-FINISHED-WH',warehouseType:'finished',isActive:true}],

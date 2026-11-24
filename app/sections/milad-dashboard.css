@@ -1,3 +1,4 @@
+@font-face{font-family:"BPA-Injection-Vazirmatn";font-weight:400;font-style:normal;font-display:swap;src:url("/fonts/Vazirmatn-Regular.ttf") format("truetype")}
 .milad-dashboard{max-width:1400px;margin:0 auto 24px;color:var(--ink);font-family:"BPA-Vazir","Vazir",Tahoma,sans-serif;text-align:start}
 .milad-dashboard :is(h1,h2,p,ul){margin:0}
 .milad-dashboard :is(a,button,select,input):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
@@ -75,3 +76,9 @@
  .milad-bar-value{display:block;min-inline-size:0}
  .milad-bar-value .milad-track{display:none}
 }
+
+.milad-injection :is(select,option,.milad-injection-parts){font-family:"BPA-Injection-Vazirmatn","BPA-Vazir",Tahoma,sans-serif!important}
+.milad-injection-parts{border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.milad-injection-parts h3{font-size:13px;margin:0 0 4px}
+.milad-injection-parts li>span{white-space:nowrap}
+.milad-injection-parts li>b{overflow-wrap:anywhere}
