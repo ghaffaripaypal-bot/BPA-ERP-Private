@@ -1043,7 +1043,12 @@ export type InjectionWeeklyPlan = {
   updatedAt?: string;
 };
 
+export type AssignedInjectionMaterial = {id:string;code:string;itemName:string;unit:string};
+
 export type InjectionMaterial = {
+  catalogItemId?: string;
+  code?: string|null;
+  catalogUnit?: string|null;
   isSoftener?: number;
   id: string;
   itemName: string;
@@ -1065,6 +1070,7 @@ export type InjectionMaterialRequest = {
   moldCode: string;
   partName: string;
   materialItemId: string;
+  requestedMaterialCatalogId?: string|null;
   materialCatalogItemId?: string;
   returnOriginId?: string | null;
   materialWarehouseValid?: number;

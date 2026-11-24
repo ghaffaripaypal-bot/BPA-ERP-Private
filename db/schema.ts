@@ -1387,6 +1387,7 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
   moldCode: text("mold_code").notNull().default(""),
   partName: text("part_name").notNull().default(""),
   materialItemId: text("material_item_id").notNull(),
+  requestedMaterialCatalogId: text("requested_material_catalog_id").references(() => inventoryCatalog.id, { onDelete: "restrict" }),
   materialName: text("material_name").notNull(),
   materialLot: text("material_lot").notNull().default(""),
   requestedKg: real("requested_kg").notNull(),

@@ -3,7 +3,7 @@ import {voidInjectionDelivery} from '../../lib/injection-material-void.mjs';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {confirmInjectionReportReturn,injectionReturnDeclarations} from '../../lib/injection-report-return.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
-import { deliverInjectionMaterial, stockQuantity, shiftMass, softenerCatalogPredicate } from "../../lib/injection-material-delivery.mjs";
+import { deliverInjectionMaterial, stockQuantity, shiftMass, softenerCatalogPredicate, rawAssignedCatalog } from "../../lib/injection-material-delivery.mjs";
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
 import {injectionRequestColor} from '../../lib/injection-request-color.mjs';
 import {injectionOutputOptions} from '../../lib/injection-output-options.mjs';
@@ -12,9 +12,11 @@ import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { warehouseActionScope } from "../../../db/warehouse-access";
 
+const programMaterialCatalogId="(SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE '' END FROM inventory_catalog c WHERE c.name=p.material_name AND c.is_active=1)";
+
 const fields=(includeOrigins=false)=>`SELECT id, request_no as requestNo, request_date as requestDate, machine_code as machineCode,
   mold_code as moldCode, part_name as partName, material_item_id as materialItemId, material_name as materialName,
-  material_lot as materialLot, requested_kg as requestedKg, approved_kg as approvedKg, delivered_kg as deliveredKg,
+  material_lot as materialLot, requested_material_catalog_id AS requestedMaterialCatalogId, requested_kg as requestedKg, approved_kg as approvedKg, delivered_kg as deliveredKg,
   consumed_kg as consumedKg, delivered_color_grams as deliveredColorGrams, delivered_color_item_id as deliveredColorItemId, delivered_color_name as deliveredColorName, delivered_color_lot as deliveredColorLot, delivery_request_key as deliveryRequestKey, delivery_user_id as deliveryUserId, delivery_original_kg as deliveryOriginalKg, color_type as colorType, color_name as colorName, color_code as colorCode,
   color_weight_kg as colorWeightKg, color_percent as colorPercent, softener_weight_grams as softenerWeightGrams, drying_temperature as dryingTemperature, drying_duration_minutes as dryingDurationMinutes,
   (SELECT grams FROM injection_softener_deliveries s WHERE s.request_id=injection_material_requests.id) as deliveredSoftenerGrams,
@@ -51,15 +53,17 @@ async function rawCustody(d1: D1Database,user: SessionUser,action: "approve" | "
 
 async function data(d1: D1Database,user: SessionUser) {
   const includeOrigins=Boolean(await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_return_stock_origins'").first());
-  const [requests, materials] = await Promise.all([
+  const [requests, materials, assignedMaterials] = await Promise.all([
     d1.prepare(`${fields(includeOrigins)} WHERE id IN (SELECT id FROM injection_material_requests ORDER BY created_at DESC LIMIT 250) OR status IN ('requested','approved','delivered','in_use') OR id IN (SELECT m.request_id FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE p.status IN ('approved','in_progress')) ORDER BY created_at DESC`).all(),
-    d1.prepare(`SELECT i.id, i.item_name as itemName, i.lot_number as lotNumber, i.current_qty as currentQty,
+    d1.prepare(`SELECT i.id, i.item_name as itemName, i.lot_number as lotNumber, i.current_qty as currentQty, i.catalog_item_id AS catalogItemId,
+      c.code, c.base_unit AS catalogUnit,
       EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=i.catalog_item_id AND ${softenerCatalogPredicate}) AS isSoftener,
-      i.unit, i.supplier ${includeOrigins?", (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=i.id) AS returnOriginId":""} FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+      i.unit, i.supplier ${includeOrigins?", (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=i.id) AS returnOriginId":""} FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
       WHERE w.code = 'WH-RAW' AND w.is_active = 1 ORDER BY i.item_name, i.lot_number`).all(),
+    d1.prepare(`SELECT c.id,c.code,c.name AS itemName,c.base_unit AS unit ${rawAssignedCatalog} ORDER BY c.code,c.id`).all(),
   ]);
   const programs=await d1.prepare(`SELECT p.id,p.machine_code AS machineCode,p.mold_code AS moldCode,p.part_name AS partName,p.material_name AS materialName,p.start_date AS startDate,p.end_date AS endDate,
-    (SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE '' END FROM inventory_catalog c WHERE c.name=p.material_name AND c.is_active=1) AS materialCatalogId,
+    ${programMaterialCatalogId} AS materialCatalogId,
     (SELECT s.catalog_item_id FROM injection_supply_links s WHERE s.program_row_id=p.id) AS outputCatalogId,
     (SELECT c.name FROM injection_supply_links s JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE s.program_row_id=p.id AND c.is_active=1) AS outputName
     FROM injection_weekly_plans p WHERE p.status IN ('approved','in_progress') ORDER BY p.start_date,p.id`).all();
@@ -68,7 +72,7 @@ async function data(d1: D1Database,user: SessionUser) {
     (async()=>await hasRolePermission(user,'warehouse','approve')&&await hasRolePermission(user,'warehouse:injection','approve')&&await rawCustody(d1,user,'approve'))(),
     (async()=>await hasRolePermission(user,'warehouse','edit')&&await hasRolePermission(user,'warehouse:injection','edit')&&await rawCustody(d1,user,'edit'))(),
   ]);
-  return { requests: requests.results, materials: materials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1,includeOrigins):[],capabilities:{canCreate,canApprove,canReturn,canVoid:canApprove&&isSystemOwner(user)} };
+  return { requests: requests.results, materials: materials.results,assignedMaterials:assignedMaterials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1,includeOrigins):[],capabilities:{canCreate,canApprove,canReturn,canVoid:canApprove&&isSystemOwner(user)} };
 }
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
@@ -106,16 +110,31 @@ export async function POST(request: Request) {
       const programRowId=value(payload,'programRowId');
       const hasLinkedProgram=await d1.prepare("SELECT 1 FROM injection_weekly_plans p JOIN injection_supply_links s ON s.program_row_id=p.id WHERE p.status IN ('approved','in_progress') LIMIT 1").first();
       if(!programRowId&&hasLinkedProgram)return Response.json({error:'ردیف برنامهٔ تأییدشدهٔ تزریق را برای درخواست مواد انتخاب کنید.'},{status:409});
-      const program=programRowId?await d1.prepare("SELECT id,machine_code,mold_code FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress')").bind(programRowId).first<{id:string;machine_code:string;mold_code:string}>():null;
+      const program=programRowId?await d1.prepare(`SELECT p.id,p.machine_code,p.mold_code,${programMaterialCatalogId} AS materialCatalogId FROM injection_weekly_plans p WHERE p.id=? AND p.status IN ('approved','in_progress')`).bind(programRowId).first<{id:string;machine_code:string;mold_code:string;materialCatalogId:string}>():null;
       if(programRowId&&(!program||program.machine_code!==value(payload,'machineCode')||program.mold_code!==mold.code))return Response.json({error:'برنامه باید تأییدشده و دستگاه و قالب آن با درخواست یکسان باشد.'},{status:409});
       const hoursText=value(payload,"dryingDurationHours").replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace('٫','.');
       const hours=Number(hoursText||0);
       if(!Number.isFinite(hours)||hours<0||!Number.isSafeInteger(Math.round(hours*60)))return Response.json({error:"زمان خشک‌کن باید تعداد ساعت معتبر و نامنفی باشد."},{status:400});
       const dryingMinutes=Math.round(hours*60);
-      const materialItemId = value(payload, "materialItemId"); const requestedKg = amount(payload, "requestedKg");
-      const material = await d1.prepare(`SELECT i.item_name as itemName, i.lot_number as lotNumber FROM inventory_items i
-        JOIN warehouses w ON w.id = i.warehouse_id WHERE i.id = ? AND w.code = 'WH-RAW'`).bind(materialItemId).first<{ itemName: string; lotNumber: string }>();
-      if (!material || requestedKg <= 0) return Response.json({ error: "ماده اولیه و وزن درخواستی معتبر الزامی است." }, { status: 400 });
+      const materialItemId=value(payload,'materialItemId'),materialCatalogId=value(payload,'materialCatalogId');
+      const requestedKg=amount(payload,'requestedKg');
+      if(Boolean(materialItemId)===Boolean(materialCatalogId)||requestedKg<=0)return Response.json({error:'یک مادهٔ اولیه و وزن درخواستی معتبر انتخاب کنید.'},{status:400});
+      const assigned=materialCatalogId
+        ? await d1.prepare(`SELECT c.name AS itemName,c.base_unit AS unit ${rawAssignedCatalog} AND c.id=?`).bind(materialCatalogId).first<{itemName:string;unit:string}>()
+        : null;
+      const stock=materialItemId
+        ? await d1.prepare(`SELECT i.item_name AS itemName,i.lot_number AS lotNumber FROM inventory_items i
+          JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND w.code='WH-RAW'`).bind(materialItemId).first<{itemName:string;lotNumber:string}>()
+        : null;
+      if(!stock&&!assigned)return Response.json({error:'ردیف موجودی یا شناسنامهٔ فعالِ تخصیص‌یافته در انبار مواد اولیه پیدا نشد.'},{status:400});
+      if(assigned&&program&&program.materialCatalogId!==materialCatalogId)return Response.json({error:'شناسنامهٔ ماده باید با مادهٔ تعریف‌شده در برنامهٔ تزریق یکسان باشد.'},{status:409});
+      const assignedGuards=assigned?[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 ${rawAssignedCatalog}
+        AND c.id=? AND c.name=? AND c.base_unit=?) THEN 1 ELSE json('INJECTION_CATALOG_CONFLICT') END`)
+        .bind(materialCatalogId,assigned.itemName,assigned.unit)]:[];
+      if(assigned&&program)assignedGuards.push(d1.prepare(`SELECT CASE WHEN EXISTS(
+        SELECT 1 FROM injection_weekly_plans p WHERE p.id=? AND ${programMaterialCatalogId}=?
+      ) THEN 1 ELSE json('INJECTION_CATALOG_CONFLICT') END`).bind(program.id,materialCatalogId));
+
       const color = Object.hasOwn(payload, "colorWeightGrams")
         ? injectionRequestColor(requestedKg, payload.colorWeightGrams)
         : {colorWeightKg: amount(payload, "colorWeightKg"), colorPercent: amount(payload, "colorPercent")};
@@ -126,14 +145,14 @@ export async function POST(request: Request) {
       const softenerWeightGrams=hasSoftener?inputNumber(rawSoftener):null;
       const id = `IMR-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const requestNo = `MR-${String(Date.now()).slice(-9)}`;
       const insert=d1.prepare(`INSERT INTO injection_material_requests (id, request_no, request_date, machine_code, mold_code,
-        part_name, material_item_id, material_name, material_lot, requested_kg, color_type, color_name, color_code,
+        part_name, material_item_id, material_name, material_lot, requested_material_catalog_id, requested_kg, color_type, color_name, color_code,
         color_weight_kg, color_percent, softener_weight_grams, drying_temperature, drying_duration_minutes, notes, requested_by_user_id, requested_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo,
         value(payload, "requestDate"), value(payload, "machineCode"), mold.code, mold.name,
-        materialItemId, material.itemName, material.lotNumber, requestedKg, value(payload, "colorType"), value(payload, "colorName"),
+        materialItemId, stock?.itemName??assigned!.itemName, stock?.lotNumber??'', materialCatalogId||null, requestedKg, value(payload, "colorType"), value(payload, "colorName"),
         value(payload, "colorCode"), color.colorWeightKg, color.colorPercent, softenerWeightGrams,
         amount(payload, "dryingTemperature"), dryingMinutes, value(payload, "notes"), user.id, user.displayName);
-      await d1.batch([...(program?[...injectionSourceOrderGuards(d1,[program.id]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress') AND machine_code=? AND mold_code=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(program.id,program.machine_code,program.mold_code)]:[]),insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
+      await d1.batch([...assignedGuards,...(program?[...injectionSourceOrderGuards(d1,[program.id]),d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status IN ('approved','in_progress') AND machine_code=? AND mold_code=?) THEN 1 ELSE json('INJECTION_SUPPLY_CONFLICT') END").bind(program.id,program.machine_code,program.mold_code)]:[]),insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
     } else {
       const warehouseAction=['approve','deliver','void-delivery','confirm-report-return'].includes(action)?'approve':'edit';
       await requireRolePermission(user,"warehouse",warehouseAction);

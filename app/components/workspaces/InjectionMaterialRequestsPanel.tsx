@@ -33,7 +33,7 @@ import {
 
 
 
-import type {FactoryUser,InjectionMaterial,InjectionMaterialRequest} from './WorkspaceTypes';
+import type {AssignedInjectionMaterial,FactoryUser,InjectionMaterial,InjectionMaterialRequest} from './WorkspaceTypes';
 import {useActionDialog,formatNumber,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
 import {useMasterDefinitions,moldOptions,colorOptions} from './WorkspacePrivate';
 
@@ -108,6 +108,10 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   const [returnDeclarations,setReturnDeclarations]=useState<InjectionReturnDeclaration[]>([]);
   const [returnNotice,setReturnNotice]=useState('');
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
+  const [assignedMaterials,setAssignedMaterials]=useState<AssignedInjectionMaterial[]>([]);
+  const selectableStock=materials.filter(item=>Number(item.currentQty)>0);
+  const physicalCatalogIds=new Set(selectableStock.filter(item=>item.lotNumber&&item.code&&item.unit===item.catalogUnit).map(item=>item.catalogItemId));
+  const onlyCatalog=assignedMaterials.filter(item=>!physicalCatalogIds.has(item.id));
   const [programOptions,setProgramOptions]=useState<any[]>([]);
   const [authority,setAuthority]=useState<{userId:string;canCreate:boolean;canApprove:boolean;canReturn:boolean;canVoid?:boolean}|null>(null);
   const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
@@ -127,6 +131,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       capabilities?: {canCreate:boolean;canApprove:boolean;canReturn:boolean;canVoid?:boolean};
       programOptions?:any[];
       materials?: InjectionMaterial[];
+      assignedMaterials?: AssignedInjectionMaterial[];
       returnDeclarations?:InjectionReturnDeclaration[];
       error?: string;
     };
@@ -138,6 +143,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     setReturnDeclarations(data.returnDeclarations||[]);
     setAuthority(data.capabilities?{...data.capabilities,userId:currentUser.id}:null);
     setMaterials(data.materials || []);
+    setAssignedMaterials(data.assignedMaterials || []);
     setProgramOptions(data.programOptions||[]);
     onUpdated?.(data.requests || []);
   }, [currentUser.id,onUpdated]);
@@ -148,6 +154,8 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const material=String(form.get("materialItemId")||"");
+    const catalogOnly=material.startsWith("catalog:");
     setSaving(true);
     setError("");
     try {
@@ -160,7 +168,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
           requestDate: form.get("requestDate"),
           machineCode: form.get("machineCode"),
           moldCode: form.get("moldCode"),
-          materialItemId: form.get("materialItemId"),
+          ...(catalogOnly?{materialCatalogId:material.slice("catalog:".length)}:{materialItemId:material}),
           requestedKg: form.get("requestedKg"),
           colorType: form.get("colorType"),
           colorName: form.get("colorName"),
@@ -357,17 +365,19 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
           <div className="fields four">
             <label>
               ماده و Lot
-              <select name="materialItemId" required>
-                <option value="">انتخاب از موجودی مواد اولیه</option>
-                {materials
-                  .filter((item) => Number(item.currentQty) > 0)
-                  .map((item) => (
+              <select name="materialItemId" aria-label="ماده و Lot" required>
+                <option value="">انتخاب مادهٔ اولیه</option>
+                {selectableStock.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.itemName} · {item.returnOriginId?`برگشتی بدون Lot · مرجع ${item.returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:`Lot ${item.lotNumber || "—"}`} ·{" "}
+                      {item.code&&item.code+' — '}{item.itemName} · {item.returnOriginId?`برگشتی بدون Lot · مرجع ${item.returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:`Lot ${item.lotNumber || "—"}`} ·{" "}
                       {formatNumber(item.currentQty)} {item.unit}
                     </option>
                   ))}
+                {onlyCatalog.length>0&&<optgroup label="شناسنامهٔ تخصیص‌یافته · انتخاب Lot در تحویل">
+                  {onlyCatalog.map(item=><option key={item.id} value={'catalog:'+item.id}>{item.code} — {item.itemName} · در انتظار ورود موجودی</option>)}
+                </optgroup>}
               </select>
+              {onlyCatalog.length>0&&<small className="form-hint">درخواست مادهٔ تخصیص‌یافته بدون Lot ثبت می‌شود. انباردار پس از رسید واقعی Lot را برای تحویل انتخاب می‌کند.</small>}
             </label>
             <label>
               وزن درخواستی kg
@@ -468,7 +478,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                   <td>
                     <b>{row.materialName}</b>
                     <small className="table-subline">
-                      Lot {row.materialLot || "—"}
+                      {row.requestedMaterialCatalogId&&!row.materialItemId?"در انتظار Lot تحویل":`Lot ${row.materialLot || "—"}`}
                     </small>
                   </td>
                   <td>

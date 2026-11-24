@@ -68,6 +68,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0149-warehouse-catalog-assignments',file:'0149_warehouse_catalog_assignments.sql',mode:'additive'},
  {id:'0150-injection-receipt-variances',file:'0150_injection_receipt_variances.sql',mode:'additive'},
  {id:'0151-injection-softener-deliveries',file:'0151_injection_softener_deliveries.sql',mode:'additive'},
+ {id:'0152-injection-request-catalog-source',file:'0152_injection_request_catalog_source.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -111,6 +112,15 @@ function verifyInjectionWeightSchema(database,source){
  if(triggers.length!==4||triggers.some(row=>!expected.includes(row.name)))throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
  for(const table of ['injection_weight_batches','injection_weight_standards'])if(database.prepare(`PRAGMA foreign_key_check(${table})`).all().length)throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
 }
+function verifyInjectionRequestCatalogSource(database){
+ const table='injection_material_requests';
+ const name='requested_material_catalog_id';
+ const column=database.prepare(`PRAGMA table_info(${table})`).all().find(row=>row.name===name);
+ const foreign=database.prepare(`PRAGMA foreign_key_list(${table})`).all().find(row=>row.from===name);
+ if(column?.type!=='TEXT'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||foreign?.table!=='inventory_catalog'||foreign.to!=='id'||foreign.on_delete!=='RESTRICT')
+  throw Error('INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');
+}
+
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
  database.exec('CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
  const applied=[];
@@ -225,7 +235,12 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      const column=database.prepare('PRAGMA table_info(conversation_members)').all().find(row=>row.name==='last_read_message_id');
      if(column){if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''")throw Error('CHAT_CURSOR_SCHEMA_MISMATCH');executable='';}
     }
+    if(migration.id==='0152-injection-request-catalog-source'&&database.prepare('PRAGMA table_info(injection_material_requests)').all().some(row=>row.name==='requested_material_catalog_id')){
+     verifyInjectionRequestCatalogSource(database);
+     executable='';
+    }
     database.exec(executable);
+    if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
     if(migration.id==='0151-injection-softener-deliveries'){
       const code='INJECTION_SOFTENER_DELIVERIES_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{injection_softener_deliveries:'table'},code),code);

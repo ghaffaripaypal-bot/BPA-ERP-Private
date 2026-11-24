@@ -41,6 +41,76 @@ test('daily entry option references are exact, opt-in, read-only and permission 
 const payload={action:'deliver',id:'req',deliveredKg:2,deliveredColorGrams:250,colorItemId:'color'};
 const post=(api,p=payload,key='test-key')=>api.POST(new Request('http://test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 const qty=id=>db.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(id).n;
+test('assigned EW061 can be requested without a lot, and delivery binds a real same-catalog raw lot exactly once',async()=>{
+ const api=await setup();
+ db.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','M1','قالب آزمون'),('MASTER-PPA2','material','PPA2','PPA2');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PPA2','EW061','PPA2','کیلوگرم'),('PPA','EW016','PPA','کیلوگرم'),('UNASSIGNED','EW999','بدون تخصیص','کیلوگرم'),('NOT-MATERIAL','E999','قلم غیرماده','گرم');
+  INSERT INTO warehouse_catalog_assignments(warehouse_id,catalog_item_id) VALUES('raw','PPA2'),('raw','NOT-MATERIAL');
+  INSERT INTO warehouses(id,code,name) VALUES('other','WH-OTHER','انبار دیگر');`);
+ globalThis.__delivery.user={id:'usr-arefnia',displayName:'عامل آزمون تزریق',roleTitle:'سرپرست تزریق'};
+ const before=db.prepare('SELECT total_changes() n').get().n;
+ const list=await api.GET(new Request('http://test/api'));
+ assert.equal(list.status,200,await list.clone().text());
+ const options=(await list.json()).assignedMaterials;
+ assert.deepEqual(options.map(row=>[row.id,row.code,row.itemName]),[['PPA2','EW061','PPA2']]);
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+ const input={action:'create',machineCode:'M',moldCode:'M1',materialCatalogId:'PPA2',requestedKg:5,requestDate:'1405/07/30'};
+ for(const invalid of [{...input,materialItemId:'mat'},{...input,materialCatalogId:'UNASSIGNED'},{...input,materialCatalogId:'NOT-MATERIAL'}]){
+  assert.equal((await post(api,invalid)).status,400);
+ }
+ beforeBatch=()=>db.exec("DELETE FROM warehouse_catalog_assignments WHERE warehouse_id='raw' AND catalog_item_id='PPA2'");
+ assert.equal((await post(api,input)).status,409);
+ db.exec(`INSERT INTO warehouse_catalog_assignments(warehouse_id,catalog_item_id) VALUES('raw','PPA2');
+  INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,status,announced_by_user_id,announced_by_name,machine_code,mold_code,material_name)
+  VALUES('plan','هفته','محصول',100,'approved','tester','آزمون','M','M1','PPA');`);
+ assert.equal((await post(api,{...input,programRowId:'plan'})).status,409);
+ db.exec("UPDATE injection_weekly_plans SET material_name='PPA2' WHERE id='plan'");
+ const created=await post(api,{...input,programRowId:'plan'});
+ assert.equal(created.status,201,await created.clone().text());
+ const request=(await created.json()).requests.find(row=>row.requestedMaterialCatalogId==='PPA2');
+ assert.equal(request.programRowId,'plan');
+ assert.equal(request.materialItemId,'');
+ assert.equal(request.materialLot,'');
+ assert.equal(request.materialName,'PPA2');
+ assert.equal(request.status,'requested');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_items WHERE catalog_item_id='PPA2'").get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+
+ globalThis.__delivery.user=warehouseUser;
+ assert.equal((await post(api,{action:'approve',id:request.id,approvedKg:5})).status,201);
+ const deliver={action:'deliver',id:request.id,deliveredKg:3,deliveredColorGrams:0,colorItemId:''};
+ assert.equal((await post(api,deliver)).status,400);
+ db.exec(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES
+  ('wrong-catalog','raw','PPA','PPA','کیلوگرم','LOT-OLD-RAW',10),
+  ('wrong-wh','other','PPA2','PPA2','کیلوگرم','LOT-OTHER',10),
+  ('blank-lot','raw','PPA2','PPA2','کیلوگرم','',10),
+  ('wrong-unit','raw','PPA2','PPA2','گرم','LOT-UNIT',10),
+  ('real-raw','raw','PPA2','PPA2','کیلوگرم','LOT-PPA2-A',10);
+  INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,created_by_user_id,created_by_name)
+  VALUES('RECEIPT-PPA2','in','raw','real-raw','PPA2','کیلوگرم',10,'LOT-PPA2-A','1405/07/30','tester','آزمون');`);
+ for(const id of ['wrong-catalog','wrong-wh','blank-lot','wrong-unit']){
+  assert.equal((await post(api,{...deliver,materialItemId:id})).status,400,id);
+ }
+ db.exec("DELETE FROM warehouse_catalog_assignments WHERE warehouse_id='raw' AND catalog_item_id='PPA2'");
+ assert.equal((await post(api,{...deliver,materialItemId:'real-raw'})).status,400);
+ db.exec("INSERT INTO warehouse_catalog_assignments(warehouse_id,catalog_item_id) VALUES('raw','PPA2')");
+ beforeBatch=()=>db.exec("UPDATE inventory_items SET catalog_item_id='PPA' WHERE id='real-raw'");
+ assert.equal((await post(api,{...deliver,materialItemId:'real-raw'},'catalog-request-deliver')).status,409);
+ assert.equal(qty('real-raw'),10);
+ db.exec("UPDATE inventory_items SET catalog_item_id='PPA2' WHERE id='real-raw'");
+ const delivered=await post(api,{...deliver,materialItemId:'real-raw'},'catalog-request-deliver');
+ assert.equal(delivered.status,201,await delivered.clone().text());
+ const saved=(await delivered.json()).requests.find(row=>row.id===request.id);
+ assert.equal(saved.materialItemId,'real-raw');
+ assert.equal(saved.materialLot,'LOT-PPA2-A');
+ assert.equal(saved.requestedMaterialCatalogId,'PPA2');
+ assert.equal(saved.status,'delivered');
+ assert.equal(qty('real-raw'),7);
+ assert.equal((await post(api,{...deliver,materialItemId:'real-raw'},'catalog-request-deliver')).status,200);
+ assert.equal((await post(api,{...deliver,materialItemId:'blank-lot'},'catalog-request-deliver')).status,409);
+ assert.deepEqual(db.prepare("SELECT item_id,quantity,lot_number FROM inventory_movements WHERE movement_type='out'").all().map(row=>[row.item_id,row.quantity,row.lot_number]),[['real-raw',3,'LOT-PPA2-A']]);
+});
+
 test('actual material kg and color grams persist separately and convert to actual stock units',async()=>{const api=await setup();const res=await post(api);assert.equal(res.status,201,await res.clone().text());assert.equal(qty('mat'),8000);assert.equal(qty('color'),1.75);const r=(await res.json()).requests[0];assert.equal(r.deliveredColorGrams,250);assert.equal(r.colorWeightKg,0.8);assert.equal(r.deliveredColorItemId,'color');assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);});
 test('paged historical injection delivery request report stays readable',async()=>{
  const api=await setup();

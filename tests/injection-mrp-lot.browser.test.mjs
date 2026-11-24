@@ -173,3 +173,47 @@ test('warehouse cannot assign a known Lot after the report used a marked reissue
   assert.deepEqual(posts[0].payload,{action:'confirm-report-return',reportId:'SYN-REPORT',returnMode:'unknown-lot',returnedKg:.25});
  }finally{await browser.close();}
 });
+
+for(const width of [390,1440])test('assigned PPA2 request needs no Lot until real delivery at '+width,async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  const page=await browser.newPage({viewport:{width,height:900}}),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const fixture=base+'/tests/fixtures/injection-mrp-lot.html';
+  await page.goto(fixture+'?mode=request&catalog');
+  const select=page.getByLabel('ماده و Lot',{exact:true});
+  await select.locator('option').filter({hasText:'EW061'}).waitFor({state:'attached'});
+  await select.selectOption('catalog:PPA2');
+  await page.locator('[name=moldCode]').selectOption({index:1});
+  await page.locator('[name=requestedKg]').fill('۵');
+  await page.getByRole('button',{name:'ارسال درخواست به انبار'}).click();
+  await page.waitForFunction(()=>window.__warehouseCalls.some(call=>call.method==='POST'));
+  const requested=await page.evaluate(()=>window.__warehouseCalls.find(call=>call.method==='POST').payload);
+  assert.equal(requested.materialCatalogId,'PPA2');
+  assert.equal(Object.hasOwn(requested,'materialItemId'),false);
+
+  await page.goto(fixture+'?mode=injection&catalog');
+  await page.getByRole('button',{name:'ثبت تحویل',exact:true}).click();
+  let dialog=page.getByRole('dialog',{name:'تحویل واقعی مواد و رنگ'});
+  await dialog.getByText(/هنوز Lot واقعی با موجودی مثبت/).waitFor();
+  assert.equal(await dialog.getByRole('button',{name:'ثبت تحویل واقعی'}).isDisabled(),true);
+  assert.equal(await dialog.getByLabel('Lot واقعی ماده',{exact:true}).isDisabled(),true);
+  assert.equal(await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST').length),0);
+
+  await page.goto(fixture+'?mode=injection&catalog&with-lot');
+  await page.getByRole('button',{name:'ثبت تحویل',exact:true}).click();
+  dialog=page.getByRole('dialog',{name:'تحویل واقعی مواد و رنگ'});
+  const lots=dialog.getByLabel('Lot واقعی ماده',{exact:true});
+  assert.deepEqual(await lots.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','received-real-lot']);
+  await lots.selectOption('received-real-lot');
+  await dialog.getByLabel('رنگ تحویلی (گرم)',{exact:true}).fill('۰');
+  await dialog.getByRole('button',{name:'ثبت تحویل واقعی',exact:true}).click();
+  await dialog.getByText('قطع ارتباط آزمایشی پس از ثبت؛ دوباره تلاش کنید.',{exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'تلاش مجدد همان تحویل',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  const deliveries=await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'));
+  assert.deepEqual(deliveries.map(call=>call.payload.materialItemId),['received-real-lot','received-real-lot']);
+  assert.equal(deliveries[0].key,deliveries[1].key);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});
