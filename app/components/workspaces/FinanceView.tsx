@@ -12,7 +12,7 @@ import {SortableTable} from '../../components/SortableTable';
 import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit,FinanceTransactionReview} from "../../components/FinanceAmounts";
 import {readableError} from "../../lib/ui-feedback.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "../../lib/money-input.mjs";
-import {financeLedgerWindow,financeLedgerSelection} from "../../lib/finance-ledger-window.mjs";
+import {financeLedgerWindow,financeLedgerSelection,financeRowsInDateRange} from "../../lib/finance-ledger-window.mjs";
 import {requestWorkspaceChange} from "../../lib/form-context.mjs";
 import {replaceAppLocation} from "../../lib/app-history.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
@@ -75,6 +75,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange, tehranOnly = f
   const [tehranPayments,setTehranPayments]=useState<FinanceTransaction[]>([]);
   const [officialInvoices,setOfficialInvoices]=useState<FinanceTransaction[]>([]);
   const [tehranQuery,setTehranQuery]=useState("");
+  const [tehranFrom,setTehranFrom]=useState("");
+  const [tehranTo,setTehranTo]=useState("");
   const [invoiceQuery,setInvoiceQuery]=useState("");
   const [invoiceFrom,setInvoiceFrom]=useState("");
   const [invoiceTo,setInvoiceTo]=useState("");
@@ -84,7 +86,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange, tehranOnly = f
   const [selectedTab, setTab] = useState(initialTab);
   const tab=tehranOnly?'tehran':selectedTab;
   useEffect(() => { setTab(initialTab); }, [initialTab]);
-  useEffect(()=>setDocumentLimit(50),[tab,tehranQuery,invoiceQuery,invoiceFrom,invoiceTo]);
+  useEffect(()=>setDocumentLimit(50),[tab,tehranQuery,tehranFrom,tehranTo,invoiceQuery,invoiceFrom,invoiceTo]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -265,16 +267,25 @@ export function FinanceView({ initialTab = "ledger", onTabChange, tehranOnly = f
   };
   
   const searchDocuments=(rows:FinanceTransaction[],query:string)=>rows.filter(row=>row.status!=='cancelled'&&!row.cancelledAt).filter(row=>normalizeFinanceSearch([row.transactionDate,row.accountName,row.counterparty,row.description,row.referenceNo,row.notes,row.debit,row.credit,row.createdByName].join(" ")).includes(normalizeFinanceSearch(query)));
-  const visibleTehran=searchDocuments(tehranPayments,tehranQuery);
+  const tehranSelection=(()=>{
+    try {
+      const active=searchDocuments(tehranPayments.filter(row=>row.entrySource==='tehran'),tehranQuery);
+      const rows=financeRowsInDateRange(active,tehranFrom,tehranTo) as FinanceTransaction[];
+      return {rows,error:''};
+    } catch(cause) {
+      return {rows:[] as FinanceTransaction[],error:readableError(cause,'بازهٔ تاریخ دفتر معتبر نیست.')};
+    }
+  })();
+  const visibleTehran=tehranSelection.rows;
+  const clearTehranFilters=()=>{setTehranQuery('');setTehranFrom('');setTehranTo('');};
   const exportTehranPayments=async()=>{
     if(!ready||!permissions.canExportTehran||!visibleTehran.length)return;
     setError('');
     try{
       const xlsx=await loadXlsx();
-      const rows=visibleTehran.filter(row=>row.entrySource==='tehran');
-      if(!rows.length)return;
+      const rows=[...visibleTehran].reverse();
       const sheet=xlsx.utils.aoa_to_sheet([
-        ['دفتر پرداخت تهران','واحد مبالغ: ریال','جست‌وجو',tehranQuery.trim()||'همه'],
+        ['دفتر پرداخت تهران','واحد مبالغ: ریال','جست‌وجو',tehranQuery.trim()||'همه','از تاریخ',tehranFrom||'همه','تا تاریخ',tehranTo||'همه'],
         ['جمع پرداخت',rows.reduce((sum,row)=>sum+row.credit,0)],
         ['ردیف','طرف حساب','تاریخ','شرح ردیف','پرداخت (ریال)','فاکتور رسمی','ثبت‌کننده'],
         ...rows.map((row,index)=>[index+1,row.counterparty,row.transactionDate,row.description,row.credit,row.isOfficialInvoice?'بله':'خیر',row.createdByName]),
@@ -342,9 +353,16 @@ export function FinanceView({ initialTab = "ledger", onTabChange, tehranOnly = f
     {loading&&<div className="loading-skeleton" role="status" aria-label="در حال دریافت اطلاعات حساب"><b>در حال دریافت اطلاعات حساب…</b><span/><span/><span/></div>}
     {tab==="tehran"&&<>
       <article className="panel"><div className="panel-head"><div><h3>پرداخت از تهران</h3><p>دفتر مستقل پرداخت‌های تهران، بدون دریافت و بدون تغییر ماندهٔ تنخواه‌ها.</p></div></div>{(editingTransaction?permissions.canManage:permissions.canRecord)?transactionForm(editingTransaction||undefined,true):<p>ثبت یا ویرایش برای این حساب فعال نیست؛ فهرست قابل مشاهده است.</p>}</article>
-      <div className="report-kpis"><article className="panel"><span>جمع کل پرداخت‌های تهران</span><strong>{formatFinanceNumber(tehranPayments.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع پرداخت در نتایج جست‌وجو</span><strong>{formatFinanceNumber(visibleTehran.reduce((sum,row)=>sum+row.credit,0))}</strong><small>{formatFinanceNumber(visibleTehran.length)} ردیف</small></article></div>
+      <div className="report-kpis"><article className="panel"><span>جمع کل پرداخت‌های تهران</span><strong>{formatFinanceNumber(tehranPayments.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع پرداخت در نتایج فیلتر</span><strong>{formatFinanceNumber(visibleTehran.reduce((sum,row)=>sum+row.credit,0))}</strong><small>{formatFinanceNumber(visibleTehran.length)} ردیف</small></article></div>
       <article className="panel table-panel"><div className="panel-head"><h3>دفتر پرداخت‌های تهران</h3>{permissions.canExportTehran&&
-        <button type="button" className="secondary" disabled={!ready||saving||!visibleTehran.length} onClick={()=>void exportTehranPayments()}>دریافت اکسل پرداخت تهران</button>}</div><label className="table-search">جست‌وجوی پرداخت تهران<input type="search" value={tehranQuery} onChange={event=>setTehranQuery(event.target.value)} placeholder="طرف حساب، تاریخ، شرح یا مبلغ"/></label><CollectionFilterStatus resultCount={visibleTehran.length} loadedCount={tehranPayments.length} recordLabel="پرداخت تهران" active={!!tehranQuery.trim()} onClear={()=>setTehranQuery('')}/><div className="responsive-table"><SortableTable className="mobile-card-table finance-document-table" rowLimit={documentLimit}><thead><tr><th>ردیف</th><th>طرف حساب</th><th>تاریخ</th><th>شرح ردیف</th><th>پرداخت (ریال)</th><th>فاکتور رسمی</th><th>عملیات</th></tr></thead><tbody>{visibleTehran.map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatFinanceNumber(index+1)}</td><td data-label="طرف حساب">{row.counterparty}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="پرداخت (ریال)">{formatFinanceNumber(row.credit)}</td><td data-label="فاکتور رسمی">{row.isOfficialInvoice?"بله":"خیر"}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش پرداخت تهران ${row.description}`} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setEditingTransaction(row))}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving||deleting} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}</td></tr>)}{!visibleTehran.length&&<tr><td colSpan={7} className="empty-cell">پرداختی مطابق این جست‌وجو ثبت نشده است.</td></tr>}</tbody></SortableTable></div>{visibleTehran.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ ردیف بیشتر</button>}</article>
+        <button type="button" className="secondary" disabled={!ready||saving||!visibleTehran.length} onClick={()=>void exportTehranPayments()}>دریافت اکسل پرداخت تهران</button>}</div>
+        <div className="fields three">
+          <JalaliDatePicker label="از تاریخ پرداخت تهران" allowTextInput value={tehranFrom} onChange={setTehranFrom}/>
+          <JalaliDatePicker label="تا تاریخ پرداخت تهران" allowTextInput value={tehranTo} onChange={setTehranTo}/>
+          <label className="table-search">جست‌وجوی پرداخت تهران<input type="search" value={tehranQuery} onChange={event=>setTehranQuery(event.target.value)} placeholder="طرف حساب، تاریخ، شرح یا مبلغ"/></label>
+        </div>
+        {tehranSelection.error&&<p className="form-error" role="alert">{tehranSelection.error}</p>}
+        <CollectionFilterStatus resultCount={visibleTehran.length} loadedCount={tehranPayments.length} recordLabel="پرداخت تهران" active={!!(tehranQuery.trim()||tehranFrom||tehranTo)} onClear={clearTehranFilters}/><div className="responsive-table"><SortableTable className="mobile-card-table finance-document-table" rowLimit={documentLimit}><thead><tr><th>ردیف</th><th>طرف حساب</th><th>تاریخ</th><th>شرح ردیف</th><th>پرداخت (ریال)</th><th>فاکتور رسمی</th><th>عملیات</th></tr></thead><tbody>{visibleTehran.map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatFinanceNumber(index+1)}</td><td data-label="طرف حساب">{row.counterparty}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="پرداخت (ریال)">{formatFinanceNumber(row.credit)}</td><td data-label="فاکتور رسمی">{row.isOfficialInvoice?"بله":"خیر"}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش پرداخت تهران ${row.description}`} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setEditingTransaction(row))}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving||deleting} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}</td></tr>)}{!visibleTehran.length&&<tr><td colSpan={7} className="empty-cell">پرداختی مطابق این جست‌وجو ثبت نشده است.</td></tr>}</tbody></SortableTable></div>{visibleTehran.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ ردیف بیشتر</button>}</article>
     </>}
     {tab==="official-invoices"&&<>
       <article className="panel"><h3>فاکتور رسمی</h3><p>تراکنش‌های علامت‌خورده در ثبت دریافت / پرداخت و پرداخت از تهران. این فهرست ثبت مالی جدید ایجاد نمی‌کند.</p><div className="fields three"><JalaliDatePicker label="از تاریخ فاکتور" value={invoiceFrom} onChange={setInvoiceFrom}/><JalaliDatePicker label="تا تاریخ فاکتور" value={invoiceTo} onChange={setInvoiceTo}/><label>جست‌وجوی فاکتور رسمی<input type="search" value={invoiceQuery} onChange={event=>setInvoiceQuery(event.target.value)} placeholder="طرف حساب، حساب، شرح یا شماره سند"/></label></div><div className="form-actions"><button type="button" className="secondary" disabled={loading||!!invoiceSelection.error||!invoiceSelection.rows.length} onClick={()=>void exportOfficialInvoices()}>دریافت اکسل فاکتور رسمی</button><button type="button" className="secondary" onClick={()=>{setInvoiceFrom("");setInvoiceTo("");setInvoiceQuery("");}}>نمایش همهٔ فاکتورها</button></div>{invoiceSelection.error&&<p className="form-error" role="alert">{invoiceSelection.error}</p>}</article>

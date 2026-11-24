@@ -22,6 +22,24 @@ for(const [name,width,height] of [['desktop',1440,1000],['mobile',390,844]])test
  assert.equal(tehranSheet.E4.z,'#,##0');
  const tehranArchive=xlsx.CFB.read(readFileSync(await tehranDownload.path()),{type:'buffer'});
  assert.match(new TextDecoder().decode(xlsx.CFB.find(tehranArchive,'/xl/worksheets/sheet1.xml').content),/rightToLeft="1"/);
+ const fromLabel='از تاریخ پرداخت تهران شمسی',toLabel='تا تاریخ پرداخت تهران شمسی';
+ const assertTehranRange=async()=>{
+   await page.getByRole('textbox',{name:fromLabel,exact:true}).fill('۱۴۰۵/۰۷/۱۷');
+   assert.equal(await exportTehran.isDisabled(),true);
+   await page.getByRole('textbox',{name:toLabel,exact:true}).fill('۱۴۰۵/۰۷/۱۸');
+   const table=page.locator('.finance-document-table tbody tr');
+   assert.equal(await table.count(),2);
+   assert.match(await table.first().textContent(),/فاکتور تهران 54/);
+   const [rangeDownload]=await Promise.all([page.waitForEvent('download'),exportTehran.click()]);
+   const rangeSheet=xlsx.read(readFileSync(await rangeDownload.path()),{type:'buffer'}).Sheets['پرداخت تهران'];
+   assert.equal(rangeSheet.B2.v,2000);
+   const rangeRows=xlsx.utils.sheet_to_json(rangeSheet,{header:1});
+   assert.deepEqual(rangeRows[0].slice(-4),['از تاریخ','1405/07/17','تا تاریخ','1405/07/18']);
+   assert.deepEqual(rangeRows.slice(3).map(r=>r[3]),['فاکتور تهران 53','فاکتور تهران 54']);
+   await page.getByRole('textbox',{name:fromLabel,exact:true}).fill('');
+   await page.getByRole('textbox',{name:toLabel,exact:true}).fill('');
+ };
+ await assertTehranRange();
  await page.getByLabel('جست‌وجوی پرداخت تهران').fill('فاکتور تهران ۵۴');
  const [filteredDownload]=await Promise.all([page.waitForEvent('download'),exportTehran.click()]);
  const filtered=xlsx.read(readFileSync(await filteredDownload.path()),{type:'buffer'}).Sheets['پرداخت تهران'];
@@ -35,6 +53,8 @@ for(const [name,width,height] of [['desktop',1440,1000],['mobile',390,844]])test
  await page.getByLabel('جست‌وجوی فاکتور رسمی').fill('فاکتور تنخواه');assert.equal(await page.locator('.finance-document-table tbody tr').count(),1);await page.screenshot({path:path.join(out,`official-${name}.png`),fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.getByRole('button',{name:'نمایش همهٔ فاکتورها'}).click();await page.getByRole('button',{name:'باز کردن تقویم از تاریخ فاکتور',exact:true}).click();await page.locator('.calendar-days').getByRole('button',{name:'۱۶',exact:true}).click();await page.getByRole('button',{name:'باز کردن تقویم تا تاریخ فاکتور',exact:true}).click();await page.locator('.calendar-days').getByRole('button',{name:'۱۶',exact:true}).click();assert.equal(await page.getByRole('button',{name:'دریافت اکسل فاکتور رسمی'}).isDisabled(),true);
  await page.getByRole('tab',{name:'ثبت دریافت / پرداخت',exact:true}).click();const regular=page.getByRole('form',{name:'ثبت گردش مالی'});await regular.getByRole('checkbox',{name:'فاکتور رسمی'}).waitFor();assert.equal(await regular.locator('[name=debit]').count(),1);
+ await page.goto('http://127.0.0.1:63337/tests/fixtures/finance-documents.html?standalone=1');
+ await exportTehran.waitFor();await assertTehranRange();
  await page.goto('http://127.0.0.1:63337/tests/fixtures/finance-documents.html?readonly=1');await page.getByText('ثبت یا ویرایش برای این حساب فعال نیست؛ فهرست قابل مشاهده است.').waitFor();assert.equal(await page.locator('form[aria-label="ثبت پرداخت تهران"]').count(),0);assert.equal(await page.getByRole('button',{name:/ویرایش پرداخت تهران/}).count(),0);assert.equal(await exportTehran.count(),0);assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

@@ -19,11 +19,16 @@ function validateRange(from,to){
  if((from&&!validDate(from))||(to&&!validDate(to))||from>to)throw Error('بازهٔ تاریخ دفتر معتبر نیست.');
 }
 
-export function financeLedgerSelection(ledger,{accountId,search='',category='',from='',to=''}={}){
+export function financeRowsInDateRange(rows,from,to){
  validateRange(from,to);
+ return from?rows.filter(row=>row.transactionDate>=from&&row.transactionDate<=to):rows;
+}
+
+export function financeLedgerSelection(ledger,{accountId,search='',category='',from='',to=''}={}){
+ const rows=financeRowsInDateRange(ledger,from,to);
  const query=normalizeFinanceSearch(search);
  const descending=(left,right)=>left===right?0:left>right?-1:1;
- return ledger.filter(row=>(accountId===undefined||row.accountId===accountId)&&row.status!=='cancelled'&&!row.cancelledAt&&(!from||(row.transactionDate>=from&&row.transactionDate<=to))&&(!category||row.category===category)&&normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(' ')).includes(query))
+ return rows.filter(row=>(accountId===undefined||row.accountId===accountId)&&row.status!=='cancelled'&&!row.cancelledAt&&(!category||row.category===category)&&normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(' ')).includes(query))
   .sort((a,b)=>descending(a.transactionDate,b.transactionDate)||descending(a.createdAt||'',b.createdAt||'')||descending(a.id||'',b.id||''));
 }
 
