@@ -6,7 +6,7 @@ type FixtureActor={id:string;displayName:string;roleTitle:string;views:string[];
 // Production's role boundary is still applied by the real access resolver.
 export const managerSuiteRoles:Record<string,FixtureActor>={
   manager:{id:'SAMPLE-MANAGER',displayName:'مدیر نمونهٔ محلی',roleTitle:'ممیز جامع سامانه',views:['purchase','module','performance','qc-inspections','finance','reports','plan','material-needs','work-orders','nonconformities','progress','monthly-closing','chat'],scopes:[monthlyPlanScope,factoryManagerScope]},
-  owner:{id:'usr-milad-zamani',displayName:'میلاد نمونهٔ محلی',roleTitle:'ممیز جامع سامانه',views:['purchase','reports','plan','warehouse','chat','tasks','leave'],scopes:[monthlyPlanScope,'dashboard:tasks','warehouse:stock']},
+  owner:{id:'usr-milad-zamani',displayName:'میلاد نمونهٔ محلی',roleTitle:'ممیز جامع سامانه',views:['purchase','reports','plan','warehouse','chat','tasks','leave','inventory-counts'],scopes:[monthlyPlanScope,'dashboard:tasks','warehouse:stock']},
   production:{id:'usr-yazdan',displayName:'سرپرست نمونهٔ محلی',roleTitle:'سرپرست تولید',views:['module','work-orders','forms','performance','injection-plan','cleanroom-requests','chat']},
   qc:{id:'LOCAL-QC',displayName:'QC نمونهٔ محلی',roleTitle:'سرپرست QC',views:['qc-inspections','transfer','nonconformities','chat']},
   warehouse:{id:'LOCAL-WH',displayName:'انبار نمونهٔ محلی',roleTitle:'مسئول انبار کلین‌روم',views:['warehouse','transfer','cleanroom-requests','chat']},

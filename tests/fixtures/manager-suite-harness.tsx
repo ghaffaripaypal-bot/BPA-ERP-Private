@@ -28,6 +28,8 @@ const ownerWork={
   projects:{count:1},
 };
 const injectionMachines=[{code:'SIM-60',name:'۶۰ تن نمونه'},{code:'SIM-120-1',name:'120-1'},{code:'160-2',name:'۱۶۰-۲ نمونه'}];
+const rawFixtureWarehouse={id:'LOCAL-RAW-WH',code:'WH-RAW',name:'انبار مواد اولیه نمونه',warehouseType:'raw',isActive:true};
+const ppa2FixtureCatalog={id:'LOCAL-PPA2',code:'EW061',name:'PPA2',category:'مواد اولیه',baseUnit:'کیلوگرم',isActive:true,assignedWarehouseIds:[rawFixtureWarehouse.id]};
 const productionRows=[
   {id:'LOCAL-CLEAN-1',formType:'production',workDate:'1405/09/03',productName:'محصول نمونهٔ کلین‌روم',acceptedCount:31,repairedCount:2},
   {id:'LOCAL-CLEAN-2',formType:'production',workDate:'1405/09/10',productName:'محصول نمونهٔ کلین‌روم',acceptedCount:19,repairedCount:0},
@@ -85,6 +87,11 @@ window.fetch=async(input,options)=>{
   }
   if(url.pathname==='/api/profile')return response({user:currentUser()});
   if(url.pathname==='/api/master-definitions')return response({definitions:[]});
+  if(url.pathname==='/api/inventory-adjustments'&&actor===roles.owner)return method==='GET'?response({
+    warehouses:[{id:rawFixtureWarehouse.id,name:rawFixtureWarehouse.name,canAdjust:true}],items:[],
+    unstockedCatalog:[{catalogItemId:ppa2FixtureCatalog.id,warehouseId:rawFixtureWarehouse.id,code:ppa2FixtureCatalog.code,itemName:ppa2FixtureCatalog.name,unit:ppa2FixtureCatalog.baseUnit,canOpenFirstReceipt:true}],
+  }):response({error:'در این آزمون فقط خواندن مجاز است.'},405);
+  if(url.pathname==='/api/warehouses'&&actor===roles.owner)return response({warehouses:[rawFixtureWarehouse],items:[],movements:[],catalogItems:[ppa2FixtureCatalog],permissions:{canMove:true,recordWarehouseIds:[rawFixtureWarehouse.id]}});
   if(url.pathname==='/api/warehouses')return response({warehouses:[],items:[],movements:[],catalogItems:[],permissions:{canMove:false,canManage:false,canImport:false,canCreate:false}});
   if(url.pathname==='/api/catalog')return response({products:[],revisions:[],lines:[],items:[],modules:[],parts:[]});
   return response({records:[],plans:[],releases:[],transfers:[],requests:[],history:[],personnel:[],orders:[],executors:[],sources:[],batches:[],dispatches:[],permissions:{recordWarehouseIds:[],approveWarehouseIds:[],canQc:false},nextCursor:null});

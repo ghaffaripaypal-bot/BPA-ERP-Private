@@ -3414,7 +3414,7 @@ export default function Home() {
         />}
       </div>
     ),
-    "inventory-adjustments": <InventoryAdjustmentsView key={currentUser.id} userId={currentUser.id}/>,
+    "inventory-adjustments": <InventoryAdjustmentsView key={currentUser.id} userId={currentUser.id} onFirstReceipt={()=>void navigateTo("warehouse",true,"in")}/>,
     "inventory-counts": (
       <InventoryCountsView
         currentUser={currentUser}

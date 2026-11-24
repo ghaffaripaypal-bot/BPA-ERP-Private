@@ -28,14 +28,26 @@ function failure(error:unknown){
 export async function GET(request:Request){
  try{
   const user=await requireSessionUser(request);await requireRolePermission(user,'inventory-counts','view');const db=getRuntimeD1();
-  const rows=await db.prepare('SELECT id,name FROM warehouses WHERE is_active=1 ORDER BY name').all<{id:string;name:string}>();
+  const rows=await db.prepare('SELECT id,name,code FROM warehouses WHERE is_active=1 ORDER BY name').all<{id:string;name:string;code:string}>();
   const warehouses=[];
   const historical=existingWarehouseReadIds(user);
-  for(const row of rows.results)if(historical.includes(row.id)||await warehouseActionScope(db,user,row.id,'view'))warehouses.push({...row,canAdjust:await canAdjust(db,user,row.id)});
-  if(!warehouses.length)return Response.json({warehouses:[],items:[]});
+  let rawWarehouseId='';
+  for(const {id,name,code} of rows.results){
+   if(!historical.includes(id)&&!await warehouseActionScope(db,user,id,'view'))continue;
+   warehouses.push({id,name,canAdjust:await canAdjust(db,user,id)});
+   if(code==='WH-RAW')rawWarehouseId=id;
+  }
+  if(!warehouses.length)return Response.json({warehouses:[],items:[],unstockedCatalog:[]});
   const items=await db.prepare(`SELECT i.id,i.warehouse_id warehouseId,i.catalog_item_id catalogItemId,c.code,c.name itemName,i.unit,i.current_qty currentQuantity,i.lot_number lotNumber,i.supplier
    FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE c.is_active=1 AND trim(c.code)<>'' AND i.unit=c.base_unit AND i.warehouse_id IN (${warehouses.map(()=>'?').join(',')}) ORDER BY c.code,i.lot_number,i.id`).bind(...warehouses.map(w=>w.id)).all();
-  return Response.json({warehouses,items:items.results});
+  const assigned=rawWarehouseId?(await db.prepare(`SELECT a.warehouse_id warehouseId,c.id catalogItemId,c.code,c.name itemName,c.base_unit unit
+   FROM warehouse_catalog_assignments a JOIN inventory_catalog c ON c.id=a.catalog_item_id
+   WHERE a.warehouse_id=? AND c.is_active=1 AND trim(c.code)<>''
+    AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.warehouse_id=a.warehouse_id AND i.catalog_item_id=c.id)
+   ORDER BY c.code,c.id`).bind(rawWarehouseId).all<{warehouseId:string;catalogItemId:string;code:string;itemName:string;unit:string}>()).results:[];
+  const canOpenFirstReceipt=assigned.length>0&&await hasRolePermission(user,'warehouse','record')&&
+   await hasRolePermission(user,'warehouse:in','record')&&await warehouseActionScope(db,user,rawWarehouseId,'record');
+  return Response.json({warehouses,items:items.results,unstockedCatalog:assigned.map(row=>({...row,canOpenFirstReceipt}))});
  }catch(error){return failure(error)}
 }
 export async function POST(request:Request){

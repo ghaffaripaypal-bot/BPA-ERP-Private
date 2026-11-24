@@ -36,6 +36,29 @@ function listHeading(page,mode){
  return page.getByRole('heading',{level:2,name:mode==='production'?'برنامه‌های تولید':'کسری مواد و مبنای نامشخص'});
 }
 
+test('assigned PPA2 opens the actual first receipt screen without enabling any manual adjustment',{timeout:90000},async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ try{
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(server.url+'/tests/fixtures/manager-suite.html?view=inventory-adjustments&fixtureActor=owner',{waitUntil:'domcontentloaded'});
+  await page.getByRole('heading',{name:'اصلاح دستی موجودی',level:2}).waitFor({timeout:20000});
+  await page.getByLabel('انبار',{exact:true}).selectOption('LOCAL-RAW-WH');
+  await page.getByLabel('کالای کددار').selectOption('LOCAL-PPA2',{timeout:7000});
+  await page.getByText('هنوز ردیف موجودی برای این کالا ثبت نشده است.',{exact:false}).waitFor();
+  assert.equal(await page.getByLabel('ردیف دقیق موجودی').isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'پیش‌نمایش اصلاح'}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'تأیید و ثبت اصلاح'}).isDisabled(),true);
+  await page.getByRole('button',{name:'رفتن به ثبت ورود کالا'}).click();
+  await page.waitForURL('**/?view=warehouse&section=in');
+  await page.locator('[name=warehouseId]').selectOption('LOCAL-RAW-WH');
+  await page.getByRole('button',{name:'انتخاب کالای مرکزی انبار'}).click();
+  await page.getByRole('option',{name:/EW061.*PPA2/}).click();
+  assert.equal(await page.locator('[name=catalogItemId]').inputValue(),'LOCAL-PPA2');
+  assert.deepEqual(errors,[]);
+ }finally{await page.close();}
+});
+
 test('manager home shows overall achievement, concrete attention items, and no zero-count rows',{timeout:120000},async()=>{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  try{
