@@ -1,4 +1,4 @@
-import {operationFields,pettyCashLedgerExportScope,supportedOperation} from './access-operations.mjs';
+import {operationFields,pettyCashLedgerExportScope,tehranPaymentsExportScope,supportedOperation} from './access-operations.mjs';
 import {roleAllowsView} from './role-policy.mjs';
 import {dailyReportReceiveAllScope,dailyReportReceiveAllLabel,warehouseManageSettingsScope,warehouseManageSettingsLabel,warehouseExistingNetworkReadScope,warehouseExistingNetworkReadLabel,warehousePackingLegacyMovementScope,warehousePackingLegacyMovementLabel,warehousePackingAccessAdminScope,warehousePackingAccessAdminLabel,warehouseCatalogIdentityEditScope,warehouseCatalogIdentityEditLabel,warehouseHistoricalOperationsScope,warehouseHistoricalOperationsLabel} from './jk4-access-names.mjs';
 import {legacyLeaveManagerId,systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,systemOwnerLabel,cleanroomCustodyLabel,materialsCustodyLabel,assemblyCustodyLabel,dailyReportCopyAuthorLabel,dailyReportCopyRecipientLabel,leaveManageAllLabel,leaveWorkforceLabel,leaveRegistrationWorkforceLabel,leaveDirectTeamLabel,assemblyWashLabel,bomOwnerLabel} from './jk4-access-names.mjs';
@@ -10,7 +10,7 @@ export const accessSections = {
  warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها'],['custody-cleanroom',cleanroomCustodyLabel],['custody-materials',materialsCustodyLabel],['custody-assembly',assemblyCustodyLabel],['manage-settings',warehouseManageSettingsLabel],['existing-network-read',warehouseExistingNetworkReadLabel],['packing-legacy-movement',warehousePackingLegacyMovementLabel],['packing-access-admin',warehousePackingAccessAdminLabel],['catalog-identity-legacy-edit',warehouseCatalogIdentityEditLabel],['historical-operations',warehouseHistoricalOperationsLabel]],
  packaging: [['batches','ثبت بسته‌بندی محصول نهایی'],['authenticity','درخواست و چاپ برچسب اصالت'],['physical-custody','مسئولیت دریافت بسته‌بندی']],
  purchase: [['decision','تصمیم درخواست خرید'],['buy','انجام خرید'],['receive','دریافت خرید']],
- finance: [['petty-cash-ledger','خروجی دفتر تنخواه خود کاربر']],
+ finance: [['petty-cash-ledger','خروجی دفتر تنخواه خود کاربر'],['tehran-payments','خروجی اکسل پرداخت تهران']],
  plan: [['monthly','برنامهٔ ماهانه مادر']],
  'injection-plan': [['manual','ثبت برنامهٔ تزریق'],['shortage','پیش‌نویس کسری تزریق'],['review','تأیید برنامهٔ تزریق'],['review-shortage','تأیید برنامهٔ متصل به کسری'],['manage-others','مدیریت برنامهٔ دیگران'],['execute','اجرای برنامهٔ تزریق']],
  reports: [['flow','تطبیق کل جریان']],
@@ -37,7 +37,7 @@ const roleOnlyAccessScopes=new Set([warehouseManageSettingsScope,warehouseExisti
 export const isRoleOnlyAccessScope=id=>roleOnlyAccessScopes.has(id);
 // A personal denial can narrow this role grant, but a personal grant cannot create it.
 const jk4ExplicitScopes=new Set([...roleOnlyAccessScopes,systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,dailyReportReceiveAllScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,'packaging:physical-custody']);
-export const isProtectedAccessScope=id=>id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id);
+export const isProtectedAccessScope=id=>id===tehranPaymentsExportScope||id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id);
 export const accessScopeIds = [...mainAccessViews,...extraAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
 export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
@@ -45,14 +45,14 @@ export function accessParent(id) {return String(id).split(':')[0];}
 // existing path without granting inventory movement or warehouse administration.
 function scopeBase(rows,id) {
  const root=rows.find(r=>r.viewId===accessParent(id));
- if(id===flowReportScope||id===pettyCashLedgerExportScope)return {...emptyAccess,canView:root?.canView,canExport:root?.canView};
+ if(id===flowReportScope||id===pettyCashLedgerExportScope||id===tehranPaymentsExportScope)return {...emptyAccess,canView:root?.canView,canExport:root?.canView};
  if(id!=='warehouse:injection')return root;
  const forms=rows.find(r=>r.viewId==='forms');
  return {...root,canView:Number(Boolean(root?.canView||forms?.canView)),canRecord:Number(Boolean((root?.canView&&root?.canRecord)||(forms?.canView&&forms?.canRecord)))};
 }
 export function scopeFields(id) {
  if(id==='org-chart')return ['canView','canEdit'];
- if(id===pettyCashLedgerExportScope)return ['canView','canExport'];
+ if(id===pettyCashLedgerExportScope||id===tehranPaymentsExportScope)return ['canView','canExport'];
  if(id===monthlyPlanScope)return ['canView','canRecord','canEdit','canApprove'];
  if(id===warehouseManageSettingsScope)return ['canView','canRecord','canEdit'];
  if(id===warehouseHistoricalOperationsScope)return ['canView','canRecord','canEdit','canApprove'];

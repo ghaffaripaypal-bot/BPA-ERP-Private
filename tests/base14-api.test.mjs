@@ -195,3 +195,31 @@ test('petty cash ledger export requires a revocable role grant and the account o
  const entry=await saved.json();
  assert.equal(entry.transactions.find(row=>row.id===entry.documentId).transactionDate,'1405/06/01');
 });
+
+test('Tehran ledger Excel has its own revocable per-account permission without general finance or print access',async()=>{
+ const holder=account(roles[9],90);
+ const peer={id:'BASE14-9',role:roles[9],cookie:'bpa_session=SESSION-BASE14-9'};
+ const scope='finance:tehran-payments';
+ allow(holder,'finance','export',0);
+ const check=(actor,action='export',requested=scope)=>api.gate.GET(request(actor,'access-operation?'+new URLSearchParams({scope:requested,action})));
+ const changes=()=>db.database.prepare('SELECT total_changes() AS n').get().n;
+ const flags=async actor=>(await (await api.finance.GET(request(actor,'finance'))).json()).permissions;
+ assert.equal((await flags(holder)).canExportTehran,false);
+ assert.equal((await check(holder)).status,403);
+ db.database.prepare("INSERT INTO access_operation_grants VALUES('user',?,?, 'export',1)").run(holder.id,scope);
+ assert.equal((await check(holder)).status,403,'an export operation alone does not open the scoped view');
+ db.database.prepare('INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES(?,?,1,0,0,0,?)').run(holder.id,scope,holder.id);
+ assert.equal((await flags(holder)).canExportTehran,true);
+ assert.equal((await flags(peer)).canExportTehran,false);
+ const before=changes();
+ assert.equal((await check(holder)).status,200);
+ assert.equal((await check(peer)).status,403);
+ for(const action of ['print','delete'])assert.equal((await check(holder,action)).status,403);
+ assert.equal((await check(holder,'export','finance')).status,403);
+ assert.equal((await api.finance.GET(request(holder,'finance?purpose=export'))).status,403);
+ assert.equal(changes(),before,'scope gate is read-only');
+ db.database.prepare("UPDATE access_operation_grants SET allowed=0 WHERE subject_type='user' AND subject_id=? AND scope=? AND action='export'").run(holder.id,scope);
+ assert.equal((await check(holder)).status,403,'revocation takes effect on the next export without re-login');
+ allow(holder,'finance','export',1);
+ assert.equal((await check(peer)).status,403,'finance export must not implicitly grant the independent scope');
+});

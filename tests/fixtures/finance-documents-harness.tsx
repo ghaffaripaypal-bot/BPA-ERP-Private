@@ -7,9 +7,14 @@ const params=new URLSearchParams(location.search),readonly=params.get('readonly'
 const accounts=[{id:'A',accountType:'petty_cash',name:'تنخواه آزمایشی',bankName:'',accountNo:'',cardNo:'',iban:'',openingBalance:100000,isActive:1,balance:99000,revision:'a'}];
 let seq=100;
 let rows=Array.from({length:55},(_,i)=>({id:`SEED-${i}`,accountId:i===0?'A':'',accountName:i===0?'تنخواه آزمایشی':'پرداخت از تهران',entrySource:i===0?'account':'tehran',transactionDate:'1405/07/15',transactionType:'payment',counterparty:`طرف آزمایشی ${i}`,description:i===0?'فاکتور تنخواه':'فاکتور تهران '+i,category:'',debit:0,credit:1000,referenceNo:`DOC-${i}`,notes:'',createdByName:'کاربر آزمایشی',createdAt:'2026-10-07',runningBalance:99000,isOfficialInvoice:true,revision:`r-${i}`}));
-function data(){const tehranPayments=rows.filter(r=>r.entrySource==='tehran');return {accounts,transactions:rows.filter(r=>r.entrySource==='account'),tehranPayments,tehranTotal:tehranPayments.reduce((n,r)=>n+r.credit,0),officialInvoices:rows.filter(r=>r.isOfficialInvoice),categories:[],permissions:{canRecord:!readonly,canManage:!readonly}};}
+function data(){const tehranPayments=rows.filter(r=>r.entrySource==='tehran');return {accounts,transactions:rows.filter(r=>r.entrySource==='account'),tehranPayments,tehranTotal:tehranPayments.reduce((n,r)=>n+r.credit,0),officialInvoices:rows.filter(r=>r.isOfficialInvoice),categories:[],permissions:{canRecord:!readonly,canManage:!readonly,canExportTehran:!readonly}};}
 const counterparties=[{id:'PARTY-NEW',name:'فروشنده جدید',kind:'supplier',code:'',isActive:true,canonicalId:'PARTY-NEW',revision:1},{id:'PARTY-MONEY',name:'آزمایشی',kind:'other',code:'',isActive:true,canonicalId:'PARTY-MONEY',revision:1}];
 window.fetch=async(input,init)=>{
+ const url=new URL(String(input),location.origin);
+ if(url.pathname==='/api/access-operation'){
+  const scope=url.searchParams.get('scope');
+  if(scope==='finance:tehran-payments')return readonly?Response.json({error:'مجوز ندارید'},{status:403}):Response.json({allowed:true});
+ }
  if(String(input).startsWith('/api/finance-counterparties'))return Response.json({counterparties,permissions:{canRecord:!readonly,canManage:!readonly,canMerge:false}});
  if(init?.method==='POST'){
   if(readonly)return Response.json({error:'مجوز ندارید'},{status:403});
