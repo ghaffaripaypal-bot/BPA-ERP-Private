@@ -55,6 +55,19 @@ function seedPeople(){
    ('usr-milad-zamani','FOREIGN','test');`);
 }
 
+test('source-linked chart preview and publishing require the owner with independent view and edit grants',async()=>{
+ schema();seedPeople();
+ for(const action of ['preview-approved-chart','publish-approved-chart']){
+  actor=user('editor');assert.equal((await post({action},'org-chart')).status,403);
+  actor=user('usr-milad-zamani');
+  for(const grant of ['org-chart:edit','org-chart:view']){
+   denied.add(grant);assert.equal((await post({action},'org-chart')).status,403);denied.delete(grant);
+  }
+  const missing=await post({action},'org-chart');assert.equal(missing.status,409);
+ }
+ assert.equal(db.prepare('SELECT count(*) n FROM org_chart_publications').get().n,0);
+});
+
 test('workforce leave and group overtime reach only the designated manager, without requiring a daily report identity',async()=>{
  schema();seedPeople();const manager=factoryManager(db);
  actor=user('usr-azizi');

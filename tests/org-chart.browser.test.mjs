@@ -8,6 +8,36 @@ if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
 const output=fileURLToPath(new URL('../output/org-chart-048/',import.meta.url));
 await mkdir(output,{recursive:true});
 
+test('owner reviews and confirms the display chart; the operational editor remains accessible on phone and desktop',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
+ try{for(const width of [390,1440]){
+  const page=await browser.newPage({viewport:{width,height:900}});
+  const chart={sourceHash:'test',revision:'reviewed',positions:[
+    {id:11,parentId:0,title:'معاونت تولید',holders:['حساب نمونه'],vacancy:null},
+    {id:108,parentId:11,title:'برنامه‌ریزی',holders:['همکار یک','همکار دو'],vacancy:null},
+    {id:118,parentId:11,title:'کنترل کیفیت',holders:[],vacancy:'explicit'}]};
+  const actions=[];
+  await page.route('**/api/payroll?scope=org-chart',route=>{
+   if(route.request().method()==='GET')return route.fulfill({json:{canPublishChart:true,permissions:{canEdit:true},positions:[],people:[],accounts:[],unassigned:[]}});
+   const body=route.request().postDataJSON();actions.push(body.action);
+   if(body.action==='publish-approved-chart')assert.equal(body.expectedRevision,chart.revision);
+   return route.fulfill({json:{chart}});
+  });
+  await page.goto(base+'/tests/fixtures/org-chart-workspace.html');
+  await page.getByRole('button',{name:'پیش‌نمایش چارت ۲۴ جایگاه'}).click();
+  await page.getByText('همکار یک، همکار دو').waitFor();
+  await page.getByRole('button',{name:'انصراف',exact:true}).click();
+  assert.deepEqual(actions,['preview-approved-chart']);
+  await page.getByRole('button',{name:'پیش‌نمایش چارت ۲۴ جایگاه'}).click();
+  await page.getByRole('button',{name:'تأیید و ثبت چارت'}).click();
+  await page.getByRole('heading',{name:'چارت سازمانی مصوب',exact:true}).waitFor();
+  await page.getByText('بلاتصدی',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'درخت سِمت‌ها'}).count(),0);
+  await page.getByRole('button',{name:'سِمت‌های عملیاتی و اختیار ثبت'}).click();
+  await page.getByRole('heading',{name:'درخت سِمت‌ها'}).waitFor();await page.close();
+ }}finally{await browser.close();}
+});
+
 test('actual chart shows each holder and assigned registrar without rendering editor accounts for a viewer',async()=>{
  const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
  try{

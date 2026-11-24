@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useState} from "react";
 import "./org-chart.css";
+import {OrgChartPublication,type ApprovedChart} from "./OrgChartPublication";
 
 type Grant={registrarUserId?:string;name?:string;canRegisterLeave:number;canRegisterOvertime:number};
 type Person={id:string;personnelNo:string;fullName:string;department?:string;jobTitle?:string;supervisorUserId?:string;supervisorName?:string;grants:Grant[]};
@@ -13,6 +14,9 @@ const emptyTree=():Tree=>({positions:[],people:[],accounts:[],unassigned:[],perm
 
 export function OrgChartView(){
   const [data,setData]=useState<Tree>(emptyTree());
+  const [publishedChart,setPublishedChart]=useState<ApprovedChart|null>(null);
+  const [canPublishChart,setCanPublishChart]=useState(false);
+  const [showOperational,setShowOperational]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
@@ -35,13 +39,14 @@ export function OrgChartView(){
       const response=await fetch("/api/payroll?scope=org-chart",{cache:"no-store"});
       const body=await response.json();
       if(!response.ok)throw Error(body.error||"دریافت چارت سازمانی انجام نشد.");
+      setPublishedChart(body.publishedChart||null);setCanPublishChart(Boolean(body.canPublishChart));
       setData({...emptyTree(),...body,positions:body.positions||[],people:body.people||[],unassigned:body.unassigned||[]});
     }catch(err){setError(err instanceof Error?err.message:"دریافت چارت سازمانی انجام نشد.");}
     finally{setLoading(false);}
   },[]);
   useEffect(()=>{void load();},[load]);
 
-  const positions=data.positions||[];
+  const positions=data.positions;
   const childrenOf=(id:string)=>positions.filter(position=>position.parentId===id);
   const roots=useMemo(()=>{
     const ids=new Set(positions.map(position=>position.id));
@@ -207,17 +212,19 @@ export function OrgChartView(){
     <section className="org-chart" aria-labelledby="org-chart-title">
       <header>
         <h1 id="org-chart-title">چارت سازمانی و سِمت‌ها</h1>
-        <p className="hint">گره‌های درخت سِمت‌های سازمانی‌اند؛ افراد به سِمت گمارده می‌شوند. تأیید مرخصی و اضافه‌کاری با متصدیان سِمت مافوق است و تأیید نهایی با سِمت مدیر کارخانه.</p>
+        <OrgChartPublication published={publishedChart} canPublish={canPublishChart} onPublished={setPublishedChart}/>
+        {publishedChart&&<button type="button" aria-expanded={showOperational} onClick={()=>setShowOperational(current=>!current)}>سِمت‌های عملیاتی و اختیار ثبت</button>}
+        {(!publishedChart||showOperational)&&<>
         <ul className="legend">
           <li><i className="rep" aria-hidden="true"></i>سِمت سرپرست (مافوق)</li>
           <li><i className="mgr-dot" aria-hidden="true"></i>سِمت تأیید نهایی (مدیر)</li>
           <li><i className="grant" aria-hidden="true"></i>ثبت‌کنندهٔ مجاز روی فرد (می‌تواند چند نفر باشد)</li>
-        </ul>
+        </ul></>}
       </header>
       {loading&&<p role="status">در حال بارگذاری درخت…</p>}
       {error&&<p role="alert">{error}</p>}
       {message&&<p role="status">{message}</p>}
-      <div className="workspace">
+      {(!publishedChart||showOperational)&&<div className="workspace">
         <article className="panel">
           <h2>درخت سِمت‌ها</h2>
           <p className="sub">هر سِمت یک جای ثابت در درخت دارد و می‌تواند چند متصدی داشته باشد.</p>
@@ -319,7 +326,7 @@ export function OrgChartView(){
             </div>:<p className="sub">برای ویرایش درخت به مجوز ویرایش چارت سازمانی نیاز است.</p>}
           </>}
         </aside>
-      </div>
+      </div>}
     </section>
   );
 }

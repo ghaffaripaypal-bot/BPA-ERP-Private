@@ -118,6 +118,19 @@ test('0151 creates an empty softener-receipt table, preserves populated rows, re
  await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/INJECTION_SOFTENER_DELIVERIES_SCHEMA_MISMATCH/);
 });
 
+test('0153 rehearses an empty display chart beside live HR tables and rejects schema drift',async t=>{
+ const db=new Database(':memory:');t.after(()=>db.close());
+ db.exec("CREATE TABLE hr_positions(id TEXT PRIMARY KEY); INSERT INTO hr_positions VALUES('POS-FACTORY-MANAGER')");
+ const migration=releaseMigrations.find(m=>m.id==='0153-org-chart-publications');
+ const options={environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:[migration]};
+ await applyPublisherReleaseMigrations(db,options);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM org_chart_publications').get().n,0);
+ assert.equal(db.prepare('SELECT id FROM hr_positions').get().id,'POS-FACTORY-MANAGER');
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);
+ db.exec('DELETE FROM host_schema_updates; ALTER TABLE org_chart_publications ADD COLUMN extra TEXT');
+ await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/ORG_CHART_PUBLICATIONS_SCHEMA_MISMATCH/);
+});
+
 const sourceId='0152-injection-request-catalog-source';
 const sourceMigration=releaseMigrations.find(row=>row.id===sourceId);
 async function injectionCatalogRehearsal(t,{beforeMigration=()=>{},afterMigration=()=>{},apply}={}){

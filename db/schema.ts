@@ -112,6 +112,14 @@ export const factoryUsers = sqliteTable("factory_users", {
   index("idx_factory_users_mobile").on(table.mobile),
 ]);
 
+export const orgChartPublications = sqliteTable("org_chart_publications", {
+  sourceHash: text("source_hash").primaryKey().notNull(),
+  revision: text("revision").notNull(),
+  holdersJson: text("holders_json").notNull(),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [check("org_chart_publications_valid_holders", sql`json_valid(${table.holdersJson})`)]);
+
 export const personnel = sqliteTable("personnel", {
   id: text("id").primaryKey(),
   personnelNo: text("personnel_no").notNull().unique(),

@@ -20,6 +20,8 @@ import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/ma
 
 import {leavePending,leaveSupervisors,leaveReviewContext,canReviewLeave,leaveApprovalFields,leaveReviewAuthorityFence,leaveDecisionStatement,saveLeaveSupervisor,leaveReviewNotice} from "../../lib/leave-approval.mjs";
 import {archiveOrgPosition,ensureHrPositions,hrOrgSchemaStatements,orgTreeData,saveOrgNode,saveOrgPosition,savePositionGrants} from "../../lib/hr-org.mjs";
+import {previewChart,applyChart,readChart} from '../../lib/org-chart-publication.mjs';
+import {ownerAccountId} from '../../lib/factory-hr-approval.mjs';
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 
@@ -494,7 +496,7 @@ export async function GET(request: Request) {
       const d1=await ensureSchema();
       const canEdit=await hasRolePermission(user,'org-chart','edit');
       if(!await hasRolePermission(user,'org-chart','view'))return Response.json({error:'دسترسی مشاهده چارت سازمانی فعال نیست.'},{status:403});
-      return Response.json(await orgTreeData(d1,user,canEdit));
+      return Response.json({...await orgTreeData(d1,user,canEdit),publishedChart:await readChart(d1),canPublishChart:canEdit&&user.id===ownerAccountId},{headers:{'Cache-Control':'no-store'}});
     }
     if(searchParams.get('scope')==='work'){
       if(!await hasRolePermission(user,"leave","view"))return Response.json({error:'دسترسی مشاهده کارکرد فعال نیست.'},{status:403});
@@ -569,6 +571,19 @@ export async function POST(request: Request) {
         return fullPayrollAfterWrite(payrollDb,user,await leaveAccess(payrollDb,user));
       }
       return Response.json(await shiftDefinitions(d1,user));
+    }
+    if(action==='preview-approved-chart'||action==='publish-approved-chart'){
+      if(user.id!==ownerAccountId||!await hasRolePermission(user,'org-chart','view')||!await hasRolePermission(user,'org-chart','edit')){
+        return Response.json({error:'تأیید چارت با حساب مالک و دسترسی ویرایش چارت انجام می‌شود.'},{status:403});
+      }
+      try{
+        const d1=getD1();
+        const chart=action==='preview-approved-chart'?await previewChart(d1):await applyChart(d1,user,payload.expectedRevision);
+        return Response.json({chart},{headers:{'Cache-Control':'no-store'}});
+      }catch(error){
+        if(error instanceof Error&&(error as Error&{status?:number}).status===409)return Response.json({error:error.message},{status:409});
+        throw error;
+      }
     }
     if(action==='save-org-node'){
       const d1=await ensureSchema();

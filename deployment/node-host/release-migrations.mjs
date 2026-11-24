@@ -69,6 +69,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0150-injection-receipt-variances',file:'0150_injection_receipt_variances.sql',mode:'additive'},
  {id:'0151-injection-softener-deliveries',file:'0151_injection_softener_deliveries.sql',mode:'additive'},
  {id:'0152-injection-request-catalog-source',file:'0152_injection_request_catalog_source.sql',mode:'additive'},
+ {id:'0153-org-chart-publications',file:'0153_org_chart_publications.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -241,6 +242,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     database.exec(executable);
     if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
+    if(migration.id==='0153-org-chart-publications'){
+      const code='ORG_CHART_PUBLICATIONS_SCHEMA_MISMATCH';
+      verifyAdditiveSchema(database,additiveDefinitions(contents[index],{org_chart_publications:'table'},code),code);
+    }
     if(migration.id==='0151-injection-softener-deliveries'){
       const code='INJECTION_SOFTENER_DELIVERIES_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{injection_softener_deliveries:'table'},code),code);
