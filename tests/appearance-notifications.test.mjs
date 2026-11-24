@@ -80,20 +80,25 @@ test('chat message and recipient notifications commit together; sender and nonme
 });
 
 
-test('informational QC hides obsolete approval notices for all users without hiding physical receipt or report notices or changing history',async()=>{
+test('obsolete QC approval stays hidden and only Milad loses batch receipt and material notices',async()=>{
  setup();permissions.add('transfer:view');permissions.add('transfer:approve');permissions.add('qc-inspections:approve');permissions.add('daily-reports:view');
  db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-milad-zamani','milad-test','زمانی','مدیر'); INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id) VALUES('QC-W','QC-W','QC warehouse','general','SELF'); INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,created_by_user_id,created_by_name) VALUES('QR-WAIT','QR-WAIT','production','SOURCE','QC-W','Test',496,'SELF','Test')");
  db.exec("INSERT INTO daily_work_reports(id,user_id,report_date,author_name,author_role,recipient_user_id,status,last_request_id,request_hash,created_at,updated_at) VALUES('test','SELF','2026-11-09','آزمایش محلی','نقش آزمایشی','usr-milad-zamani','submitted','test-request','test-hash','2026-11-09T09:00:00Z','2026-11-09T09:00:00Z')");
  const insert=db.prepare('INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view) VALUES(?,?,?,?,?)');
  insert.run('QC-OLD','quality-review-QR-WAIT-usr-milad-zamani','usr-milad-zamani','بچ منتظر تأیید QC','transfer');
- insert.run('KEEP-RECEIVE','quality-receive-QR-APPROVED-usr-milad-zamani','usr-milad-zamani','بچ QC شده آماده دریافت','transfer');
+ insert.run('OWNER-RECEIVE','quality-receive-QR-APPROVED-usr-milad-zamani','usr-milad-zamani','بچ QC شده آماده دریافت','transfer');
  insert.run('KEEP-REPORT','daily-report:test:usr-milad-zamani','usr-milad-zamani','گزارش کار روزانهٔ جدید','daily-reports');
+ insert.run('OTHER-RECEIVE','quality-receive-QR-APPROVED-SELF','SELF','بچ QC شده آماده دریافت','transfer');
+ insert.run('OWNER-MATERIAL','injection-material:requested:r:usr-milad-zamani','usr-milad-zamani','درخواست مواد تزریق منتظر تأیید','injection-materials');
+ insert.run('OTHER-MATERIAL','injection-material:requested:r:SELF','SELF','درخواست مواد تزریق منتظر تأیید','injection-materials');
+ permissions.add('injection-materials:view');
  const api=await route('notifications'),before=db.prepare('SELECT * FROM quality_releases').all();
  user.id='usr-milad-zamani';writes=0;let result=await(await api.GET(new Request('http://test.invalid'))).json();
  assert.equal(result.notifications.some(n=>n.title==='بچ منتظر تأیید QC'),false);assert.equal(result.notifications.some(n=>n.id==='QC-OLD'),false);
- assert.equal(result.notifications.some(n=>n.id==='KEEP-RECEIVE'),true);assert.equal(result.notifications.some(n=>n.id==='KEEP-REPORT'),true);assert.equal(writes,0);
+ assert.equal(result.notifications.some(n=>n.id==='OWNER-RECEIVE'||n.id==='OWNER-MATERIAL'),false);assert.equal(result.notifications.some(n=>n.id==='KEEP-REPORT'),true);assert.equal(writes,0);
  user.id='SELF';result=await(await api.GET(new Request('http://test.invalid'))).json();assert.equal(result.notifications.some(n=>n.dedupeKey==='quality-review-QR-WAIT-SELF'),false);
- assert.deepEqual(db.prepare('SELECT * FROM quality_releases').all(),before);assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE id='QC-OLD'").get().n,1);
+ assert.ok(result.notifications.some(n=>n.id==='OTHER-RECEIVE'));assert.ok(result.notifications.some(n=>n.id==='OTHER-MATERIAL'));
+ assert.deepEqual(db.prepare('SELECT * FROM quality_releases').all(),before);assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE id IN ('QC-OLD','OWNER-RECEIVE','OWNER-MATERIAL')").get().n,3);
 });
 
 test('an open injection review follows reassignment in the actual notifications inbox',async()=>{

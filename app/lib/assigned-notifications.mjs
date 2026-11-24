@@ -1,3 +1,4 @@
+import {miladNotificationMuted} from './milad-notification-policy.mjs';
 import {injectionReviewerUserId} from './injection-workflow-policy.mjs';
 import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
 export function injectionStageNotices({action,id,partName,executorId=null,reviewerId=null,creatorId='',eventId=id}) {
@@ -68,5 +69,5 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
       AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='injection-material:'||r.status||':'||r.id||':'||?) ORDER BY julianday(r.created_at) DESC, r.id DESC`).bind(...scopeArgs,user.id,user.id).all();
     for(const row of rows.results)add(row.id,`injection-material:${row.status}:${row.id}:${user.id}`,row.status==='requested'?'درخواست مواد تزریق منتظر تأیید':'مواد تزریق منتظر تحویل',`${row.requestNo} · ${row.materialName}`,'injection-materials',row.createdAt);
   }
-  return notices;
+  return notices.filter(notice=>!miladNotificationMuted(user.id,notice));
 }

@@ -1,3 +1,4 @@
+import {miladNotificationMuted} from '../app/lib/milad-notification-policy.mjs';
 import {injectionReviewerUserId} from '../app/lib/injection-workflow-policy.mjs';
 import {unreadMessageSql} from '../app/lib/chat-read-cursor.mjs';
 import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
@@ -5,6 +6,7 @@ import {workbenchTarget} from '../app/lib/workbench-navigation.mjs';
 import {DAILY_REPORT_RECIPIENT} from '../app/lib/daily-work-report.mjs';
 import {purchaseApprovalAudienceAllows,purchaseApprovalPendingStatuses} from '../app/lib/purchase-approval-audience.mjs';
 export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',ncrOwner=false,globalWarehouse=false}={}){
+ if(miladNotificationMuted(user.id,n))return null;
  const id=String(n.targetRecordId||''),view=String(n.targetView||''),key=String(n.dedupeKey||n.requestKey||n.id||'');if(!key||!await can(view))return null;
  let category='action',current=false;
  const one=(sql,...args)=>db.prepare(sql).bind(...args).first();

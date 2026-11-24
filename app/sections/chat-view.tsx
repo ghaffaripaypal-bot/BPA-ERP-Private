@@ -129,7 +129,7 @@ function useActionDialog() {
   return { openDialog, dialogNode };
 }
 
-export default function ChatView({ currentUser, users, initialMode,initialConversationId,focusToken,tasksEnabled=false,onOpenTask,onOpenTasks,embeddedConversationId,onOpenProject }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode;initialConversationId?:string;focusToken?:number;tasksEnabled?:boolean;onOpenTask?:(taskId:string,reportId?:string)=>void;onOpenTasks?:()=>void;
+export default function ChatView({ currentUser, users, initialMode,initialConversationId,initialMessageId,focusToken,tasksEnabled=false,onOpenTask,onOpenTasks,embeddedConversationId,onOpenProject }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode;initialConversationId?:string;initialMessageId?:string;focusToken?:number;tasksEnabled?:boolean;onOpenTask?:(taskId:string,reportId?:string)=>void;onOpenTasks?:()=>void;
   /** Room-only mode: the same «گفت‌وگو» room embedded elsewhere (e.g. «گروه پروژه» inside a project). */
   embeddedConversationId?:string;onOpenProject?:(projectId:string)=>void }) {
   const embedded = Boolean(embeddedConversationId);
@@ -173,6 +173,14 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const [inbox,setInbox]=useState<TaskInbox|null>(null);
   const [jump,setJump]=useState<{conversationId:string;messageId:string;attempts:number}|null>(null);
   const [highlightId,setHighlightId]=useState("");
+  const appliedMessageFocus=useRef('');
+  useEffect(()=>{
+    if(!initialMessageId||!initialConversationId||selectedId!==initialConversationId)return;
+    const token=[initialConversationId,initialMessageId,focusToken].join(':');
+    if(appliedMessageFocus.current===token)return;
+    appliedMessageFocus.current=token;
+    setJump({conversationId:initialConversationId,messageId:initialMessageId,attempts:0});
+  },[initialConversationId,initialMessageId,focusToken,selectedId]);
   const [jumpNotice,setJumpNotice]=useState("");
   const [cameFromAssistant,setCameFromAssistant]=useState(false);
   const [mentionQuery,setMentionQuery]=useState<{start:number;query:string}|null>(null);

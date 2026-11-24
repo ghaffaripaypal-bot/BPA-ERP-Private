@@ -1,3 +1,4 @@
+import * as miladNotificationPolicy from '../app/lib/milad-notification-policy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -92,7 +93,7 @@ test('the production host job creates reminders through the active manager and e
 
 function api(f){
  // These review-only fixtures have no staged reminders; current-stage notices stay excluded.
- const mocks={'../../../db/purchase-stage-reminders.mjs':stageTargets,'../../../db/purchase-stage-reminders':{currentPurchaseStageReminderForUser:async()=>false},'../../../db/purchase-review-reminders.mjs':reminders,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../../db':{getD1:()=>f.db},'../../../db/runtime-schema':{getRuntimeD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>f.user,hasRolePermission:async(_user,view,action)=>f.can(view,action),isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ const mocks={'../../lib/milad-notification-policy.mjs':miladNotificationPolicy,'../../../db/purchase-stage-reminders.mjs':stageTargets,'../../../db/purchase-stage-reminders':{currentPurchaseStageReminderForUser:async()=>false},'../../../db/purchase-review-reminders.mjs':reminders,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../../db':{getD1:()=>f.db},'../../../db/runtime-schema':{getRuntimeD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>f.user,hasRolePermission:async(_user,view,action)=>f.can(view,action),isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
  mocks['../../lib/daily-report-recipient.mjs']=dailyReportRecipient;
  mocks['../../lib/purchase-approval-audience.mjs']=purchaseApprovalAudience;

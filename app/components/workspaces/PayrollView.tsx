@@ -76,12 +76,13 @@ const noShiftPermissions={canRecord:false,canEdit:false,canDelete:false};
 export function PayrollView({
   initialTab = "reconciliation",
   onTabChange,
-  leaveOnly=false,canViewOrgChart=false,
+  leaveOnly=false,canViewOrgChart=false,focus,
 }: {
   initialTab?: PayrollTab | "shifts";
   onTabChange?: (tab: PayrollTab) => void;
   leaveOnly?:boolean;
   canViewOrgChart?:boolean;
+  focus?:{id:string;section:"leaves"|"work";token:number};
 }) {
   const shiftsOnly=initialTab==="shifts";
   const [shiftPermissions,setShiftPermissions]=useState(noShiftPermissions);
@@ -123,7 +124,7 @@ export function PayrollView({
   const workspaceRef=useRef<HTMLElement>(null);
   const [canRecordWork,setCanRecordWork]=useState(false);
   const [tab, setTab] = useState<PayrollTab|"shifts"|"work">(leaveOnly?"leaves":initialTab);
-  useEffect(() => { setTab(leaveOnly?"leaves":initialTab); }, [initialTab,leaveOnly]);
+  useEffect(() => { setTab(leaveOnly?focus?.section||"leaves":initialTab); }, [initialTab,leaveOnly,focus?.section,focus?.token]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [leavePersonnel,setLeavePersonnel]=useState<PersonnelRecord[]>([]);
   const [leaveWriteScope,setLeaveWriteScope]=useState<{all:boolean;personnelIds:string[]}>({all:false,personnelIds:[]});
@@ -171,6 +172,9 @@ export function PayrollView({
   useEffect(()=>{setLeavePersonQuery('');},[selectedLeave,tab]);
   const [leaveQuery,setLeaveQuery]=useState("");
   const [showCancelledLeaves,setShowCancelledLeaves]=useState(false);
+  useEffect(()=>{
+    if(leaveOnly&&focus?.section==="leaves")setLeaveQuery("");
+  },[leaveOnly,focus?.section,focus?.token]);
   useEffect(()=>{setSelectedLeave(null);},[tab]);
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
   const [selectedAdvance,setSelectedAdvance]=useState<PayrollAdvance|null>(null);
@@ -1083,10 +1087,12 @@ export function PayrollView({
   });
   const advancePeople = new Map(personnel.map(person => [person.id,person]));
   const filteredAdvances=advances.filter(advance=>missingAdvanceOnly?missingAdvanceIds.has(advance.id):advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
+  const selectedLeaveId=leaveOnly&&focus?.section==="leaves"?focus.id:"";
   const filteredLeaves=leaves.filter(leave=>
     (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
     (showCancelledLeaves||leave.status!=="cancelled")&&
-    normalizeSelectSearch(`${leave.personnelName} ${personnel.find(p=>p.id===leave.personnelId)?.personnelNo||""} ${leave.leaveDate} ${leave.leaveEndDate} ${leaveCategoryLabels[leave.leaveCategory||"annual"]} ${leave.notes}`).includes(normalizeSelectSearch(leaveQuery)));
+    normalizeSelectSearch(`${leave.personnelName} ${personnel.find(p=>p.id===leave.personnelId)?.personnelNo||""} ${leave.leaveDate} ${leave.leaveEndDate} ${leaveCategoryLabels[leave.leaveCategory||"annual"]} ${leave.notes}`).includes(normalizeSelectSearch(leaveQuery)))
+    .sort((a,b)=>Number(b.id===selectedLeaveId)-Number(a.id===selectedLeaveId));
   return (
     <section ref={workspaceRef} className="payroll-page">
       <div className="welcome-row compact">
@@ -1128,7 +1134,7 @@ export function PayrollView({
         {payrollHasMore&&<button type="button" className="secondary" disabled={refreshingPayroll||saving} onClick={()=>void load(payrollPage+1)}>دریافت صفحهٔ بعد</button>}
         {!payrollComplete&&<button type="button" className="secondary" disabled={refreshingPayroll||saving} onClick={()=>void load(1,true)}>دریافت کامل برای محاسبه و خروجی</button>}
       </div>}
-      {tab==='work'&&canRecordWork&&<PersonnelWorkRecords DatePicker={JalaliDatePicker}/>}
+      {tab==='work'&&canRecordWork&&<PersonnelWorkRecords DatePicker={JalaliDatePicker} focus={focus?.section==="work"?focus:undefined}/>}
       {payrollComplete&&showFinancialSummary&&<div className="payroll-advance-summary">
         <div data-advance-period><PayrollPeriodPicker value={periodLabel} onChange={changeSummaryPeriod}/></div>
         <div className="payroll-kpis">
@@ -1314,9 +1320,9 @@ export function PayrollView({
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"درخواست‌ها و سوابق مرخصی"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <CollectionFilterStatus resultCount={filteredLeaves.length} loadedCount={leaves.filter(leave=>tab==='absences'?leave.leaveCategory==='absence':leave.leaveCategory!=='absence').length} recordLabel={tab==='absences'?'سابقهٔ غیبت':'سابقهٔ مرخصی'} active={!!leaveQuery.trim()||showCancelledLeaves} onClear={()=>{setLeaveQuery('');setShowCancelledLeaves(false);}}/>
-            <PayrollTableDisclosure label="مرخصی و غیبت">
+            <PayrollTableDisclosure key={selectedLeaveId?focus?.token:undefined} label="مرخصی و غیبت">
             <div className="responsive-table"><CollectionTable label={tab==="absences"?"سوابق غیبت":"سوابق مرخصی"} pageSize={20} compactMobile searchable={false}><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>مانده فعلی</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
-              {filteredLeaves.map((leave,index)=><tr key={leave.id}>
+              {filteredLeaves.map((leave,index)=><tr key={leave.id} data-workbench-record={leave.id}>
                 <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="بازه">{displayDigits(leave.leaveDate)}{leave.leaveType==="daily"&&leave.leaveEndDate!==leave.leaveDate&&<small className="table-subline">تا {displayDigits(leave.leaveEndDate)}</small>}</td>
                 <td data-label="پرسنل"><b>{leave.personnelName}</b><small className="table-subline">{personnel.find(p=>p.id===leave.personnelId)?.personnelNo||"—"}</small></td>
                 <td data-label="نوع">{leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType==="hourly"?"ساعتی":"روزانه"}</td>

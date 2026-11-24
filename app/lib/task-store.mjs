@@ -830,3 +830,42 @@ export async function runTaskEscalations(db,now=new Date()){
  }
  return summary;
 }
+
+// Dashboard summaries share the task assignment, project and visibility rules.
+export async function personalTaskSummary(db, context) {
+ const me = context.user.id, today = tehranDay();
+ const rows = await all(db, `SELECT t.id,t.title,t.due_date AS dueDate,
+  COUNT(*) OVER() AS total, SUM(CASE WHEN t.due_date<>'' AND t.due_date<? THEN 1 ELSE 0 END) OVER() AS overdue
+  FROM tasks t
+  WHERE t.status<>'done' AND (t.assignee_user_id=? OR t.assignee_position_id IN (SELECT value FROM json_each(?)))
+  ORDER BY (t.due_date=''),t.due_date,t.created_at DESC,t.id LIMIT 6`, [today,me,json(context.positionIds)]);
+ const projectScope = context.oversight ? '1=1' : 'id IN (SELECT project_id FROM task_project_members WHERE user_id=?)';
+ const projects = await first(db, `SELECT COUNT(*) AS total FROM task_projects WHERE status='active' AND ${projectScope}`, context.oversight ? [] : [me]);
+ return { rows, total: Number(rows[0]?.total || 0), overdue: Number(rows[0]?.overdue || 0), projects: Number(projects?.total || 0) };
+}
+
+export async function personalUnreadMentions(db, user, context, canViewChat) {
+ const scopes = [], args = [user.id,user.id];
+ if (canViewChat) {
+  scopes.push(`(m.source='chat' AND EXISTS (
+    SELECT 1 FROM conversation_messages msg
+    JOIN conversations c ON c.id=msg.conversation_id AND c.is_active=1
+    JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=m.user_id
+    WHERE msg.id=m.message_id AND c.id=m.conversation_id AND msg.deleted_at='' AND msg.sender_user_id=m.actor_user_id
+  ))`);
+ }
+ if (context) {
+  const visibility = visibilitySql(context);
+  scopes.push(`(m.source='task-report' AND EXISTS (
+    SELECT 1 FROM task_reports r JOIN tasks t ON t.id=r.task_id
+    WHERE r.id=m.report_id AND t.id=m.task_id AND r.author_user_id=m.actor_user_id AND ${visibility.sql}
+  ))`);
+  args.push(...visibility.args);
+ }
+ if (!scopes.length) return { rows: [], total: 0 };
+ const rows = await all(db,`SELECT m.id,m.source,m.actor_name AS actorName,m.conversation_id AS conversationId,
+  m.message_id AS messageId,m.task_id AS taskId,m.report_id AS reportId,m.excerpt,COUNT(*) OVER() AS total
+  FROM task_mentions m WHERE m.user_id=? AND m.actor_user_id<>? AND m.seen_at='' AND (${scopes.join(' OR ')})
+  ORDER BY m.created_at DESC,m.id DESC LIMIT 6`,args);
+ return { rows, total: Number(rows[0]?.total || 0) };
+}

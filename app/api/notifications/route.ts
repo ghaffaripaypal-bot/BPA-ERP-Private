@@ -1,3 +1,4 @@
+import {miladNotificationMuted} from '../../lib/milad-notification-policy.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyReceipt} from '../../lib/daily-work-report.mjs';
 import {canReceiveAllDailyReports} from '../../lib/daily-report-recipient.mjs';
@@ -109,11 +110,12 @@ function visibleNotificationActions(rows:Record<string,unknown>[]){
 }
 
 export async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
-  const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
+  const {results} = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ?
     AND dedupe_key NOT LIKE 'quality-review-%' AND dedupe_key NOT LIKE 'transfer-quality-%'
     AND NOT (?='usr-milad-zamani' AND (title='بچ منتظر تأیید QC' OR dedupe_key LIKE 'daily-report-sms:%'))
     ORDER BY julianday(created_at) DESC, id DESC`).bind(user.id,user.id).all<Record<string,unknown>>();
+  const stored=results.filter(row=>!miladNotificationMuted(user.id,row));
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{if(view==='tasks')view='dashboard:tasks';const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
   const purchases = await pendingPurchases(d1,user);
@@ -122,7 +124,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   const pending = [...await pendingMonthlyPlans(d1,user),...await pendingCleanroom(d1,user),...recoveredPurchases,...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
   const submission=(row:Record<string,unknown>)=>row.targetView==='daily-reports'&&String(row.dedupeKey).startsWith('daily-report:');
   const reportId=(row:Record<string,unknown>)=>submission(row)?assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id):row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':'';
-  const reportIds=await canView('daily-reports')?[...new Set(stored.results.map(reportId).filter(Boolean))]:[];
+  const reportIds=await canView('daily-reports')?[...new Set(stored.map(reportId).filter(Boolean))]:[];
   const reports=new Map<string,{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
   const receiveAll=user.id!==DAILY_REPORT_RECIPIENT&&canReceiveAllDailyReports(user);
   // Bound parameters and enforce participant scope even for legacy or stale stored notices.
@@ -132,9 +134,9 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     const rows=await d1.prepare(`SELECT id,user_id as userId,recipient_user_id as recipientUserId,author_name as authorName,report_date as reportDate FROM daily_work_reports WHERE id IN (${ids.map(()=>'?').join(',')}) AND status='submitted' AND (user_id=? OR recipient_user_id=?${copyRecipient?` OR (${dailyReportCopyReceipt})`:''})`).bind(...ids,user.id,receiveAll?DAILY_REPORT_RECIPIENT:copyRecipient?'':user.id,...(copyRecipient?[user.id]:[])).all<{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
     for(const report of rows.results)reports.set(report.id,report);
   }
-  const cleanroomActions=stored.results.filter(row=>row.targetView==='cleanroom-requests'&&/^(?:cleanroom-request:|CR-ACTION:)/.test(String(row.dedupeKey)));
+  const cleanroomActions=stored.filter(row=>row.targetView==='cleanroom-requests'&&/^(?:cleanroom-request:|CR-ACTION:)/.test(String(row.dedupeKey)));
   const cleanroomCustody=cleanroomActions.length?await activeCleanroomCustody(d1):null;
-  const noteTargets=stored.results.flatMap(row=>{
+  const noteTargets=stored.flatMap(row=>{
     const target=row.targetView==='purchase'?purchaseBuyerNoteTarget(row.dedupeKey,user.id):null;
     return target?[target.noteId]:[];
   });
@@ -146,9 +148,9 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     for(const note of notes.results)if(purchaseBuyerMayReceiveNote(note,user.id))visibleBuyerNotes.set(note.id,note.requestId);
   }
   const reviewNotice=(row:Record<string,unknown>)=>row.targetView==='injection-plan'&&String(row.dedupeKey).startsWith('injection:submit:');
-  const reviewerId=stored.results.some(reviewNotice)?await injectionReviewerUserId(d1):null;
+  const reviewerId=stored.some(reviewNotice)?await injectionReviewerUserId(d1):null;
   const visible=[];
-  for(const row of stored.results){
+  for(const row of stored){
     if(reviewNotice(row)&&reviewerId!==user.id)continue;
     if(submission(row)&&(!reportId(row)||!reports.has(reportId(row))))continue;
     if((user.id===DAILY_REPORT_COPY_RECIPIENT||receiveAll)&&reportId(row)&&!submission(row)&&reports.get(reportId(row))?.userId!==user.id)continue;
@@ -191,7 +193,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
               : "")
           : row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id),
   })));
-  return visibleNotificationActions([...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved]);
+  return visibleNotificationActions([...pending.filter(row=>!stored.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved]);
 }
 
 // Paginate the authorized, deduplicated durable/recovery union, never a raw SQL

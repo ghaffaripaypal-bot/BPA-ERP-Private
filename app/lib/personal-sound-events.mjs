@@ -1,3 +1,4 @@
+import {miladNotificationMuted} from './milad-notification-policy.mjs';
 import {notificationTimestamp} from './notification-time.mjs';
 import {historicalWarehouseActionAllowed} from './warehouse-settings.mjs';
 import {hrReviewerSql} from './factory-hr-approval.mjs';
@@ -15,6 +16,7 @@ export async function personalSoundSnapshot(db,user,notices,can,options={},now=D
   try{return await requireTask(db,await context,id);}catch(e){if(e.status===404)return null;throw e;}
  };
  for(const notice of notices){
+  if(miladNotificationMuted(user.id,notice))continue;
   const at=notificationTimestamp(notice.createdAt);
   if(at===null||at<now-45000||at>now+1000)continue;
   const key=String(notice.dedupeKey||notice.requestKey||''),view=notice.targetView,id=notice.targetRecordId||'';
