@@ -6,6 +6,7 @@ import test from "node:test";
 import {mainAccessViews, permissionAllows} from '../app/lib/access-policy.mjs';
 import { STAPLER_STAGES, STAPLER_WIP_ITEMS } from '../app/lib/stapler-pilot.mjs';
 import {importAssemblyFlow} from '../app/lib/assembly-flow.mjs';
+import {encodeModuleDetails,decodeModuleDetails} from '../app/lib/module-context.mjs';
 import {applyLegacyModuleColumns} from './helpers/module-runtime-columns.mjs';
 
 const root = new URL("../", import.meta.url);
@@ -1419,7 +1420,26 @@ test('component leak totals, needle QC scrap, jaw condition and disassembly pers
   const bad=await post(api,{...base,leakTests:[base.leakTests[0],{part:'ultrasonic',totalCount:2,leakCount:3}]});assert.equal(bad.status,400);assert.match((await bad.json()).error,/اولتراسونیک/);
   assert.deepEqual(snapshot(),beforeBad);
   database.exec("INSERT INTO warehouses(id,code,name) VALUES('AS','WH-ASSEMBLY','TEST');INSERT INTO inventory_catalog(id,code,name) VALUES('N','ES005','منگنه استپلر C سایز 3');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES('NI','AS','N','منگنه استپلر C سایز 3',100);");
-  const needle=await post(api,{...base,productName:'استپلر 60P',moduleName:'QC سوزن',needleType:'final',leakTests:undefined,defectRows:[],wasteRows:[{part:'منگنه استپلر سایز 3',count:2,reason:'کج شدن',detail:''}]});assert.equal(needle.status,201,await needle.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='NI'").get().n,98);assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='production_output'").get().n,0);
+  const needleData={...base,productName:'استپلر 60P',moduleName:'QC سوزن',needleType:'final',leakTests:undefined,defectRows:[],wasteRows:[{part:'منگنه استپلر سایز 3',count:2,reason:'کج شدن',detail:''}]};
+  const beforeRetired=snapshot();
+  const retired=await post(api,needleData);
+  assert.equal(retired.status,422);
+  assert.equal((await retired.json()).code,'MODULE_OPTION_RETIRED');
+  assert.deepEqual(snapshot(),beforeRetired);
+  database.prepare(`INSERT INTO module_records(id,work_date,operator_name,operator_user_id,module_name,product_name,
+    work_order,total_count,healthy_count,start_time,end_time,actual_minutes,scrap_details,scrap_count)
+    VALUES('LEGACY-NEEDLE',?,?,?,?,?,'',12,12,'08:00','09:00',60,?,1)`)
+    .run(base.workDate,base.operatorName,user.id,needleData.moduleName,needleData.productName,encodeModuleDetails([],[{...needleData.wasteRows[0],count:1}]));
+  // The original QC record consumed one staple. Revising its scrap to two must debit only the difference.
+  database.exec("UPDATE inventory_items SET current_qty=99 WHERE id='NI'");
+  database.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES('HISTORICAL-NEEDLE-WASTE','production_consume','AS','NI','منگنه استپلر C سایز 3','عدد',-1,?,'LEGACY-NEEDLE',?,?)`).run(base.workDate,user.id,user.displayName);
+  const revised=await post(api,{...needleData,repairedCount:0,washingCount:0,downtimeMinutes:0,action:'update',id:'LEGACY-NEEDLE',expectedRevision:0,reason:'ثبت ضایعات شمارش‌شده در سابقه سوزن'});
+  assert.equal(revised.status,200,await revised.clone().text());
+  const savedWaste=database.prepare("SELECT scrap_details FROM module_records WHERE id='LEGACY-NEEDLE'").get().scrap_details;
+  assert.deepEqual(decodeModuleDetails(savedWaste).waste,[{...needleData.wasteRows[0],kind:'waste'}]);
+  assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='NI'").get().n,98);
+  assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='production_output'").get().n,0);
   const final=await post(api,{...base,productName:'استپلر 60P',moduleName:'QC مرحلهٔ نهایی',leakTests:undefined,defectRows:[],jawCondition:'disassembled'});assert.equal(final.status,201,await final.clone().text());const fid=(await final.json()).record.id;assert.equal(JSON.parse(database.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(fid).details_json).jawCondition,'disassembled');
   const beforeInvalidFinal=snapshot();
   assert.equal((await post(api,{...base,productName:'استپلر 60P',moduleName:'QC مرحلهٔ نهایی',leakTests:undefined,defectRows:[]})).status,400);
