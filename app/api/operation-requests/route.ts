@@ -1,3 +1,4 @@
+import { isModuleCancellationActor, moduleCancellationScope } from '../../lib/module-cancellation-state.mjs';
 import {cartonWarehouseCustody,physicalPackagingCustody} from '../../lib/packaging-custody.mjs';
 import {getD1} from "../../../db";
 import {requireSessionUser, requireRolePermission,hasRolePermission,isProductionPlanner} from "../../../db/auth";
@@ -15,6 +16,7 @@ async function handle(request: Request, cancel: boolean) {
     const definition = operationScopeDefinition(scope);
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
+    if(scope===moduleCancellationScope&&(!isModuleCancellationActor(user)||!await hasRolePermission(user,'module','record')))throw Error('ROLE_PERMISSION_DENIED');
     if(scope==='production-order:create'&&(!isProductionPlanner(user)||!canReadMonthlyPlan(user)))throw Error('ROLE_PERMISSION_DENIED');
     if(scope==='injection-material:confirm-report-return'){
       await requireRolePermission(user,'warehouse:injection','approve');

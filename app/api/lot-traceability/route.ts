@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from '../../lib/module-cancellation-state.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../db";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -95,7 +96,7 @@ export async function GET(request: Request) {
     ].filter(Boolean))];
     const modules = moduleRefs.length ? await d1.prepare(`SELECT id, product_name as productName,
       module_name as moduleName, work_date as workDate, operator_name as operatorName,
-      total_count as totalCount, healthy_count as healthyCount, repair_pending_count as repairPendingCount
+      total_count as totalCount, healthy_count as healthyCount, repair_pending_count as repairPendingCount, NOT (${activeModuleRecordSql("module_records.id")}) as cancelled
       FROM module_records WHERE id IN (${idList}) ORDER BY created_at`)
       .bind(JSON.stringify(moduleRefs)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const moduleIds = modules.results.map(row => String(row.id));
@@ -122,7 +123,7 @@ export async function GET(request: Request) {
       if(!inputLots.length)break;
       const parents=await d1.prepare(`SELECT DISTINCT m.id,m.product_name as productName,m.module_name as moduleName,
         m.work_date as workDate,m.operator_name as operatorName,m.total_count as totalCount,
-        m.healthy_count as healthyCount,m.repair_pending_count as repairPendingCount
+        m.healthy_count as healthyCount,m.repair_pending_count as repairPendingCount, NOT (${activeModuleRecordSql("m.id")}) as cancelled
         FROM module_records m WHERE m.id IN (
           SELECT q.source_record_id FROM quality_releases q WHERE EXISTS(SELECT 1 FROM json_each(?) f WHERE q.lot_number=json_extract(f.value,'$.lotNumber') AND q.item_name=json_extract(f.value,'$.itemName'))
           UNION SELECT v.reference_no FROM inventory_movements v WHERE v.quantity>0 AND v.movement_type='production_output' AND EXISTS(SELECT 1 FROM json_each(?) f WHERE v.lot_number=json_extract(f.value,'$.lotNumber') AND v.item_name=json_extract(f.value,'$.itemName'))
@@ -200,7 +201,7 @@ export async function GET(request: Request) {
 
     const defectMovementIds=moduleIds.length?new Set((await d1.prepare(`SELECT v.id FROM inventory_movements v WHERE v.reference_no IN (${idList}) AND ${forcepsDefectMovement}`).bind(JSON.stringify(moduleIds)).all<{id:string}>()).results.map(row=>row.id)):new Set<string>();
     const events: TraceEvent[] = [];
-    for (const row of modules.results) events.push({ id: `module-${row.id}`, stage: "ثبت آمار ماژول", title: `${row.productName} · ${row.moduleName}`, date: String(row.workDate), detail: `کل ${row.totalCount} · سالم ${row.healthyCount} · تعمیری ${row.repairPendingCount}`, user: String(row.operatorName), quantity: Number(row.healthyCount), unit: "عدد", lot: outputLots.get(String(row.id))?.size===1 ? [...outputLots.get(String(row.id))!][0] : '', rank: 40 });
+    for (const row of modules.results) events.push({ id: `module-${row.id}`, stage: "ثبت آمار ماژول", title: `${row.productName} · ${row.moduleName}`, date: String(row.workDate), detail: `${row.cancelled?"ابطال‌شده · ":""}کل ${row.totalCount} · سالم ${row.healthyCount} · تعمیری ${row.repairPendingCount}`, user: String(row.operatorName), quantity: Number(row.healthyCount), unit: "عدد", lot: outputLots.get(String(row.id))?.size===1 ? [...outputLots.get(String(row.id))!][0] : '', rank: 40 });
     for (const row of orders.results) events.push({ id: `order-${row.id}`, stage: "برنامه اجرایی", title: `${row.orderCode} · ${row.productName}`, date: String(row.workDate), detail: `وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 15 });
     for (const row of movements.results) events.push({ id: `movement-${row.id}`, stage: "گردش انبار", title: `${row.itemName} · ${defectMovementIds.has(String(row.id))?'فورسپس معیوب':row.movementType}`, date: String(row.movementDate), detail: String(row.referenceNo || row.notes || ""), user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 55 });
     for (const row of plans.results) events.push({ id: `plan-${row.id}`, stage: "برنامه", title: `${row.planCode} · ${row.productName}`, date: String(row.startDate), detail: `هدف ${row.targetCount} عدد · BOM ${row.bomRevisionNo} · وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 10 });

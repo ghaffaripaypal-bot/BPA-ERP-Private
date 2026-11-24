@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {dependentLockQcSql,planLockQc} from './stapler-lock-qc.mjs';
 import {ProductionRevisionError} from './production-revision-error.mjs';
 export {ProductionRevisionError} from './production-revision-error.mjs';
@@ -47,6 +48,7 @@ export function stockAdjustment(d1,user,item,delta,date,reference,notes,movement
 }
 export async function editModuleRecord(d1,user,input,rebuild,commit,resolveContext) {
  const before=await d1.prepare('SELECT * FROM module_records WHERE id=?').bind(String(input.id||'')).first();if(!before)fail('آمار ماژول پیدا نشد.',404);
+ if(!await d1.prepare(`SELECT 1 WHERE ${activeModuleRecordSql("?")}`).bind(before.id).first())fail("ثبت ابطال‌شده قابل ویرایش نیست.",409);
  const storedDefective=await d1.prepare("SELECT details_json FROM record_operation_details WHERE record_type='module' AND record_id=?").bind(before.id).first();
  if(storedDefective?.details_json&&JSON.parse(storedDefective.details_json).forcepsDefect)fail('اصلاح ثبت دارای ضایعات فورسپس تا آماده‌شدن برگشت مستند موجودی مجاز نیست.',409);
  preserveMode(before,input);await preserveConsumption(d1,before,input);
@@ -163,6 +165,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(input.helpers!==undefined){statements.push(d1.prepare('DELETE FROM module_record_helpers WHERE module_record_id=?').bind(before.id));for(const row of nextHelpers)statements.push(d1.prepare('INSERT INTO module_record_helpers(id,module_record_id,personnel_id,name_snapshot,start_time,end_time,downtime_minutes,actual_minutes,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),before.id,row.personnel_id,row.name_snapshot,row.start_time,row.end_time,row.downtime_minutes,row.actual_minutes,user.id));}
  statements.push(d1.prepare(`UPDATE module_records SET ${keys.map(k=>k+'=?').join(',')} WHERE id=?`).bind(...keys.map(k=>after[k]),before.id));
  if(savedCustody)statements.push(...revision.slice(1));
+ statements.unshift(guard(d1,activeModuleRecordSql("?"),[before.id]));
  await commit(statements,{id:before.id});return before.id;
 }
 export async function editProductionOutput(d1,user,input,commit) {

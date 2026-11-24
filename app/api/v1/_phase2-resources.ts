@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from '../../lib/module-cancellation-state.mjs';
 import { canReadMonthlyPlan } from "../../lib/monthly-plan-policy.mjs";
 import { purchaseStageScopes } from "../../lib/access-policy.mjs";
 import { materialsKeeperRole } from "../../lib/jk4-access-names.mjs";
@@ -74,7 +75,7 @@ export const phase2Resources: Record<string, Resource> = {
   },
   "module-records": {
     table: "module_records", fields: ["id", "work_date", "shift", "module_name", "product_name", "activity_type", "activity_name", "work_order", "total_count", "healthy_count", "repaired_count", "repair_pending_count", "washing_count", "returned_count", "scrap_count", "actual_minutes", "downtime_minutes", "created_at"],
-    scope: "production:read", views: ["module"], filters: { productName: "product_name", moduleName: "module_name", workOrder: "work_order" }, date: "work_date",
+    scope: "production:read", views: ["module"], rowScope: ()=>activeModuleRecordSql('r.id'), filters: { productName: "product_name", moduleName: "module_name", workOrder: "work_order" }, date: "work_date",
   },
   "injection-weekly-plans": {
     table: "injection_weekly_plans", fields: ["id", "week_label", "plan_id", "product_name", "target_count", "machine_code", "replacement_mold_code", "replacement_target_count", "replacement_material_name", "replacement_color_name", "mold_code", "part_name", "start_date", "end_date", "material_name", "color_name", "status", "created_at", "updated_at"],

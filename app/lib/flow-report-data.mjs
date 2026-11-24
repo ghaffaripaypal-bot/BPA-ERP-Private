@@ -41,6 +41,9 @@ function scopeFlowSnapshot(snap,product){
  const orderIds=idSet(snap.orders,'id');
  const planIds=idSet(snap.orders,'plan_id');
  const declIds=idSet(snap.declarations,'id');
+ const cancelled=new Set(snap.cancelledModuleIds||[]);
+ delete snap.cancelledModuleIds;
+ snap.modules=(snap.modules||[]).filter(row=>!cancelled.has(row.id));
  const moduleIds=idSet(snap.modules,'id');
  const injectionIds=idSet(snap.injections,'id');
  const releaseIds=idSet(snap.releases,'id');
@@ -149,6 +152,9 @@ export async function readFlowSnapshot(db,rawScope){
   jsonRows('processing','component_processing_receipts'),jsonRows('processingEvents','component_processing_events'),jsonRows('consumptions','packaging_consumptions'),jsonRows('readyEvidence','ready_packaging_evidence'),
   jsonRows('transfers','scoped_ready_transfers')
  ];
+ if(hasOperationDetails)arrays.push(`'cancelledModuleIds',json((SELECT json_group_array(record_id) FROM record_operation_details
+   WHERE record_type='module' AND CASE WHEN json_valid(details_json)
+     THEN json_extract(details_json,'$.moduleCancellation.status')='cancelled' ELSE 0 END))`);
  if(hasWorkflowProgramLinks)arrays.push("'injectionWorkflowPrograms',json((SELECT json_group_array(json_object('workflow_record_id',a.workflow_record_id,'program_row_id',a.program_row_id)) FROM injection_workflow_program_links a))");
  if(hasEl009Policy)arrays.push(jsonRows('el009Policies','el009_order_policy'));
  if(hasEl009LinePolicy)arrays.push(jsonRows('el009LinePolicies','el009_line_policy'));

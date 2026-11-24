@@ -78,6 +78,7 @@ async function fixture({ scopes = ["reports:read", "settings:read", "purchase:re
     CREATE TABLE role_permissions (id TEXT PRIMARY KEY,role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
     CREATE TABLE warehouse_user_access (warehouse_id TEXT,user_id TEXT,can_view INTEGER);`);
   db.exec(readFileSync(resolve(root, "drizzle/0046_api_v1_scopes.sql"), "utf8"));
+  db.exec(readFileSync(resolve(root, "drizzle/0050_record_operation_details.sql"), "utf8"));
   const ownership = { purchase_requests: "purchase-requests", purchase_request_history: "purchase-requests", warehouses: "purchase-requests", production_plans: "production-plans", production_orders: "production-orders", workflow_records: "workflow-records", module_records: "module-records", injection_weekly_plans: "injection-weekly-plans", injection_material_requests: "injection-material-requests", packaging_batches: "packaging-batches", sterile_dispatches: "sterile-dispatches", qc_inspections: "qc-inspections", quality_nonconformities: "nonconformities", quality_releases: "quality-releases" };
   for (const [table, owner] of Object.entries(ownership)) {
     const sql = sourceSql(owner);

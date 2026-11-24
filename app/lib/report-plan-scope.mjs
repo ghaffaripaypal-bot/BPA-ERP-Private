@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {productionPeriod,productionMonthForDate,latinDigits,jalaliMonths} from './production-period.mjs';
 import {reportDate} from './management-report-filters.mjs';
 import {parseReportDate} from './daily-work-report.mjs';
@@ -189,7 +190,7 @@ export async function readUnlinkedPeriodProduction(db,scope){
  }
  let module_healthy=0,module_record_count=0;
  if(await tableExists(db,'module_records')){
-  const modules=await db.prepare('SELECT product_name AS product_name,work_date,healthy_count FROM module_records').bind().all();
+  const modules=await db.prepare(`SELECT product_name AS product_name,work_date,healthy_count FROM module_records ${hasDetails?'WHERE '+activeModuleRecordSql('module_records.id'):''}`).bind().all();
   for(const row of modules.results||[]){
    const date=productionDate(row.work_date);
    if(!date||date<scope.start||date>=scope.end_exclusive)continue;

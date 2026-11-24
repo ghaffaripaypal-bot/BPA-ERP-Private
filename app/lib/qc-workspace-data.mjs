@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {qcProductionChoices} from './qc-entry.mjs';
 import qcSourceTemplates from '../data/qc-source-templates.json' with {type:'json'};
 import { resolveQcTemplate, validateQcScrap } from './qc-workspace.mjs';
@@ -60,7 +61,7 @@ export async function resolveEntityInspection(d1, input, templates) {
     sourceModuleRecordId=stage==='in_process'?String(input.sourceModuleRecordId || ''):'';
     if (sourceModuleRecordId) {
       const source=await d1.prepare(`SELECT m.*,o.lot_number as lot FROM module_records m
-        LEFT JOIN production_orders o ON o.order_code=m.work_order WHERE m.id=? AND m.record_mode='operational'`).bind(sourceModuleRecordId).first();
+        LEFT JOIN production_orders o ON o.order_code=m.work_order WHERE m.id=? AND m.record_mode='operational' AND ${activeModuleRecordSql('m.id')}`).bind(sourceModuleRecordId).first();
       if (!source || source.product_name!==product.name || source.module_name!==moduleName) throw new Error('رکورد تولید با ماژول انتخاب‌شده تطابق ندارد.');
       productionDate=source.work_date;receivedQty=source.total_count;lotNumber=source.lot || '';traceReference=`module-record:${source.id}`;
     } else if (stage==='final') lotNumber=String(input.lotNumber || '').trim();

@@ -81,6 +81,7 @@ async function fixture({ scopes = ["purchase:read", "production:read"], userId =
     CREATE TABLE role_permissions (role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
     CREATE TABLE warehouse_user_access (warehouse_id TEXT,user_id TEXT,can_view INTEGER);`);
   db.exec(readFileSync(resolve(root, "drizzle/0046_api_v1_scopes.sql"), "utf8"));
+  db.exec(readFileSync(resolve(root, "drizzle/0050_record_operation_details.sql"), "utf8"));
   const ownership = { purchase_requests: "purchase-requests", purchase_request_history: "purchase-requests", warehouses: "purchase-requests", inventory_items: "warehouses", production_plans: "production-plans", production_orders: "production-orders", workflow_records: "workflow-records", module_records: "module-records", injection_weekly_plans: "injection-weekly-plans", injection_material_requests: "injection-material-requests", packaging_batches: "packaging-batches", sterile_dispatches: "sterile-dispatches", qc_inspections: "qc-inspections", quality_nonconformities: "nonconformities", quality_releases: "quality-releases" };
   for (const [table, owner] of Object.entries(ownership)) {
     const sql = sourceSql(owner);
@@ -376,4 +377,18 @@ test("new scopes can be provisioned only with the matching role view, storing ha
   f.db.prepare("UPDATE role_permissions SET can_view=0 WHERE view_id='plan'").run();
   await assert.rejects(() => auth.createApiToken(user, "denied", ["production:read"]));
   for (const scope of ["payroll:read", "production:write", "purchase:write"]) await assert.rejects(() => auth.createApiToken(user, "invalid", [scope]));
+});
+
+test("cancelled modules are excluded from list and detail without exposing the private reason", async () => {
+  const f=await fixture();
+  try{
+    f.db.exec("PRAGMA query_only=OFF");
+    f.db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?)")
+      .run('mod1',JSON.stringify({moduleCancellation:{status:'cancelled',reason:'دلیل خصوصی آزمون'}}));
+    f.db.exec("PRAGMA query_only=ON");
+    const list=await f.request('module-records');
+    assert.equal(list.status,200);
+    assert.equal((await list.json()).data.some(row=>row.id==='mod1'),false);
+    assert.equal((await f.request('module-records/mod1')).status,404);
+  }finally{f.db.close();}
 });

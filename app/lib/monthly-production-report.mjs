@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {releaseCanReceive} from './qc-receipt-policy.mjs';
 import { productionPeriod, inPeriodSql, periodArgs, normalizeTextSql, latinDigits } from './production-period.mjs';
 import {openStateSql} from './factory-integrity.mjs';
@@ -8,6 +9,7 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
   const query=async(sql,bind=[]) => (await d1.prepare(sql).bind(...bind).all()).results;
   const directReceipts=(await query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_receipts'")).length>0;
   const operationDetails=(await query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='record_operation_details'")).length>0;
+  const active=id=>operationDetails?' AND '+activeModuleRecordSql(id):'';
   const detailsField=operationDetails?"(SELECT details_json FROM record_operation_details d WHERE d.record_id=module_records.id)":"NULL";
   const defectMovementFilter=operationDetails?"AND NOT EXISTS(SELECT 1 FROM record_operation_details d WHERE d.record_id=m.id AND json_valid(d.details_json) AND json_extract(d.details_json,'$.forcepsDefect.movementId')=v.id)":"";
   // New immutable receipts own their exact corrected net consumption. Reusable
@@ -21,18 +23,18 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
   const [plans,workflows,modules,packaging,quality,assembly,packMaterials,unresolved,openCleanroom,openInjection,lowStock,openPurchases,pendingOutput,defectMovements,openCarton]=await Promise.all([
     query(`SELECT id,product_name AS productName,target_count AS targetCount,status FROM production_plans WHERE ${normalizeTextSql('plan_month')}=?`,[latinDigits(planMonth).trim()]),
     query(`SELECT id,product_name AS productName,form_type AS formType,accepted_count AS acceptedCount,repaired_count AS repairedCount,scrap_count AS scrapCount,material_kg AS materialKg,material_name AS materialName FROM workflow_records WHERE ${inPeriodSql('work_date')}`,args),
-    query(`SELECT id,product_name AS productName,module_name AS moduleName,healthy_count AS healthyCount,scrap_count AS scrapCount,${detailsField} AS operationDetails FROM module_records WHERE ${inPeriodSql('work_date')}`,args),
+    query(`SELECT id,product_name AS productName,module_name AS moduleName,healthy_count AS healthyCount,scrap_count AS scrapCount,${detailsField} AS operationDetails FROM module_records WHERE ${inPeriodSql('work_date')}${active('module_records.id')}`,args),
     query(`SELECT id,product_name AS productName,packed_qty AS packedQty,scrap_qty AS scrapQty FROM packaging_batches WHERE ${inPeriodSql('packaging_date')}`,args),
     query(`SELECT q.id,q.source_type AS sourceType,q.source_record_id AS sourceRecordId,q.item_name AS productName,q.quantity,q.status,
       (SELECT COUNT(*) FROM quality_nonconformities n WHERE n.source_release_id=q.id AND n.status NOT LIKE 'closed_%') AS openNcr
       FROM quality_releases q JOIN quality_source_dates s ON s.id=q.id WHERE ${inPeriodSql('s.work_date')}`,args),
     query(`SELECT product_name AS productName,item_name AS itemName,unit,SUM(quantity) AS quantity FROM (
       SELECT m.product_name,v.item_name,v.unit,-v.quantity AS quantity,m.work_date FROM inventory_movements v
-      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' AND v.id NOT GLOB 'HLDI-*' ${historicalModuleFilter} ${defectMovementFilter}
+      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' AND v.id NOT GLOB 'HLDI-*' ${historicalModuleFilter} ${defectMovementFilter}${active('m.id')}
       ${directModuleMaterials}
       UNION ALL SELECT s.product_name,s.item_name,s.unit,s.quantity,s.work_date FROM assembly_consumption_sources s
-      WHERE s.source_type='workflow' OR NOT EXISTS(SELECT 1 FROM inventory_movements v WHERE v.reference_no=s.source_id
-        AND v.movement_type='production_consume' AND v.item_name=s.item_name AND v.unit=s.unit)
+      WHERE s.source_type='workflow' OR (NOT EXISTS(SELECT 1 FROM inventory_movements v WHERE v.reference_no=s.source_id
+        AND v.movement_type='production_consume' AND v.item_name=s.item_name AND v.unit=s.unit)${active('s.source_id')})
       ) WHERE ${inPeriodSql('work_date')} GROUP BY product_name,item_name,unit`,args),
     query(`SELECT b.product_name AS productName,c.item_name AS itemName,c.unit,SUM(c.quantity) AS quantity FROM packaging_consumptions c JOIN packaging_batches b ON b.id=c.packaging_batch_id WHERE ${inPeriodSql('b.packaging_date')} GROUP BY b.product_name,c.item_name,c.unit`,args),
     query(`SELECT COUNT(*) AS total FROM assembly_consumptions a WHERE NOT EXISTS(SELECT 1 FROM assembly_consumption_sources s WHERE s.id=a.id)`),
@@ -40,7 +42,7 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     query(`SELECT COUNT(*) AS total FROM injection_material_requests WHERE status NOT IN ('consumed','returned','cancelled','rejected') AND ${inPeriodSql('request_date')}`,args),
     query('SELECT COUNT(*) AS total FROM inventory_items WHERE min_qty>0 AND current_qty<=min_qty'),
     query(`SELECT COUNT(*) AS total FROM purchase_requests WHERE ${openStateSql('purchase')}`),
-    query(`SELECT COUNT(*) AS total FROM stapler_output_sources WHERE remaining_quantity>0 AND ${inPeriodSql('work_date')}`,args),
+    query(`SELECT COUNT(*) AS total FROM stapler_output_sources WHERE remaining_quantity>0 AND ${inPeriodSql('work_date')}${active('stapler_output_sources.id')}`,args),
     operationDetails?query(`SELECT v.id,v.reference_no,v.movement_type,v.item_id,v.warehouse_id,v.unit,v.quantity,v.lot_number FROM inventory_movements v JOIN module_records m ON m.id=v.reference_no WHERE ${inPeriodSql('m.work_date')}`,args):Promise.resolve([]),
     cartonStages?query(`SELECT COUNT(*) AS total FROM packaging_carton_stages s JOIN packaging_batches b ON b.id=s.packaging_batch_id WHERE s.completed_at='' AND ${inPeriodSql('b.packaging_date')}`,args):Promise.resolve([{total:0}])
   ]);

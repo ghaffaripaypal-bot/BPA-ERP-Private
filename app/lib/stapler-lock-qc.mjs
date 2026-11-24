@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
 
 export const dependentLockQcSql="SELECT 1 FROM record_operation_details WHERE record_type='module' AND json_extract(details_json,'$.fireQcReference.recordId')=?";
@@ -12,7 +13,7 @@ async function fireSourcesQuery(db){
  return `SELECT m.id,m.work_date AS workDate,m.healthy_count AS healthyCount,${receipts?"coalesce(r.id,'')":"''"} AS receiptId,
   (SELECT count(*) FROM production_record_revisions v WHERE v.source_type='module' AND v.source_id=m.id) AS revision
   FROM module_records m ${latest} WHERE m.product_name=? AND m.module_name='QC فایر'
-  AND m.healthy_count>0 AND (m.record_mode='operational' ${validStrict})`;
+  AND ${activeModuleRecordSql('m.id')} AND m.healthy_count>0 AND (m.record_mode='operational' ${validStrict})`;
 }
 export async function fireQcSources(db,productName){
  const query=await fireSourcesQuery(db);

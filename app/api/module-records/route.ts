@@ -21,6 +21,8 @@ import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,valid
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
+import { activeModuleRecordSql, aziziModuleRegistrations, canMonitorModuleCancellations, isModuleCancellationActor, moduleCancellationAction, moduleCancellationScope } from '../../lib/module-cancellation-state.mjs';
+import { cancelOwnModuleRegistration } from '../../lib/module-record-cancellation.mjs';
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord,requiresOperationalModuleEntry} from '../../lib/production-record-mode.mjs';
 import { helperMinutes } from "../../lib/module-labor.mjs";
 import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.mjs";
@@ -406,6 +408,7 @@ export async function GET(request: Request) {
       try { const parsed = JSON.parse(rawCursor); if (!Array.isArray(parsed) || parsed.length !== 2 || !parsed.every(value => typeof value === "string" && value.length < 200)) throw new Error(); cursor = parsed; }
       catch { return Response.json({ error: "نشانی صفحه سوابق معتبر نیست." }, { status: 400 }); }
     }
+    const where=[reportOnly?activeModuleRecordSql('module_records.id'):'',cursor.length?'(created_at < ? OR (created_at = ? AND id < ?))':''].filter(Boolean);
     const records = await d1.prepare(`SELECT
       ${revisionFields('module_records','module')}, record_mode as recordMode, id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName,
@@ -420,7 +423,7 @@ export async function GET(request: Request) {
       performance_state as performanceState, supervisor_review_name as supervisorReviewName,
       supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt,
       (SELECT details_json FROM record_operation_details WHERE record_id = module_records.id) as operationDetails
-      FROM module_records ${cursor.length ? "WHERE created_at < ? OR (created_at = ? AND id < ?)" : ""}
+      FROM module_records ${where.length?`WHERE ${where.join(" AND ")}`:""}
       ORDER BY created_at DESC, id DESC LIMIT 101`).bind(...(cursor.length ? [cursor[0], cursor[0], cursor[1]] : [])).all();
     const hasMore = records.results.length > 100;
     records.results = records.results.slice(0, 100);
@@ -436,10 +439,26 @@ export async function GET(request: Request) {
     const candidateIds=includePersonnelCodes?[...new Set([...records.results.map(record=>String(record.operatorUserId||'')),...helpers.results.map(helper=>String(helper.personnelId||''))].filter(Boolean))]:[];
     const personnelIds=candidateIds.length?(await d1.prepare('SELECT id, personnel_no AS personnelNo FROM personnel WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(candidateIds)).all()).results:[];
     const verifiedIds=new Map(personnelIds.map(row=>[String(row.id),String(row.personnelNo||'')]));
+    const canMonitor=canMonitorModuleCancellations(user);
+    const canRecord=!reportOnly&&isModuleCancellationActor(user)&&await hasRolePermission(user,'module','record');
+    const owned=!reportOnly&&isModuleCancellationActor(user)
+      ?await aziziModuleRegistrations(d1,records.results.map(record=>String(record.id))):new Set<string>();
     const preparedRecords = records.results.map(record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
-      let operationDetails=String(record.operationDetails||'{}');try{const operation=JSON.parse(operationDetails);if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};operationDetails=JSON.stringify(operation);}catch{operationDetails='{}';}
-      return { operationDetails, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+      let operationDetails='{}';
+      let cancellation: {status:'cancelled';reason?:string;by?:string;at?:string}|undefined;
+      try{
+        const operation=JSON.parse(String(record.operationDetails||'{}'));
+        if(operation.forcepsDefect)operation.forcepsDefect={count:operation.forcepsDefect.count};
+        const saved=operation.moduleCancellation;
+        if(saved?.status==='cancelled'){
+          cancellation=canMonitor||owned.has(String(record.id))?{status:'cancelled',reason:saved.reason,by:saved.by,at:saved.at}:{status:'cancelled'};
+          delete operation.moduleCancellation;
+        }
+        operationDetails=JSON.stringify(operation);
+      }catch{ /* Historical details can be unavailable. */ }
+      return { operationDetails,cancellation,canCancel:canRecord&&owned.has(String(record.id))&&!cancellation,
+        previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
     });
     const consumptions=await readModuleListConsumptions(d1,records.results);
     const visibleRecords = records.results.map((record,index) => ({
@@ -466,6 +485,22 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
+    if(payload.action===moduleCancellationAction){
+      if(!isModuleCancellationActor(user))return Response.json({error:'اختیار ابطال این ثبت فقط برای حساب ثبت‌کننده فعال است.'},{status:403});
+      await requireRolePermission(user,'module','record');
+      const d1=await ensureSchema();
+      const operation=await beginOperation(d1,request,user.id,moduleCancellationScope,payload);
+      return await operation.run(async()=>{
+        try{
+          const result=await cancelOwnModuleRegistration(d1,user,payload,(statements:D1PreparedStatement[],result:{id:string})=>operation.commit(statements,result));
+          return Response.json(result);
+        }catch(error){
+          if(error instanceof ProductionRevisionError||error instanceof AssemblyModuleError)
+            return Response.json({error:error.message},{status:error.status});
+          throw error;
+        }
+      },async result=>Response.json({...result,replayed:true}));
+    }
     const managerReadyPurpose=isReadyPackagingStatisticsManager(user)&&(payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update')?await managerReadyStatisticsPurpose(getRuntimeD1(),user,payload):false;
     validateConsumptionPolicy(user,payload,payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update'||payload.action==='cancel-duplicate',{managerReadyPackaging:managerReadyPurpose});
     if(payload.recordMode===RECORD_MODE_STATISTICS&&isReadyPackagingStatisticsManager(user)&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز آمار مدیر فقط برای سه محصول تکمیل بسته‌بندی است.'},{status:403});
@@ -484,7 +519,7 @@ export async function POST(request: Request) {
       const d1 = getRuntimeD1();
       await d1.prepare(`UPDATE module_records
         SET performance_state = ?, supervisor_review_name = ?, supervisor_review_at = CURRENT_TIMESTAMP
-        WHERE id = ?`).bind(state, user.displayName, recordId).run();
+        WHERE id = ? AND ${activeModuleRecordSql("module_records.id")}`).bind(state, user.displayName, recordId).run();
       return Response.json({ ok: true });
     }
     if(payload.action==='update'){

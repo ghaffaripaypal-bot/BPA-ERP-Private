@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {reportDayBounds} from './report-day-bounds.mjs';
 import {workbenchOrderedTasks} from './workbench-navigation.mjs';
 import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
@@ -30,13 +31,14 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   const range=workbenchPeriod(period,now);
   const tables=new Set((await d1.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(row=>row.name));
   const windowSql=field=>`(${normalizeDateSql(field)} BETWEEN ? AND ? OR ${normalizeDateSql(field)} BETWEEN ? AND ?)`;
+  const liveModule=tables.has('record_operation_details')?activeModuleRecordSql('m.id'):'1=1';
   const dateArgs=[range.start,range.end,range.gregorianStart,range.gregorianEnd];
   const utcStart=reportDayBounds(range.start).start,utcEnd=reportDayBounds(range.end).end;
   const qcWindow=`((length(q.inspected_at)>10 AND julianday(q.inspected_at)>=julianday(?) AND julianday(q.inspected_at)<julianday(?)) OR (length(q.inspected_at)<=10 AND ${windowSql('q.inspected_at')}))`;
   const qcDates=[utcStart,utcEnd,...dateArgs];
   const definitions={
-    'module-records':{view:'module',table:'module_records',sql:`SELECT m.id,m.work_date AS date,m.product_name AS label,1 AS value FROM module_records m WHERE ${windowSql('m.work_date')}`},
-    'labor-hours':{view:'module',table:'module_records',sql:`SELECT m.id,m.work_date AS date,m.product_name AS label,(m.actual_minutes+${tables.has('module_record_helpers')?'COALESCE((SELECT SUM(h.actual_minutes) FROM module_record_helpers h WHERE h.module_record_id=m.id),0)':'0'})/60.0 AS value FROM module_records m WHERE ${windowSql('m.work_date')}`},
+    'module-records':{view:'module',table:'module_records',sql:`SELECT m.id,m.work_date AS date,m.product_name AS label,1 AS value FROM module_records m WHERE ${liveModule} AND ${windowSql('m.work_date')}`},
+    'labor-hours':{view:'module',table:'module_records',sql:`SELECT m.id,m.work_date AS date,m.product_name AS label,(m.actual_minutes+${tables.has('module_record_helpers')?'COALESCE((SELECT SUM(h.actual_minutes) FROM module_record_helpers h WHERE h.module_record_id=m.id),0)':'0'})/60.0 AS value FROM module_records m WHERE ${liveModule} AND ${windowSql('m.work_date')}`},
     'qc-inspections':{view:'qc-inspections',table:'qc_inspections',args:qcDates,sql:`SELECT q.id,q.inspected_at AS date,q.product_name AS label,1 AS value FROM qc_inspections q WHERE ${qcWindow}`},
     ...Object.fromEntries(['receipts','expenses'].map(kind=>['finance-'+kind,{view:'finance',table:'finance_transactions',sql:`SELECT f.id,f.transaction_date AS date,f.description AS label,${kind==='receipts'?'f.debit':'f.credit'} AS value FROM finance_transactions f WHERE ${tables.has('finance_transaction_cancellations')?'NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=f.id) AND ':''}${windowSql('f.transaction_date')} AND ${kind==='receipts'?'f.debit':'f.credit'}>0`}]))
   };
@@ -91,7 +93,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   }
   if(tables.has('module_records')&&can('module')&&can('performance')&&can('performance','approve')) {
     add('performance-review','بررسی عملکرد پرسنل','performance','','','module_records m',
-      `m.performance_state='pending_supervisor' AND m.performance_max_per_hour>0${tables.has('module_record_helpers')?' AND NOT EXISTS (SELECT 1 FROM module_record_helpers h WHERE h.module_record_id=m.id)':''}`,[],
+      `${liveModule} AND m.performance_state='pending_supervisor' AND m.performance_max_per_hour>0${tables.has('module_record_helpers')?' AND NOT EXISTS (SELECT 1 FROM module_record_helpers h WHERE h.module_record_id=m.id)':''}`,[],
       `m.id,m.operator_name AS label,m.product_name||' · '||m.module_name AS detail,m.performance_state AS status,m.created_at AS createdAt,m.work_date AS dueDate`);
   }
   if(tables.has('quality_nonconformities')&&can('nonconformities')&&(/QC|سرپرست تولید|کمک.?سرپرست تولید|تزریق|انبار/.test(user.roleTitle)||globalWarehouse)) {
@@ -145,7 +147,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
     if(!tables.has('module_records'))metrics.push({id:'module-records',label:'ثبت آمار ماژول',value:null,unit:'ثبت',detail:'منبع اطلاعات در دسترس نیست.'});
     else {
       const helper=tables.has('module_record_helpers')?'COALESCE((SELECT SUM(h.actual_minutes) FROM module_record_helpers h WHERE h.module_record_id=m.id),0)':'0';
-      const data=await d1.prepare(`SELECT COUNT(*) AS records,COALESCE(SUM(m.actual_minutes+${helper}),0) AS minutes FROM module_records m WHERE ${window('m.work_date')}`).bind(...dates).first();
+      const data=await d1.prepare(`SELECT COUNT(*) AS records,COALESCE(SUM(m.actual_minutes+${helper}),0) AS minutes FROM module_records m WHERE ${liveModule} AND ${window('m.work_date')}`).bind(...dates).first();
       metrics.push({id:'module-records',label:'ثبت آمار ماژول',value:Number(data.records),unit:'ثبت',detail:'تعداد ثبت‌ها؛ نه تعداد محصول نهایی',view:'module'},
         {id:'labor-hours',label:'کارکرد نفرات',value:Math.round(Number(data.minutes)/60*10)/10,unit:'نفر‌ساعت',detail:'شامل نفر اصلی و نفرات کمکی همان ثبت‌ها',view:'module'});
     }

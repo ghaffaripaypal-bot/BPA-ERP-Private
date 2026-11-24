@@ -1,3 +1,4 @@
+import { canMonitorModuleCancellations } from '../../lib/module-cancellation-state.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { ensureAuditSchema } from "../../../db/audit";
@@ -12,7 +13,10 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     let query;
     try {query=auditPageQuery(url.searchParams);}catch(error){return Response.json({error:error instanceof Error?error.message:'فیلتر معتبر نیست.'},{status:400});}
-    const scope=canReadMonthlyPlan(user)?'':"entity_type NOT IN ('production_plan','production_plan_batch','monthly_closing')";
+    const scope=[
+      canReadMonthlyPlan(user)?'':"entity_type NOT IN ('production_plan','production_plan_batch','monthly_closing')",
+      canMonitorModuleCancellations(user)?'':"NOT(area='production' AND entity_type='module' AND action='cancel_record')",
+    ].filter(Boolean).join(' AND ');
     // Filtering precedes pagination. Large before/after snapshots stay in the
     // operational audit store; this read-only list only needs its summary.
     const rows=await d1.prepare(`SELECT id,area,action,entity_type AS entityType,entity_id AS entityId,summary,

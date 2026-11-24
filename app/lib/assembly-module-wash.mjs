@@ -1,7 +1,8 @@
+import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {actualDateError,productionDateKey} from './factory-integrity.mjs';
 const fail=m=>{throw Error(m);};
 const pressedBatch=`FROM module_records m
- JOIN assembly_record_routes r ON r.record_id=m.id
+ JOIN assembly_record_routes r ON r.record_id=m.id AND ${activeModuleRecordSql('m.id')}
  JOIN assembly_flow_entities e ON e.version_id=r.version_id AND e.entity_key=r.entity_key
  JOIN inventory_items i ON i.id='ASMOUT-'||m.id
  JOIN assembly_flow_stock_entities s ON s.item_id=i.id AND s.version_id=r.version_id AND s.entity_key=r.entity_key

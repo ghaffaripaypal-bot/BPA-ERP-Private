@@ -91,6 +91,16 @@ test('current processing and grandfathered physical receipt retain old unassigne
 test('old independent module remains source ancestor of current explicit allocation without rewriting its order',async()=>{
  insert('production_orders',{id:'BO',order_code:'BRIDGE-ORDER',product_name:'پل قدیمی',target_count:10,work_date:'1405/07/01'});insert('workflow_records',{id:'BW',form_type:'production',work_order_code:'BRIDGE-ORDER',product_name:'پل قدیمی',work_date:'1405/08/02',accepted_count:2,repaired_count:0,result:'pending_qc'});insert('module_records',{id:'BM',work_order:'',product_name:'پل قدیمی',module_name:'خروجی کامل',work_date:'1405/07/01',healthy_count:3});insert('inventory_items',{id:'ASMOUT-BM',warehouse_id:'ASSEMBLY',unit:'عدد',current_qty:1});insert('assembly_ready_allocations',{workflow_id:'BW',module_id:'BM',item_id:'ASMOUT-BM',quantity:2});const scope={from:'1405/08/02',to:'1405/08/02',product:'پل قدیمی'},s=await readFlowSnapshot(adapter,scope);assert.equal(s.modules.some(m=>m.id==='BM'),true);assert.equal(s.modules.find(m=>m.id==='BM').work_order,'');const r=buildFlowReport(s,scope);assert.equal(r.evidence.find(e=>e.stage==='moduleAllocation').quantity,2);assert.equal(r.evidence.find(e=>e.stage==='moduleAllocation').orderId,'BO');
 });
+test('cancelled modules and their historical debits do not inflate current flow metrics or expose the cancellation reason',async()=>{
+  insert('module_records',{id:'CANCELLED-FLOW',product_name:'محصول لغوشده',module_name:'مونتاژ',work_date:'1405/08/02',healthy_count:5});
+  insert('record_operation_details',{record_id:'CANCELLED-FLOW',record_type:'module',details_json:JSON.stringify({moduleCancellation:{status:'cancelled',reason:'دلیل داخلی نمونه'}})});
+  insert('inventory_movements',{id:'CANCELLED-DEBIT',reference_no:'CANCELLED-FLOW',movement_type:'production_consume',quantity:-5});
+  const snapshot=await readFlowSnapshot(adapter,{from:'1405/08/01',to:'1405/08/03',product:'محصول لغوشده'});
+  assert.equal(snapshot.modules.some(row=>row.id==='CANCELLED-FLOW'),false);
+  assert.equal(snapshot.movements.some(row=>row.id==='CANCELLED-DEBIT'),false);
+  assert.equal(JSON.stringify(snapshot).includes('دلیل داخلی نمونه'),false);
+});
+
 test('missing required source schema fails explicitly and never returns empty measured totals or repairs schema',async()=>{
  d.exec('DROP TABLE ready_packaging_evidence');await assert.rejects(()=>readFlowSnapshot(adapter,{from:'',to:'',product:''}),/no such table/);assert.equal(d.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='ready_packaging_evidence'").get().n,0);
 });

@@ -1,3 +1,4 @@
+import { activeModuleRecordSql } from '../../lib/module-cancellation-state.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {ncrReinspectionDisposition} from '../../lib/ncr-reinspection.mjs';
 import { validateQcVisits } from "../../lib/qc-visits.mjs";
@@ -122,7 +123,7 @@ async function loadData(d1: D1Database) {
     moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,
       m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,
       m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name
-      WHERE p.is_active = 1 AND m.record_mode='operational' ORDER BY m.created_at DESC LIMIT 300`).all()).results,
+      WHERE p.is_active = 1 AND m.record_mode='operational' AND ${activeModuleRecordSql("m.id")} ORDER BY m.created_at DESC LIMIT 300`).all()).results,
     templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
     releases: releases.results,
     inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: groupedVisits.get(String(row.id)) || [], results: groupedResults.get(String(row.id)) || [] })),
@@ -237,7 +238,7 @@ export async function POST(request: Request) {
     let productionDate = text(payload, "productionDate");
     if (sourceModuleRecordId) {
       if (action !== "inspect-independent" || text(payload, "stage") !== "in_process") return Response.json({ error: "ارتباط ماژول فقط برای کنترل مستقل حین تولید معتبر است." }, { status: 400 });
-      const source = await d1.prepare("SELECT product_name as productName, module_name as moduleName, work_date as workDate, total_count as totalCount FROM module_records WHERE id = ? AND record_mode='operational'")
+      const source = await d1.prepare(`SELECT product_name as productName, module_name as moduleName, work_date as workDate, total_count as totalCount FROM module_records WHERE id = ? AND record_mode='operational' AND ${activeModuleRecordSql("module_records.id")}`)
         .bind(sourceModuleRecordId).first<{ productName: string; moduleName: string; workDate: string; totalCount: number }>();
       if (!source || source.productName !== productName || source.moduleName !== moduleName) return Response.json({ error: "رکورد تولید انتخاب‌شده با محصول و ماژول QC تطابق ندارد." }, { status: 400 });
       traceReference = `module-record:${sourceModuleRecordId}`;
@@ -390,6 +391,9 @@ export async function POST(request: Request) {
         sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), JSON.stringify(stopEvents), productionDate, text(payload, "batchCounter"), visitData.visits[0].inspectionTime,
         receivedQty, visitData.sampleSize,
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
+    if(traceReference.startsWith('module-record:'))statements.unshift(d1.prepare(`SELECT CASE WHEN
+      EXISTS(SELECT 1 FROM module_records m WHERE m.id=? AND m.record_mode='operational' AND ${activeModuleRecordSql('m.id')})
+      THEN 1 ELSE json('QC_SOURCE_CHANGED') END`).bind(traceReference.slice('module-record:'.length)));
     if (entityInspection) statements.push(d1.prepare(`UPDATE qc_inspections SET inventory_item_id=?,source_mold=?,repair_qty=?,repair_corrected_qty=?,scrap_details=? WHERE id=?`)
       .bind(text(payload,"inventoryItemId"),text(payload,"sourceMold"),inputNumber(payload.repairQty),inputNumber(payload.repairCorrectedQty),JSON.stringify(payload.scrapDetails || []),inspectionId));
     if (reportId) statements.push(d1.prepare(`INSERT INTO qc_product_report_inspections(report_id,operation_name,revision,inspection_id,request_id,payload_hash,created_by_user_id)

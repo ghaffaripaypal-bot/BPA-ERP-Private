@@ -23,6 +23,74 @@ export function productionConsumptionText(record:{consumption?:ProductionConsump
  return message.startsWith('فقط آمار ثبت شد')?message:'فقط آمار ثبت شد؛ '+message;
 }
 export function ProductionConsumptionStatus({record}:{record:{consumption?:ProductionConsumption|null}}){return <small className="table-subline" data-consumption-status={record.consumption?.status||'historical_statistics'}>{productionConsumptionText(record)}</small>;}
+type ModuleCancellationRecord = {
+  id: string;
+  revision?: number;
+  canCancel?: boolean;
+  cancellation?: { status: 'cancelled'; reason?: string; by?: string; at?: string };
+};
+
+export function ModuleCancellationControl({record,userId,onSaved}:{record:ModuleCancellationRecord;userId:string;onSaved:()=>Promise<void>}) {
+  const [open,setOpen]=useState(false);
+  const [reason,setReason]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const focusTarget=useRef<HTMLTextAreaElement>(null);
+  useEffect(()=>{
+    if(!open)return;
+    focusTarget.current?.focus();
+  },[open]);
+  useEffect(()=>{
+    if(!open||saving)return;
+    const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape')setOpen(false);};
+    window.addEventListener('keydown',closeOnEscape);
+    return ()=>window.removeEventListener('keydown',closeOnEscape);
+  },[open,saving]);
+  const cancellation=record.cancellation;
+  if(cancellation)return <div>
+    <span className="badge blue">ابطال‌شده</span>
+    {cancellation.reason&&<details>
+      <summary>دلیل ابطال</summary>
+      <p>{cancellation.reason}</p>
+      <small>{[cancellation.by,formatBusinessDate(cancellation.at)].filter(Boolean).join(' · ')}</small>
+    </details>}
+  </div>;
+  if(!record.canCancel)return null;
+
+  async function submit(event:FormEvent) {
+    event.preventDefault();
+    if(saving||reason.trim().length<5)return;
+    setSaving(true);
+    setError('');
+    try {
+      const response=await operationFetch('/api/module-records',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'cancel-own-registration',id:record.id,expectedRevision:record.revision??0,reason:reason.trim()})},userId);
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error||'ابطال ثبت انجام نشد.');
+      setOpen(false);
+      await onSaved();
+    } catch(caught) {
+      setError(caught instanceof Error?caught.message:'ابطال ثبت انجام نشد.');
+    } finally {setSaving(false);}
+  }
+  return <>
+    <button className="row-edit danger" type="button" onClick={()=>{setReason('');setError('');setOpen(true);}}>ابطال ثبت</button>
+    {open&&createPortal(<div className="production-edit-overlay" role="dialog" aria-modal="true" aria-labelledby="module-cancel-heading">
+      <form className="panel production-edit-dialog" onSubmit={submit}>
+        <h2 id="module-cancel-heading">ابطال ثبت ماژول</h2>
+        <p>این ثبت از آمار فعال خارج می‌شود. سابقهٔ ثبت و دلیل ابطال محفوظ می‌ماند.</p>
+        <label>علت ابطال<textarea ref={focusTarget} required minLength={5} maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>
+        {error&&<p className="form-error" role="alert">{error}</p>}
+        <div className="modal-actions">
+          <button className="secondary" type="button" disabled={saving} onClick={()=>setOpen(false)}>انصراف</button>
+          <button className="primary" type="submit" disabled={saving||reason.trim().length<5}>{saving?'در حال ابطال…':'تأیید ابطال'}</button>
+        </div>
+      </form>
+    </div>,document.body)}
+  </>;
+}
+
+
 const labels:Record<string,string>={operator_name:'اپراتور',operator_user_id:'شناسه پرسنل',product_name:'محصول',module_name:'ماژول',activity_type:'نوع فعالیت',activity_name:'فعالیت جانبی',work_order:'دستور کار',shift:'شیفت',jawCondition:'وضعیت فک فلزی',disassemblySize:'سایز دمونتاژ',leakTests:'آمار مستقل نشتی',helperDetails:'نفرات کمکی',material_kg:'مصرف ماده (کیلوگرم)',cycle_seconds:'زمان سیکل (ثانیه)',work_date:'تاریخ',total_count:'تعداد کل',healthy_count:'سالم',repair_pending_count:'تعمیری',repaired_count:'تعمیری اصلاح‌شده',washing_count:'شست‌وشو',start_time:'شروع',end_time:'پایان',downtime_minutes:'توقف',notes:'توضیحات',outputLot:'لات',accepted_count:'خروج اعلام‌شده',actual_minutes:'دقیقه مفید',scrap_count:'ضایعات',returned_count:'مرجوعی',workInstruction:'دستورالعمل کار',counter:'شمارنده',productionConditions:'شرایط تولید',lotNumber:'لات',exitDate:'تاریخ خروج انبار',needleType:'نوع سوزن',defects:'ایرادهای نشتی',partWaste:'ضایعات به تفکیک قطعه',partReturns:'مرجوعی به تفکیک قطعه'};
 function historyValues(value:any) {
  let operation:any={},parts:any[]=[];try{operation=JSON.parse(value?.operationDetails||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }try{parts=JSON.parse(value?.scrap_details||'[]');}catch{ /* best-effort: failure is intentionally ignored */ }

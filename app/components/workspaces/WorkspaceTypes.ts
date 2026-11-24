@@ -99,6 +99,8 @@ export type MasterDefinition = {
 };
 
 export type ModuleRecord = {
+  canCancel?:boolean;
+  cancellation?:{status:'cancelled';reason?:string;by?:string;at?:string};
   consumption?:ProductionConsumption|null;
   recordMode?:string;
   revision?:number;editHistory?:string;startTime?:string;endTime?:string;notes?:string;

@@ -21,13 +21,28 @@ const lines = [
   ["P-CLIP", "ماژول چسب Large", "چسب"],
   ["P-TROCAR", "ماژول ۳", "کانولا ۱۲"],
 ].map(([productId, section, itemName], index) => ({ id: "L-" + index, bomRevisionId: "B-" + productId, section, itemName, itemCode: "", catalogItemId: "", quantity: "1", unit: "عدد", notes: "" }));
-const user = { id: "TEST", username: "test", displayName: "کاربر آزمایشی", roleTitle: "سرپرست تولید", isActive: 1, email: "", mobile: "", avatarKey: "", permissions: [{ roleTitle: "سرپرست تولید", viewId: "module", canView: 1, canRecord: 1, canEdit: 0, canApprove: 0 }, { roleTitle: "سرپرست تولید", viewId: "cleanroom-requests", canView: 1, canRecord: 1, canEdit: 0, canApprove: 1 }] };
+const cancellationMode=new URLSearchParams(location.search).get("moduleCancellation");
+const cancellationScenario=Boolean(cancellationMode);
+const monitorId=cancellationMode==="owner"?"usr-milad-zamani":cancellationMode==="factory"?"usr-c25f4657-3":cancellationMode==="other"?"usr-other-factory-manager":"";
+const user = { id: monitorId||(cancellationScenario?"usr-azizi":"TEST"), username: "test", displayName: "کاربر آزمایشی", roleTitle: "سرپرست تولید", isActive: 1, email: "", mobile: "", avatarKey: "", permissions: [{ roleTitle: "سرپرست تولید", viewId: "module", canView: 1, canRecord: 1, canEdit: 0, canApprove: 0 }, { roleTitle: "سرپرست تولید", viewId: "cleanroom-requests", canView: 1, canRecord: 1, canEdit: 0, canApprove: 1 }] };
 const personnel = [{ id: "PERSON-1", fullName: "اپراتور آزمایشی", personnelNo: "TEST-1", department: "مونتاژ", jobTitle: "اپراتور مونتاژ", isActive: 1 }];
 personnel.push({ id: "PERSON-2", fullName: "نفر کمکی آزمایشی", personnelNo: "TEST-2", department: "مونتاژ", jobTitle: "اپراتور مونتاژ", isActive: 1 });
 const shifts = [{ id: "SHIFT-1", name: "شیفت آزمایشی", code: "1", startTime: "07:00", endTime: "17:00", isActive: 1 }];
 // Test-only session storage, on localhost. No request can reach production.
 type StoredRecord = Parameters<typeof ModuleForm>[0]["records"][number] & { encoded: string };
-const stored = (): StoredRecord[] => JSON.parse(sessionStorage.getItem("module-regression-records") || "[]");
+const historyKey=cancellationScenario?"module-cancellation-history":"module-regression-records";
+const stored = (): StoredRecord[] => {
+  const previous=sessionStorage.getItem(historyKey);
+  if(previous)return JSON.parse(previous);
+  if(!cancellationScenario)return [];
+  return ([
+    {id:"MOD-OWN",moduleName:"قطعه ثبت خود",canCancel:!monitorId,...(monitorId?{cancellation:{
+      status:"cancelled",...(cancellationMode!=="other"?{reason:"تعداد ثبت آزمایشی اشتباه بود",by:"عزیزی",at:"2026-11-24T05:00:00Z"}:{})
+    }}:{})},
+    {id:"MOD-OTHER",moduleName:"قطعه ثبت همکار",canCancel:false},
+  ] as StoredRecord[]).map(row=>({...row,workDate:"1405/08/20",productName:"استپلر 60P",revision:2,
+    operatorName:"آزمون",recordMode:"operational",totalCount:5,healthyCount:5,actualMinutes:60,encoded:"[]"}));
+};
 window.fetch = async (input, init) => {
   const path = String(input);
   if (path.startsWith("/api/module-records?optionsFor=")) {
@@ -58,6 +73,12 @@ window.fetch = async (input, init) => {
   }
   if (path === "/api/module-records" && init?.method === "POST") {
     const payload = JSON.parse(String(init.body));
+    if (payload.action === "cancel-own-registration") {
+      const cancellation={status:"cancelled",reason:payload.reason,by:"عزیزی",at:"2026-11-24T05:00:00Z"};
+      sessionStorage.setItem("module-cancellation-post",JSON.stringify(payload));
+      sessionStorage.setItem(historyKey,JSON.stringify(stored().map(row=>row.id===payload.id?{...row,canCancel:false,cancellation}:row)));
+      return Response.json({id:payload.id,cancellation}, {headers:{"Idempotency-Key":new Headers(init.headers).get("Idempotency-Key")||"", "Idempotency-Status":"committed"}});
+    }
     if (payload.action === "preview-inventory") return Response.json({ ready: true, preview: { inputs: [], issues: [], output: "TEST", outputQty: payload.healthyCount, destination: "TEST" } });
     const record = { ...payload, id: "MOD-TEST-" + (stored().length + 1), encoded: encodeModuleDetails(payload.previousModuleReturnDetails, payload.wasteRows), createdAt: "", performanceState: "not_applicable" };
     sessionStorage.setItem("module-regression-records", JSON.stringify([record, ...stored()]));
@@ -79,7 +100,7 @@ const request: Parameters<typeof CleanroomRequestsView>[0]["requests"][number] =
   lines: [{ id: "CRL-TEST", requestId: "CRQ-TEST", bomLineId: "L-2", perProductQty: 1, inventoryItemId: "", lotNumber: "", updatedAt: "", itemName: "چسب", section: "ماژول چسب Large", itemCode: "", requestedQty: 0, deliveredQty: 0, consumedQty: 0, unit: "عدد" }],
 };
 function Harness() {
-  const [readonly, setReadonly] = useState(false);
+  const [readonly, setReadonly] = useState(Boolean(monitorId));
   const [tab, setTab] = useState("module");
   const [cleanroomPayload,setCleanroomPayload] = useState("");
   const [cleanroomRole, setCleanroomRole] = useState(user.roleTitle);
