@@ -2,6 +2,45 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {warehouseLedgerFixture} from './fixtures/warehouse-ledger98-api.mjs';
 
+test('unlinked assembly output cardex requires exact routed stock, warehouse and history permission',async()=>{
+ const f=await warehouseLedgerFixture();
+ try{
+  f.db.exec(`UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='W1';
+    INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes)
+      VALUES('TEST-MOD','1405/09/02','آزمون','رابط','محصول','آزمون',10,10,'07:00','08:00',60);
+    INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','TEST','1405/01/01','آزمون','test','test');
+    INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES('V','E','stapler','رابط','module','عدد','linked');
+    INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('ASMOUT-TEST-MOD','W1','رابط','عدد',8),('ASMOUT-FAKE','W1','رابط','عدد',80);
+    INSERT INTO assembly_record_routes VALUES('TEST-MOD','V','E');
+    INSERT INTO assembly_flow_stock_entities VALUES('ASMOUT-TEST-MOD','V','E');`);
+  for(const [id,item,warehouse,type,quantity] of [
+    ['OUTPUT','ASMOUT-TEST-MOD','W1','production_output',10],['USED','ASMOUT-TEST-MOD','W1','out',2],
+    ['UNRELATED','ASMOUT-FAKE','W1','in',80],['OTHER-SCOPE','ASMOUT-TEST-MOD','W2','in',100]
+  ])f.movement(id,{item,warehouse,type,quantity,reference:id});
+  f.state.manager=false;
+  const stock=await f.raw('section=stock');
+  assert.equal(stock.status,200,await stock.clone().text());
+  const stockRows=(await stock.json()).items;
+  assert.equal(stockRows.find(i=>i.id==='ASMOUT-TEST-MOD').outputCardex,1);
+  assert.equal(stockRows.find(i=>i.id==='ASMOUT-FAKE').outputCardex,0);
+  const query='stockItemId=ASMOUT-TEST-MOD&warehouseId=W1';
+  const response=await f.raw(query);
+  assert.equal(response.status,200,await response.clone().text());
+  const {cardex}=await response.json();
+  assert.equal(cardex.catalogItem,undefined);
+  assert.deepEqual(cardex.stockItem,{id:'ASMOUT-TEST-MOD',name:'رابط',baseUnit:'عدد'});
+  assert.deepEqual([cardex.totalIn,cardex.totalOut,cardex.balance,cardex.reconciliationDifference],[10,2,8,0]);
+  assert.deepEqual(cardex.reconciliation,[]);
+  assert.deepEqual(cardex.entries.map(e=>e.id).sort(),['OUTPUT','USED']);
+  assert.equal((await f.raw('stockItemId=ASMOUT-TEST-MOD')).status,400);
+  assert.equal((await f.raw(query+'&catalogItemId=CA')).status,400);
+  assert.equal((await f.raw('stockItemId=ASMOUT-FAKE&warehouseId=W1')).status,404);
+  assert.equal((await f.raw('stockItemId=ASMOUT-TEST-MOD&warehouseId=W2')).status,403);
+  f.state.denied.add('warehouse:history:view');
+  assert.equal((await f.raw(query)).status,403);
+ }finally{f.close();}
+});
+
 // Removing a predicate must expose extra rows; literals below are hand-counted synthetic cohorts.
 test('ledger combined canonical ID, warehouse, direction, inclusive Jalali dates and text share count and paged rows',async()=>{
  const f=await warehouseLedgerFixture();try{

@@ -412,6 +412,7 @@ export type Warehouse = {
 };
 
 export type InventoryItem = {
+  outputCardex?: number;
   createdAt?: string;
   storageLocation?: string;
   outboundLot?: OutboundLotMetadata;
@@ -484,7 +485,8 @@ export type InventoryMovement = {
 };
 
 export type InventoryCardex = {
-  catalogItem: { id: string; code: string; name: string; baseUnit: string };
+  catalogItem?: { id: string; code: string; name: string; baseUnit: string };
+  stockItem?: {id:string;name:string;baseUnit:string};
   warehouseId: string;
   totalIn: number;
   totalOut: number;

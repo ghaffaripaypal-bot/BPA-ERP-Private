@@ -1166,12 +1166,15 @@ export function WarehouseView({
     await writeRtlWorkbook(book, "BPA-inventory.xlsx",'warehouse:stock');
     }catch(error){setMovementError(readableError(error));}
   };
+  const cardexSubject = cardex?.stockItem || cardex?.catalogItem;
+  const cardexReference = cardex?.stockItem?.id || cardex?.catalogItem?.code;
+  const hasCardex = (item?: InventoryItem) => Boolean(item && (item.catalogItemId || item.outputCardex));
   const openCardex = async (item: InventoryItem) => {
     setCardexLoading(true);
     setMovementError("");
     try {
       const response = await fetch(
-        `/api/warehouses?catalogItemId=${encodeURIComponent(item.catalogItemId)}&warehouseId=${encodeURIComponent(item.warehouseId)}`,
+        `/api/warehouses?${item.catalogItemId?'catalogItemId':'stockItemId'}=${encodeURIComponent(item.catalogItemId || item.id)}&warehouseId=${encodeURIComponent(item.warehouseId)}`,
         { cache: "no-store" },
       );
       const data = (await response.json()) as {
@@ -1226,7 +1229,7 @@ export function WarehouseView({
       ),
       "کاردکس",
     );
-    await writeRtlWorkbook(book, `BPA-cardex-${cardex.catalogItem.code}.xlsx`,'warehouse:history');
+    await writeRtlWorkbook(book, `BPA-cardex-${cardexReference}.xlsx`,'warehouse:history');
     }catch(error){setMovementError(readableError(error));}
   };
 
@@ -2463,7 +2466,7 @@ export function WarehouseView({
                         <b>{catalog?.code || "بدون کد مرکزی"}</b>
                       </td>
                       <td>
-                        <button type="button" className="row-edit" disabled={cardexLoading||!item.catalogItemId} onClick={()=>void openCardex(item)}>{item.itemName}</button>
+                        <button type="button" className="row-edit" disabled={cardexLoading||!hasCardex(item)} onClick={()=>void openCardex(item)}>{item.itemName}</button>
                         <small className="table-subline">
                           {item.lots.size
                             ? `${formatNumber(item.lots.size)} Lot`
@@ -2514,7 +2517,7 @@ export function WarehouseView({
                         <button
                           type="button"
                           className="row-edit"
-                          disabled={cardexLoading || !item.catalogItemId}
+                          disabled={cardexLoading || !hasCardex(item)}
                           onClick={() => void openCardex(item)}
                         >
                           مشاهده
@@ -2555,16 +2558,16 @@ export function WarehouseView({
           {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} قلم دیگر</button>}
         </div>}
       </article>}
-      {(activeSection === "stock" || activeSection === "history") && cardex && (
+      {(activeSection === "stock" || activeSection === "history") && cardex && cardexSubject && (
         <article className="panel table-panel inventory-cardex-panel" data-output-scope="warehouse:history">
-          {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
+          {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{cardex.catalogItem&&permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
 
-          {Boolean(cardex.reconciliationDifference)&&<p className="form-error" role="alert">ماندهٔ اسناد ({formatNumber(cardex.ledgerBalance||0)}) با موجودی فعلی ({formatNumber(cardex.balance)}) برابر نیست؛ اختلاف {formatNumber(cardex.reconciliationDifference||0)} {cardex.catalogItem.baseUnit}. سند موجودی اول دوره یا اصلاحی نیازمند بررسی مسئول است؛ هیچ سند تاریخی حدسی ساخته نشده است.</p>}
+          {Boolean(cardex.reconciliationDifference)&&<p className="form-error" role="alert">ماندهٔ اسناد ({formatNumber(cardex.ledgerBalance||0)}) با موجودی فعلی ({formatNumber(cardex.balance)}) برابر نیست؛ اختلاف {formatNumber(cardex.reconciliationDifference||0)} {cardexSubject.baseUnit}. سند موجودی اول دوره یا اصلاحی نیازمند بررسی مسئول است؛ هیچ سند تاریخی حدسی ساخته نشده است.</p>}
           <div className="panel-head">
             <div>
               <p className="eyebrow">کاردکس تعدادی</p>
               <h3>
-                {cardex.catalogItem.name} · {<bdi dir="ltr">{cardex.catalogItem.code}</bdi>}
+                {cardexSubject.name} · {<bdi dir="ltr">{cardexReference}</bdi>}
               </h3>
               <p>
                 {warehouses.find(
@@ -2602,19 +2605,19 @@ export function WarehouseView({
               <strong className="green-text">
                 {formatNumber(cardex.totalIn)}
               </strong>
-              <small>{cardex.catalogItem.baseUnit}</small>
+              <small>{cardexSubject.baseUnit}</small>
             </article>
             <article className="panel">
               <span>جمع خروج</span>
               <strong className="red-text">
                 {formatNumber(cardex.totalOut)}
               </strong>
-              <small>{cardex.catalogItem.baseUnit}</small>
+              <small>{cardexSubject.baseUnit}</small>
             </article>
             <article className="panel">
               <span>مانده فعلی</span>
               <strong>{formatNumber(cardex.balance)}</strong>
-              <small>{cardex.catalogItem.baseUnit}</small>
+              <small>{cardexSubject.baseUnit}</small>
             </article>
           </div>
           <div className="responsive-table">
@@ -2745,7 +2748,7 @@ export function WarehouseView({
                     <td>{displayDigits(normalizeJalaliDate(movement.movementDate))}</td>
                     <td>{movement.warehouseName}</td>
                     <td>
-                      {items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)?.catalogItemId
+                      {hasCardex(items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId))
                         ? <button type="button" className="row-edit" disabled={cardexLoading} onClick={()=>void openCardex(items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)!)}>{movement.itemName}</button>
                         : <b>{movement.itemName}</b>}
                       <button type="button" className="secondary" aria-label={`جزئیات سند ${movement.referenceNo||movement.id}`} onClick={e=>{historyDetailButton.current=e.currentTarget;setHistoryDetail(movement);}}>جزئیات سند</button>

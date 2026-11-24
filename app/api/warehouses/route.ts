@@ -29,6 +29,13 @@ const itemColumns = `id, warehouse_id as warehouseId, catalog_item_id as catalog
   current_qty as currentQty, min_qty as minQty, reorder_qty as reorderQty, last_movement_at as lastMovementAt,
   created_at as createdAt`;
 const selectItems = `SELECT ${itemColumns} FROM inventory_items`;
+function isUnlinkedAssemblyOutput(item:string) {
+  return `COALESCE(${item}.catalog_item_id,'')='' AND ${item}.id GLOB 'ASMOUT-*'
+    AND EXISTS(SELECT 1 FROM warehouses w WHERE w.id=${item}.warehouse_id AND w.code='WH-ASSEMBLY')
+    AND EXISTS(SELECT 1 FROM assembly_flow_stock_entities e JOIN assembly_record_routes r
+      ON r.record_id=substr(${item}.id,8) AND r.version_id=e.version_id AND r.entity_key=e.entity_key
+      JOIN module_records m0 ON m0.id=r.record_id WHERE e.item_id=${item}.id)`;
+}
 const stockLocation = `COALESCE((SELECT l.location FROM warehouse_stock_locations l
   WHERE l.warehouse_id=inventory_items.warehouse_id AND l.catalog_item_id=inventory_items.catalog_item_id), '')`;
 const selectMovements = `SELECT m.id, m.movement_type as movementType, m.warehouse_id as warehouseId,
@@ -336,7 +343,7 @@ async function assignCatalogItem(d1: D1Database, user: AuthUser, payload: Record
 async function readData(d1: D1Database, user?: AuthUser) {
   const [warehouses, items, movements, allAccesses, catalog, assignments, reservations, availabilitySnapshot, lotState] = await Promise.all([
     d1.prepare(`${selectWarehouses} ORDER BY is_active DESC, name`).all(),
-    d1.prepare(`SELECT ${itemColumns}, ${stockLocation} AS storageLocation FROM inventory_items ORDER BY item_name, lot_number, id`).all(),
+    d1.prepare(`SELECT ${itemColumns}, ${stockLocation} AS storageLocation, (${isUnlinkedAssemblyOutput('inventory_items')}) AS outputCardex FROM inventory_items ORDER BY item_name, lot_number, id`).all(),
     d1.prepare(`${selectMovements} ORDER BY m.created_at DESC LIMIT 250`).all(),
     d1.prepare("SELECT warehouse_id as warehouseId, user_id as userId, can_view as canView, can_record as canRecord, can_edit as canEdit, can_approve as canApprove, updated_at as updatedAt FROM warehouse_user_access").all(),
     d1.prepare(`SELECT id, code, name, category, base_unit as baseUnit, barcode, description, is_active as isActive,
@@ -416,17 +423,23 @@ export async function GET(request: Request) {
     }
     const catalogItemId = url.searchParams.get("catalogItemId") || "";
     const warehouseId = url.searchParams.get("warehouseId") || "";
-    if (catalogItemId) {
+    const stockItemId = url.searchParams.get("stockItemId") || "";
+    if (catalogItemId || stockItemId) {
       await requireRolePermission(user,'warehouse:history','view');
+      if(stockItemId && (!warehouseId || catalogItemId))return Response.json({error:"برای کاردکس خروجی، یک ردیف و انبار آن را انتخاب کنید."},{status:400});
       const ownAccess = await accessFor(d1, user);
       const warehouse = warehouseId ? await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; code:string; keeperUserId: string }>() : null;
       const permitted = isWarehouseManager(user) || isFactoryManager(user) || Boolean(warehouse && (warehouse.keeperUserId === user.id || existingWarehouseReadIds(user).includes(warehouse.id) || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView))));
       if (!permitted) return Response.json({ error: "برای مشاهده کاردکس این انبار دسترسی ندارید." }, { status: 403 });
-      const catalogItem = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
-      if (!catalogItem) return Response.json({ error: "کالای مرکزی پیدا نشد." }, { status: 404 });
+      const identity = stockItemId ? `i.id=? AND i.warehouse_id=? AND ${isUnlinkedAssemblyOutput('i')}` : "i.catalog_item_id=?";
+      const identityArgs = stockItemId ? [stockItemId,warehouseId] : [catalogItemId];
+      const subject = stockItemId
+        ? await d1.prepare(`SELECT i.id,i.item_name AS name,i.unit AS baseUnit FROM inventory_items i WHERE ${identity}`).bind(...identityArgs).first()
+        : await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
+      if (!subject) return Response.json({ error:stockItemId?"خروجی ثبت‌شدهٔ این انبار پیدا نشد.":"کالای مرکزی پیدا نشد." }, { status: 404 });
       const rows = await d1.prepare(`${groupedMovements} JOIN inventory_items i ON i.id = m.item_id
-        WHERE i.catalog_item_id = ? AND (? = '' OR m.warehouse_id = ?)
-        GROUP BY ${moduleDocumentKey} ORDER BY ${warehouseLedgerSortDateSql} ASC, MIN(m.created_at) ASC, MIN(m.id) ASC`).bind(catalogItemId, warehouseId, warehouseId).all<Record<string, unknown>>();
+        WHERE ${identity} AND (? = '' OR m.warehouse_id = ?)
+        GROUP BY ${moduleDocumentKey} ORDER BY ${warehouseLedgerSortDateSql} ASC, MIN(m.created_at) ASC, MIN(m.id) ASC`).bind(...identityArgs, warehouseId, warehouseId).all<Record<string, unknown>>();
       let runningBalance = 0; let totalIn = 0; let totalOut = 0;
       const entries = rows.results.map((row) => {
         const outgoing = Number(row.quantity) < 0 || row.movementType === "out" || row.movementType === "count_adjustment_out" || row.movementType === "production_consume";
@@ -434,11 +447,11 @@ export async function GET(request: Request) {
         runningBalance += outgoing ? -quantity : quantity;
         return { ...movementParts(row), incomingQty: outgoing ? 0 : quantity, outgoingQty: outgoing ? quantity : 0, runningBalance };
       }).reverse();
-      const balance = await d1.prepare("SELECT COALESCE(SUM(current_qty), 0) as balance FROM inventory_items WHERE catalog_item_id = ? AND (? = '' OR warehouse_id = ?)").bind(catalogItemId, warehouseId, warehouseId).first<{ balance: number }>();
+      const balance = await d1.prepare(`SELECT COALESCE(SUM(i.current_qty), 0) as balance FROM inventory_items i WHERE ${identity} AND (? = '' OR i.warehouse_id = ?)`).bind(...identityArgs, warehouseId, warehouseId).first<{ balance: number }>();
       const reconciliation=await d1.prepare(`SELECT i.id,i.item_name AS itemName,i.lot_number AS lotNumber,i.unit,i.current_qty AS currentQty,
-        COALESCE(SUM(${ledgerSignedSql('m.')}),0) AS ledgerBalance FROM inventory_items i LEFT JOIN inventory_movements m ON m.item_id=i.id
-        WHERE i.catalog_item_id=? AND (?='' OR i.warehouse_id=?) GROUP BY i.id`).bind(catalogItemId,warehouseId,warehouseId).all<Record<string,unknown>>();
-      return Response.json({ cardex: { catalogItem, warehouseId, totalIn, totalOut, balance: Number(balance?.balance || 0), ledgerBalance:runningBalance, reconciliationDifference:Math.round((Number(balance?.balance||0)-runningBalance)*1000)/1000,
+        COALESCE(SUM(${ledgerSignedSql('m.')}),0) AS ledgerBalance FROM inventory_items i LEFT JOIN inventory_movements m ON m.item_id=i.id ${stockItemId?'AND m.warehouse_id=i.warehouse_id':''}
+        WHERE ${identity} AND (?='' OR i.warehouse_id=?) GROUP BY i.id`).bind(...identityArgs,warehouseId,warehouseId).all<Record<string,unknown>>();
+      return Response.json({ cardex: { ...(stockItemId?{stockItem:subject}:{catalogItem:subject}), warehouseId, totalIn, totalOut, balance: Number(balance?.balance || 0), ledgerBalance:runningBalance, reconciliationDifference:Math.round((Number(balance?.balance||0)-runningBalance)*1000)/1000,
         reconciliation:reconciliation.results.map(r=>({...r,difference:Math.round((Number(r.currentQty)-Number(r.ledgerBalance))*1000)/1000})).filter(r=>r.difference!==0),entries } });
     }
     const data = await readData(d1, user);
