@@ -77,7 +77,7 @@ test('petty cash exports an earlier Jalali month through its own account-scoped 
  }finally{await browser.close();await server.close();}
 });
 
-test('FIN04 default Excel uses every current account/text/category/date match in screen order beyond page one',{timeout:180000},async()=>{
+test('petty cash Excel exports every filtered row oldest first with actual balances while the screen stays newest first',{timeout:180000},async()=>{
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']});
  const browser=await chromium.launch({channel:'msedge',headless:true});
  try{
@@ -94,7 +94,7 @@ test('FIN04 default Excel uses every current account/text/category/date match in
    async function download(){const pending=page.waitForEvent('download');await page.getByRole('button',{name:'دریافت اکسل دفتر گردش',exact:true}).click();const file=await pending;const book=XLSX.read(await fs.readFile(await file.path()),{type:'buffer',cellNF:true});return {file,sheet:book.Sheets[book.SheetNames[0]],rows:XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1})};}
    let exported=await download();
    assert.equal(exported.rows.length,63,'primary export includes all 60 filtered rows, not the current page or full account');
-   assert.deepEqual(exported.rows.slice(3).map(row=>row[8]),Array.from({length:60},(_,i)=>`D-${119-2*i}`));
+   assert.deepEqual(exported.rows.slice(3).map(row=>row[8]),Array.from({length:60},(_,i)=>`D-${1+2*i}`));
    async function date(label,day){await page.getByRole('button',{name:new RegExp(`باز کردن تقویم ${label}`)}).click();const calendar=page.getByRole('dialog',{name:new RegExp(`تقویم ${label}`)});await calendar.locator('.calendar-days').getByRole('button',{name:day,exact:true}).click();}
    await date('از تاریخ','۲');
    assert.equal(await page.getByRole('button',{name:'دریافت اکسل دفتر گردش',exact:true}).isDisabled(),true);
@@ -106,14 +106,15 @@ test('FIN04 default Excel uses every current account/text/category/date match in
    assert.equal(await page.locator('.finance-ledger-table tbody tr').count(),15);
    exported=await download();
    assert.equal(exported.rows.length,43);
-   assert.deepEqual(exported.rows.slice(3).map(row=>row[8]),Array.from({length:40},(_,i)=>`D-${119-2*i}`));
-   assert.deepEqual(exported.rows[3].slice(1,9),['1405/07/03','طرف حساب 1','تراکنش ویژه 119','هدف',0,100,88100,'D-119']);
+   assert.deepEqual(exported.rows.slice(3).map(row=>row[8]),Array.from({length:40},(_,i)=>`D-${41+2*i}`));
+   assert.deepEqual(exported.rows[3].slice(1,9),['1405/07/02','طرف حساب 1','تراکنش ویژه 41','هدف',0,100,95900,'D-41']);
+   assert.deepEqual(exported.rows.at(-1).slice(1,9),['1405/07/03','طرف حساب 1','تراکنش ویژه 119','هدف',0,100,88100,'D-119']);
    assert.equal(exported.rows[1][1],96000);assert.equal(exported.rows[1][3],88000);
-   assert.match(exported.rows[1][0],/کل حساب/);assert.match(exported.rows[0][9],/ویژه.*هدف/);
+   assert.match(exported.rows[1][0],/کل حساب/);assert.match(exported.rows[0][9],/ویژه.*هدف.*قدیمی‌ترین/);
    assert.match(exported.file.suggestedFilename(),/1405-07-02.*1405-07-03.*فیلتر/);
    assert.equal(exported.sheet.H4.z,'#,##0');assert.equal(exported.sheet.H4.t,'n');
    const pageIds=await page.locator('.finance-ledger-table td[data-label="سند / ثبت‌کننده"]').allTextContents();
-   assert.deepEqual(pageIds.map(text=>text.match(/D-\d+/)?.[0]),exported.rows.slice(28).map(row=>row[8]));
+   assert.deepEqual(pageIds.map(text=>text.match(/D-\d+/)?.[0]),exported.rows.slice(3).reverse().slice(25).map(row=>row[8]));
    await page.getByRole('button',{name:'پاک‌کردن فیلترها',exact:true}).click();
    assert.equal(await page.locator('.finance-filter-totals').count(),0);
    await date('از تاریخ','۲');await date('تا تاریخ','۳');

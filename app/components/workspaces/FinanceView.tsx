@@ -236,11 +236,14 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     if (!selected || !ready) return;
     setError("");
     try {
+      const isPettyCash=selected.accountType==='petty_cash';
       const period=financeLedgerWindow(selected,ledger,ledgerFrom,ledgerTo);
       period.rows=(financeLedgerSelection as FinanceLedgerSelector)(ledger,{accountId:selectedId,search:ledgerSearch,category:ledgerCategory,from:ledgerFrom,to:ledgerTo});
+      if(isPettyCash)period.rows.reverse();
+      const orderLabel=isPettyCash?'قدیمی‌ترین گردش، زمان ثبت، شناسه':'جدیدترین گردش، زمان ثبت، شناسه';
       const xlsx=await loadXlsx();
       const sheet=xlsx.utils.aoa_to_sheet([
-        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه","دامنه و فیلتر",`همه نتایج فیلتر؛ جست‌وجو: ${ledgerSearch||"همه"}؛ دسته: ${ledgerCategory||"همه"}؛ ترتیب: جدیدترین گردش، زمان ثبت، شناسه`],
+        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه","دامنه و فیلتر",`همه نتایج فیلتر؛ جست‌وجو: ${ledgerSearch||"همه"}؛ دسته: ${ledgerCategory||"همه"}؛ ترتیب: ${orderLabel}`],
         ["مانده کل حساب در ابتدای بازه (پیش از فیلتر شرح/دسته)",period.openingBalance,"مانده کل حساب در پایان بازه (پیش از فیلتر شرح/دسته)",period.closingBalance],
         ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده","وضعیت تحویل فاکتور"],
         ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance===null?'نامشخص':r.runningBalance,r.referenceNo,r.notes,r.createdByName,r.invoiceReceived?"فاکتور دریافت شد":"(بدون فاکتور)"])
@@ -249,7 +252,6 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
       const rangeLabel=ledgerFrom?`-${ledgerFrom.replaceAll('/','-')}-تا-${ledgerTo.replaceAll('/','-')}`:'';
       const fileName=`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}${hasLedgerFilters?"-فیلتر":""}.xlsx`;
-      const isPettyCash=selected.accountType==='petty_cash';
       await writeRtlWorkbook(book,fileName,isPettyCash?pettyCashLedgerExportScope:'finance',isPettyCash?selected.id:undefined);
     } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
   };
