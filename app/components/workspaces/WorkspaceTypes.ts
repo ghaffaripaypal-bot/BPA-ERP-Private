@@ -48,6 +48,7 @@ export type View =
   | "transfer"
   | "purchase"
   | "finance"
+  | "tehran-payments"
   | "forms"
   | "reports"
   | "monthly-closing"
@@ -148,6 +149,7 @@ export type FactoryUser = {
   avatarKey?: string;
   isActive: number | boolean;
   mustChangePin?: number | boolean;
+  accessResolved?: boolean;
   permissions?: RolePermission[];
 };
 

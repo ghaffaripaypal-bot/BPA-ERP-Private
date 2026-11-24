@@ -11,6 +11,7 @@ import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {reportRangeError} from '../../lib/management-report-filters.mjs';
 import {permissionAllows} from "../../lib/access-policy.mjs";
+import {tehranPaymentsExportScope} from '../../lib/access-operations.mjs';
 import {readableError} from "../../lib/ui-feedback.mjs";
 import { qcSections} from '../../lib/qc-workspace.mjs';
 import { containDialogFocus } from "../../lib/dialog-focus.mjs";
@@ -434,6 +435,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     icon: "¤",
     group: "مالی",
   },
+  { id: "tehran-payments", label: "پرداخت از تهران", icon: "¤", group: "مالی" },
   { id: "bom", label: "محصولات و BOM", icon: "⌘", group: "تعاریف پایه" },
   {
     id: "master-definitions",
@@ -606,6 +608,7 @@ export function userVisibleViews(user: FactoryUser): Set<View> {
     if(permissionAllows(user,"dashboard:tasks"))views.add("tasks");
     if(views.has("inventory-counts") && permissionAllows(user,"inventory-counts","approve"))views.add("inventory-adjustments");
     if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");
+    if(!views.has("finance")&&permissionAllows(user,tehranPaymentsExportScope,'export'))views.add("tehran-payments");
     return views;
   }
   // Missing permission data must fail closed. Dashboard and profile are the

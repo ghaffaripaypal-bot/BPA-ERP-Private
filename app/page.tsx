@@ -3562,6 +3562,7 @@ export default function Home() {
       setFinanceSection(section);
       pushAppLocation({}, "", `/?view=finance&finance=${section}`);
     }} />,
+    "tehran-payments": <FinanceView key="tehran-payments" tehranOnly />,
     forms: (
       <>
       {workflowRecordsError && <div className="form-error" role="alert">{readableError(workflowRecordsError)}<button type="button" onClick={() => void refreshWorkflowRecords()}>تلاش دوباره</button></div>}

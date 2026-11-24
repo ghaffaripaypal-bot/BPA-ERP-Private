@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,readFileSync} from 'node:fs';
+import XLSX from 'xlsx-js-style';
 
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
 
@@ -35,6 +36,27 @@ async function open(page,path,heading){
 function listHeading(page,mode){
  return page.getByRole('heading',{level:2,name:mode==='production'?'برنامه‌های تولید':'کسری مواد و مبنای نامشخص'});
 }
+
+test('factory manager opens only the Tehran payments workspace and downloads its scoped workbook',{timeout:90000},async()=>{
+ for(const width of [390,1440]){
+  const page=await browser.newPage({viewport:{width,height:880}});
+  try{
+   const errors=await open(page,'?view=tehran-payments&finance=ledger&fixtureActor=factoryTehran','پرداخت از تهران');
+   const view=page.locator('.finance-workspace');
+   await view.getByText('پرداخت مستقل نمونه',{exact:false}).waitFor();
+   assert.equal(await view.getByRole('tab').count(),0);
+   assert.equal(await view.getByRole('form').count(),0);
+   assert.equal(await view.getByText(/سابقهٔ گردش‌های باطل‌شده/).count(),0);
+   assert.equal(await page.getByRole('link',{name:/بانک، تنخواه و گردش مالی/}).count(),0);
+   const [download]=await Promise.all([page.waitForEvent('download'),view.getByRole('button',{name:'دریافت اکسل پرداخت تهران'}).click()]);
+   const book=XLSX.read(readFileSync(await download.path()),{type:'buffer'}),sheet=book.Sheets['پرداخت تهران'];
+   assert.equal(sheet.D4.v,'پرداخت مستقل نمونه');
+   assert.equal(sheet.E4.v,12345);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+ }
+});
 
 test('assigned PPA2 opens the actual first receipt screen without enabling any manual adjustment',{timeout:90000},async()=>{
  const page=await browser.newPage({viewport:{width:390,height:844}});

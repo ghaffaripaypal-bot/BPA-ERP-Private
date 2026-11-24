@@ -41,7 +41,7 @@ import {BankReconciliationPanel,FinanceCounterpartyPicker,FinanceCounterpartiesP
 
 type FinanceLedgerSelector=(ledger:FinanceTransaction[],filters:{accountId:string;search:string;category:string;from:string;to:string})=>FinanceTransaction[];
 
-export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab?: string; onTabChange?: (tab: string) => void } = {}) {
+export function FinanceView({ initialTab = "ledger", onTabChange, tehranOnly = false }: { initialTab?: string; onTabChange?: (tab: string) => void; tehranOnly?: boolean } = {}) {
   const formatFinanceNumber=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)?formatNumber(value):'نامشخص';
   const financeUrlValue=(key:string)=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get(key)||'';
   const [ledgerSearch,setLedgerSearch]=useState(()=>financeUrlValue('financeQ'));
@@ -81,7 +81,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const [documentLimit,setDocumentLimit]=useState(50);
   const [selectedId, setSelectedId] = useState("");
   const [loadedId, setLoadedId] = useState("");
-  const [tab, setTab] = useState(initialTab);
+  const [selectedTab, setTab] = useState(initialTab);
+  const tab=tehranOnly?'tehran':selectedTab;
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   useEffect(()=>setDocumentLimit(50),[tab,tehranQuery,invoiceQuery,invoiceFrom,invoiceTo]);
   const [error, setError] = useState("");
@@ -105,10 +106,17 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     setLoading(true);
     void (async () => {
       try {
-        const response = await fetch(`/api/finance${selectedId ? `?accountId=${encodeURIComponent(selectedId)}` : ""}`, {cache:"no-store",signal:controller.signal});
+        const endpoint=tehranOnly?'/api/tehran-payments':`/api/finance${selectedId ? `?accountId=${encodeURIComponent(selectedId)}` : ""}`;
+        const response = await fetch(endpoint, {cache:"no-store",signal:controller.signal});
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "دریافت اطلاعات مالی انجام نشد.");
         if (controller.signal.aborted) return;
+        if(tehranOnly){
+          setTehranPayments(data.tehranPayments||[]);
+          setPermissions({canManage:false,canRecord:false,canExportTehran:data.permissions?.canExportTehran===true});
+          setError('');
+          return;
+        }
         setPettyCounterpartySuggestions(Array.isArray(data.pettyCounterpartySuggestions)?data.pettyCounterpartySuggestions.filter((name:unknown)=>typeof name==='string'):[]);setCategoryRows(data.categories || []);setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));
         setPermissions({canManage:false,canRecord:false,canExportTehran:false,...data.permissions});
         if (!selectedId && data.accounts?.length) {
@@ -119,11 +127,11 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         setLoadedId(selectedId);
         setError("");
       } catch (cause) {
-        if (!controller.signal.aborted) { setPettyCounterpartySuggestions([]);setLoadedId(""); setError(cause instanceof Error ? cause.message : "دریافت اطلاعات انجام نشد."); }
+        if (!controller.signal.aborted) { if(tehranOnly){setTehranPayments([]);setPermissions({canManage:false,canRecord:false,canExportTehran:false});}setPettyCounterpartySuggestions([]);setLoadedId(""); setError(cause instanceof Error ? cause.message : "دریافت اطلاعات انجام نشد."); }
       } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
-  }, [selectedId, refresh]);
+  }, [selectedId, refresh, tehranOnly]);
   const selected = accounts.find(a=>a.id===selectedId);
   const ready = !loading && loadedId===selectedId;
   // Keep only this account's edit snapshot mounted even if refreshing the list fails.
@@ -323,14 +331,14 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   return (<section ref={workspaceRef} className="finance-workspace">
     {dialogNode}
     <div inert={deleting || undefined}>
-    <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
-    <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || loading || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
+    <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>{tehranOnly?'پرداخت از تهران':'بانک و تنخواه'}</h1>{!tehranOnly&&<p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p>}</div></div>
+    {!tehranOnly&&<WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || loading || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>}
     {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
     {tab!=='tehran'&&!(['ledger','transaction'].includes(tab)&&selected?.accountType==='petty_cash')&&<FinanceCounterpartiesPanel/>}
-    <details className="panel"><summary>سابقهٔ گردش‌های باطل‌شده — فقط مشاهده</summary><button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadCancelledHistory()}>دریافت سابقهٔ ابطال</button>
+    {!tehranOnly&&<details className="panel"><summary>سابقهٔ گردش‌های باطل‌شده — فقط مشاهده</summary><button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadCancelledHistory()}>دریافت سابقهٔ ابطال</button>
       {cancelledHistory.length>0&&<div className="responsive-table"><SortableTable className="mobile-card-table"><thead><tr><th>شناسه اصل</th><th>حساب</th><th>وضعیت</th><th>تاریخ</th><th>شرح</th><th>دریافت</th><th>پرداخت</th><th>دلیل</th><th>ابطال‌کننده</th><th>زمان ابطال</th></tr></thead><tbody>{cancelledHistory.map(row=><tr key={row.id}><td dir="ltr">{row.id}</td><td>{row.accountName||row.accountId||"نامشخص"}</td><td>باطل‌شده؛ فقط مشاهده</td><td>{displayDigits(row.transactionDate)}</td><td>{row.description}</td><td>{formatFinanceNumber(row.debit)}</td><td>{formatFinanceNumber(row.credit)}</td><td>{row.cancellationReason}</td><td>{row.cancelledByName}</td><td>{displayDigits(row.cancelledAt||'')}</td></tr>)}</tbody></SortableTable></div>}{historyCursor&&<button type="button" disabled={historyLoading} onClick={()=>void loadCancelledHistory(true)}>سابقهٔ بیشتر</button>}
-    </details>
+    </details>}
     {loading&&<div className="loading-skeleton" role="status" aria-label="در حال دریافت اطلاعات حساب"><b>در حال دریافت اطلاعات حساب…</b><span/><span/><span/></div>}
     {tab==="tehran"&&<>
       <article className="panel"><div className="panel-head"><div><h3>پرداخت از تهران</h3><p>دفتر مستقل پرداخت‌های تهران، بدون دریافت و بدون تغییر ماندهٔ تنخواه‌ها.</p></div></div>{(editingTransaction?permissions.canManage:permissions.canRecord)?transactionForm(editingTransaction||undefined,true):<p>ثبت یا ویرایش برای این حساب فعال نیست؛ فهرست قابل مشاهده است.</p>}</article>
@@ -403,7 +411,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
             <button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button>
             <button className="secondary" type="button" disabled={!selected || !ready || saving || !!ledgerSelection.error} onClick={()=>void exportLedger()}>دریافت اکسل نتایج فیلتر</button>
             <p className="muted">برای بازهٔ دلخواه، هر دو تاریخ شمسی را با قالب ۱۴۰۵/۰۶/۰۱ وارد کنید یا از تقویم انتخاب کنید. «کل دوره» محدودیت تاریخ را پاک می‌کند.</p>
-            <p className="muted">اکسل همهٔ نتایج فیلتر را با ترتیب دفتر صادر می‌کند. مانده‌های ابتدا و انتهای بازه مربوط به کل حساب پیش از فیلتر شرح و دسته‌اند.</p>
+            <p className="muted">اکسل همهٔ نتایج فیلتر را {selected?.accountType==='petty_cash'?'از قدیمی به جدید':'با ترتیب دفتر'} صادر می‌کند. مانده‌های ابتدا و انتهای بازه مربوط به کل حساب پیش از فیلتر شرح و دسته‌اند.</p>
           </div>
         </details>
       </article>

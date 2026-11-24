@@ -87,6 +87,14 @@ window.fetch=async(input,options)=>{
   }
   if(url.pathname==='/api/profile')return response({user:currentUser()});
   if(url.pathname==='/api/master-definitions')return response({definitions:[]});
+  if(actor===roles.factoryTehran){
+    if(url.pathname==='/api/tehran-payments'&&method==='GET')return response({
+      tehranPayments:[{id:'LOCAL-TEHRAN',counterparty:'طرف حساب نمونه',transactionDate:'1405/09/02',description:'پرداخت مستقل نمونه',credit:12345,isOfficialInvoice:1,createdByName:'کاربر نمونه',entrySource:'tehran'}],
+      permissions:{canExportTehran:true},
+    });
+    if(url.pathname==='/api/access-operation'&&url.searchParams.get('scope')==='finance:tehran-payments'&&url.searchParams.get('action')==='export')return response({allowed:true});
+    if(url.pathname.startsWith('/api/finance')||url.pathname.startsWith('/api/tehran-payments'))throw Error('Unexpected broader finance request in Tehran-only fixture');
+  }
   if(url.pathname==='/api/inventory-adjustments'&&actor===roles.owner)return method==='GET'?response({
     warehouses:[{id:rawFixtureWarehouse.id,name:rawFixtureWarehouse.name,canAdjust:true}],items:[],
     unstockedCatalog:[{catalogItemId:ppa2FixtureCatalog.id,warehouseId:rawFixtureWarehouse.id,code:ppa2FixtureCatalog.code,itemName:ppa2FixtureCatalog.name,unit:ppa2FixtureCatalog.baseUnit,canOpenFirstReceipt:true}],

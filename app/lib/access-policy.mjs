@@ -1,5 +1,7 @@
 import {operationFields,pettyCashLedgerExportScope,tehranPaymentsExportScope,supportedOperation} from './access-operations.mjs';
 import {roleAllowsView} from './role-policy.mjs';
+import {factoryManagerAccountId} from './factory-hr-approval.mjs';
+import {factoryManagerRole} from './jk4-access-names.mjs';
 import {dailyReportReceiveAllScope,dailyReportReceiveAllLabel,warehouseManageSettingsScope,warehouseManageSettingsLabel,warehouseExistingNetworkReadScope,warehouseExistingNetworkReadLabel,warehousePackingLegacyMovementScope,warehousePackingLegacyMovementLabel,warehousePackingAccessAdminScope,warehousePackingAccessAdminLabel,warehouseCatalogIdentityEditScope,warehouseCatalogIdentityEditLabel,warehouseHistoricalOperationsScope,warehouseHistoricalOperationsLabel} from './jk4-access-names.mjs';
 import {legacyLeaveManagerId,systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,systemOwnerLabel,cleanroomCustodyLabel,materialsCustodyLabel,assemblyCustodyLabel,dailyReportCopyAuthorLabel,dailyReportCopyRecipientLabel,leaveManageAllLabel,leaveWorkforceLabel,leaveRegistrationWorkforceLabel,leaveDirectTeamLabel,assemblyWashLabel,bomOwnerLabel} from './jk4-access-names.mjs';
 
@@ -41,6 +43,9 @@ export const isProtectedAccessScope=id=>id===tehranPaymentsExportScope||id===flo
 export const accessScopeIds = [...mainAccessViews,...extraAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
 export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
+export function isFactoryManagerTehranAccount(user) {
+ return user.id===factoryManagerAccountId&&user.roleTitle===factoryManagerRole;
+}
 // Material requests are also used by the injection daily form. Preserve that
 // existing path without granting inventory movement or warehouse administration.
 function scopeBase(rows,id) {
@@ -81,6 +86,8 @@ export function permissionAllows(user,id,action='view') {
  const row=rows.find(r=>r.viewId===id)||(isProtectedAccessScope(id)?emptyAccess:root);
  const field={view:'canView',record:'canRecord',edit:'canEdit',approve:'canApprove',...operationFields}[action];
  if(!field||((id==='org-chart'||isProtectedAccessScope(id))&&!scopeFields(id).includes(field))||(operationFields[action]&&!supportedOperation(id,action)))return false;
+ // The authenticated resolver sets this child grant without opening general finance.
+ if(id===tehranPaymentsExportScope&&user.accessResolved&&isFactoryManagerTehranAccount(user))return Boolean(row?.canView&&row?.canExport);
  return Boolean(root?.canView && row?.canView && root?.[field] && row?.[field]);
 }
 // An absent subsection inherits its parent; an absent main view stays closed.

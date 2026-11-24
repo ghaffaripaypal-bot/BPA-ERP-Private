@@ -1,8 +1,8 @@
 import {operationRows,mergeOperationRows} from './access-operations.mjs';
-import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
+import {enforceRequestOperation,tehranPaymentsExportScope} from '../app/lib/access-operations.mjs';
 import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
-import {injectionSubstitutePermissions,accessParent, flowReportScope, isProtectedAccessScope, permissionAllows, resolveAccess,purchaseStageAssigned} from "../app/lib/access-policy.mjs";
+import {injectionSubstitutePermissions,accessParent, flowReportScope, isProtectedAccessScope, permissionAllows, resolveAccess,purchaseStageAssigned,isFactoryManagerTehranAccount} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import {browserSessionDuration,credentialSessionRevocations,sessionCookieId,sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
@@ -109,7 +109,8 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const base = mergeOperationRows(assignedWithExport,await operationRows(getRuntimeD1(),'role',user.roleTitle));
   // Owner report, daily-log, and injection stages come from role_permissions (0129), not an account id.
     const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
-  const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[],base),useAccountDefaults?user.id:'') as RolePermission[];
+  const personalOperations=includeOverrides?await operationRows(getRuntimeD1(),'user',user.id):[];
+  const result=resolveAccess(user.roleTitle,base,mergeOperationRows(overrides,personalOperations,base),useAccountDefaults?user.id:'') as RolePermission[];
   // Parent monthly-plan flags follow the explicit plan:monthly grant, never an account id.
   const monthly=result.find(row=>row.viewId==='plan:monthly');
   const factoryManager=isFactoryManager({...user,permissions:result});
@@ -121,6 +122,11 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
       canEdit:Number(Boolean(monthly?.canEdit && row.canEdit)),
       canApprove:Number(Boolean(monthly?.canApprove && row.canApprove))}:row;
     if(!factoryManager)return effective;
+    if(row.viewId===tehranPaymentsExportScope&&useAccountDefaults&&isFactoryManagerTehranAccount(user)){
+      const allow=Number(Boolean(overrides.find(grant=>grant.viewId===tehranPaymentsExportScope)?.canView&&
+        personalOperations.find(grant=>grant.viewId===tehranPaymentsExportScope)?.canExport));
+      return {...effective,canView:allow,canExport:allow,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canPrint:0};
+    }
     if(row.viewId==='org-chart'){
       if(!row.inheritedOrgChart)return row;
       // Factory managers have no general payroll edit, but legacy HR managers keep chart edits.
