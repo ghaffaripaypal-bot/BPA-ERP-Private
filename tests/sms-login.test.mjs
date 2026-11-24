@@ -19,7 +19,8 @@ import * as injection from '../app/lib/injection-workflow-policy.mjs';
 import * as mfa from '../app/lib/mfa-service.mjs';
 import {totpAt,decryptFactorSecret} from '../app/lib/totp.mjs';
 async function load(file,mocks,sandboxCrypto=crypto){
- mocks={'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
+ const sessions=await import('../db/session-management.mjs');
+ mocks={'./session-management.mjs':sessions,'../../../../db/session-management.mjs':sessions,...mocks};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8'),mod={exports:{}};
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  vm.runInNewContext(code,{module:mod,exports:mod.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(mocks['./runtime-schema']);if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(key==='../app/lib/system-access.mjs')return systemAccess;if(key==='../app/lib/jk4-access-names.mjs')return jk4Names;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto:sandboxCrypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return mod.exports;
@@ -58,7 +59,7 @@ test('SMS opt-in requires own password and mobile verification; login is single-
   const cooldown=await f.login.POST(f.request('/api/auth/sms-login',{action:'request',identity:'test.user'}));assert.equal(cooldown.status,429,JSON.stringify(await cooldown.json()));
   f.sql.exec("UPDATE sms_login_challenges SET requested_at=datetime('now','-2 minutes')");
   const loginChallenge=await (await f.login.POST(f.request('/api/auth/sms-login',{action:'request',identity:'test.user'}))).json();
-  const entered=await f.login.POST(f.request('/api/auth/sms-login',{action:'verify',challengeId:loginChallenge.challengeId,code:f.sent.at(-1).code}));assert.equal(entered.status,200);assert.match(entered.headers.get('Set-Cookie'),/HttpOnly; SameSite=Strict; Secure; Max-Age=10800/);
+  const entered=await f.login.POST(f.request('/api/auth/sms-login',{action:'verify',challengeId:loginChallenge.challengeId,code:f.sent.at(-1).code}));assert.equal(entered.status,200);assert.match(entered.headers.get('Set-Cookie'),/HttpOnly; SameSite=Strict; Secure; Max-Age=34560000/);
   const replay=await f.login.POST(f.request('/api/auth/sms-login',{action:'verify',challengeId:loginChallenge.challengeId,code:f.sent.at(-1).code}));assert.equal(replay.status,400);
   assert.ok((await f.auth.startSession('test.user','test-password')).user);
   const disable=await f.profile.POST(f.request('/api/profile/login-methods',{action:'disable',currentPin:'test-password'}));assert.equal((await disable.json()).smsEnabled,false);
@@ -83,19 +84,49 @@ test('only activity POST renews a live session; reads never renew and expired se
   const before=f.sql.prepare("SELECT expires_at FROM app_sessions WHERE id='local-session'").get().expires_at;
   await f.auth.getSessionUser(request);assert.equal(f.sql.prepare("SELECT expires_at FROM app_sessions WHERE id='local-session'").get().expires_at,before);
   f.sql.exec("UPDATE app_sessions SET expires_at=datetime('now','+1 minute')");assert.equal(await f.auth.recordSessionActivity(request),true);
-  const seconds=f.sql.prepare("SELECT CAST(strftime('%s',expires_at)-strftime('%s','now') AS INTEGER) AS seconds FROM app_sessions WHERE id='local-session'").get().seconds;assert.equal(seconds,10800);
+  const seconds=f.sql.prepare("SELECT CAST(strftime('%s',expires_at)-strftime('%s','now') AS INTEGER) AS seconds FROM app_sessions WHERE id='local-session'").get().seconds;assert.equal(seconds,34560000);
   f.sql.exec("UPDATE app_sessions SET expires_at=datetime('now','-1 second')");assert.equal(await f.auth.recordSessionActivity(request),false);assert.equal(await f.auth.getSessionUser(request),null);
+ }finally{f.sql.close();}
+});
+test('activity resends a persistent cookie only for an active browser session and supports requests from existing tabs',async()=>{
+ const f=await fixture();try{
+  const activity=await load('app/api/auth/activity/route.ts',{'../../../../db/auth':f.auth});
+  const before=()=>f.sql.prepare("SELECT expires_at FROM app_sessions WHERE id='local-session'").get().expires_at;
+  const legacyExpiry=before();
+  assert.equal((await activity.POST(f.request('/api/auth/activity',{userId:'other-account'}))).status,401);
+  assert.equal((await activity.POST(f.request('/api/auth/activity',{},'https://other.invalid'))).status,403);
+  assert.equal(before(),legacyExpiry);
+  const response=await activity.POST(f.request('/api/auth/activity',{}));
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('Set-Cookie'),/bpa_session=local-session; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=34560000/);
+  assert.ok(before()>legacyExpiry);
+  f.sql.exec("UPDATE app_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE id='local-session'");
+  const rejected=await activity.POST(f.request('/api/auth/activity',{userId:'test-user'}));
+  assert.equal(rejected.status,401);
+  assert.equal(rejected.headers.get('Set-Cookie'),null);
  }finally{f.sql.close();}
 });
 test('runtime upgrade preserves business data and never extends existing sessions on restart',async()=>{
  const f=await fixture();try{
   const source=await readFile(new URL('../deployment/node-host/server.mjs',import.meta.url),'utf8');
   const upgrade=source.match(/DB\.database\.exec\(`(BEGIN IMMEDIATE;[\s\S]*?COMMIT;)`\)/)?.[1];assert.ok(upgrade);
-  f.sql.exec("CREATE TABLE production_test(id TEXT PRIMARY KEY,qty REAL);INSERT INTO production_test VALUES('preserve',127);UPDATE app_sessions SET expires_at=datetime('now','+12 hours')");
-  f.sql.exec(upgrade);assert.equal(f.sql.prepare("SELECT CAST(strftime('%s',expires_at)-strftime('%s','now') AS INTEGER) AS seconds FROM app_sessions").get().seconds,10800);
+  f.sql.exec("CREATE TABLE production_test(id TEXT PRIMARY KEY,qty REAL);INSERT INTO production_test VALUES('preserve',127);UPDATE app_sessions SET expires_at=datetime('now','+400 days')");
+  f.sql.exec(upgrade);assert.equal(f.sql.prepare("SELECT CAST(strftime('%s',expires_at)-strftime('%s','now') AS INTEGER) AS seconds FROM app_sessions").get().seconds,34560000);
   f.sql.exec("UPDATE app_sessions SET expires_at=datetime('now','+1 minute')");f.sql.exec(upgrade);
   assert.equal(f.sql.prepare("SELECT CAST(strftime('%s',expires_at)-strftime('%s','now') AS INTEGER) AS seconds FROM app_sessions").get().seconds,60);
   assert.equal(f.sql.prepare('SELECT qty FROM production_test').get().qty,127);
+ }finally{f.sql.close();}
+});
+test('profile password change keeps only the verified current browser session',async()=>{
+ const f=await fixture();try{
+  f.sql.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES('other-session','test-user',datetime('now','+400 days'))").run();
+  const current=f.request('/api/profile',{});
+  const other=new Request('https://erp.invalid/api/auth/me',{headers:{cookie:'bpa_session=other-session'}});
+  const changed=await f.auth.updateUserProfile(f.user,{currentPin:'test-password',newPin:'new-test-password'},current);
+  assert.equal(changed.id,f.user.id);
+  assert.ok(await f.auth.getSessionUser(current));
+  assert.equal(Boolean(await f.auth.getSessionUser(other)),false);
+  assert.equal(await f.auth.recordSessionActivity(other),false);
  }finally{f.sql.close();}
 });
 test('failed audit cannot silently enable SMS login',async()=>{
@@ -121,7 +152,7 @@ test('TOTP enrollment is opt-in; password alone and direct SMS cannot bypass it;
   await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,setup.token,'bad','enroll',{userId:f.user.id}));
   const enrollmentCode=await totpAt(setup.secret,currentStep());
   const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,enrollmentCode,'enroll',{userId:f.user.id});assert.equal(enabled.recoveryCodes.length,8);
-  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM app_sessions WHERE revoked_at=''").get().n,0);
   const password=await f.auth.startSession('test.user','test-password');assert.equal(password.secondFactorRequired,true);assert.equal(password.id,undefined);
   f.sql.prepare("INSERT INTO sms_login_settings(user_id,mobile,enabled) VALUES('test-user','09120000000',1)").run();assert.equal((await f.auth.smsLoginSettings(f.user)).smsEnabled,false);
   const old=await f.auth.createSmsLoginChallenge(f.user,'enable');await assert.rejects(f.auth.consumeSmsLoginChallenge(old.id,old.code,'login'));
@@ -129,7 +160,7 @@ test('TOTP enrollment is opt-in; password alone and direct SMS cannot bypass it;
   const pending=await begin(f,'login');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,enrollmentCode,'login'),/قبلاً/);
   const result=await mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[0],'login');assert.ok(result.sessionId);assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).recoveryRemaining,7);
   await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[0],'login'),e=>e.status===410);
-  const next=await begin(f,'login');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,next.token,enabled.recoveryCodes[0],'login'));assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);
+  const next=await begin(f,'login');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,next.token,enabled.recoveryCodes[0],'login'));assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM app_sessions WHERE revoked_at=''").get().n,1);
   const state=f.sql.prepare('SELECT * FROM user_mfa').get();assert.ok(!state.secret_cipher.includes(setup.secret));assert.ok(!state.recovery_hashes.includes(enabled.recoveryCodes[1]));
  }finally{f.sql.close();}
 });
@@ -155,14 +186,14 @@ test('disabling MFA requires its current factor, invalidates old challenges, and
  const f=await fixture();try{
   const setup=await begin(f,'enroll');const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()),'enroll',{userId:f.user.id,keepSessionId:'local-session'});
   f.sql.exec("INSERT INTO app_sessions(id,user_id,expires_at,created_at) VALUES('other','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)");const pending=await begin(f,'login'),disable=await begin(f,'disable');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,disable.token,'test-password','disable',{userId:f.user.id}));
-  await mfa.confirmFactorChallenge(f.d1,key,disable.token,enabled.recoveryCodes[0],'disable',{userId:f.user.id,keepSessionId:'local-session'});assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).enabled,false);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);assert.equal(f.sql.prepare('SELECT id FROM app_sessions').get().id,'local-session');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[1],'login'),e=>e.status===409);
+  await mfa.confirmFactorChallenge(f.d1,key,disable.token,enabled.recoveryCodes[0],'disable',{userId:f.user.id,keepSessionId:'local-session'});assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).enabled,false);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM app_sessions WHERE revoked_at=''").get().n,1);assert.equal(f.sql.prepare("SELECT id FROM app_sessions WHERE revoked_at=''").get().id,'local-session');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[1],'login'),e=>e.status===409);
  }finally{f.sql.close();}
 });
 test('password login sets only a pending-factor cookie until the second factor creates a session',async()=>{
  const f=await fixture();try{
   const setup=await begin(f,'enroll');const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()),'enroll',{userId:f.user.id});
   const glue={beginMfa:(_id,purpose)=>begin(f,purpose),mfaCookie:(_request,token)=>'bpa_mfa='+token+'; HttpOnly; SameSite=Strict',mfaFailure:error=>Response.json({error:error.message},{status:error.status||503})};
-  const api=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':glue,'../../../../db/runtime-schema':runtimeErrors});const response=await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'}));assert.equal(response.status,200);assert.equal((await response.json()).secondFactorRequired,true);assert.match(response.headers.get('set-cookie'),/^bpa_mfa=/);assert.doesNotMatch(response.headers.get('set-cookie'),/bpa_session/);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,0);
+  const api=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':glue,'../../../../db/runtime-schema':runtimeErrors});const response=await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'}));assert.equal(response.status,200);assert.equal((await response.json()).secondFactorRequired,true);assert.match(response.headers.get('set-cookie'),/^bpa_mfa=/);assert.doesNotMatch(response.headers.get('set-cookie'),/bpa_session/);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM app_sessions WHERE revoked_at=''").get().n,0);
   const token=response.headers.get('set-cookie').split(';')[0].slice('bpa_mfa='.length);const done=await mfa.confirmFactorChallenge(f.d1,key,token,enabled.recoveryCodes[0],'login');assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions WHERE id=?').get(done.sessionId).n,1);
   assert.equal((await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'},'https://evil.invalid'))).status,403);
  }finally{f.sql.close();}
@@ -173,7 +204,7 @@ test('an SMS outage does not bypass MFA or prevent password-plus-recovery login'
 });
 
 test('one TOTP cannot authorize two parallel login challenges',async()=>{
- const f=await fixture();try{const setup=await begin(f,'enroll');await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()-1),'enroll',{userId:f.user.id});const first=await begin(f,'login'),second=await begin(f,'login');const code=await totpAt(setup.secret,currentStep());const results=await Promise.allSettled([mfa.confirmFactorChallenge(f.d1,key,first.token,code,'login'),mfa.confirmFactorChallenge(f.d1,key,second.token,code,'login')]);assert.equal(results.filter(row=>row.status==='fulfilled').length,1);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);}finally{f.sql.close();}
+ const f=await fixture();try{const setup=await begin(f,'enroll');await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()-1),'enroll',{userId:f.user.id});const first=await begin(f,'login'),second=await begin(f,'login');const code=await totpAt(setup.secret,currentStep());const results=await Promise.allSettled([mfa.confirmFactorChallenge(f.d1,key,first.token,code,'login'),mfa.confirmFactorChallenge(f.d1,key,second.token,code,'login')]);assert.equal(results.filter(row=>row.status==='fulfilled').length,1);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM app_sessions WHERE revoked_at=''").get().n,1);}finally{f.sql.close();}
 });
 
 test('password login resolves username, email and Iranian mobile formats to the same account',async()=>{

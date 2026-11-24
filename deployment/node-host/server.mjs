@@ -80,7 +80,6 @@ SELECT 'AUD-access-danesh-0072','access','restrict_user_sections','user','usr-da
 INSERT OR IGNORE INTO access_migration_markers(id) VALUES('0072-danesh');
 
 INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0072-detailed-access');
-UPDATE app_sessions SET expires_at=min(expires_at,datetime('now','+3 hours')) WHERE NOT EXISTS(SELECT 1 FROM host_schema_updates WHERE id='0067-sms-login-idle');
 INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0067-sms-login-idle');
 COMMIT;`);
 // Add the optional dryer duration before serving any API, without touching old rows.

@@ -37,7 +37,7 @@ export function ActiveSessions({targetUserId,onLoggedOut}:{targetUserId?:string;
  const others=sessions?.filter(s=>!s.current).length||0;
  return <section className="panel" dir="rtl" data-active-sessions style={{minWidth:0,overflowWrap:'anywhere'}}>
   <div className="panel-head" style={{flexWrap:'wrap'}}><div><h2>{targetUserId?'نشست‌های فعال کاربر انتخاب‌شده':'نشست‌های فعال ورود من'}</h2><p className="muted">نشست ورود با دستگاه دریافت اعلان متفاوت است. تاریخ‌ها به وقت تهران نمایش داده می‌شوند.</p></div><button type="button" className="secondary" disabled={loading||busy} onClick={()=>void load()}>{loading?'در حال دریافت…':'تازه‌سازی نشست‌ها'}</button></div>
-  <p className="form-hint">دستگاه و مرورگر از اطلاعات اعلام‌شده هنگام ورود شناخته می‌شوند. برای نشست فعلیِ قدیمی، اطلاعات همین درخواست نمایش داده می‌شود؛ دستگاه سایر نشست‌های قدیمی و نشانی شبکهٔ تأییدنشده «نامشخص» می‌مانند. اعتبار نشست با فعالیت شما تمدید می‌شود و پس از سه ساعت بی‌فعالیتی پایان می‌یابد.</p>
+  <p className="form-hint">دستگاه و مرورگر از اطلاعات اعلام‌شده هنگام ورود شناخته می‌شوند. برای نشست فعلیِ قدیمی، اطلاعات همین درخواست نمایش داده می‌شود؛ دستگاه سایر نشست‌های قدیمی و نشانی شبکهٔ تأییدنشده «نامشخص» می‌مانند. نشست مرورگر با مراجعه یا فعالیت معتبر تا ۴۰۰ روز تمدید می‌شود. از همین‌جا می‌توانید نشست دستگاه‌های دیگر را ببندید.</p>
   {sessions===null&&!error&&<p role="status">در حال دریافت نشست‌ها…</p>}
   {sessions?.length===0&&<p>نشست فعالی برای نمایش وجود ندارد.</p>}
   <div style={{display:'grid',gap:12}}>{sessions?.map(session=><article key={session.id} data-managed-session style={{border:'1px solid var(--border-color, #cbd5e1)',borderRadius:12,padding:14,minWidth:0}}>

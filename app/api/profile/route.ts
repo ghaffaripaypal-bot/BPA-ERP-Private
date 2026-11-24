@@ -19,7 +19,7 @@ export async function PATCH(request: Request) {
     const user = await getSessionUser(request);
     if (!user) return unauthorized();
     const payload = await request.json() as { username?: string; email?: string; mobile?: string; currentPin?: string; newPin?: string; avatarData?: string };
-    let updatedUser = await updateUserProfile(user, payload);
+    let updatedUser = await updateUserProfile(user,payload,request);
     if (payload.avatarData) {
       try {
         const match = payload.avatarData.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);

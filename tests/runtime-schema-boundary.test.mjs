@@ -236,7 +236,7 @@ test("UX-015 uses explicit versioned migration baselines and emits a clear missi
   const factorResponse = await routeFixture("../app/api/auth/login/route.ts", { loginError: factorError }).api.POST(loginRequest());
   assert.equal(factorResponse.status, 429); assert.equal((await factorResponse.json()).error, "factor unavailable");
   const signed = await routeFixture("../app/api/auth/login/route.ts", { loginResult: { id: "local-session", user: { id: "local-user" } } }).api.POST(loginRequest());
-  assert.equal(signed.status, 200); assert.match(signed.headers.get("Set-Cookie"), /bpa_session=local-session; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=10800/);
+  assert.equal(signed.status, 200); assert.match(signed.headers.get("Set-Cookie"), /bpa_session=local-session; Path=\/; HttpOnly; SameSite=Strict; Secure; Max-Age=34560000/);
   const challenged = await routeFixture("../app/api/auth/login/route.ts", { loginResult: { secondFactorRequired: true, userId: "local-user", credentialHash: "local-hash" }, factorChallenge: { token: "local-challenge", method: "totp", message: "local factor" } }).api.POST(loginRequest());
   assert.equal(challenged.status, 200); assert.equal((await challenged.json()).secondFactorRequired, true); assert.match(challenged.headers.get("Set-Cookie"), /^bpa_mfa=local-challenge;/); assert.doesNotMatch(challenged.headers.get("Set-Cookie"), /bpa_session/);
   const foreign = loginRequest(); foreign.headers.set("origin", "https://foreign.invalid");

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from '../app/lib/display-clock.mjs';
 import {deadlineFetch} from '../app/lib/injection-plan-client.mjs';
 import {loadInitialSession} from '../app/lib/session-startup.mjs';
-import {watchIdleSession,IDLE_SESSION_MS} from '../app/lib/idle-session.mjs';
+import {watchSessionActivity} from '../app/lib/idle-session.mjs';
 
 const date='Mon, 26 Oct 2026 20:30:00 GMT', epoch=Date.parse(date);
 function setup(skew=0){let mono=100,wall=epoch+skew;const clock=createDisplayClock({monotonicNow:()=>mono,wallNow:()=>wall});return {clock,advance(ms,wallMs=ms){mono+=ms;wall+=wallMs;},sample(patch={}){const start=clock.beginSample();this.advance(188);return {...start,...clock.finishSample(start),date,cacheControl:'private, no-store',age:null,cacheStatus:null,...patch};}};}
@@ -52,14 +52,13 @@ test('valid header preceding body timeout calibrates clock independently of repo
  const s=setup(),res=new Response(new ReadableStream({start(){}}),{headers:{Date:date,'Cache-Control':'no-store','Content-Type':'application/json'}});Object.defineProperty(res,'url',{value:'https://local.test/api/auth/me'});
  await assert.rejects(deadlineFetch(observeDisplayFetch(async()=>{s.advance(188);return res;},s.clock,{origin:'https://local.test',allowPath:()=>true}),5)('/api/auth/me',{cache:'no-store'}));assert.equal(s.clock.read().status,'fresh');
 });
-test('actual three-hour idle watcher expires while passive calibration and lifecycle leave activity unchanged',async()=>{
- let now=1000,tick,posts=0,expired=0;const values=new Map(),doc=new EventTarget(),target=new EventTarget();doc.visibilityState='visible';
+test('display calibration and clock ticks neither renew nor end a long-lived browser session',async()=>{
+ let now=1000,tick,posts=0,expired=0;const doc=new EventTarget(),target=new EventTarget();doc.visibilityState='visible';
  const s=setup(),unbind=bindDisplayClockLifecycle(s.clock,{window:target,document:doc});
- const stop=watchIdleSession({userId:'LOCAL',now:()=>now,onExpired:()=>expired++,documentTarget:doc,storage:{getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)},schedule:fn=>{tick=fn;return 1;},cancel:()=>{},fetcher:async(url,init)=>{assert.equal(url,'/api/auth/activity');assert.equal(init.method,'POST');posts++;return new Response('{}');}});
- await new Promise(setImmediate);assert.equal(posts,1,'existing initial watcher sync is the baseline');
- const initial=values.get('bpa:last-activity:LOCAL');
- for(let i=0;i<4;i++){now+=IDLE_SESSION_MS/4;s.clock.observe(s.sample());s.clock.read();doc.visibilityState=i%2?'visible':'hidden';doc.dispatchEvent(new Event('visibilitychange'));tick();await new Promise(setImmediate);assert.equal(values.get('bpa:last-activity:LOCAL'),initial);}
- assert.equal(expired,1);assert.equal(posts,1);stop();unbind();
+ const stop=watchSessionActivity({userId:'LOCAL',now:()=>now,onExpired:()=>expired++,documentTarget:doc,schedule:fn=>{tick=fn;return 1;},cancel:()=>{},fetcher:async(url,init)=>{assert.equal(url,'/api/auth/activity');assert.equal(init.method,'POST');posts++;return new Response('{}');}});
+ await new Promise(setImmediate);
+ for(let i=0;i<4;i++){now+=60*60*1000;s.clock.observe(s.sample());s.clock.read();tick();await new Promise(setImmediate);}
+ assert.equal(expired,0);assert.equal(posts,1);stop();unbind();
 });
 test('deferred header candidate cannot erase detectable sleep before a tick; old anchor stays stale and next GET recovers',()=>{
  for(const anchored of [false,true]){

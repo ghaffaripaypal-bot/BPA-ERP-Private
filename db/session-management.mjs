@@ -1,5 +1,40 @@
 // This module deliberately has no auth/runtime imports: callers authenticate and
 // authorize the selected account before entering this storage boundary.
+const BROWSER_SESSION_DAYS=400;
+export const browserSessionDuration='+'+BROWSER_SESSION_DAYS+' days';
+export const browserSessionMaxAge=BROWSER_SESSION_DAYS*24*60*60;
+
+export function browserSessionCookie(request,id){
+ const parts=['bpa_session='+id,'Path=/','HttpOnly','SameSite=Strict'];
+ if(new URL(request.url).protocol==='https:')parts.push('Secure');
+ parts.push('Max-Age='+(id?browserSessionMaxAge:0));
+ return parts.join('; ');
+}
+
+// Issued session IDs are credentials. Return prepared revocations so callers
+// can commit password/credential changes and disarm old sessions together.
+export async function credentialSessionRevocations(db,userId,keepSessionId=''){
+ const statements=[db.prepare("UPDATE app_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND id<>? AND revoked_at=''").bind(userId,keepSessionId)];
+ const {results}=await db.prepare(
+  "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('push_subscriptions','push_outbox','sms_login_challenges')"
+ ).all();
+ const tables=new Set(results.map(row=>row.name));
+ if(tables.has('sms_login_challenges'))statements.push(db.prepare(
+  "UPDATE sms_login_challenges SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at=''"
+ ).bind(userId));
+ if(tables.has('push_subscriptions')){
+  const keepHash=keepSessionId?await digest(keepSessionId):null;
+  const predicate="user_id=? AND (? IS NULL OR session_hash<>?)";
+  if(tables.has('push_outbox'))statements.push(db.prepare(
+   "UPDATE push_outbox SET status='expired',lease_until=0,lease_owner='' WHERE status='pending' AND subscription_id IN(SELECT id FROM push_subscriptions WHERE "+predicate+")"
+  ).bind(userId,keepHash,keepHash));
+  statements.push(db.prepare(
+   'UPDATE push_subscriptions SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE '+predicate
+  ).bind(userId,keepHash,keepHash));
+ }
+ return statements;
+}
+
 const failure=(code,status=400)=>Object.assign(new Error(code),{status});
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 export const sessionCookieId=request=>(request.headers.get('cookie')||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('bpa_session='))?.slice('bpa_session='.length)||'';

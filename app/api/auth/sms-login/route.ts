@@ -1,4 +1,5 @@
 import {createSmsLoginChallenge,finishSmsLogin,smsLoginUser} from '../../../../db/auth';
+import {browserSessionCookie} from '../../../../db/session-management.mjs';
 import {sendLoginCodeSms} from '../../../../db/login-sms';
 export async function POST(request:Request){
  if(request.headers.get('origin')!==new URL(request.url).origin)return Response.json({error:'مبدأ درخواست معتبر نیست.'},{status:403});
@@ -13,8 +14,7 @@ export async function POST(request:Request){
   }
   if(payload.action!=='verify')return Response.json({error:'عملیات معتبر نیست.'},{status:400});
   const session=await finishSmsLogin(String(payload.challengeId||''),String(payload.code||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))),request);
-  const secure=new URL(request.url).protocol==='https:'?'; Secure':'';
-  return Response.json({user:session.user},{headers:{'Set-Cookie':`bpa_session=${session.id}; Path=/; HttpOnly; SameSite=Strict${secure}; Max-Age=10800`}});
+  return Response.json({user:session.user},{headers:{'Set-Cookie':browserSessionCookie(request,session.id),'Cache-Control':'private, no-store'}});
  }catch(error){
   const reason=error instanceof Error?error.message:'';
   const message=reason==='RESET_RATE_LIMITED'?'برای درخواست کد بعدی یک دقیقه صبر کنید.':reason==='RESET_CODE_INVALID'?'کد نادرست، مصرف‌شده یا منقضی است.':reason==='SMS_NOT_CONFIGURED'?'سرویس رمز پیامکی هنوز تنظیم نشده است.':'ورود پیامکی انجام نشد؛ فعال‌بودن آن در پروفایل و دریافت کد را بررسی کنید.';

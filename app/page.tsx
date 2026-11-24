@@ -51,7 +51,7 @@ import { roleAllowsView } from "./lib/role-policy.mjs";
 import { isQaOwner } from "./lib/qa-role.mjs";
 import {SmsLogin} from './components/LoginMethods';
 import {SecondFactorPrompt} from './components/SecondFactor';
-import {watchIdleSession} from './lib/idle-session.mjs';
+import {watchSessionActivity} from './lib/idle-session.mjs';
 
 import {
   FormEvent,
@@ -847,7 +847,7 @@ export function Login({
             ))}
           <p className="lg-note">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="M12 8v5M12 16h.01"/></svg>
-            <span>پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود. پس از سه ساعت بی‌فعالیتی، نشست ورود پایان می‌یابد.</span>
+            <span>پس از پنج تلاش ناموفق، ورود برای ۱۵ دقیقه موقتاً قفل می‌شود. برای خروج از دستگاه‌های مشترک از دکمهٔ «خروج از حساب» استفاده کنید.</span>
           </p>
           </div>
         </div>
@@ -2091,9 +2091,8 @@ export default function Home() {
   const [sessionExpired,setSessionExpired]=useState(false);
   useEffect(()=>{
     if(!loggedIn||!currentUser)return;
-    return watchIdleSession({userId:currentUser.id,fetcher:deadlineFetch(fetch,20000),onExpired:()=>{
+    return watchSessionActivity({userId:currentUser.id,fetcher:deadlineFetch(fetch,20000),onExpired:()=>{
       setSessionExpired(true);setLoggedIn(false);setCurrentUser(null);
-      void deadlineFetch(fetch,10000)('/api/auth/logout',{method:'POST'}).catch(()=>{});
     }});
   },[loggedIn,currentUser?.id]);
   useEffect(() => {
@@ -2853,7 +2852,7 @@ export default function Home() {
   if (!loggedIn || !currentUser)
     return (
       <Login sessionExpired={sessionExpired}
-        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{ /* best-effort: failure is intentionally ignored */ }setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setPlanningScope({product:"",month:""});setLoggedIn(true);}}
+        onSmsLogin={user=>{setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setPlanningScope({product:"",month:""});setLoggedIn(true);}}
         onLogin={async (identity, pin) => {
           try {
             const response = await fetch("/api/auth/login", {
@@ -2869,7 +2868,6 @@ export default function Home() {
             if(response.ok&&data.secondFactorRequired)return {secondFactorRequired:true,method:data.method||'totp',message:data.message};
             if (!response.ok || !data.user)
               return data.error || "ورود انجام نشد.";
-            try{localStorage.setItem('bpa:last-activity:'+data.user.id,String(Date.now()));}catch{ /* best-effort: failure is intentionally ignored */ }
             setSessionExpired(false);
             setCurrentUser(data.user);
             // A fresh login starts from the overview; owner removed the password-change gate.

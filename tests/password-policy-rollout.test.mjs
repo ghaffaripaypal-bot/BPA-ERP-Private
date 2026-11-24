@@ -21,7 +21,8 @@ import {totpAt} from '../app/lib/totp.mjs';
 import * as appearance from '../app/lib/appearance.mjs';
 
 async function load(file,imports){
- imports={'./access-operations.mjs':base14OperationStore,'../app/lib/access-operations.mjs':base14OperationHttp,'./session-management.mjs':await import('../db/session-management.mjs'),...imports};
+ const sessions=await import('../db/session-management.mjs');
+ imports={'./access-operations.mjs':base14OperationStore,'../app/lib/access-operations.mjs':base14OperationHttp,'./session-management.mjs':sessions,'../../../../db/session-management.mjs':sessions,...imports};
  const mod={exports:{}};
  vm.runInNewContext(ts.transpileModule(await readFile(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
  {module:mod,exports:mod.exports,require:key=>{if(key==='./access-operations.mjs')return base14OperationStore;if(key==='../app/lib/access-operations.mjs')return base14OperationHttp;if(key==='./api-v1-auth')return loadApiV1Auth(imports['./runtime-schema']);if(key==='../../../db/api-key-admin')return loadApiKeyAdmin({runtime:imports['../../../db/runtime-schema'],auth:imports['../../../db/auth'],database:imports['../../../db']});if(key==='../../lib/api-key-http')return loadApiKeyHttp();assert.ok(key in imports,key);return imports[key];},crypto,TextEncoder,Uint8Array,Date,Error,Request,Response,Headers,URL});
@@ -70,9 +71,9 @@ test('strong self password change and audit atomically acknowledge the policy an
   const before=f.snapshot();
   await assert.rejects(f.auth.updateUserProfile(user,{currentPin:'legacy',newPin:'weak'}),/WEAK_PASSWORD/);assert.equal(f.snapshot(),before);
   f.sql.exec("CREATE TRIGGER reject_password_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END");
-  await assert.rejects(f.auth.updateUserProfile(user,{currentPin:'legacy',newPin:safePassword}),/audit unavailable/);assert.equal(f.snapshot(),before);
+  await assert.rejects(f.auth.updateUserProfile(user,{currentPin:'legacy',newPin:safePassword},f.request(login.id)),/audit unavailable/);assert.equal(f.snapshot(),before);
   f.sql.exec('DROP TRIGGER reject_password_audit');
-  const changed=await f.auth.updateUserProfile(user,{currentPin:'legacy',newPin:safePassword});
+  const changed=await f.auth.updateUserProfile(user,{currentPin:'legacy',newPin:safePassword},f.request(login.id));
   assert.equal(changed.mustChangePin,0);
   assert.equal(f.sql.prepare('SELECT password_policy_version FROM factory_users').get().password_policy_version,1);
   assert.equal((await f.auth.requireSessionUser(f.request(login.id))).id,f.id);

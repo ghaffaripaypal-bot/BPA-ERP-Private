@@ -1,4 +1,5 @@
 import { startSession } from "../../../../db/auth";
+import {browserSessionCookie} from "../../../../db/session-management.mjs";
 import { RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../../db/runtime-schema";
 import {beginMfa,mfaCookie,mfaFailure} from '../../../../db/mfa';
 
@@ -13,9 +14,8 @@ export async function POST(request: Request) {
       const challenge=await beginMfa(session.userId,'login','',session.credentialHash);
       return Response.json({secondFactorRequired:true,method:challenge.method,message:challenge.message},{headers:{'Set-Cookie':mfaCookie(request,challenge.token),'Cache-Control':'private, no-store'}});
     }
-    const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
     return Response.json({ user: session.user }, {
-      headers: { "Set-Cookie": `bpa_session=${session.id}; Path=/; HttpOnly; SameSite=Strict${secure}; Max-Age=10800` },
+      headers: { "Set-Cookie": browserSessionCookie(request,session.id), "Cache-Control":"private, no-store" },
     });
   } catch (error) {
     const schemaMessage = runtimeSchemaErrorMessage(error, "");
