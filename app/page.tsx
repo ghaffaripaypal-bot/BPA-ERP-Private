@@ -40,8 +40,6 @@ import {NotificationsInbox} from "./components/NotificationsInbox";
 import {requestJson} from "./lib/bounded-json-request.mjs";
 import {NotificationCenter} from "./components/NotificationCenter";
 import {ManagerOverview,type ManagerOverviewLocation} from "./sections/ManagerOverview";
-import {MiladDashboard} from './sections/MiladDashboard';
-import {MILAD_DASHBOARD_USER_ID} from './lib/milad-dashboard.mjs';
 import {managerOverviewUrl} from "./lib/manager-overview-navigation.mjs";
 import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
 import {workbenchTarget} from "./lib/workbench-navigation.mjs";
@@ -89,6 +87,7 @@ export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/Work
 
 const APP_VERSION = "0.55.8"
 const DailyWorkReports = lazy(() => import('./sections/DailyWorkReports').then(module => ({default: module.DailyWorkReports})));
+const MiladDashboard = lazy(() => import('./sections/MiladDashboard').then(module => ({default: module.MiladDashboard})));
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const LazyTasksView = lazy(() => import("./sections/TasksView"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
@@ -898,14 +897,18 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onVie
   onOpenTask?:(taskId:string)=>void; onOpenAssistant?:()=>void;
 }) {
   const managerial=allowedViews.has("reports")&&canReadScopedKpis(user);
-  const personal=user.id===MILAD_DASHBOARD_USER_ID;
+  const personal=user.id==='usr-milad-zamani';
   const [showMoreWork,setShowMoreWork]=useState(false);
   const workbench=<RoleWorkbench key={user.id} managerial={managerial} user={user} allowedViews={allowedViews} onOpenTask={onOpenTask} onOpenAssistant={onOpenAssistant}
     notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
     onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);return original?onNotice(original):Promise.reject(new Error('اعلان در دسترس نیست.'));}} onReadAll={onReadAll} onViewAll={onViewAll}
     directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/>;
   return <div className="role-workbench">
-    {personal?<MiladDashboard key={user.id} user={user} allowedViews={allowedViews}/>:managerial&&<ManagerOverview user={user} allowedViews={allowedViews} home onOpenReports={onOpenManagerReports}/>}
+    {personal?
+      <Suspense fallback={<section className="panel section-loading" role="status">در حال دریافت داشبورد…</section>}>
+        <MiladDashboard key={user.id} user={user} allowedViews={allowedViews}/>
+      </Suspense>
+      :managerial&&<ManagerOverview user={user} allowedViews={allowedViews} home onOpenReports={onOpenManagerReports}/>}
     <DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/>
     {personal?<details className="panel milad-more-work" onToggle={event=>setShowMoreWork(event.currentTarget.open)}>
       <summary>سایر مسیرهای کارپوشه</summary>
