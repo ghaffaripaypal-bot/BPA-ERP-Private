@@ -1,7 +1,6 @@
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { ensureAuditSchema } from "../../../db/audit";
-import {tehranPaymentsExportScope} from "../../lib/access-operations.mjs";
 
 const text = (p: Record<string, unknown>, key: string) => String(p[key] ?? "").trim();
 const digits = (v: unknown) => String(v ?? '').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
@@ -195,7 +194,7 @@ export async function GET(request:Request){try{
  }
  if(query.get('report')==='expenses')return await expenseReport(d1,query);
  if(deleteId){const snapshot=await accountDeletionSnapshot(d1,deleteId);return Response.json({preview:{id:deleteId,name:snapshot.account.name,transactionCount:snapshot.transactions.length,can_delete:snapshot.transactions.length===0,lock_reason:snapshot.transactions.length?'حساب دارای گردش فعال یا باطل‌شده قابل حذف نیست؛ آن را غیرفعال کنید.':null,balance:Number(snapshot.account.opening_balance)+snapshot.transactions.reduce((sum,t)=>sum+Number(t.debit)-Number(t.credit),0),revision:snapshot.token}});}
- return Response.json({...await listData(d1,query.get('accountId')||'',await hasRolePermission(user,'finance','edit')),permissions:{canManage:await hasRolePermission(user,'finance','edit'),canRecord:await hasRolePermission(user,'finance','record'),canExportTehran:await hasRolePermission(user,tehranPaymentsExportScope,'export')}});
+ return Response.json({...await listData(d1,query.get('accountId')||'',await hasRolePermission(user,'finance','edit')),permissions:{canManage:await hasRolePermission(user,'finance','edit'),canRecord:await hasRolePermission(user,'finance','record'),canExportTehran:await hasRolePermission(user,'finance:tehran-payments','export')}});
 }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});return failure(e);}}
 async function setInvoiceReceived(d1:D1Database,user:Awaited<ReturnType<typeof requireSessionUser>>,p:Row){
  const id=text(p,'id'),before=await d1.prepare('SELECT * FROM finance_transactions WHERE id=?').bind(id).first<Row>();
