@@ -150,3 +150,63 @@ test('actual operational API preserves historic packing source on correction',as
  response=await f.post({...body,action:'update',id:record.id,expectedRevision:0,totalCount:120,healthyCount:120,reason:'اصلاح تعداد آزمایشی'});assert.equal(response.status,200,await response.clone().text());
  assert.ok(Math.abs(f.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='TEST-IND-PK'").get().current_qty-2.88)<1e-8);assert.equal(f.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='TEST-IND-AM'").get().current_qty,2);
 });
+
+async function createExactPackingAsAzizi(t){
+ const context=await exactIndicatorPackingFixture(t);
+ const {f,body}=context,actor='usr-azizi',role='کمک سرپرست تولید آزمون';
+ f.sql.prepare('INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active) VALUES(?,?,?,?,1)')
+   .run(actor,actor,'عزیزی آزمون',role);
+ f.sql.prepare("INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES(?,?,'module',1,1,0,0)")
+   .run('TEST-AZIZI-PACK-MODULE',role);
+ f.sql.prepare("INSERT OR REPLACE INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+1 day'))")
+   .run('test-session-'+actor,actor);
+ f.sql.exec("UPDATE inventory_items SET current_qty=25 WHERE id='ADH-AM'");
+ const createKey=crypto.randomUUID(),created=await f.post(body,{actor,key:createKey});
+ assert.equal(created.status,201,await created.clone().text());
+ const {record}=await created.json();
+ const cancellation={action:'cancel-own-registration',id:record.id,expectedRevision:0,reason:'اصلاح ثبت آزمایشی بسته‌بندی'};
+ return {...context,actor,createKey,record,cancellation};
+}
+
+test('exact EO863 packaging cancellation returns its own assembly lot once while both requests replay safely',async t=>{
+ const {f,actor,body,createKey,record,cancellation,qty,detail}=await createExactPackingAsAzizi(t);
+ assert.equal(qty('ADH-AM'),15);
+ assert.equal(qty('ASMOUT-'+record.id),8);
+ const cancelKey=crypto.randomUUID(),response=await f.post(cancellation,{actor,key:cancelKey});
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(qty('ADH-AM'),25);
+ assert.equal(qty('ASMOUT-'+record.id),0);
+ assert.equal(qty('ADH-PK'),500);
+ assert.equal(qty('IND-OLD-AM'),5);
+ assert.equal(detail(record.id).staplerIndicatorApproval.catalogId,'ADHESIVE');
+ assert.equal(detail(record.id).moduleCancellation.status,'cancelled');
+ const settled=f.snapshot();
+ assert.equal((await f.post(cancellation,{actor,key:cancelKey})).headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await f.post(body,{actor,key:createKey})).headers.get('Idempotency-Status'),'replayed');
+ assert.equal(f.snapshot(),settled);
+});
+
+test('cancellation fails closed if an EO863 input lot was rebound after original consumption',async t=>{
+ const {f,actor,record,cancellation,qty,detail}=await createExactPackingAsAzizi(t);
+ f.sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('REBOUND','SYN-REBOUND','ماده جایگزین آزمایشی','عدد');
+   UPDATE inventory_items SET catalog_item_id='REBOUND' WHERE id='ADH-AM'`);
+ const before=f.snapshot(),response=await f.post(cancellation,{actor});
+ assert.equal(response.status,409,await response.clone().text());
+ assert.match(await response.text(),/EO863/);
+ assert.equal(f.snapshot(),before);
+ assert.equal(qty('ADH-AM'),15);
+ assert.equal(qty('ASMOUT-'+record.id),8);
+ assert.equal(detail(record.id).moduleCancellation,undefined);
+});
+
+test('EO863 cancellation nets an earlier correction and returns the final consumed count including recorded waste',async t=>{
+ const {f,actor,body,record,cancellation,qty}=await createExactPackingAsAzizi(t);
+ const updated=await f.post({...body,action:'update',id:record.id,expectedRevision:0,totalCount:12,healthyCount:9,
+   repairPendingCount:3,wasteRows:[{part:'اندیکاتور',count:1,reason:'آزمون ضایعات',detail:''}],reason:'اصلاح شمارش آزمون'});
+ assert.equal(updated.status,200,await updated.clone().text());
+ assert.equal(qty('ADH-AM'),12);
+ const response=await f.post({...cancellation,expectedRevision:1},{actor});
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(qty('ADH-AM'),25);
+ assert.equal(qty('ASMOUT-'+record.id),0);
+});
