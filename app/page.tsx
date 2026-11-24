@@ -40,6 +40,8 @@ import {NotificationsInbox} from "./components/NotificationsInbox";
 import {requestJson} from "./lib/bounded-json-request.mjs";
 import {NotificationCenter} from "./components/NotificationCenter";
 import {ManagerOverview,type ManagerOverviewLocation} from "./sections/ManagerOverview";
+import {MiladDashboard} from './sections/MiladDashboard';
+import {MILAD_DASHBOARD_USER_ID} from './lib/milad-dashboard.mjs';
 import {managerOverviewUrl} from "./lib/manager-overview-navigation.mjs";
 import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
 import {workbenchTarget} from "./lib/workbench-navigation.mjs";
@@ -896,10 +898,20 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onVie
   onOpenTask?:(taskId:string)=>void; onOpenAssistant?:()=>void;
 }) {
   const managerial=allowedViews.has("reports")&&canReadScopedKpis(user);
-  return <div className="role-workbench">{managerial&&<ManagerOverview user={user} allowedViews={allowedViews} home onOpenReports={onOpenManagerReports}/>}<DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} managerial={managerial} user={user} allowedViews={allowedViews} onOpenTask={onOpenTask} onOpenAssistant={onOpenAssistant}
+  const personal=user.id===MILAD_DASHBOARD_USER_ID;
+  const [showMoreWork,setShowMoreWork]=useState(false);
+  const workbench=<RoleWorkbench key={user.id} managerial={managerial} user={user} allowedViews={allowedViews} onOpenTask={onOpenTask} onOpenAssistant={onOpenAssistant}
     notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
     onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);return original?onNotice(original):Promise.reject(new Error('اعلان در دسترس نیست.'));}} onReadAll={onReadAll} onViewAll={onViewAll}
-    directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
+    directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/>;
+  return <div className="role-workbench">
+    {personal?<MiladDashboard key={user.id} user={user} allowedViews={allowedViews}/>:managerial&&<ManagerOverview user={user} allowedViews={allowedViews} home onOpenReports={onOpenManagerReports}/>}
+    <DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/>
+    {personal?<details className="panel milad-more-work" onToggle={event=>setShowMoreWork(event.currentTarget.open)}>
+      <summary>سایر مسیرهای کارپوشه</summary>
+      {showMoreWork&&workbench}
+    </details>:workbench}
+  </div>;
 }
 
 
@@ -1765,7 +1777,8 @@ export default function Home() {
     useState<ManagementReportTab>("cleanroom");
   const [managerReport,setManagerReport]=useState(false);
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
-  const [chatNotificationFocus,setChatNotificationFocus]=useState({id:'',token:0});
+  const [leaveFocusSection,setLeaveFocusSection]=useState<'leaves'|'work'>('leaves');
+  const [chatNotificationFocus,setChatNotificationFocus]=useState<{id:string;token:number;messageId?:string}>({id:'',token:0});
   const [taskFocus,setTaskFocus]=useState<{taskId:string;reportId?:string;projectId?:string;token:number}>({taskId:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
@@ -1884,6 +1897,9 @@ export default function Home() {
       const requested = params.get("view") as View | null;
       setManagerReport(params.get("overview")==="production"||params.get("overview")==="obstacles");
       setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",token:previous.token+1}));
+      if(requested==='tasks')setTaskFocus(previous=>({taskId:params.get('taskId')||'',reportId:params.get('reportId')||undefined,token:previous.token+1}));
+      if(requested==='chat')setChatNotificationFocus(previous=>({id:params.get('conversationId')||'',messageId:params.get('messageId')||undefined,token:previous.token+1}));
+      if(requested==='leave')setLeaveFocusSection(params.get('section')==='work'?'work':'leaves');
       if (planningViews.some(section=>section===requested)) setPlanningScope(planningScopeFromUrl(window.location.search));
       setQcTab(qcSection(params.get('qc')));
       setPurchaseSection(["requests","new","history"].includes(params.get("purchase")||"")?params.get("purchase")!:"requests");
@@ -3182,6 +3198,7 @@ export default function Home() {
           users={users}
           initialMode={chatSection}
           initialConversationId={chatNotificationFocus.id}
+          initialMessageId={chatNotificationFocus.messageId}
           focusToken={chatNotificationFocus.token}
           tasksEnabled={allowedViews.has("tasks")}
           onOpenProject={projectId=>{setTaskFocus(current=>({taskId:"",projectId,token:current.token+1}));void navigateTo("tasks");}}
@@ -3641,7 +3658,7 @@ export default function Home() {
       setPayrollSection(section);
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
-    leave: <PayrollView canViewOrgChart={allowedViews.has("org-chart")} initialTab="leaves" leaveOnly />,
+    leave: <PayrollView canViewOrgChart={allowedViews.has("org-chart")} initialTab="leaves" leaveOnly focus={workbenchFocus.view==="leave"&&workbenchFocus.id?{id:workbenchFocus.id,section:leaveFocusSection,token:workbenchFocus.token}:undefined} />,
     "org-chart": <OrgChartView />,
     'daily-reports': <DailyWorkReports DatePicker={JalaliDatePicker} user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
     "shift-definitions": <PayrollView key="shift-definitions" initialTab="shifts" />,

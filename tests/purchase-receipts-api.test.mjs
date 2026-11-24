@@ -390,3 +390,21 @@ test('purchase receipt never merges into a provenance-marked stock row',async()=
  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='marked'").get().n,7);
  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id=?").get(result.receipt.lines[0].inventoryItemId).n,2);
 });
+
+test('personal purchase snapshot is authorized and uses actual partial receipt balances',async()=>{
+ const doc=await purchased([{...line,quantity:3}]);
+ const receipt=await receive(doc,[1]);
+ assert.equal(receipt.status,200,await receipt.clone().text());
+ const request=()=>api.GET(new Request('http://localhost/api/purchase-requests?dashboard=1'));
+ assert.equal((await request()).status,403);
+ actor.id='usr-milad-zamani';
+ db.exec("INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name) VALUES('closed','closed','closed','received','test','test')");
+ const before=db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(doc.id);
+ const result=await request();
+ assert.equal(result.status,200,await result.clone().text());
+ assert.match(result.headers.get('cache-control'),/no-store/);
+ const body=await result.json();
+ assert.equal(body.count,1);
+ assert.deepEqual(body.requests.map(row=>[row.id,row.status,row.lines[0].remaining]),[[doc.id,'partially_received','2']]);
+ assert.deepEqual(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(doc.id),before);
+});

@@ -41,3 +41,28 @@ test('new injection rejects a half-populated work clock and stores chosen overni
  const stored=db.prepare("SELECT start_time,end_time FROM workflow_records").get();
  assert.deepEqual({...stored},{start_time:'23:15',end_time:'06:45'});
 });
+
+test('personal workflow snapshot is gated, date bounded, and returns only production and injection columns',async()=>{
+ const api=await setup();
+ const request=(from='1405/09/01',to='1405/09/05')=>api.GET(new Request('http://local/api/workflow-records?dashboard=1&'+new URLSearchParams({from,to,pageSize:'200'})));
+ assert.equal((await request()).status,403);
+ const original=user.id;
+ user.id='usr-milad-zamani';
+ try{
+  const insert=db.prepare('INSERT INTO workflow_records(id,form_type,work_date,product_name,machine_code,total_count,accepted_count,result,notes,plan_id,plan_code,work_order_code,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,\'\',\'\',\'\',\'test\',\'test\')');
+  for(const [id,kind,date,state] of [
+   ['in-month','production','۱۴۰۵/۰۹/۰۱','pending_qc'],
+   ['in-gregorian','injection','2026-11-24','ok'],
+   ['outside-month','production','1405/08/29','ok'],
+   ['cancelled','production','1405/09/03','cancelled'],
+   ['qc','qc','1405/09/04','ok'],
+  ])insert.run(id,kind,date,'sample','M',2,2,state,'private note');
+  const response=await request();
+  assert.equal(response.status,200,await response.clone().text());
+  const body=await response.json();
+  assert.deepEqual(body.records.map(row=>row.id).sort(),['in-gregorian','in-month']);
+  assert.ok(body.records.every(row=>!Object.hasOwn(row,'notes')));
+  assert.equal(body.nextCursor,null);
+  assert.equal((await request('1405/09/05','1405/09/01')).status,400);
+ }finally{user.id=original;}
+});

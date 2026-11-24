@@ -1,3 +1,5 @@
+import {progressFilter} from '../../lib/management-report-filters.mjs';
+import {MILAD_DASHBOARD_USER_ID} from '../../lib/milad-dashboard.mjs';
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {isReadyProduct} from '../../lib/ready-product-identity.mjs';
@@ -298,12 +300,25 @@ export async function GET(request: Request) {
     const allowedTypes = isProductionManager(user) ? null : ["production", "injection", "qc"].filter(type => roleAllowsWorkflow(user, type) || user.id==='usr-yazdan'&&type==='injection');
     const filters = allowedTypes === null ? [] : allowedTypes.length ? [`form_type IN (${allowedTypes.map(() => "?").join(",")})`] : ["1=0"];
     const values: (string | number)[] = allowedTypes || [];
+    const dashboard = url.searchParams.get('dashboard')==='1';
+    if(dashboard){
+      if(user.id!==MILAD_DASHBOARD_USER_ID)return Response.json({error:'دسترسی داشبورد شخصی فعال نیست.'},{status:403});
+      if(!url.searchParams.get('from')||!url.searchParams.get('to'))return Response.json({error:'بازهٔ آمار تولید را انتخاب کنید.'},{status:400});
+      let range;try{range=progressFilter(url.searchParams);}catch(error){return Response.json({error:(error as Error).message},{status:400});}
+      filters.push("form_type IN ('production','injection') AND COALESCE(result,'')<>'cancelled'");
+      if(range.where)filters.push(range.where.slice(' WHERE '.length));
+      values.push(...range.args);
+    }
     if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
-    const records = await d1.prepare(`${selectFields} ${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values, pageSize + 1).all<Record<string, unknown>>();
+    const fields=dashboard
+      ? 'SELECT id,form_type AS formType,product_name AS productName,work_date AS workDate,created_at AS createdAt,machine_code AS machineCode,total_count AS totalCount,accepted_count AS acceptedCount,repaired_count AS repairedCount,scrap_count AS scrapCount,result FROM workflow_records'
+      : selectFields;
+    const records = await d1.prepare(`${fields} ${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values, pageSize + 1).all<Record<string, unknown>>();
     const visibleParents = records.results.slice(0, pageSize);
     const last = visibleParents.at(-1);
     const nextCursor = records.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null;
+    if(dashboard)return Response.json({records:visibleParents,nextCursor},{headers:{'Cache-Control':'private, no-store'}});
     if(url.searchParams.get('report')==='1')return Response.json({records:reportWireRows(await attachWorkflowOrderIds(d1,visibleParents),['createdAt']),nextCursor});
     const visibleIds = visibleParents.map(record => String(record.id || ""));
     const placeholders = visibleIds.map(() => "?").join(",");

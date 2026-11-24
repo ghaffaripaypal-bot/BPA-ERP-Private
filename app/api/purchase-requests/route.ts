@@ -1,3 +1,4 @@
+import {MILAD_DASHBOARD_USER_ID,dashboardPurchaseStatuses,unreceivedPurchases} from '../../lib/milad-dashboard.mjs';
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {operationalPage,operationalLimit,pageRows} from "../../lib/operational-pagination.mjs";
@@ -203,6 +204,19 @@ export async function GET(request: Request) {
     const traceSql=traceReceiptId?' AND id IN (SELECT request_id FROM purchase_receipts WHERE id=?)':traceMovementId?' AND id IN (SELECT request_id FROM purchase_receipt_lines WHERE movement_id=?)':'';
     const traceArgs=traceReceiptId?[traceReceiptId]:traceMovementId?[traceMovementId]:[];
     const reportParams=new URL(request.url).searchParams;
+
+    if(reportParams.get('dashboard')==='1'){
+      const headers={'Cache-Control':'private, no-store'};
+      if(user.id!==MILAD_DASHBOARD_USER_ID)return Response.json({error:'دسترسی داشبورد شخصی فعال نیست.'},{status:403,headers});
+      const openScope=`(${scope.sql}) AND status IN (${dashboardPurchaseStatuses.map(()=>'?').join(',')})`;
+      const args=[...scope.args,...dashboardPurchaseStatuses];
+      const [count,rows]=await Promise.all([
+        d1.prepare(`SELECT COUNT(*) AS total FROM purchase_requests WHERE ${openScope}`).bind(...args).first<{total:number}>(),
+        d1.prepare(`SELECT id,request_no AS requestNo,status,subject,items,warehouse_id AS warehouseId,receipt_tracking_version AS receiptTrackingVersion FROM purchase_requests WHERE ${openScope} ORDER BY created_at DESC,id DESC LIMIT 5`).bind(...args).all()
+      ]);
+      await purchaseReceiptReadback(d1,rows.results);
+      return Response.json({count:count?.total??0,requests:unreceivedPurchases(rows.results)},{headers});
+    }
     const section=reportParams.get('section');
     const sectionSql=section==='history'||section==='requests'?` AND status ${section==='history'?'IN':'NOT IN'} (${PURCHASE_TERMINAL_STATUSES.map(()=>'?').join(',')})`:'';
     const sectionArgs=sectionSql?[...PURCHASE_TERMINAL_STATUSES]:[];
