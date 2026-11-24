@@ -4,12 +4,12 @@ import "../../design-system.css";
 import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
-import { moduleLaborMinutes } from "../../lib/module-labor.mjs";
+import { moduleLaborMinutes, productLaborRecords } from "../../lib/module-labor.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import {OPEN_PURCHASE_STATES} from '../../lib/factory-integrity.mjs';
 import {
-  useState,
+  useMemo, useState,
 } from "react";
 
 
@@ -60,9 +60,10 @@ export function ReportsView({
   const productPlans = reportProduct
     ? plans.filter((plan) => plan.productName === reportProduct)
     : plans;
+  const effectiveRecords: ModuleRecord[] = useMemo(() => productLaborRecords(records), [records]);
   const productRecords = reportProduct
-    ? records.filter((record) => record.productName === reportProduct)
-    : records;
+    ? effectiveRecords.filter((record) => record.productName === reportProduct)
+    : effectiveRecords;
   const productWorkflowRecords = reportProduct
     ? workflowRecords.filter((record) => record.productName === reportProduct)
     : workflowRecords;
@@ -217,7 +218,7 @@ export function ReportsView({
       ["تعداد تعمیری", totals.repairRequired],
       ["تعمیری اصلاح‌شده (زیرمجموعه سالم)", totals.repairedCorrected],
       ["مرجوعی ماژول قبل", totals.previousReturns],
-      ["نفر-ساعت ثبت‌شده", (totals.minutes / 60).toFixed(1)],
+      ["نفر-ساعت مؤثر پس از استراحت", (totals.minutes / 60).toFixed(1)],
       ["خروجی سالم تزریق", injectionTotals.accepted],
       ["قبول QC", qcTotals.accepted],
       ["رد QC", qcTotals.rejected],
@@ -230,7 +231,7 @@ export function ReportsView({
         "تعداد تعمیری",
         "تعمیری اصلاح‌شده",
         "مرجوعی ماژول قبل",
-        "نفر-ساعت واقعی",
+        "نفر-ساعت مؤثر",
       ],
       ...grouped.map(([name, item]) => [
         name,
@@ -502,7 +503,7 @@ export function ReportsView({
                 <th>تعداد تعمیری</th>
                 <th>تعمیری اصلاح‌شده</th>
                 <th>مرجوعی ماژول قبل</th>
-                <th>نفر–ساعت واقعی</th>
+                <th>نفر–ساعت مؤثر</th>
                 <th>نفر–ساعت استاندارد</th>
                 <th>انحراف زمان</th>
               </tr>

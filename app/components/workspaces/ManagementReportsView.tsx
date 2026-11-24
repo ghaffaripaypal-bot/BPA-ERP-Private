@@ -21,13 +21,13 @@ import {LazyDetails} from "../../components/LazyDetails";
 import {readableError} from "../../lib/ui-feedback.mjs";
 import {pushAppLocation} from "../../lib/app-history.mjs";
 import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
-import { laborSummary, laborProduct, laborProductMatches, performanceParticipants, laborPeople, formatLaborTime } from "../../lib/module-labor.mjs";
+import { laborSummary, laborProduct, laborProductMatches, performanceParticipants, laborPeople, formatLaborTime, productLaborRecords } from "../../lib/module-labor.mjs";
 import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
 import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
 import {OPEN_PURCHASE_STATES} from '../../lib/factory-integrity.mjs';
 import {canReadScopedKpis} from '../../lib/report-plan-scope-client.mjs';
 import {
-  useEffect,
+  useEffect, useMemo,
   useState,
 } from "react";
 
@@ -199,7 +199,8 @@ export function ManagementReportsView({
   const openPurchases = purchaseRequests.filter(
     (row) => OPEN_PURCHASE_STATES.includes(row.status),
   );
-  const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt) && laborProductMatches(row,product)));
+  const effectiveLaborRecords: ModuleRecord[] = useMemo(() => tab === 'labor' ? productLaborRecords(records) : [], [records,tab]);
+  const laborRows = laborSummary(effectiveLaborRecords.filter(row => inRange(row.workDate || row.createdAt) && laborProductMatches(row,product)));
   const reportNumber=(value:unknown,signed=false)=>{const n=signed?signedChartNumber(value):chartNumber(value);return n===null?'نامشخص':formatNumber(n);};
   const reportValue=(value:unknown,signed=false)=>(signed?signedChartNumber(value):chartNumber(value))??'نامشخص';
   const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};

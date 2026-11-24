@@ -18,6 +18,44 @@ export function moduleParticipants(record) {
   return [{ personnelId: record.operatorUserId || "", name: record.operatorName, actualMinutes: Number(record.actualMinutes) || 0 }, ...(record.helpers || [])];
 }
 export function moduleLaborMinutes(record) { return moduleParticipants(record).reduce((sum, row) => sum + Number(row.actualMinutes || 0), 0); }
+
+// Project the whole report population before filtering a product, activity or person.
+export function productLaborRecords(records) {
+  const days = new Map();
+  const projected = records.map(record => {
+    const row = {...record, helpers:(record.helpers || []).map(helper => ({...helper}))};
+    const start=time(row.laborShiftStart), end=time(row.laborShiftEnd);
+    const span = start === null || end === null ? 0 : (end-start+1440)%1440;
+    const allowance=row.laborShiftBreak;
+    if (!row.workDate || !span || !Number.isInteger(allowance) || allowance<=0 || allowance>=span) return row;
+    function collect(person,id) {
+      const minutes=person.actualMinutes;
+      if (!id || !Number.isSafeInteger(minutes) || minutes<=0) return;
+      const key=JSON.stringify([row.workDate,id]);
+      if (!days.has(key)) days.set(key,[]);
+      days.get(key).push({person,minutes,allowance,span,tie:String(row.id)});
+    }
+    collect(row,row.operatorPersonnelId || row.operatorUserId);
+    for (const helper of row.helpers) collect(helper,helper.verifiedPersonnelId || helper.personnelId);
+    return row;
+  });
+  for (const entries of days.values()) {
+    const minutes=entries.reduce((n,e)=>n+e.minutes,0);
+    const earnedBreak=entries.reduce((n,e)=>n+e.minutes*e.allowance/e.span,0);
+    const dailyBreak=Math.min(minutes,Math.round(earnedBreak),entries.reduce((n,e)=>Math.max(n,e.allowance),0));
+    let unallocated=dailyBreak;
+    for (const entry of entries) {
+      const numerator=dailyBreak*entry.minutes;
+      const deduction=Math.floor(numerator/minutes);
+      entry.person.actualMinutes-=deduction;
+      entry.remainder=numerator%minutes;
+      unallocated-=deduction;
+    }
+    entries.sort((a,b)=>b.remainder-a.remainder || a.tie.localeCompare(b.tie));
+    for (let i=0;i<unallocated;i++) entries[i].person.actualMinutes--;
+  }
+  return projected;
+}
 // Support entries can carry an explicitly selected product; missing or malformed
 // metadata is never treated as evidence that a product was involved.
 export function laborProduct(row) {

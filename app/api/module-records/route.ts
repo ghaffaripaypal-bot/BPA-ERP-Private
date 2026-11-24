@@ -412,6 +412,9 @@ export async function GET(request: Request) {
     const records = await d1.prepare(`SELECT
       ${revisionFields('module_records','module')}, record_mode as recordMode, id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName,
+      (SELECT start_time FROM work_shifts WHERE code=module_records.shift) AS laborShiftStart,
+      (SELECT end_time FROM work_shifts WHERE code=module_records.shift) AS laborShiftEnd,
+      (SELECT break_minutes FROM work_shifts WHERE code=module_records.shift) AS laborShiftBreak,
       activity_type as activityType, activity_name as activityName, work_order as workOrder,
       total_count as totalCount, healthy_count as healthyCount,
       repaired_count as repairedCount, repair_pending_count as repairPendingCount,
