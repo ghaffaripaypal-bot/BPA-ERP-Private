@@ -36,6 +36,7 @@ export const initialSupportModules=Object.freeze([
  'app/lib/display-clock.mjs',
  'app/lib/display-format.mjs',
  'app/lib/erp-workbook.mjs',
+ 'app/lib/factory-hr-approval.mjs',
  'app/lib/factory-integrity.mjs',
  'app/lib/form-draft-events.mjs',
  'app/lib/form-draft-files.mjs',
