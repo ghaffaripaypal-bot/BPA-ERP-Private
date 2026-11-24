@@ -29,6 +29,7 @@ import { env } from "cloudflare:workers";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, moduleReturnParts, moduleWasteParts, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
+import {staplerIndicatorCatalog,staplerIndicatorEvidence,staplerIndicatorFence,staplerIndicatorInput,staplerIndicatorProduct} from '../../lib/stapler-indicator-policy.mjs';
 import { modulesForProduct } from "../../data/factory-source-data";
 import {finalHolderName} from '../../lib/operational-holder-custody.mjs';
 import {fireQcSources,planLockQc} from '../../lib/stapler-lock-qc.mjs';
@@ -119,7 +120,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   const moduleOutputSchema=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_module_output_links'").first();
   const repairExclusion=moduleOutputSchema?"AND NOT EXISTS (SELECT 1 FROM assembly_module_output_links aml WHERE aml.item_id=i.id AND aml.disposition='repair')":"";
   const [catalogResult, stockResult, assembly, ] = await Promise.all([
-    d1.prepare("SELECT id, code, name FROM inventory_catalog WHERE is_active = 1").all<{ id: string; code: string; name: string }>(),
+    d1.prepare("SELECT id,code,name,base_unit,is_active FROM inventory_catalog WHERE is_active=1").all<{id:string;code:string;name:string;base_unit:string;is_active:number}>(),
     d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, i.item_name as itemName, i.unit,
       i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode
       FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
@@ -129,10 +130,16 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FP' AND is_active = 1").first<{ id: string }>(),
   ]);
   if (!assembly) throw new Error("انبار مونتاژ فعال پیدا نشد.");
+  const priorDetails=params.restored?await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(params.recordId).first<{details_json:string}>():null;
+  const priorIndicator=JSON.parse(priorDetails?.details_json||'{}').staplerIndicatorApproval;
+  const indicatorProduct=stage.id==='packaging'&&(!params.restored||priorIndicator)?await staplerIndicatorProduct(d1,params.productName):null;
+  if(priorIndicator&&!indicatorProduct)throw Object.assign(Error('مسیر ثبت قبلی اندیکاتور EO863 قابل تغییر نیست.'),{status:409});
+  const indicator=indicatorProduct?staplerIndicatorCatalog(catalogResult.results,assembly.id,priorIndicator):null;
   for (const stock of stockResult.results) stock.currentQty=Number(stock.currentQty)+(params.restored?.get(stock.id)||0);
   const byCode = new Map(catalogResult.results.map((item) => [item.code, item]));
   
   const statements: D1PreparedStatement[] = [];
+  if(indicator&&!params.preview)statements.push(staplerIndicatorFence(d1,indicatorProduct,assembly.id,indicator));
   const traceLots: string[] = [];
 
   const inputs = [
@@ -142,9 +149,10 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   for (const input of inputs) {
     const wipCode = input.kind === "wip" ? STAPLER_WIP_ITEMS.find(([, name]) => normalizeFa(name) === normalizeFa(input.name))?.[0] : "";
     const acceptedNames = [input.name, ...(input.aliases || [])].map(normalizeFa);
-    const matches = catalogResult.results.filter(item => acceptedNames.includes(normalizeFa(item.name)));
+    const isIndicator=Boolean(indicator&&input.name==='اندیکاتور');
+    const matches = isIndicator?[]:catalogResult.results.filter(item => acceptedNames.includes(normalizeFa(item.name)));
     if (!wipCode && matches.length > 1) throw new Error(`نگاشت «${input.name}» چند گزینه دارد؛ نوع واقعی کالا/برچسب باید پیش از مصرف مشخص شود.`);
-    let catalog = wipCode ? byCode.get(wipCode) : matches[0];
+    let catalog:{id:string;code:string;name:string}|undefined=isIndicator?indicator:wipCode?byCode.get(wipCode):matches[0];
     if (!catalog && wipCode) {
       const approved=STAPLER_WIP_ITEMS.find(([code])=>code===wipCode)!;
       catalog={id:`CAT-${wipCode}`,code:wipCode,name:approved[1]};
@@ -152,7 +160,9 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     }
     if (!catalog) throw new Error(`نگاشت کالای «${input.name}» در کاتالوگ مرکزی کامل نیست.`);
     let remaining = Math.round(input.requiredQty * 1000) / 1000;
-    const matchingStock=stockResult.results.filter(stock=>stock.catalogItemId===catalog.id||(!stock.catalogItemId&&acceptedNames.includes(normalizeFa(stock.itemName))));
+    const matchingStock=stockResult.results.filter(stock=>isIndicator
+      ?stock.catalogItemId===catalog.id&&stock.unit===staplerIndicatorInput.unit
+      :stock.catalogItemId===catalog.id||(!stock.catalogItemId&&acceptedNames.includes(normalizeFa(stock.itemName))));
     const candidates = matchingStock.filter(stock=>stock.warehouseCode==='WH-ASSEMBLY');
     const availableQty = candidates.reduce((sum, stock) => sum + Number(stock.currentQty), 0);
     params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage: Math.max(0, remaining - availableQty), reusable: false });
@@ -165,11 +175,14 @@ async function staplerInventoryStatements(d1: D1Database, params: {
       stock.currentQty -= used;
       traceLots.push(`${input.name}:${stock.lotNumber || "بدون Lot"}:${used}`);
       statements.push(
-        d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ? AND current_qty >= ?").bind(used, params.workDate, stock.id, used),
+        isIndicator?d1.prepare(`UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=?
+          WHERE id=? AND current_qty>=? AND warehouse_id=? AND catalog_item_id=? AND unit=? AND lot_number=?`)
+          .bind(used,params.workDate,stock.id,used,assembly.id,catalog.id,staplerIndicatorInput.unit,stock.lotNumber):
+          d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ? AND current_qty >= ?").bind(used, params.workDate, stock.id, used),
         d1.prepare("INSERT INTO module_inventory_guards (id, ok) VALUES (?, changes())").bind(`GUARD-${crypto.randomUUID()}`),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date, reference_no, notes, created_by_user_id, created_by_name)
           VALUES (?, 'production_consume', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(`MOV-${crypto.randomUUID().slice(0, 10)}`, stock.warehouseId, stock.id, stock.itemName, stock.unit, -used, stock.lotNumber, params.workDate, params.recordId, `مصرف خودکار ثبت ماژول ${stage.name}`, params.userId, params.userName),
+          .bind(`MOV-${crypto.randomUUID().slice(0, 10)}`, stock.warehouseId, stock.id, stock.itemName, stock.unit, -used, stock.lotNumber, params.workDate, params.recordId, `مصرف خودکار ثبت ماژول ${stage.name}${isIndicator?'؛ '+staplerIndicatorInput.source:''}`, params.userId, params.userName),
       );
       statements.push(d1.prepare(`INSERT INTO assembly_consumptions (id, workflow_record_id, production_order_id,
         cleanroom_request_id, request_line_id, item_name, unit, quantity, created_by_user_id, created_by_name)
@@ -179,11 +192,12 @@ async function staplerInventoryStatements(d1: D1Database, params: {
         .bind(`ASC-${crypto.randomUUID()}`, params.recordId, used, params.userId, params.userName, stock.id));
     }
     if (remaining > 0) {
-      const message = `موجودی قابل مصرف «${input.name}» در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.`;
+      const message = `موجودی قابل مصرف «${input.name}»${isIndicator?' (کد EO863)':''} در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.`;
       if (params.preview) params.preview.issues.push(message); else throw new ModuleInventoryShortageError(message);
     }
   }
 
+  if(indicator&&!params.preview&&!params.restored)statements.push(staplerIndicatorEvidence(d1,params.recordId,assembly.id,indicator));
   if (stage.qualityOnly || params.suppressOutput) return statements;
   const outputLot = `STP-${params.workDate.replace(/\D/g, "")}-${params.recordId.slice(-6)}`;
   // Finished module output is allocated by the production declaration. Its
@@ -193,7 +207,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   const outputCode = stageOutputCode(stage.output);
   const approved = STAPLER_WIP_ITEMS.find(([code]) => code === outputCode);
   if (!approved) throw new Error("کد میان‌ساخت خروجی در Routing تأیید نشده است.");
-  let outputCatalog = byCode.get(outputCode);
+  let outputCatalog:{id:string;code:string;name:string}|undefined = byCode.get(outputCode);
   if (!outputCatalog) {
     outputCatalog = { id: `CAT-${outputCode}`, code: outputCode, name: approved[1] };
     statements.push(d1.prepare(`INSERT OR IGNORE INTO inventory_catalog (id, code, name, category, base_unit, description, created_by_user_id, created_by_name)

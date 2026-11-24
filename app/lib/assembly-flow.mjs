@@ -7,6 +7,7 @@ import {STAPLER_WIP_ITEMS,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.
 import {productionDateKey} from './factory-integrity.mjs';
 import {reservationStock} from './production-supply.mjs';
 import {longBottomSpringParents,resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
+import {staplerIndicatorCatalog,staplerIndicatorEvidence,staplerIndicatorFence,staplerIndicatorInput,staplerIndicatorProduct} from './stapler-indicator-policy.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
 const error=message=>{throw Error(message);};
@@ -130,7 +131,14 @@ export async function assemblyConversionStatements(db,p){
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
  const catalog=(await db.prepare('SELECT id,code,base_unit,is_active FROM inventory_catalog').all()).results;
+ const priorIndicator=priorDetails.staplerIndicatorApproval;
+ const indicatorProduct=route.family==='stapler'&&route.kind==='ready'&&route.entity_key===staplerIndicatorInput.parentKey&&(!p.restored||priorIndicator)
+   ?await staplerIndicatorProduct(db,p.productName):null;
+ if(priorIndicator&&!indicatorProduct)throw Object.assign(Error('مسیر ثبت قبلی اندیکاتور EO863 قابل تغییر نیست.'),{status:409});
+ const indicator=indicatorProduct?staplerIndicatorCatalog(catalog,assembly.id,priorIndicator):null;
  let inputs=selected?(await db.prepare('SELECT e.*,i.quantity FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>{
+  if(indicator&&e.entity_key===staplerIndicatorInput.componentKey&&e.kind==='raw'&&e.catalog_code===staplerIndicatorInput.legacyCode&&e.quantity===staplerIndicatorInput.quantity)
+   return {...e,catalog_id:indicator.id,catalog_code:indicator.code,unit:staplerIndicatorInput.unit,stock_status:'linked',ownerStaplerIndicator:true,identityApproval:staplerIndicatorInput};
   const springCode=e.entity_key==='trocar:فنر کلید'?'ET022':e.entity_key==='trocar:فنر کف بلند'?'ET020':'';
   const springCatalog=springCode?catalog.filter(c=>c.is_active&&String(c.code).toUpperCase()===springCode):[];
   const priorSpring=springCode&&p.captureInputs&&p.restored?catalog.filter(c=>p.priorSpringCatalogIds?.includes(c.id)&&String(c.code).toUpperCase()===springCode):[];
@@ -147,6 +155,7 @@ export async function assemblyConversionStatements(db,p){
   if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
   return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity&&!frozenBlade&&!priorBladeIdentity)});
  }):[];
+ if(indicator&&!inputs.some(e=>e.ownerStaplerIndicator))throw Object.assign(Error('ردیف مصوب اندیکاتور EO863 در مسیر بسته‌بندی استپلر تطابق ندارد.'),{status:priorIndicator?409:422});
  if(useClipGlue)inputs=inputs.map(input=>input.entity_key===clipPress.assembly.entity_key?{...clipPress.press,quantity:1}:input);
  if(isClipPress)inputs=[{...clipPress.assembly,quantity:1}];
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
@@ -187,6 +196,7 @@ export async function assemblyConversionStatements(db,p){
  for(const s of stock)s.current_qty=p.captureInputs&&!reservationState.some(r=>r.id===s.id)?0:Math.max(0,Number(s.current_qty)-Number(reservationState.find(r=>r.id===s.id)?.reserved||0));
  for(const s of stock)s.current_qty+=p.restored?.get(s.id)||0;
  const statements=useNail&&!p.preview&&!p.captureInputs?nailExtensionStatements(db,nailContext,p.recordId,{install:route.entity_key===nailContext.entity.entity_key}):[],needed=inputs.map(e=>({...e,need:e.quantity*p.totalCount*(e.unitApproval?.factor||1)}));
+ if(indicator&&!p.preview&&!p.captureInputs)statements.push(staplerIndicatorFence(db,indicatorProduct,assembly.id,indicator));
  if(isClipPress&&!p.preview&&!p.captureInputs)statements.push(...installClipPress(db,clipPress.press));
  if(!p.captureInputs&&route.family==='stapler'&&route.name===finalHolderName){
   if(inputs.some(i=>i.catalog_code==='ES009'&&i.quantity>0))error('مرجع محصول نهایی هم‌زمان مصرف هولدر خام دارد؛ مسیر نیازمند بازبینی است.');
@@ -204,6 +214,7 @@ export async function assemblyConversionStatements(db,p){
   const candidates=stock.filter(s=>{
    const requiredWarehouse=packIndicator&&e.kind==='raw'&&e.catalog_code==='EO864'?packing.id:assembly.id;
    if(s.warehouse_id!==requiredWarehouse)return false;
+   if(e.ownerStaplerIndicator&&s.unit!==e.unit)return false;
    if(glueInput&&directPressGlue){
     if(s.stock_version!==options.versionId||s.unit!==e.unit)return false;
     return s.entity_key===e.entity_key||(s.counted_family===e.family&&s.counted_stage===e.name);
@@ -248,6 +259,7 @@ export async function assemblyConversionStatements(db,p){
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
  if(p.preview)return [];
+ if(indicator&&!p.restored)statements.push(staplerIndicatorEvidence(db,p.recordId,assembly.id,indicator));
  if(useClipGlue&&!p.restored)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.clipGluePressVersion',?,'$.clipGlueInput','pressed-stock') WHERE record_id=? AND record_type='module'").bind(options.versionId,p.recordId));
  if(!p.restored&&inputs.some(e=>e.ownerSpringApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerSpringApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.mandrelSpringApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(!p.restored&&inputs.some(e=>e.ownerBladeApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerBladeApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.bladeFiveApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}

@@ -2,6 +2,121 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assemblyRuntimeFixture} from './fixtures/assembly-module-runtime-api.mjs';
 import {todayInTehran} from '../app/lib/factory-integrity.mjs';
+import {STAPLER_STAGES,STAPLER_WIP_ITEMS} from '../app/lib/stapler-pilot.mjs';
+
+async function exactIndicatorPackingFixture(t){
+ const f=assemblyRuntimeFixture();t.after(()=>f.close());
+ f.sql.exec(`UPDATE products SET code='STP-60P' WHERE id='TEST-STP';
+  INSERT INTO warehouses(id,code,name) VALUES('TEST-PK','WH-PACK','انبار بسته‌بندی آزمون');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+   ('ADHESIVE','EO863','اندیکاتور چسب دار طرح جدید','عدد'),('LEGACY','EO864','اندیکاتور غیرچسب دار طرح جدید','بسته');
+  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES
+   ('ADH-AM','TEST-AM','اندیکاتور چسب دار طرح جدید','عدد','ADHESIVE',0),
+   ('ADH-PK','TEST-PK','اندیکاتور چسب دار طرح جدید','عدد','ADHESIVE',500),
+   ('IND-OLD-AM','TEST-AM','اندیکاتور غیرچسب دار طرح جدید','بسته','LEGACY',5),
+   ('IND-OLD-PK','TEST-PK','اندیکاتور غیرچسب دار طرح جدید','بسته','LEGACY',5);
+  INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+   ('V','stapler:اندیکاتور','stapler','اندیکاتور','raw','LEGACY','EO864','','unit_or_code_missing'),
+   ('V','stapler:بسته بندی','stapler','بسته بندی','ready','','','عدد','linked'),
+   ('V','stapler:بسته بندی 03001','stapler','بسته بندی 03001','ready','','','عدد','linked'),
+   ('V','stapler:ربات پوشر','stapler','ربات پوشر','module','','','عدد','linked');
+  INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+   ('V','stapler:بسته بندی','stapler:اندیکاتور',1,46),('V','stapler:بسته بندی 03001','stapler:اندیکاتور',1,55),
+   ('V','stapler:ربات پوشر','stapler:اندیکاتور',1,999);`);
+ const body=await f.payload({moduleName:'بسته بندی',workDate:todayInTehran(),totalCount:10,healthyCount:8,repairPendingCount:2});
+ delete body.definitionRevisionId;delete body.recordMode;
+ const qty=id=>f.sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(id).current_qty;
+ const detail=id=>JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(id).details_json);
+ return {f,body,qty,detail};
+}
+
+test('exact Stapler 60P packing requires one adhesive EO863 per worked unit from assembly, and pins it through revisions',async t=>{
+ const {f,body,qty,detail}=await exactIndicatorPackingFixture(t);
+ const key='exact-adhesive-indicator-01';
+ let response=await f.post({...body,action:'preview-inventory'}),preview=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(preview.ready,false);
+ assert.deepEqual(preview.preview.inputs.map(row=>[row.unit,row.requiredQty,row.availableQty]),[['عدد',10,0]]);
+ const snapshot=f.snapshot();
+ response=await f.post(body,{key});assert.equal(response.status,400);
+ assert.match(await response.text(),/EO863/);assert.equal(f.snapshot(),snapshot);
+ assert.equal(qty('ADH-PK'),500);assert.equal(qty('IND-OLD-AM'),5);
+ f.sql.exec("UPDATE inventory_items SET current_qty=20 WHERE id='ADH-AM'");
+ response=await f.post(body,{key});assert.equal(response.status,201,await response.clone().text());
+ const {record}=await response.json();
+ assert.equal(qty('ADH-AM'),10);assert.equal(qty('IND-OLD-AM'),5);
+ assert.equal(detail(record.id).staplerIndicatorApproval.catalogId,'ADHESIVE');
+ const beforeRetired=f.snapshot();
+ response=await f.post({...body,moduleName:'بسته بندی 03001'});assert.equal(response.status,422);assert.equal(f.snapshot(),beforeRetired);
+ response=await f.post({...body,action:'update',id:record.id,expectedRevision:0,moduleName:'ربات پوشر',reason:'تغییر هویت آزمون'});
+ assert.equal(response.status,409,await response.clone().text());assert.equal(f.snapshot(),beforeRetired);
+ assert.match(await response.text(),/EO863/);
+ const saved=f.snapshot();
+ response=await f.post(body,{key});assert.equal(response.status,200);assert.equal(f.snapshot(),saved);
+ response=await f.post({...body,action:'update',id:record.id,expectedRevision:0,totalCount:13,healthyCount:9,repairPendingCount:4,reason:'اصلاح تعداد آزمون'});
+ assert.equal(response.status,200,await response.clone().text());assert.equal(qty('ADH-AM'),7);
+ assert.equal(detail(record.id).staplerIndicatorApproval.catalogId,'ADHESIVE');
+ f.sql.exec("UPDATE inventory_catalog SET code='EO863-OLD' WHERE id='ADHESIVE'; INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('ADH-REPLACED','EO863','شاخص آزمون','عدد')");
+ const afterReplacement=f.snapshot();
+ response=await f.post({...body,action:'update',id:record.id,expectedRevision:1,totalCount:12,healthyCount:9,repairPendingCount:3,reason:'اصلاح دوباره آزمون'});
+ assert.equal(response.status,409,await response.clone().text());assert.equal(f.snapshot(),afterReplacement);
+});
+
+test('concurrent catalog deactivation rolls back the new EO863 posting atomically',async t=>{
+ const {f,body,qty}=await exactIndicatorPackingFixture(t);
+ f.sql.exec("UPDATE inventory_items SET current_qty=20 WHERE id='ADH-AM'");
+ const before=f.snapshot();
+ f.raceNextWrite(()=>f.sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='ADHESIVE'"),query=>query.startsWith('UPDATE inventory_items SET current_qty=current_qty-?'));
+ const response=await f.post(body);
+ assert.equal(response.status,409,await response.clone().text());
+ assert.equal(f.snapshot(),before);
+ assert.equal(qty('ADH-AM'),20);assert.equal(qty('IND-OLD-AM'),5);
+});
+
+test('historical Stapler packaging without an EO863 marker retains its original EO864 assembly consumption',async t=>{
+ const {f,body,qty,detail}=await exactIndicatorPackingFixture(t);
+ f.sql.exec("UPDATE products SET code='HISTORIC-TEST' WHERE id='TEST-STP'; UPDATE inventory_items SET current_qty=20 WHERE id='ADH-AM'");
+ let response=await f.post({...body,totalCount:100,healthyCount:100,repairPendingCount:0});
+ assert.equal(response.status,201,await response.clone().text());
+ const {record}=await response.json();
+ assert.equal(detail(record.id).staplerIndicatorApproval,undefined);
+ assert.ok(Math.abs(qty('IND-OLD-AM')-4.9)<1e-8);assert.equal(qty('ADH-AM'),20);
+ f.sql.exec("UPDATE products SET code='STP-60P' WHERE id='TEST-STP'");
+ response=await f.post({...body,action:'update',id:record.id,expectedRevision:0,totalCount:120,healthyCount:120,repairPendingCount:0,reason:'اصلاح سند تاریخی آزمون'});
+ assert.equal(response.status,200,await response.clone().text());
+ assert.ok(Math.abs(qty('IND-OLD-AM')-4.88)<1e-8);assert.equal(qty('ADH-AM'),20);
+ assert.equal(detail(record.id).staplerIndicatorApproval,undefined);
+});
+
+test('Stapler packaging fallback also takes exact EO863 and ignores available similarly named or off-warehouse items',async t=>{
+ const f=assemblyRuntimeFixture();t.after(()=>f.close());
+ f.sql.exec("UPDATE products SET code='STP-60P' WHERE id='TEST-STP'; INSERT INTO warehouses(id,code,name) VALUES('TEST-PK','WH-PACK','بسته بندی')");
+ const stage=STAPLER_STAGES.find(candidate=>candidate.id==='packaging');
+ const item=f.sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)');
+ const stock=f.sql.prepare('INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES(?,?,?,?,?,?)');
+ for(const [index,input] of stage.inputs.entries()){
+  if(input.name==='اندیکاتور')continue;
+  const code=STAPLER_WIP_ITEMS.find(([,name])=>name===input.name)?.[0]||'SYN-PART-'+index;
+  item.run(code,code,input.name,'عدد');stock.run(code,'TEST-AM',input.name,'عدد',code,20);
+ }
+ item.run('ADHESIVE','EO863','اندیکاتور چسب دار طرح جدید','عدد');
+ item.run('LEGACY','EO864','اندیکاتور غیرچسب دار طرح جدید','بسته');
+ stock.run('ADH-AM','TEST-AM','اندیکاتور چسب دار طرح جدید','عدد','ADHESIVE',0);
+ stock.run('ADH-PK','TEST-PK','اندیکاتور چسب دار طرح جدید','عدد','ADHESIVE',50);
+ stock.run('IND-OLD','TEST-AM','اندیکاتور غیرچسب دار طرح جدید','بسته','LEGACY',50);
+ stock.run('IND-NAME','TEST-AM','اندیکاتور','عدد','',50);
+ const body=await f.payload({moduleName:'بسته بندی',workDate:todayInTehran(),totalCount:4,healthyCount:4});
+ delete body.definitionRevisionId;delete body.recordMode;
+ const before=f.snapshot();let response=await f.post(body);assert.equal(response.status,400,await response.clone().text());
+ assert.match(await response.text(),/EO863/);assert.equal(f.snapshot(),before);
+ f.sql.exec("UPDATE inventory_items SET current_qty=10 WHERE id='ADH-AM'");
+ response=await f.post(body);assert.equal(response.status,201,await response.clone().text());
+ const {record}=await response.json();
+ assert.equal(f.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ADH-AM'").get().current_qty,6);
+ assert.deepEqual(f.sql.prepare("SELECT item_id AS itemId,warehouse_id AS warehouseId,quantity FROM inventory_movements WHERE reference_no=? AND item_id LIKE 'ADH-%'").all(record.id).map(row=>({...row})),[{itemId:'ADH-AM',warehouseId:'TEST-AM',quantity:-4}]);
+});
 
 test('stapler fallback preview excludes cleanroom stock and failed registration leaves it intact',async t=>{
  const f=assemblyRuntimeFixture();t.after(()=>f.close());

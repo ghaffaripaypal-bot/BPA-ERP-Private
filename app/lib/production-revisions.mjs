@@ -87,6 +87,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
+ if(nextDetails.staplerIndicatorApproval&&identityChanged)fail('محصول و مرحلهٔ سند دارای مصرف اندیکاتور EO863 قابل تغییر نیست.',409);
  if(!isStatisticsRecord(before)&&identityChanged&&after.module_name==='QC قفل')fail('برای ثبت QC قفل، مرجع فایر سالم را در فرم جدید انتخاب کنید.',409);
  let lockReferenceGuard;
  if(nextDetails.operationalHolder&&(identityChanged||(input.operationalHolderItemId&&input.operationalHolderItemId!==nextDetails.operationalHolder.itemId)))fail('هویت ماژول و منبع هولدر برگشتی سند قبلی قابل تغییر نیست.',409);
