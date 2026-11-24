@@ -317,12 +317,18 @@ test("the profile renders the actual panel for the owner and leaves other profil
   const shared = ts.createSourceFile("WorkspaceShared.tsx", readFileSync(resolve(root, "app/components/workspaces/WorkspaceShared.tsx"), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const avatar = shared.statements.find((item) => ts.isFunctionDeclaration(item) && item.name?.text === "UserAvatar"); assert.ok(avatar);
   const code = ts.transpileModule(`${avatar.getText(shared).replace(/^export /, "")}\nexport ${node.getText(source)}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 }, fileName: "profile.tsx" }).outputText;
+  const { PersonalSoundPreference } = load("app/components/PersonalSoundPreference.tsx", {
+    ...f.overrides, "./personal-sound-preference.css": {},
+  });
   const loaded = { exports: {} };
-  vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: (name) => require(name), ...React, ...load('app/components/FormDraft.tsx',f.overrides), ...load('app/lib/form-draft-events.mjs',f.overrides), NewPasswordConditions: () => null, AppearanceSettings: () => null, PushPreferences: () => null, ActiveSessions: () => null, LoginMethods: () => null, SecondFactorSettings: () => null, isQaOwner: () => false, ApiKeyPanel: f.view.ApiKeyPanel, useActionDialog: () => ({ openDialog: async () => true, dialogNode: null }), console });
+  vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: (name) => require(name), ...React, ...load('app/components/FormDraft.tsx',f.overrides), ...load('app/lib/form-draft-events.mjs',f.overrides), NewPasswordConditions: () => null, AppearanceSettings: () => null, PersonalSoundPreference, PushPreferences: () => null, ActiveSessions: () => null, LoginMethods: () => null, SecondFactorSettings: () => null, isQaOwner: () => false, ApiKeyPanel: f.view.ApiKeyPanel, useActionDialog: () => ({ openDialog: async () => true, dialogNode: null }), console });
   const props = { currentUser: { id: ownerId, username: "milad", displayName: "Milad", email: "", mobile: "", avatarKey: "", mustChangePin: 0 }, onChanged() {} };
   const owner = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, props));
   assert.ok(owner.includes("فهرست کلیدها")); assert.ok(owner.includes("رمز ورود جدید"));
-  const other = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, { ...props, currentUser: { ...props.currentUser, id: "other" } })); assert.equal(other.includes("فهرست کلیدها"), false);
+  assert.ok(owner.includes("صدای اعلان شخصی"));
+  const other = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, { ...props, currentUser: { ...props.currentUser, id: "other" } }));
+  assert.equal(other.includes("فهرست کلیدها"), false);
+  assert.ok(other.includes("صدای اعلان شخصی"));
 });
 
 test("the actual local D1 batch commits matching audit events and rolls back a failed audit", async () => {
