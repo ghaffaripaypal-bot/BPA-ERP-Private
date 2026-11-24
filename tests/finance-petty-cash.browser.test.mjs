@@ -31,6 +31,7 @@ test('AUD13 petty cash hides reference creation and edits without a reason while
    assert.equal(write.counterparty,'هر نام تازه بدون ثبت مرجع');assert.equal(write.counterpartyId,undefined);assert.equal(write.reason,'');assert.equal(write.expectedRevision,'r-0');assert.equal(write.referenceNo,'DOC-0');
    await page.getByRole('tab',{name:'پرداخت از تهران',exact:true}).click();
    assert.equal(await page.locator('.finance-counterparties').count(),0);
+   await page.getByRole('button',{name:'نمایش ۵۰ ردیف بیشتر',exact:true}).click();
    await page.getByRole('button',{name:'ویرایش پرداخت تهران فاکتور تهران 1',exact:true}).click();
    const tehran=page.getByRole('form',{name:'ثبت پرداخت تهران',exact:true});
    assert.equal(await tehran.locator('[name=counterpartyId]').count(),0);
