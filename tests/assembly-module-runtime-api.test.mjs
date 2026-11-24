@@ -5,7 +5,7 @@ import {STAPLER_STAGES} from '../app/lib/stapler-pilot.mjs';
 
 const setup=t=>{const fixture=assemblyRuntimeFixture();t.after(()=>fixture.close());return fixture;};
 const success=async(response,status=201)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
-test('operational lock opening and tube pressing persist different operators and never double-consume material',async t=>{
+test('separate and combined operational lock opening and tube pressing persist different operators and never double-consume material',async t=>{
  const f=setup(t);
  f.sql.exec(`INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-azizi','local-activity','آزمون','کمک‌سرپرست تولید',1);
  INSERT INTO app_sessions(id,user_id,expires_at) VALUES('test-session-usr-azizi','usr-azizi',datetime('now','+1 day'));
@@ -14,7 +14,7 @@ test('operational lock opening and tube pressing persist different operators and
  INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES('TEST-SECOND','TEST-SECOND','اپراتور دوم آزمایشی',1)`);
  const base=await f.payload({recordMode:'operational',totalCount:1,healthyCount:1});
  delete base.definitionRevisionId;
- const stages=[['بازکردن قفل','TEST-PERSON'],['پرس لوله','TEST-SECOND']];
+ const stages=[['بازکردن قفل','TEST-PERSON'],['پرس لوله','TEST-SECOND'],['پرس لوله و باز کردن قفل','TEST-PERSON']];
  for(const [moduleName,operatorPersonnelId] of stages){
   const body={...base,moduleName,operatorPersonnelId},options={actor:'usr-azizi',key:crypto.randomUUID()};
   const {record}=await success(await f.post(body,options));
@@ -22,6 +22,35 @@ test('operational lock opening and tube pressing persist different operators and
  }
  const stored=f.sql.prepare("SELECT module_name,operator_user_id FROM module_records ORDER BY rowid").all();
  assert.deepEqual(stored.map(row=>[row.module_name,row.operator_user_id]),stages);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+test('needle QC is retired for new Stapler module registrations and remains replayable and readable in history',async t=>{
+ const f=setup(t);
+ const base=await f.payload({recordMode:'operational',moduleName:'پرس لوله',totalCount:1,healthyCount:1});
+ delete base.definitionRevisionId;
+ const actor='usr-yazdan';
+ const legacy=await success(await f.post(base,{actor})),legacyId=legacy.record.id;
+ const old={...base,moduleName:'QC سوزن',needleType:'final'},key=crypto.randomUUID();
+ f.sql.prepare("UPDATE module_records SET module_name='QC سوزن' WHERE id=?").run(legacyId);
+ const {payloadHash}=await import('../app/lib/operation-payload.mjs');
+ f.sql.prepare("INSERT INTO operation_requests(user_id,scope,request_key,payload_hash,entity_id) VALUES(?,'module:create',?,?,?)")
+  .run(actor,key,await payloadHash(old),legacyId);
+ for(const mode of ['operational','statistics_only']){
+  const options=await success(await f.options('استپلر 60P',mode),200);
+  assert.equal(options.routes.some(row=>row.label==='QC سوزن'),false);
+ }
+ const historical=await success(await f.recordList(actor,'?optionsFor='+encodeURIComponent('استپلر 60P')+'&forRevision=1'),200);
+ assert.ok(historical.routes.some(row=>row.label==='QC سوزن'));
+ assert.equal((await success(await f.recordList(actor),200)).records.find(row=>row.id===legacyId).moduleName,'QC سوزن');
+ const denied=await f.post(old,{actor});
+ assert.equal(denied.status,422,await denied.clone().text());
+ const preview=await f.post({...old,action:'preview-inventory'},{actor});
+ assert.equal(preview.status,422,await preview.clone().text());
+ const replay=await success(await f.post(old,{actor,key}),200);
+ assert.equal(replay.record.id,legacyId);
+ await success(await f.post({...old,action:'update',id:legacyId,expectedRevision:0,reason:'بازبینی سابقهٔ آزمون',notes:'یادداشت جدید آزمون'},{actor}),200);
+ assert.equal(f.sql.prepare("SELECT notes FROM module_records WHERE id=?").get(legacyId).notes,'یادداشت جدید آزمون');
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM module_records').get().n,1);
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
 });
 test('legacy operational without either marker still consumes direct parts, stops shortage, and never consumes pusher parts twice',async t=>{const f=setup(t);for(const stage of STAPLER_STAGES.slice(0,2))for(const input of stage.inputs.filter(i=>i.kind!=='wip')){const id='TEST-CAT-'+crypto.randomUUID();f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(id,id,input.name);f.stock(input.name,input.quantity*10);}const body=await f.payload();delete body.definitionRevisionId;delete body.recordMode;await success(await f.post(body));assert.equal(f.qty('ربات پوشر'),10);assert.equal(f.qty('پوشر سه دندانه چپ'),0);const before=f.snapshot();const shortage=await f.post(body);assert.equal(shortage.status,400,await shortage.clone().text());assert.match((await shortage.json()).error,/موجودی قابل مصرف/);assert.equal(f.snapshot(),before);await success(await f.post({...body,moduleName:'ربات سوزن',needleType:'final'}));assert.equal(f.qty('ربات پوشر'),0);assert.equal(f.qty('ربات سوزن'),10);assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE item_name='پوشر سه دندانه چپ' AND movement_type='production_consume'").get().n,1);assert.equal(f.sql.prepare('SELECT count(*) n FROM assembly_module_receipts').get().n,0);});

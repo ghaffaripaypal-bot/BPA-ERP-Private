@@ -127,7 +127,11 @@ export async function planModuleExecution(db,user,p,internal={}){
    for(const item of candidates){const count=countCustody.find(c=>c.itemId===item.id);if(!count)continue;item.reuse={sourceKind:'count_baseline',sourceCountId:count.sourceCountId,sourceRow:count.sourceRow,capacity:count.capacity,used:count.used,external:count.external,guards:count.guards};item.available=Math.min(item.available,Math.max(0,count.capacity-count.used));}
    const identities=new Set(candidates.map(s=>s.catalog_item_id).filter(Boolean));if(identities.size>1)fail('نام جزء «'+line.name+'» به چند کالای پایه متصل است؛ ابتدا هویت را بررسی کنید.');
    if(candidates.some(s=>s.unit!==line.unit||!Number.isSafeInteger(s.current_qty)||s.current_qty<0))fail('مانده یا واحد موجودی «'+line.name+'» معتبر نیست؛ موجودی قبلی تغییر نکرد.');
-   const available=candidates.reduce((n,s)=>n+s.available,0);previewInputs.push({name:line.name,unit:line.unit,requiredQty:line.quantity,availableQty:available,shortage:Math.max(0,line.quantity-available),reusable:Boolean(line.reuseSource)});if(available<line.quantity){shortages.push({name:line.name,required:line.quantity,available,shortage:line.quantity-available,unit:line.unit});continue;}
+   const available=candidates.reduce((n,s)=>n+s.available,0);
+   const catalogCode=line.catalogItemId?catalog.find(item=>item.id===line.catalogItemId)?.code:approvedCatalog?.code;
+   const identity=isWip?{sourceStage:line.name}:catalogCode?{catalogCode}:{};
+   previewInputs.push({name:line.name,unit:line.unit,requiredQty:line.quantity,availableQty:available,shortage:Math.max(0,line.quantity-available),reusable:Boolean(line.reuseSource),...identity});
+   if(available<line.quantity){shortages.push({name:line.name,required:line.quantity,available,shortage:line.quantity-available,unit:line.unit,...identity});continue;}
    let left=line.quantity;for(const item of candidates){const used=Math.min(left,item.available);if(used<=0)continue;left-=used;item.available-=used;
     const movementId='AMMV-'+crypto.randomUUID();allocations.push({itemId:item.id,warehouseId:item.warehouse_id,name:line.name,itemName:item.item_name,unit:item.unit,quantity:used,lot:item.lot_number||'',catalogItemId:item.catalog_item_id||'',movementId,kind:item.reuse?.sourceKind==='count_baseline'?'count_reuse_custody':item.reuse?'reuse_custody':'direct',...(item.reuse?.sourceKind==='count_baseline'?{sourceCountId:item.reuse.sourceCountId,sourceRow:item.reuse.sourceRow}:item.reuse?{sourceReceiptId:item.reuse.receiptId}:{})});
     if(item.reuse?.sourceKind==='count_baseline')statements.push(...item.reuse.guards);
@@ -140,7 +144,7 @@ export async function planModuleExecution(db,user,p,internal={}){
     if(!left)break;
    }
   }
-  if(shortages.length)fail(shortages.map(s=>`کسری «${s.name}»: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.`).join(' '),422,'INSUFFICIENT_STOCK',{shortages});
+  if(shortages.length)fail(shortages.map(s=>`کسری «${s.name}»${s.catalogCode?' (کد '+s.catalogCode+')':s.sourceStage?' (مرحلهٔ تأمین «'+s.sourceStage+'»)':''}: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.`).join(' '),422,'INSUFFICIENT_STOCK',{shortages});
   const plannedOutputs=definition.kind==='disassembly'?[...definition.outputs]:[{name:definition.name,quantity:1,unit:'عدد',disposition:'wip'}];
   if(p.totalCount>p.healthyCount)plannedOutputs.push({name:definition.name,quantity:1,unit:'عدد',disposition:'repair'});
   for(const out of plannedOutputs){

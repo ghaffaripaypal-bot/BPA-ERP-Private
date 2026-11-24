@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {packagingHandoffLines,readLabelHandoff} from '../app/lib/assembly-label-handoff.mjs';
+import {assemblyRuntimeFixture} from './fixtures/assembly-module-runtime-api.mjs';
+
+const productName='تروکار 5 دوقلو';
+const packing='بسته بندی سایز 5 دوقلو';
+const press='پرس کانولا سایز 5';
+const actor='usr-azizi';
+async function setup(t){
+ const f=assemblyRuntimeFixture();
+ t.after(()=>f.close());
+ f.sql.exec(`
+  INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-azizi','test-packing','آزمون','کمک‌سرپرست تولید',1);
+  INSERT INTO app_sessions(id,user_id,expires_at) VALUES('test-session-usr-azizi','usr-azizi',datetime('now','+1 day'));
+  INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit)
+   VALUES('TEST-PACKING','کمک‌سرپرست تولید','module',1,1,1)
+   ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=1,can_edit=1;
+  INSERT INTO products(id,code,name,family) VALUES('LOCAL-BPD5','BPD-5','تروکار 5 دوقلو','تروکار');
+  INSERT INTO warehouses(id,code,name) VALUES('TEST-PACK','WH-PACK','بسته‌بندی آزمون');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+   ('CAT-F6DA029B-2','ET058','تایوک چاپدار تروکار سایز 5','عدد'),
+   ('LOCAL-DECOY','LOCAL-CODE','تایوک 5','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty) VALUES
+   ('LOCAL-ET058','TEST-AM','تایوک چاپدار تروکار سایز 5','عدد','CAT-F6DA029B-2','LOT-ET058',5),
+   ('LOCAL-DECOY','TEST-AM','تایوک 5','عدد','LOCAL-DECOY','LOT-DECOY',100),
+   ('LOCAL-OTHER-WH','TEST-PACK','تایوک چاپدار تروکار سایز 5','عدد','CAT-F6DA029B-2','LOT-OTHER',100);
+  INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('LOCAL-TYVEK','local-tyvek-fixture','1405/08/01','آزمون محلی','usr-azizi','آزمون');
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES
+   ('LOCAL-TYVEK','trocar:بسته بندی سایز 5 دوقلو','trocar','بسته بندی سایز 5 دوقلو','ready','عدد','linked'),
+   ('LOCAL-TYVEK','trocar:تایوک 5','trocar','تایوک 5','raw','','unit_or_code_missing'),
+   ('LOCAL-TYVEK','trocar:پرس کانولا سایز 5','trocar','پرس کانولا سایز 5','module','عدد','linked'),
+   ('LOCAL-TYVEK','trocar:پیش تولید کانولا سایز 5','trocar','پیش تولید کانولا سایز 5','module','عدد','linked');
+  INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+   ('LOCAL-TYVEK','trocar:بسته بندی سایز 5 دوقلو','trocar:تایوک 5',0.004,61),
+   ('LOCAL-TYVEK','trocar:پرس کانولا سایز 5','trocar:پیش تولید کانولا سایز 5',1,34);
+ `);
+ const entry=await f.payload({recordMode:'operational',productName,moduleName:packing,totalCount:3,healthyCount:3});
+ delete entry.definitionRevisionId;
+ const qty=id=>f.sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(id).current_qty;
+ const preview=(patch={})=>f.post({...entry,...patch,action:'preview-inventory'},{actor});
+ const cancel=id=>f.post({action:'cancel-own-registration',id,expectedRevision:1,reason:'ابطال مستند تقاضای آزمون'},{actor});
+ return {...f,entry,qty,preview,cancel};
+}
+async function ok(r,status=200){
+ assert.equal(r.status,status,await r.clone().text());
+ return r.json();
+}
+
+test('Trocar 5 double packs consume one active ET058 each and replay, revise and reverse the pinned lot',async t=>{
+ const f=await setup(t),before=f.snapshot();
+ const sample=await ok(await f.preview());
+ assert.equal(sample.ready,true);
+ assert.deepEqual(sample.preview.inputs.map(({catalogCode,requiredQty,availableQty})=>({catalogCode,requiredQty,availableQty})),
+  [{catalogCode:'ET058',requiredQty:3,availableQty:5}]);
+ assert.equal(f.snapshot(),before);
+ const key=crypto.randomUUID(),created=await ok(await f.post(f.entry,{actor,key}),201);
+ const id=created.record.id;
+ const {details_json}=f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(id);
+ const handoff=readLabelHandoff(details_json);
+ assert.ok(handoff);
+ const later=packagingHandoffLines({productCode:'BPD-5',labelHandoff:handoff},[
+  {itemName:'تایوک چاپدار تروکار سایز 5',itemCode:'ET058'},
+  {itemName:'لیبل 4 تکه',itemCode:'EL012'},
+ ]);
+ assert.deepEqual(later.map(row=>row.itemCode),['EL012']);
+ assert.equal(f.qty('LOCAL-ET058'),2);
+ assert.equal((await ok(await f.post(f.entry,{actor,key}))).record.id,id);
+ assert.equal(f.qty('LOCAL-ET058'),2);
+ const edit={...f.entry,action:'update',id,expectedRevision:0,reason:'اصلاح تعداد در آزمون',totalCount:2,healthyCount:2};
+ await ok(await f.post(edit,{actor}));
+ assert.equal(f.qty('LOCAL-ET058'),3);
+ const replacement=await ok(await f.cancel(id));
+ assert.equal(replacement.id,id);
+ assert.equal(f.qty('LOCAL-ET058'),5);
+ assert.equal(f.qty('LOCAL-DECOY'),100);
+ assert.equal(f.qty('LOCAL-OTHER-WH'),100);
+ assert.equal(f.sql.prepare("SELECT quantity FROM assembly_flow_inputs WHERE source_row=61").get().quantity,0.004);
+});
+
+test('shortage identifies the approved raw code and supplying WIP without counting off-warehouse or same-name stock',async t=>{
+ const f=await setup(t),before=f.snapshot();
+ const raw=await ok(await f.preview({totalCount:6,healthyCount:6}));
+ assert.equal(raw.ready,false);
+ assert.match(raw.preview.issues[0],/ET058/);
+ assert.deepEqual(raw.preview.inputs.map(x=>[x.catalogCode,x.requiredQty,x.availableQty,x.shortage]),[['ET058',6,5,1]]);
+ const wip=await ok(await f.preview({productName:'تروکار 5',moduleName:press}));
+ assert.equal(wip.ready,false);
+ assert.match(wip.preview.issues[0],/مرحلهٔ تأمین.*پیش تولید کانولا سایز 5/);
+ assert.deepEqual(wip.preview.inputs.map(x=>[x.catalogCode||'',x.sourceStage,x.requiredQty,x.availableQty]),[['','پیش تولید کانولا سایز 5',3,0]]);
+ assert.equal(f.snapshot(),before);
+});
+
+test('Tyvek reversal refuses a rebound catalog lot despite a second valid assembly lot',async t=>{
+ const f=await setup(t);
+ const {record}=await ok(await f.post(f.entry,{actor}),201);
+ f.sql.exec(`UPDATE inventory_items SET catalog_item_id='LOCAL-DECOY' WHERE id='LOCAL-ET058';
+  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty)
+    VALUES('LOCAL-NEW-ET058','TEST-AM','تایوک چاپدار تروکار سایز 5','عدد','CAT-F6DA029B-2','LOT-NEW',100)`);
+ const receipts=()=>f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(record.id).details_json;
+ const stored=receipts(),movementCount=f.sql.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n;
+ const change={...f.entry,action:'update',id:record.id,expectedRevision:0,reason:'آزمون تغییر با لات نامعتبر',totalCount:2,healthyCount:2};
+ for(const response of [await f.post(change,{actor}),await f.post({action:'cancel-own-registration',id:record.id,
+  expectedRevision:0,reason:'آزمون ابطال با لات نامعتبر'},{actor})]){
+  assert.equal(response.status,409,await response.clone().text());
+  assert.match((await response.json()).error,/ET058/);
+ }
+ assert.equal(receipts(),stored);
+ assert.equal(f.qty('LOCAL-ET058'),2);
+ assert.equal(f.qty('LOCAL-NEW-ET058'),100);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n,movementCount);
+});

@@ -28,7 +28,7 @@ import { helperMinutes } from "../../lib/module-labor.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
 import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
 import { isQaOwner } from "../../lib/qa-role.mjs";
-import { buildModuleContext, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield } from "../../lib/module-context.mjs";
+import { buildModuleContext, isRetiredNewModuleOption, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield } from "../../lib/module-context.mjs";
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,FORCEPS_QC_STATISTICS_MODULE,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager} from '../../lib/ready-packaging-statistics.mjs';
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
 import {
@@ -105,6 +105,12 @@ export function ModuleForm({
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
   const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode,includeForcepsObservations:activityType==='production'});
+  const productSelection=sharedTrocarName(productName)||productName;
+  const productChoices=moduleProducts.filter(product=>product.shared||!sharedTrocarName(product.name));
+  const packagingProducts=isSharedTrocar(productSelection)
+    ? moduleProducts.filter(product=>!product.shared&&sharedTrocarName(product.name)===productSelection)
+    : [];
+  const packagingProduct=packagingProducts.some(product=>product.name===productName)?productName:"";
   const [leakCounts,setLeakCounts]=useDraftState(moduleDraftId, "leakCounts", {canula:0,ultrasonic:0});
   const [leakTotals,setLeakTotals]=useDraftState(moduleDraftId, "leakTotals", {canula:0,ultrasonic:0});
   const [disassemblySize,setDisassemblySize]=useDraftState(moduleDraftId, "disassemblySize", "");
@@ -156,7 +162,7 @@ export function ModuleForm({
     setDraftAvailable(Boolean(localStorage.getItem(moduleDraftKey)));
     setPreviousManualDraft(operationalOnly&&Boolean(localStorage.getItem(previousModuleDraftKey)));
   } catch { /* best-effort: failure is intentionally ignored */ } }, [moduleDraftKey,operationalOnly,previousModuleDraftKey]);
-  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
+  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; catalogCode?:string; sourceStage?:string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const holderPreviewRevision=useRef(0);
   const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
@@ -233,8 +239,12 @@ export function ModuleForm({
     }
     pendingDraftFields.current=null;
   },[productFlowOptions,productName,module,repairRequired]);
-  const availableModules = useMemo(() => moduleContextWithPrintParts(!statisticsOnly?productFlowOptions?.routes||[]:readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [statisticsOnly,productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
-  const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
+  const availableModules = useMemo(() => moduleContextWithPrintParts(!statisticsOnly?productFlowOptions?.routes||[]:readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isRetiredNewModuleOption(productName,row.label)&&(!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label))), [statisticsOnly,productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
+  // Keep all route metadata for return/stock lookup. Only the fresh picker is scoped.
+  const selectableModules=useMemo(()=>packagingProduct
+    ? availableModules.filter(row=>/بسته.?بندی/.test(row.label)||row.label===module)
+    : availableModules,[availableModules,packagingProduct,module]);
+  const moduleOptions = useMemo(() => selectableModules.map(row => row.label), [selectableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const ownParts = moduleWasteParts(productName,module,availableModules);
@@ -655,17 +665,28 @@ export function ModuleForm({
                 </select>
               </label>
             ) : (
-              <label>
-                محصول
-                <select
-                  value={productName}
-                  data-form-context="true" onChange={event=>void changeFormSelect(event,productName,value=>{clearModuleEntry();setProductName(value);setModule("");})}
-                  required
-                >
-                  <option value="">انتخاب محصول</option>
-                  {moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}{product.shared?" · فعالیت مشترک":" · محصول مشخص"}</option>)}
-                </select>
-              </label>
+              <>
+                <label>
+                  محصول
+                  <select
+                    aria-label="محصول" value={productSelection}
+                    data-form-context="true"
+                    onChange={event=>void changeFormSelect(event,productSelection,value=>{clearModuleEntry();setProductName(value);setModule("");})}
+                    required
+                  >
+                    <option value="">انتخاب محصول</option>
+                    {productChoices.map(product=><option key={product.id} value={product.name}>{product.code==="BPO-12"?"تروکار اپتیک":product.name}</option>)}
+                  </select>
+                </label>
+                {!!packagingProducts.length&&<label>
+                  محصول بسته‌بندی
+                  <select aria-label="محصول بسته‌بندی" value={packagingProduct} data-form-context="true"
+                    onChange={event=>void changeFormSelect(event,packagingProduct,value=>{clearModuleEntry();setProductName(value||productSelection);setModule("");})}>
+                    <option value="">ثبت ماژول مشترک</option>
+                    {packagingProducts.map(product=><option key={product.id} value={product.name}>{product.name}</option>)}
+                  </select>
+                </label>}
+              </>
             )}
             <PersonnelPicker label={forcepsQualityStatistics?'نفر کنترل کیفیت':'پرسنل'} value={operatorPersonnelId} people={moduleOperators}
               disabled={saving || personnelLoading || Boolean(personnelLoadError)}
@@ -708,7 +729,7 @@ export function ModuleForm({
               نام ماژول
               <select name="moduleName" value={module} data-form-context="true" onChange={event=>void changeFormSelect(event,module,value=>{clearModuleEntry();setModule(value);})} required disabled={!productName || !moduleOptions.length}>
                 <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
-                {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
+                {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{selectableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
               </select>
             </label>
             {capturePrintedPart&&<label>قطعهٔ آمار چاپ<select aria-label="قطعهٔ آمار چاپ" name="printedPartCode" value={printedPartCode} required onChange={event=>setPrintedPartCode(event.target.value)} disabled={!printingParts.length}><option value="">انتخاب قطعهٔ نیازمند چاپ</option>{printingParts.map(part=><option key={part.code} value={part.code}>{part.name} · {part.code}</option>)}</select>{!printingParts.length&&<small>فهرست قطعات مصوب هنوز آماده نیست؛ پس از دریافت آن قطعه را انتخاب کنید.</small>}</label>}
@@ -721,7 +742,7 @@ export function ModuleForm({
           </>}
           {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
 
-          {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">این انتخاب فقط برای فعالیت مشترک است؛ موجودی و خروج سینگل/دوقلو مستقل می‌مانند. برای بسته‌بندی محصول مشخص را انتخاب کنید.</p>}
+          {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">برای بسته‌بندی، محصول مشخص را از فهرست «محصول بسته‌بندی» انتخاب کنید.</p>}
           {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
           {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} activityName={activityName} required={supportWorkRequired(activityName)}/>}
           {!statisticsOnly&&!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
@@ -991,7 +1012,7 @@ export function ModuleForm({
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
               {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
-              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}<small className="table-subline">{row.unit||'عدد'}</small></td><td>{row.reusable && row.requiredQty===0 ? "صفر؛ فقط ضایعات" : formatStockQuantity(row.requiredQty)}</td><td>{row.reusable && row.requiredQty===0 ? "ابزار گردشی" : formatStockQuantity(row.availableQty)}</td><td>{formatStockQuantity(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
+              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}<small className="table-subline">{row.catalogCode&&<><bdi>{row.catalogCode}</bdi> · </>}{row.sourceStage&&<>مرحلهٔ تأمین {row.sourceStage} · </>}{row.unit||'عدد'}</small></td><td>{row.reusable && row.requiredQty===0 ? "صفر؛ فقط ضایعات" : formatStockQuantity(row.requiredQty)}</td><td>{row.reusable && row.requiredQty===0 ? "ابزار گردشی" : formatStockQuantity(row.availableQty)}</td><td>{formatStockQuantity(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
               <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
             </>}
           </section>}

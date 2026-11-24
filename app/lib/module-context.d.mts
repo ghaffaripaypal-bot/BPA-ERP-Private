@@ -21,3 +21,5 @@ export function validateDetailRows(rows: unknown): rows is ReturnDetail[];
 export function moduleReturnParts(moduleName: string, modules: ModuleOption[], productLines: ModuleLine[]): string[];
 export function moduleWasteParts(productName: string, moduleName: string, modules: ModuleOption[]): string[];
 export function modulePartLabel(part: string, productName: string): string;
+
+export function isRetiredNewModuleOption(productName:unknown,moduleName:unknown):boolean;

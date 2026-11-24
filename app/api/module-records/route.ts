@@ -29,7 +29,7 @@ import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.m
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
-import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, moduleReturnParts, moduleWasteParts, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
+import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, isRetiredNewModuleOption, moduleReturnParts, moduleWasteParts, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import {staplerIndicatorCatalog,staplerIndicatorEvidence,staplerIndicatorFence,staplerIndicatorInput,staplerIndicatorProduct} from '../../lib/stapler-indicator-policy.mjs';
 import { modulesForProduct } from "../../data/factory-source-data";
@@ -96,7 +96,7 @@ function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinute
 
 const normalizeFa = (value: string) => value.trim().replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s\u200c]+/g, " ").toLowerCase();
 
-type InventoryPreview = { inputs: Array<{ name: string; unit?: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
+type InventoryPreview = { inputs: Array<{ name: string; unit?: string; catalogCode?:string; sourceStage?:string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
 
 async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
@@ -167,7 +167,8 @@ async function staplerInventoryStatements(d1: D1Database, params: {
       :stock.catalogItemId===catalog.id||(!stock.catalogItemId&&acceptedNames.includes(normalizeFa(stock.itemName))));
     const candidates = matchingStock.filter(stock=>stock.warehouseCode==='WH-ASSEMBLY');
     const availableQty = candidates.reduce((sum, stock) => sum + Number(stock.currentQty), 0);
-    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage: Math.max(0, remaining - availableQty), reusable: false });
+    const identity=wipCode?{sourceStage:input.name,catalogCode:wipCode}:catalog.code?{catalogCode:catalog.code}:{};
+    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage: Math.max(0, remaining - availableQty), reusable: false, ...identity });
     for (const stock of candidates) {
       if (remaining <= 0) break;
       const used = Math.min(remaining, Number(stock.currentQty));
@@ -398,9 +399,13 @@ export async function GET(request: Request) {
     if(optionsFor){
       const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
       // Historical statistics editors still read their original option set.
-      if(mode==='operational')return Response.json(await operationalModuleOptions(d1,optionsFor,true));
-      const flow=await moduleFlowOptions(d1,optionsFor,mode),routes=await approvedModuleContext(d1,optionsFor,flow,[],mode);
-      return Response.json({...flow,routes:isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS?routes.filter((route:ModuleOption)=>!isForcepsStatisticsActivity(route.label)):routes});
+      const revisionOptions=new URL(request.url).searchParams.get('forRevision')==='1';
+      const flow=mode==='operational'?await operationalModuleOptions(d1,optionsFor,true):await moduleFlowOptions(d1,optionsFor,mode);
+      const routes=mode==='operational'?flow.routes:await approvedModuleContext(d1,optionsFor,flow,[],mode);
+      return Response.json({...flow,routes:routes.filter((route:ModuleOption)=>
+        (revisionOptions||!isRetiredNewModuleOption(optionsFor,route.label))&&
+        !(isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS&&isForcepsStatisticsActivity(route.label))
+      )});
     }
     let cursor: string[] = [];
     const rawCursor = new URL(request.url).searchParams.get("cursor");
@@ -567,6 +572,7 @@ export async function POST(request: Request) {
     if(directModulePayload&&assemblyModuleFamily(String(payload.productName||''))&&!statistics)return Response.json({error:'این درخواست مربوط به آمار مستقل با تعریف مصرف مستقیم است؛ نوع ثبت با تعریف انتخاب‌شده سازگار نیست.',code:'MODULE_RECORD_MODE_REQUIRED'},{status:422});
     if(statistics&&!canRecordIndependentStatistics(user)&&!managerReadyPurpose)return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {
+      if (isRetiredNewModuleOption(payload.productName,payload.moduleName)) return Response.json({error:'ثبت تازهٔ QC سوزن در فرم ماژول انجام نمی‌شود؛ از کنترل کیفیت حین تولید استفاده کنید.',code:'MODULE_OPTION_RETIRED'},{status:422});
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
       if(operationalObservation?.label==='QC قفل')await planLockQc(getRuntimeD1(),{recordId:payload.fireQcRecordId,productName:String(payload.productName),totalCount:inputNumber(payload.totalCount),workDate:String(payload.workDate||'')});
       if(operationalObservation)return Response.json({preview:{...preview,output:'ثبت تعداد و کارکرد',destination:'بدون گردش انبار'},ready:true});
@@ -583,7 +589,7 @@ export async function POST(request: Request) {
       if(statistics&&assemblyModuleFamily(String(payload.productName||''))){
         try{const plan=await planModuleExecution(getRuntimeD1(),user,{recordId:'PREVIEW',productName:String(payload.productName||''),moduleName:String(payload.moduleName||''),definitionRevisionId:String(payload.definitionRevisionId||''),totalCount:inputNumber(payload.totalCount),healthyCount:inputNumber(payload.healthyCount),workDate:'',wasteRows:(payload.wasteRows||[]) as Array<{part:string;count:number}>,referenceSources:payload.referenceSources,reusableHolderItemId:String(payload.reusableHolderItemId||''),tracePairIds:payload.tracePairIds,traceRepairPairIds:payload.traceRepairPairIds});
           preview.inputs=plan.previewInputs;preview.output=plan.definition.kind==='qc'?'بدون گردش موجودی':plan.definition.name;preview.outputQty=plan.definition.kind==='qc'?0:inputNumber(payload.healthyCount);preview.destination='انبار مونتاژ';return Response.json({preview,ready:true});
-        }catch(error){if(error instanceof AssemblyModuleError&&error.code==='INSUFFICIENT_STOCK'){preview.issues=[error.message];preview.inputs=(error.details.shortages as Array<{name:string;unit:string;required:number;available:number;shortage:number}>).map(s=>({name:s.name,unit:s.unit,requiredQty:s.required,availableQty:s.available,shortage:s.shortage,reusable:false}));return Response.json({preview,ready:false});}throw error;}
+        }catch(error){if(error instanceof AssemblyModuleError&&error.code==='INSUFFICIENT_STOCK'){preview.issues=[error.message];preview.inputs=(error.details.shortages as Array<{name:string;unit:string;required:number;available:number;shortage:number;catalogCode?:string;sourceStage?:string}>).map(s=>({name:s.name,unit:s.unit,requiredQty:s.required,availableQty:s.available,shortage:s.shortage,reusable:false,catalogCode:s.catalogCode,sourceStage:s.sourceStage}));return Response.json({preview,ready:false});}throw error;}
       }
       if (!(await assemblyRouteOptions(getD1(),String(payload.productName||""))).active && normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });
       if (!Number.isSafeInteger(inputNumber(payload.totalCount)) || inputNumber(payload.totalCount) <= 0 || !Number.isSafeInteger(inputNumber(payload.healthyCount)) || inputNumber(payload.healthyCount) < 0 || inputNumber(payload.healthyCount) > inputNumber(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
@@ -693,6 +699,7 @@ export async function POST(request: Request) {
         return Response.json({record:record?{...record,consumption:await readConsumption(d1,prior.recordId)}:record, replayed:true});
       }
     }
+    if (isRetiredNewModuleOption(payload.productName,payload.moduleName)) return Response.json({error:'ثبت تازهٔ QC سوزن در فرم ماژول انجام نمی‌شود؛ از کنترل کیفیت حین تولید استفاده کنید.',code:'MODULE_OPTION_RETIRED'},{status:422});
     const requestedHelpers = payload.helpers ?? [];
     if (!Array.isArray(requestedHelpers) || requestedHelpers.length > 20) return Response.json({ error: "فهرست نفرات کمکی معتبر نیست (حداکثر ۲۰ نفر)." }, { status: 400 });
     const helperRows: Array<{ personnelId: string; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }> = [];

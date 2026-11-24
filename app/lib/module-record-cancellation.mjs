@@ -1,3 +1,4 @@
+import {trocarTyvekReversalFence} from './trocar-tyvek-policy.mjs';
 import { readModuleReceipt, reviseModuleExecution } from './assembly-module-execution.mjs';
 import { readConsumption, reviseConsumptionStatements } from './production-optional-consumption.mjs';
 import { ProductionRevisionError, stockAdjustment } from './production-revisions.mjs';
@@ -175,6 +176,8 @@ export async function cancelOwnModuleRegistration(db,user,input,commit) {
     await reverseRequestConsumption(db,user,id,statements);
     if(details.staplerIndicatorApproval!==undefined)
       statements.unshift(await staplerIndicatorReversalFence(db,before,details.staplerIndicatorApproval));
+    if(details.trocarTyvekApproval!==undefined)
+      statements.unshift(await trocarTyvekReversalFence(db,before,details.trocarTyvekApproval));
     await reverseLegacyStock(db,user,before,statements);
   }
 

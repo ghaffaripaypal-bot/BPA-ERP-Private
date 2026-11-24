@@ -1,4 +1,4 @@
-import { STAPLER_STAGES } from "./stapler-pilot.mjs";
+import { STAPLER_PRODUCT, STAPLER_STAGES } from "./stapler-pilot.mjs";
 import {processingRules} from './component-processing.mjs';
 import {printingStatisticParts} from './printing-statistics.mjs';
 
@@ -60,6 +60,12 @@ export function resolveModuleOperation(moduleName, modules = []) {
   return modules.find(row => normalizeModuleText(row.label) === name)
     || modules.find(row => operationKey(row.label) === operationKey(name)) || null;
 }
+
+export function isRetiredNewModuleOption(productName,moduleName) {
+  return normalizeModuleText(productName)===normalizeModuleText(STAPLER_PRODUCT.name) &&
+    normalizeModuleText(moduleName)==='QC سوزن';
+}
+
 
 // Observations record labor/counts, never a second physical module output.
 // Keep the family boundary explicit when active versioned routes are merged.

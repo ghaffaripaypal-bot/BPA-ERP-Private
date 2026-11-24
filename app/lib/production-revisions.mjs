@@ -1,3 +1,4 @@
+import {trocarTyvekReversalFence} from './trocar-tyvek-policy.mjs';
 import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {staplerIndicatorReversalFence} from './stapler-indicator-policy.mjs';
 import {dependentLockQcSql,planLockQc} from './stapler-lock-qc.mjs';
@@ -90,6 +91,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
+ if(nextDetails.trocarTyvekApproval&&identityChanged)fail('محصول و مرحلهٔ سند دارای مصرف تایوک ET058 قابل تغییر نیست.',409);
  if(nextDetails.staplerIndicatorApproval&&identityChanged)fail('محصول و مرحلهٔ سند دارای مصرف اندیکاتور EO863 قابل تغییر نیست.',409);
  if(!isStatisticsRecord(before)&&identityChanged&&after.module_name==='QC قفل')fail('برای ثبت QC قفل، مرجع فایر سالم را در فرم جدید انتخاب کنید.',409);
  let lockReferenceGuard;
@@ -136,6 +138,8 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(!strictRevision&&changedCounts&&!isStatisticsRecord(before)){
   if(nextDetails.staplerIndicatorApproval!==undefined)
    statements.unshift(await staplerIndicatorReversalFence(d1,before,nextDetails.staplerIndicatorApproval));
+  if(nextDetails.trocarTyvekApproval!==undefined)
+   statements.unshift(await trocarTyvekReversalFence(d1,before,nextDetails.trocarTyvekApproval));
   if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_washes'").first()){
    if(await d1.prepare("SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?").bind(before.id).first())fail('این ماژول شست‌وشوی ثبت‌شده دارد؛ اصلاح تعداد یا هویت نیازمند تعیین تکلیف سند شست‌وشو و مرحله بعد است.',409);
    statements.push(guard(d1,"NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?)",[before.id]));
