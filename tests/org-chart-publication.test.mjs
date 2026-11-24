@@ -25,14 +25,16 @@ function fixture(t){
  batch(stmts){db.exec('BEGIN');try{const res=stmts.map(s=>s.run());db.exec('COMMIT');return res;}catch(e){db.exec('ROLLBACK');throw e;}}};
  return {db,adapter,pins,actor:{id:ownerAccountId,displayName:'مالک'}};
 }
-test('approved Visio preview preserves all 24 slots, shared holders, account-only owner and exact source edges',async t=>{
+test('approved Visio preview preserves all 24 slots, exclusive planning and shared purchase/HR holder, account-only owner and exact source edges',async t=>{
  const {adapter,pins,db}=fixture(t);const view=await previewChart(adapter,pins);
  assert.equal(approvedSlots.length,24);assert.equal(view.positions.length,24);
  assert.equal(view.positions.filter(p=>p.holders.length).length,14);
  assert.equal(view.positions.filter(p=>p.vacancy==='explicit').length,2);
  assert.equal(view.positions.filter(p=>p.vacancy==='unassigned').length,8);
  const pos=id=>view.positions.find(p=>p.id===id);
- assert.deepEqual(pos(108).holders,['شخص 98','شخص 108']);assert.deepEqual(pos(164).holders,pos(98).holders);
+ assert.deepEqual(pos(108).holders,['شخص 108']);
+ assert.deepEqual(pos(98).holders,['شخص 98']);
+ assert.deepEqual(pos(164).holders,pos(98).holders);
  assert.deepEqual(pos(11).holders,['حساب نمونه']);assert.equal(pos(138).parentId,21);assert.equal(pos(392).parentId,138);
  assert.equal(await readChart(adapter),null);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel').get().n,12);
