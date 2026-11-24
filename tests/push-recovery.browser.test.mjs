@@ -25,6 +25,19 @@ test('Push preferences recover a lost device id, reuse healthy consent and disti
   await page.screenshot({path:root+`output/push-recovery/${channel}-${width}.png`,fullPage:true});await context.close();
  }}finally{await browser.close();}}
 });
+test('a denied browser and a disabled server show distinct confirmed states',async t=>{
+ const vite=await startPushFixtureServer();t.after(()=>vite.close());
+ const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
+ for(const [query,message] of [['denied','اجازهٔ اعلان در مرورگر بسته است؛ از تنظیمات مرورگر بازش کنید.'],['mode=admin-off','اعلان پس‌زمینه هنوز توسط مدیر فعال نشده است.']]){
+  const page=await browser.newPage();
+  await page.goto(vite.url+'/tests/fixtures/push-preferences.html?'+query);
+  await page.getByText(message,{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'فعال‌کردن روی این دستگاه',exact:true}).isDisabled(),true);
+  assert.equal(await page.evaluate(()=>window.permissionRequests),0);
+  await page.close();
+ }
+});
+
 test('Push activation and loading time out visibly and recover their controls',{timeout:120000},async t=>{
  const vite=await startPushFixtureServer();t.after(()=>vite.close());
  const url=vite.url+'/tests/fixtures/push-preferences.html';
@@ -38,7 +51,7 @@ test('Push activation and loading time out visibly and recover their controls',{
   assert.equal(await page.evaluate(()=>window.postedSubscriptions),0);
   await page.evaluate(()=>{window.fixtureMode='';});
   if(mode!=='load-timeout'){await enable.click();await page.getByText('اعلان این دستگاه فعال شد.',{exact:true}).waitFor({timeout:5000});}
-  else{await page.getByRole('button',{name:'دریافت دوبارهٔ تنظیمات',exact:true}).click();await enable.waitFor({state:'visible'});assert.equal(await enable.isDisabled(),false);}
+  else{assert.equal(await page.getByText('اعلان پس‌زمینه هنوز توسط مدیر فعال نشده است.',{exact:true}).count(),0);assert.equal(await page.getByRole('checkbox').count(),0);await page.getByRole('button',{name:'دریافت دوبارهٔ تنظیمات',exact:true}).click();await enable.waitFor({state:'visible'});assert.equal(await enable.isDisabled(),false);}
   await context.close();
  }}finally{await browser.close();}
 });
