@@ -40,7 +40,7 @@ const {ManagerOverview}=compile(path.join(root,'app/sections/ManagerOverview.tsx
  '../components/ReportSourceLink':{ReportSourceLink:Empty},
  '../components/SortableTable':{SortableTable:Empty},
 });
-const Dashboard=realFunction('app/page.tsx','Dashboard',{React,ManagerOverview,useState:React.useState,MiladDashboard:()=>React.createElement('main',{className:'milad-dashboard'}),MILAD_DASHBOARD_USER_ID:'usr-milad-zamani',canReadScopedKpis,DailyReportReminder:Empty,RoleWorkbench:Empty,AuditRouteDirectory:Empty,isQaOwner:()=>false});
+const Dashboard=realFunction('app/page.tsx','Dashboard',{React,ManagerOverview,Suspense:React.Suspense,useState:React.useState,MiladDashboard:()=>React.createElement('main',{className:'milad-dashboard'}),MILAD_DASHBOARD_USER_ID:'usr-milad-zamani',canReadScopedKpis,DailyReportReminder:Empty,RoleWorkbench:Empty,AuditRouteDirectory:Empty,isQaOwner:()=>false});
 function renderDashboard(user){return renderToStaticMarkup(React.createElement(Dashboard,{user,allowedViews:userVisibleViews(user),notices:[],onOpenManagerReports:()=>{}}));}
 
 test('the actual Dashboard renders the new overview for the fixture manager with explicit monthly permission and production API eligibility',()=>{
