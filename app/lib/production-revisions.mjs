@@ -1,4 +1,5 @@
 import { activeModuleRecordSql } from './module-cancellation-state.mjs';
+import {staplerIndicatorReversalFence} from './stapler-indicator-policy.mjs';
 import {dependentLockQcSql,planLockQc} from './stapler-lock-qc.mjs';
 import {ProductionRevisionError} from './production-revision-error.mjs';
 export {ProductionRevisionError} from './production-revision-error.mjs';
@@ -133,6 +134,8 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(strictRevision)statements.push(...strictRevision);
  else if(isStatisticsRecord(before))statements.push(...await reviseConsumptionStatements(d1,user,{recordId:before.id,sourceType:'module',productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,wasteRows:waste}));
  if(!strictRevision&&changedCounts&&!isStatisticsRecord(before)){
+  if(nextDetails.staplerIndicatorApproval!==undefined)
+   statements.unshift(await staplerIndicatorReversalFence(d1,before,nextDetails.staplerIndicatorApproval));
   if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_washes'").first()){
    if(await d1.prepare("SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?").bind(before.id).first())fail('این ماژول شست‌وشوی ثبت‌شده دارد؛ اصلاح تعداد یا هویت نیازمند تعیین تکلیف سند شست‌وشو و مرحله بعد است.',409);
    statements.push(guard(d1,"NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?)",[before.id]));

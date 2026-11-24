@@ -210,3 +210,20 @@ test('EO863 cancellation nets an earlier correction and returns the final consum
  assert.equal(qty('ADH-AM'),25);
  assert.equal(qty('ASMOUT-'+record.id),0);
 });
+
+test('EO863 revision cannot refund a rebound lot even when another correct lot can cover the edit',async t=>{
+ const {f,body,record,qty,detail}=await createExactPackingAsAzizi(t);
+ f.sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('REBOUND','SYN-REBOUND','ماده جایگزین آزمایشی','عدد');
+   UPDATE inventory_items SET catalog_item_id='REBOUND' WHERE id='ADH-AM';
+   INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty)
+     VALUES('ADH-OTHER','TEST-AM','اندیکاتور چسب دار طرح جدید','عدد','ADHESIVE',30)`);
+ const before=f.snapshot(),originalDetail=detail(record.id);
+ const response=await f.post({...body,action:'update',id:record.id,expectedRevision:0,totalCount:12,healthyCount:9,
+   repairPendingCount:3,reason:'اصلاح ثبت آزمون'});
+ assert.equal(response.status,409,await response.clone().text());
+ assert.match(await response.text(),/EO863/);
+ assert.equal(f.snapshot(),before);
+ assert.deepEqual(detail(record.id),originalDetail);
+ assert.equal(qty('ADH-AM'),15);
+ assert.equal(qty('ADH-OTHER'),30);
+});

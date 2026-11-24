@@ -4,8 +4,7 @@ import { ProductionRevisionError, stockAdjustment } from './production-revisions
 import { stockResultGuard } from './stock-transaction-guard.mjs';
 import { dependentLockQcSql } from './stapler-lock-qc.mjs';
 import { activeModuleRecordSql, moduleCreatorQuery } from './module-cancellation-state.mjs';
-import { decodeModuleDetails, normalizeModuleText } from './module-context.mjs';
-import { staplerIndicatorInput } from './stapler-indicator-policy.mjs';
+import { staplerIndicatorReversalFence } from './stapler-indicator-policy.mjs';
 
 const fail = (message, status=409) => { throw new ProductionRevisionError(message,status); };
 const guard = (db, condition, ...args) => db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...args);
@@ -27,36 +26,10 @@ async function assertNoOutputCustody(db, itemId, recordId, statements) {
   await assertNoDependency(db,'SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>?',[itemId,recordId],statements);
 }
 
-async function guardPinnedStaplerIndicator(db,record,groups,approval,statements) {
-  const reject=()=>fail('هویت یا سند برداشت اندیکاتور EO863 با ثبت اولیه تطابق ندارد؛ ابطال انجام نشد.');
-  if(!approval||typeof approval.catalogId!=='string'||!approval.catalogId||
-    typeof approval.warehouseId!=='string'||!approval.warehouseId||
-    String(approval.code).toUpperCase()!==staplerIndicatorInput.code||approval.unit!==staplerIndicatorInput.unit) reject();
 
-  // New routed/fallback debits carry the approved source string. Corrections
-  // may also restore an earlier lot, so validate the refundable net by lot.
-  let returnedQuantity=0;
-  for(const {item,net,hasIndicatorDebit} of groups.values()){
-    if(!hasIndicatorDebit||net===0)continue;
-    if(net>0||item.catalog_item_id!==approval.catalogId||item.warehouse_id!==approval.warehouseId||item.unit!==approval.unit)reject();
-    returnedQuantity-=net;
-  }
-  const indicatorName=staplerIndicatorInput.componentKey.slice('stapler:'.length);
-  const indicatorWaste=decodeModuleDetails(record.scrap_details).waste
-    .filter(row=>normalizeModuleText(row.part)===indicatorName).reduce((sum,row)=>sum+row.count,0);
-  const expectedQuantity=record.total_count*staplerIndicatorInput.quantity+indicatorWaste;
-  if(!Number.isSafeInteger(expectedQuantity)||expectedQuantity<=0||returnedQuantity!==expectedQuantity)reject();
-
-  const catalogCheck='SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=?';
-  const identity=[approval.catalogId,approval.code,approval.unit];
-  if(!await db.prepare(catalogCheck).bind(...identity).first())reject();
-  statements.push(guard(db,'EXISTS('+catalogCheck+')',...identity));
-}
-
-
-async function reverseLegacyStock(db,user,record,statements,indicatorApproval) {
+async function reverseLegacyStock(db,user,record,statements) {
   const {results: movements} = await db.prepare(`SELECT m.id movementId,m.movement_type,m.quantity,m.warehouse_id movementWarehouse,
-    m.unit movementUnit,m.item_name movementName,m.lot_number movementLot,m.notes movementNotes,i.*
+    m.unit movementUnit,m.item_name movementName,m.lot_number movementLot,i.*
     FROM inventory_movements m LEFT JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=?`)
     .bind(record.id).all();
   const link=await db.prepare('SELECT version_id,entity_key FROM assembly_record_routes WHERE record_id=?').bind(record.id).first();
@@ -67,23 +40,18 @@ async function reverseLegacyStock(db,user,record,statements,indicatorApproval) {
       row.lot_number!==row.movementLot || /^(HLDI|HLDR)-/.test(row.movementId)) {
       fail('سابقهٔ گردش این ثبت با سند اولیه تطابق قطعی ندارد؛ برگشت خودکار انجام نمی‌شود.');
     }
-    const current=groups.get(row.id)||{item:row,net:0,hasOutput:false,hasIndicatorDebit:false};
-    if(indicatorApproval!==undefined&&row.movement_type==='production_consume'&&row.quantity<0&&
-      row.movementNotes?.includes(staplerIndicatorInput.source))current.hasIndicatorDebit=true;
+    const current=groups.get(row.id)||{item:row,net:0,hasOutput:false};
     if(row.movement_type==="production_output")current.hasOutput=true;
     current.net+=row.quantity;
     groups.set(row.id,current);
   }
-  if(indicatorApproval!==undefined)await guardPinnedStaplerIndicator(db,record,groups,indicatorApproval,statements);
-  const notesFence=indicatorApproval!==undefined?" AND m.notes IS json_extract(saved.value,'$[8]')":'';
-  const manifest=movements.map(row=>[row.movementId,row.movement_type,row.quantity,row.id,row.warehouse_id,row.unit,row.item_name,row.lot_number,
-    ...(indicatorApproval!==undefined?[row.movementNotes]:[])]);
+  const manifest=movements.map(row=>[row.movementId,row.movement_type,row.quantity,row.id,row.warehouse_id,row.unit,row.item_name,row.lot_number]);
   statements.push(guard(db,`(SELECT COUNT(*) FROM inventory_movements WHERE reference_no=?)=?
     AND NOT EXISTS(SELECT 1 FROM json_each(?) saved WHERE NOT EXISTS(
       SELECT 1 FROM inventory_movements m WHERE m.id=json_extract(saved.value,'$[0]') AND m.reference_no=?
       AND m.movement_type=json_extract(saved.value,'$[1]') AND m.quantity=json_extract(saved.value,'$[2]')
       AND m.item_id=json_extract(saved.value,'$[3]') AND m.warehouse_id=json_extract(saved.value,'$[4]')
-      AND m.unit=json_extract(saved.value,'$[5]') AND m.item_name=json_extract(saved.value,'$[6]') AND m.lot_number=json_extract(saved.value,'$[7]')${notesFence}))`,
+      AND m.unit=json_extract(saved.value,'$[5]') AND m.item_name=json_extract(saved.value,'$[6]') AND m.lot_number=json_extract(saved.value,'$[7]')))`,
     record.id,movements.length,JSON.stringify(manifest),record.id));
   for (const {item,net,hasOutput} of groups.values()) {
     if (Math.abs(net)<1e-10) continue;
@@ -166,7 +134,9 @@ export async function cancelOwnModuleRegistration(db,user,input,commit) {
     statements.push(...await reviseConsumptionStatements(db,user,{recordId:id,sourceType:'module',workDate:before.work_date},{cancel:true}));
   } else {
     await assertNoDependency(db,'SELECT 1 FROM assembly_consumptions WHERE workflow_record_id=? AND quantity<>0',[id],statements);
-    await reverseLegacyStock(db,user,before,statements,details.staplerIndicatorApproval);
+    if(details.staplerIndicatorApproval!==undefined)
+      statements.unshift(await staplerIndicatorReversalFence(db,before,details.staplerIndicatorApproval));
+    await reverseLegacyStock(db,user,before,statements);
   }
 
   const cancellation={status:'cancelled',reason,by:user.displayName,at:new Date().toISOString()};
