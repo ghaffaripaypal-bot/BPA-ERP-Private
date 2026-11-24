@@ -10,7 +10,7 @@
 .milad-dashboard :is(.milad-panel-head>a,.milad-small-link,.milad-list a){color:var(--accent);font-weight:700;text-decoration:none}
 .milad-panel-head>a,.milad-small-link{font-size:12px}
 .milad-dashboard a:hover{text-decoration:underline;text-underline-offset:4px}
-.milad-dashboard select{max-width:100%;min-height:40px;padding:4px 8px;background:var(--surface);color:var(--ink);border:1px solid var(--control);border-radius:8px;font:inherit;font-size:12px}
+.milad-panel-head select{width:auto;max-width:45%;min-width:0;min-height:40px;padding:4px 8px;background:var(--surface);color:var(--ink);border:1px solid var(--control);border-radius:8px;font:inherit;font-size:12px}
 .milad-queue{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .milad-queue-card{display:grid;gap:3px;min-inline-size:0;text-align:start;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-decoration:none;font:inherit;padding:8px 10px}
 .milad-queue-card:first-child,.milad-queue-card[aria-expanded=true]{background:var(--accent-soft);border-color:var(--accent)}
@@ -36,7 +36,7 @@
 .milad-track i{display:block;height:100%;border-radius:10px}
 .milad-track .orange{background:var(--accent)}
 .milad-track .navy{background:#345781}
-.milad-compare{width:100%;border-collapse:collapse;font-size:13px;margin:7px 0}
+.milad-compare{width:100%;min-width:0;border-collapse:collapse;font-size:13px;margin:7px 0}
 .milad-compare :is(th,td){border-bottom:1px solid var(--line);padding:6px 8px;text-align:start;vertical-align:middle}
 .milad-compare thead th{color:var(--muted);font-size:12px}
 .milad-compare tbody th{min-inline-size:90px}
@@ -63,9 +63,12 @@
  .milad-dates{max-width:100%}
  .milad-dates>label,.milad-dates>div{max-width:140px}
  .milad-value strong{font-size:23px}
- .milad-compare :is(th,td){padding:6px 3px;font-size:11px}
+ .milad-compare{table-layout:fixed}
+ .milad-compare :is(th,td){padding:6px 3px;font-size:11px;overflow-wrap:anywhere;white-space:normal}
+ .milad-compare thead th:first-child{width:34%}
+ .milad-compare thead th:last-child{width:18%}
  .milad-compare tbody th{min-inline-size:0}
- .milad-bar-value{gap:3px;min-inline-size:49px}
+ .milad-bar-value{grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:3px;min-inline-size:0}
  .milad-bar-value .milad-track{height:5px}
 }
 @media(max-width:350px){
