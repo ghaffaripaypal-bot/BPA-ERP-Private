@@ -117,3 +117,45 @@ test('0151 creates an empty softener-receipt table, preserves populated rows, re
  db.exec('DELETE FROM host_schema_updates; ALTER TABLE injection_softener_deliveries ADD COLUMN extra TEXT');
  await assert.rejects(()=>applyPublisherReleaseMigrations(db,options),/INJECTION_SOFTENER_DELIVERIES_SCHEMA_MISMATCH/);
 });
+
+const sourceId='0152-injection-request-catalog-source';
+const sourceMigration=releaseMigrations.find(row=>row.id===sourceId);
+async function injectionCatalogRehearsal(t,{beforeMigration=()=>{},afterMigration=()=>{},apply}={}){
+ const db=new Database(':memory:');
+ t.after(()=>db.close());
+ db.exec(`PRAGMA foreign_keys=ON;
+   CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY);
+   CREATE TABLE inventory_catalog(id TEXT PRIMARY KEY);
+   CREATE TABLE injection_material_requests(id TEXT PRIMARY KEY, material_item_id TEXT NOT NULL, material_lot TEXT NOT NULL);
+   CREATE INDEX injection_requests_by_stock ON injection_material_requests(material_item_id,material_lot);
+   INSERT INTO inventory_catalog VALUES('PPA2');
+   INSERT INTO injection_material_requests VALUES('R','ITEM','LOT'),('S','OTHER','OTHER-LOT');`);
+ beforeMigration(db);
+ const before=schemaState(db),reviewed=captureReviewedColumns(db,[sourceId]);
+ if(apply)apply(db);
+ else await applyPublisherReleaseMigrations(db,{environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:[sourceMigration]});
+ afterMigration(db);
+ return ()=>checkBusinessRecords(db,before.fingerprints,schemaState(db).fingerprints,reviewed);
+}
+
+test('0152 rehearsal proves all existing request columns survive and the new FK is null',async t=>{
+ const check=await injectionCatalogRehearsal(t);
+ assert.deepEqual(check(),{changedTables:[],additions:[{table:'injection_material_requests',column:'requested_material_catalog_id',rows:2}]});
+});
+
+test('0152 rehearsal rejects a non-null initial catalog, any old row edit and a malformed FK',async t=>{
+ const backfill=await injectionCatalogRehearsal(t,{afterMigration:db=>db.exec("UPDATE injection_material_requests SET requested_material_catalog_id='PPA2' WHERE id='R'")});
+ assert.throws(backfill,/REHEARSAL_ADDED_COLUMN_VALUE_CHANGED/);
+ const oldEdit=await injectionCatalogRehearsal(t,{afterMigration:db=>db.exec("UPDATE injection_material_requests SET material_lot='NEW' WHERE id='S'")});
+ assert.throws(oldEdit,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
+ const foreign=await injectionCatalogRehearsal(t,{apply:db=>db.exec('ALTER TABLE injection_material_requests ADD COLUMN requested_material_catalog_id TEXT REFERENCES inventory_catalog(id) ON DELETE SET NULL')});
+ assert.throws(foreign,/REHEARSAL_COLUMN_DECLARATION_CHANGED/);
+});
+
+test('0152 rehearsal preserves an already installed populated source column',async t=>{
+ const prior=db=>db.exec("ALTER TABLE injection_material_requests ADD COLUMN requested_material_catalog_id TEXT REFERENCES inventory_catalog(id) ON DELETE RESTRICT; UPDATE injection_material_requests SET requested_material_catalog_id='PPA2' WHERE id='R';");
+ const installed=await injectionCatalogRehearsal(t,{beforeMigration:prior});
+ assert.deepEqual(installed(),{changedTables:[],additions:[]});
+ const mutation=await injectionCatalogRehearsal(t,{beforeMigration:prior,afterMigration:db=>db.exec("UPDATE injection_material_requests SET requested_material_catalog_id=NULL WHERE id='R'")});
+ assert.throws(mutation,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
+});

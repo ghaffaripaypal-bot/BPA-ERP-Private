@@ -26,11 +26,13 @@ export function schemaState(database, digest=hash) {
   };
 }
 
-// These are the only reviewed default-filled additions to existing business rows.
+// These are the only reviewed additions that initialize a new column on existing business rows.
 // A preexisting column (including a populated historical value) stays in the old projection.
 const reviewedColumns=[
   {migration:'0145-daily-report-reminder-structure',table:'payroll_entries',column:'daily_report_fine',type:'REAL',defaultSql:'0',defaultValue:0},
   {migration:'0146-chat-read-cursor',table:'conversation_members',column:'last_read_message_id',type:'TEXT',defaultSql:"''",defaultValue:''},
+  {migration:'0152-injection-request-catalog-source',table:'injection_material_requests',column:'requested_material_catalog_id',type:'TEXT',defaultSql:null,defaultValue:null,
+   foreignKey:{table:'inventory_catalog',to:'id',onDelete:'RESTRICT'}},
 ];
 const ident=name=>'"'+name.replaceAll('"','""')+'"';
 const tableColumns=(db,table)=>db.prepare('SELECT * FROM pragma_table_xinfo(?) ORDER BY cid').all(table);
@@ -75,16 +77,27 @@ export function checkBusinessRecords(db,before,after,reviewed){
   const actual=tableColumns(db,rule.table);
   const existing=columns.some(c=>c.name===rule.column);
   const column=actual.find(c=>c.name===rule.column);
-  assert(column&&column.type.toUpperCase()===rule.type&&column.notnull===1&&column.pk===0&&column.hidden===0&&column.dflt_value===rule.defaultSql,'REHEARSAL_COLUMN_DECLARATION_CHANGED');
+  const nullable=rule.defaultSql===null;
+  const foreignKey=rule.foreignKey;
+  assert(column&&column.type.toUpperCase()===rule.type&&column.notnull===(nullable?0:1)&&column.pk===0&&column.hidden===0&&column.dflt_value===rule.defaultSql,'REHEARSAL_COLUMN_DECLARATION_CHANGED');
+  if(foreignKey){
+   const references=db.prepare('SELECT * FROM pragma_foreign_key_list(?)').all(rule.table);
+   const matches=references.filter(key=>key.from===rule.column);
+   const key=matches[0];
+   const singleColumn=key&&references.filter(other=>other.id===key.id).length===1;
+   assert(matches.length===1&&singleColumn&&key.seq===0&&key.table===foreignKey.table&&key.to===foreignKey.to&&key.on_delete===foreignKey.onDelete&&key.on_update==='NO ACTION'&&key.match==='NONE','REHEARSAL_COLUMN_DECLARATION_CHANGED');
+  }
   assert(same(existing?actual:actual.slice(0,-1),columns)&&same(relatedObjects(db,rule.table),objects),'REHEARSAL_OLD_SCHEMA_CHANGED');
   if(existing){
    assert(tableDdl(db,rule.table)===ddl,'REHEARSAL_OLD_SCHEMA_CHANGED');
   }else{
-   const fragment=', '+rule.column+' '+rule.type+' NOT NULL DEFAULT '+rule.defaultSql;
+   const defaultClause=nullable?'':' NOT NULL DEFAULT '+rule.defaultSql;
+   const referenceClause=foreignKey?' REFERENCES '+foreignKey.table+'('+foreignKey.to+') ON DELETE '+foreignKey.onDelete:'';
+   const fragment=', '+rule.column+' '+rule.type+defaultClause+referenceClause;
    const newDdl=tableDdl(db,rule.table);
    assert(actual.at(-1)?.name===rule.column&&newDdl?.includes(fragment)&&newDdl.replace(fragment,'')===ddl,'REHEARSAL_OLD_SCHEMA_CHANGED');
    const field=ident(rule.column);
-   const wrong=db.prepare('SELECT 1 FROM '+ident(rule.table)+' WHERE typeof('+field+')<>? OR '+field+' IS NOT ? LIMIT 1').get(rule.type.toLowerCase(),rule.defaultValue);
+   const wrong=db.prepare('SELECT 1 FROM '+ident(rule.table)+' WHERE typeof('+field+')<>? OR '+field+' IS NOT ? LIMIT 1').get(nullable?'null':rule.type.toLowerCase(),rule.defaultValue);
    assert(!wrong,'REHEARSAL_ADDED_COLUMN_VALUE_CHANGED');
    additions.push({table:rule.table,column:rule.column,rows:rows.rows});
   }
