@@ -466,7 +466,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   useEffect(()=>{
     const before=document.body.style.overflow;
     const lock=()=>{document.body.style.overflow=(mobileRoomOpen&&window.innerWidth<=760)?"hidden":before;};lock();
-    const escape=(event:KeyboardEvent)=>{if(event.key!=="Escape"||document.querySelector("[role=dialog]"))return;if(mobileRoomOpen&&window.innerWidth<=760)setMobileRoomOpen(false);};
+    const escape=(event:KeyboardEvent)=>{if(event.key!=="Escape"||event.defaultPrevented||document.querySelector("[role=dialog]"))return;if(mobileRoomOpen&&window.innerWidth<=760)setMobileRoomOpen(false);};
     window.addEventListener("keydown",escape);window.addEventListener("resize",lock);
     return()=>{document.body.style.overflow=before;window.removeEventListener("keydown",escape);window.removeEventListener("resize",lock);};
   },[mobileRoomOpen]);

@@ -156,6 +156,7 @@
   .chat-minimal .chat-compose textarea {min-height:48px;}
   .chat-minimal .chat-layout:not(.mobile-room-open) .chat-room, .chat-minimal .chat-layout.mobile-room-open .chat-list {display:none;}
   .chat-minimal .chat-layout.panel.mobile-room-open {position:fixed;z-index:85;top:var(--chat-room-top,0px);left:0;right:0;width:100%;height:var(--chat-room-height,100dvh);min-height:0;margin:0;border:0;border-radius:0;}
+  .main-area:has(.chat-minimal .mobile-room-open) > .topbar.notifications-open {z-index:86;}
   .chat-minimal .chat-layout.mobile-room-open .chat-room {height:100%;}
   .chat-minimal .chat-room > header {min-height:68px;padding:10px 12px;gap:8px;}
   .chat-minimal .chat-mobile-back {display:inline-flex;}

@@ -32,7 +32,12 @@ export function NotificationCenter<T extends NotificationNotice>({open,onToggle,
   useEffect(()=>{
     if(!open)return;
     const outside=(event:PointerEvent)=>{if(!root.current?.contains(event.target as Node))onClose();};
-    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){onClose();toggle.current?.focus();}};
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape'||event.defaultPrevented)return;
+      event.preventDefault();
+      onClose();
+      toggle.current?.focus();
+    };
     document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
   },[open,onClose]);
