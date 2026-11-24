@@ -2,6 +2,7 @@
 @font-face{font-family:"BPA-Login";font-weight:400;font-style:normal;font-display:swap;src:url("/login/vazirmatn-login-Regular.woff2") format("woff2")}
 @font-face{font-family:"BPA-Login";font-weight:700;font-style:normal;font-display:swap;src:url("/login/vazirmatn-login-Bold.woff2") format("woff2")}
 @font-face{font-family:"BPA-Login";font-weight:800;font-style:normal;font-display:swap;src:url("/login/vazirmatn-login-ExtraBold.woff2") format("woff2")}
+@font-face{font-family:"BPA-Login-Heading";font-weight:700;font-style:normal;font-display:swap;src:url("/fonts/Vazirmatn-Bold.ttf") format("truetype")}
 
 .lg{
   --lg-navy-900:#17263f;--lg-navy-800:#20324d;--lg-blue-500:#a83b13;
@@ -26,7 +27,8 @@
 .lg-main{flex:1;display:flex;align-items:center;justify-content:center;padding-block:clamp(24px,5vh,48px)}
 .lg-card{inline-size:100%;max-inline-size:420px}
 .lg-title,.lg-lede,.lg h1,.lg h2,.lg h3,.lg p,.lg label{font-family:var(--lg-font)!important}
-.lg-title{margin:0;text-align:center;font-size:32px;line-height:1.3;font-weight:800;color:var(--lg-ink);font-synthesis:none}
+.lg h1.lg-title{font-family:"BPA-Login-Heading",var(--lg-font)!important;font-weight:700}
+.lg-title{margin:0;text-align:center;font-size:32px;line-height:1.3;color:var(--lg-ink);font-synthesis:none}
 .lg-lede{margin:10px auto 0;text-align:center;max-inline-size:44ch;color:var(--lg-muted);font-size:16px;line-height:1.85;text-wrap:pretty}
 .lg-notice{margin:18px 0 0;padding:12px 14px;border-radius:8px;background:#fff7e0;border:1px solid #d9b44a;color:#4d3a00;font-size:14px;line-height:1.8}
 
