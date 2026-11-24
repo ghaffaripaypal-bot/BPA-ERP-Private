@@ -108,7 +108,7 @@ export function ModuleForm({
   const productSelection=sharedTrocarName(productName)||productName;
   const productChoices=moduleProducts.filter(product=>product.shared||!sharedTrocarName(product.name));
   const packagingProducts=isSharedTrocar(productSelection)
-    ? moduleProducts.filter(product=>!product.shared&&sharedTrocarName(product.name)===productSelection)
+    ? moduleProducts.filter(product=>!product.shared&&!isSharedTrocar(product.name)&&sharedTrocarName(product.name)===productSelection)
     : [];
   const packagingProduct=packagingProducts.some(product=>product.name===productName)?productName:"";
   const [leakCounts,setLeakCounts]=useDraftState(moduleDraftId, "leakCounts", {canula:0,ultrasonic:0});
