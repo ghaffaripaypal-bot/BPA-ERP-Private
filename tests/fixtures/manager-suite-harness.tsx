@@ -4,16 +4,36 @@ import Home from '../../app/page';
 import {managerSuiteResponse,managerSuiteScenario,setManagerSuiteScenario} from './manager-suite-data';
 import {workbenchPeriod} from '../../app/lib/workbench-data.mjs';
 import {managerSuiteRoles as roles,managerSuiteUser} from './manager-suite-actors';
+import '../../app/theme-tokens.css';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 import '../../app/appearance.css';
+import '../../app/form-review.css';
+import '../../app/design-system.css';
 
-let actor=roles.manager,offline=false,theme='light',mockWriteRequests=0;
+const initialRole=new URLSearchParams(location.search).get('fixtureActor')||sessionStorage.getItem('manager-suite-actor')||'manager';
+const roleKey=Object.hasOwn(roles,initialRole)?initialRole:'manager';
+sessionStorage.setItem('manager-suite-actor',roleKey);
+let actor=roles[roleKey],offline=false,theme='light',mockWriteRequests=0;
 const currentUser=()=>managerSuiteUser(actor);
 const purchaseRecord=(index:number,status='pending')=>({id:'P-'+index,requestNo:'DRK-LOCAL-'+index,status,subject:'قطعهٔ نمونهٔ محلی '+index,warehouseId:'W',supplierName:'تأمین‌کنندهٔ نمونه',priority:'normal',items:[{itemName:'قطعهٔ محلی',unit:'عدد',quantity:5}],notes:'',attachmentUrl:'',requestedByUserId:'LOCAL',requestedByName:'ثبت‌کنندهٔ محلی',approvedByName:'',approvedAt:'',purchasedByName:'',purchasedAt:'',receivedByName:'',receivedAt:'',rejectionReason:'',createdAt:'2026-10-02 08:00:00'});
 const allPurchases=()=>Array.from({length:26},(_,index)=>purchaseRecord(index,actor===roles.purchase?(index%2?'purchasing':'approved'):actor===roles.receiver?'purchased':'pending'));
 const assignedOrder={id:'ORDER-LOCAL',orderCode:'ORD-LOCAL-1',planId:'PLAN',planCode:'PLAN-1',productName:'محصول نمونه',bomRevisionId:'BOM',bomRevisionNo:1,workDate:'1405/07/10',lotNumber:'',targetCount:100,responsibleName:'سرپرست نمونهٔ محلی',status:'released',notes:'',createdAt:'2026-10-02 08:00:00',completedDate:'',completedByName:'',closedAt:''};
 const injectionPlan={id:'INJECTION-LOCAL',weekLabel:'هفتهٔ نمونهٔ محلی',planId:'',productName:'محصول نمونه',partName:'قطعهٔ نمونهٔ تزریق',machineCode:'120-1',moldCode:'MOLD',moldName:'قالب نمونه',replacementMoldCode:'',replacementMoldName:'',materialName:'ABS',colorType:'',colorName:'',colorCode:'',startDate:'1405/06/01',endDate:'1405/06/07',targetCount:10,status:'pending_approval',notes:'',announcedByName:'همکار محلی',announcedByUserId:'LOCAL',createdAt:'2026-09-01 08:00:00'};
+const ownerDecision={id:'P-0',label:'تصمیم خرید نمونه',detail:'در انتظار تصمیم',href:'/?view=purchase&request=P-0'};
+const ownerWork={
+  decisions:{count:1,items:[ownerDecision]},
+  tasks:{count:1,overdue:1,items:[{id:'SAMPLE-TASK',label:'کار آزمایشی واگذارشده',href:'/?view=tasks&taskId=SAMPLE-TASK'}]},
+  mentions:{count:1,items:[{id:'SAMPLE-MENTION',label:'منشن آزمایشی',href:'/?view=chat&conversationId=SAMPLE-CHAT'}]},
+  projects:{count:1},
+};
+const productionRows=[
+  {id:'LOCAL-CLEAN-1',formType:'production',workDate:'1405/09/03',productName:'محصول نمونهٔ کلین‌روم',acceptedCount:31,repairedCount:2},
+  {id:'LOCAL-CLEAN-2',formType:'production',workDate:'1405/09/10',productName:'محصول نمونهٔ کلین‌روم',acceptedCount:19,repairedCount:0},
+  {id:'LOCAL-INJ-1',formType:'injection',workDate:'1405/09/03',machineCode:'120-1',totalCount:100,acceptedCount:90,scrapCount:10},
+  {id:'LOCAL-INJ-2',formType:'injection',workDate:'1405/09/03',machineCode:'160-2',totalCount:70,acceptedCount:60,scrapCount:10},
+  {id:'LOCAL-INJ-3',formType:'injection',workDate:'1405/09/10',machineCode:'160-2',totalCount:40,acceptedCount:30,scrapCount:10},
+];
 const notice=()=>({id:'NOTICE',title:'ابلاغ نمونهٔ محلی',detail:'اعلان خوانده‌شده هم وظیفهٔ باز را نمی‌بندد.',targetView:actor===roles.production?'injection-plan':'purchase',targetRecordId:actor===roles.production?injectionPlan.id:'P-0',isRead:1,createdAt:'2026-10-02 08:00:00'});
 const task=(groupId:string,id:string,label:string,targetView:string,status:string,recordType='')=>({groupId,id,label,detail:'اطلاعات نمونه؛ هیچ سند واقعی ساخته نشده است.',status,createdAt:'2026-10-02 08:00:00',dueDate:'',targetView,section:targetView==='injection-plan'?'schedule':targetView==='warehouse'?'injection':'',targetRecordType:recordType});
 const makeGroup=(id:string,title:string,view:string,rows:ReturnType<typeof task>[])=>({id,title,view,section:'',recordType:'',total:rows.length,tasks:rows});
@@ -39,7 +59,19 @@ window.fetch=async(input,options)=>{
   const method=options?.method||'GET';if(method!=='GET')mockWriteRequests++;
   if(actor===roles.manager&&managerSuiteScenario==='loading'&&['/api/production-kpis','/api/material-needs','/api/manager-overview','/api/workbench'].includes(url.pathname))return new Promise<Response>((_resolve,reject)=>{options?.signal?.addEventListener('abort',()=>reject(options.signal?.reason),{once:true});});
   const response=(data:unknown,status=200)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
-  const suite=managerSuiteResponse(url,actor.id);if(suite&&actor===roles.manager)return Promise.resolve(suite);
+  const suite=managerSuiteResponse(url,actor.id);if(suite&&(actor===roles.manager||actor===roles.owner))return Promise.resolve(suite);
+  if(url.pathname==='/api/milad-dashboard/work')return actor===roles.owner?response(ownerWork):response({error:'دسترسی مجاز نیست.'},403);
+  if(actor===roles.owner&&url.pathname==='/api/workflow-records'&&url.searchParams.get('dashboard')==='1'){
+    const from=url.searchParams.get('from')||'',to=url.searchParams.get('to')||'';
+    return response({records:productionRows.filter(row=>row.workDate>=from&&row.workDate<=to),nextCursor:null});
+  }
+  if(actor===roles.owner&&url.pathname==='/api/warehouses'&&url.searchParams.get('report')==='1')return response({
+    warehouses:[{id:'LOCAL-FINISHED-WH',warehouseType:'finished',isActive:true}],
+    items:[{id:'LOCAL-STOCK',warehouseId:'LOCAL-FINISHED-WH',itemName:'کالای نهایی نمونه',catalogItemId:'LOCAL-FINISHED',currentQty:95,unit:'عدد'}],
+  });
+  if(actor===roles.owner&&url.pathname==='/api/purchase-requests'&&url.searchParams.get('dashboard')==='1')return response({
+    count:1,requests:[{id:'P-0',requestNo:'DRK-LOCAL-0',subject:'قطعهٔ نمونهٔ محلی ۰',status:'partially_received',purchased:true,lines:[{id:'P-0-L1',name:'قطعهٔ محلی',unit:'عدد',remaining:'3'}]}],
+  });
   if(url.pathname==='/api/auth/me')return response({user:currentUser()});
   if(url.pathname==='/api/appearance')return response({preferences:{theme,backgroundKey:''}});
   if(url.pathname==='/api/workbench')return offline?response({error:'خطای نمونهٔ اتصال'},503):response(workbench(url));
@@ -58,7 +90,7 @@ window.fetch=async(input,options)=>{
 };
 function ScenarioControls({onChange}:{onChange:()=>void}){return <label style={{display:'flex',alignItems:'center',gap:12,padding:'10px 18px',background:'#fff0e5',color:'#19283e',fontSize:13}}>همهٔ داده‌ها و نام‌ها نمونه‌اند · حالت دریافت<select defaultValue={managerSuiteScenario} onChange={event=>{setManagerSuiteScenario(event.target.value);onChange();}}>{[['normal','عادی'],['partial','دادهٔ ناقص'],['empty','موفق و خالی'],['error','خطای دریافت'],['loading','بارگذاری']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>;}
 function Fixture(){
-  const [role,setRole]=useState('manager'),[token,setToken]=useState(0),[dark,setDark]=useState(false),[failed,setFailed]=useState(false);
-  return <><ScenarioControls onChange={()=>setToken(value=>value+1)}/><div className="fixture-controls" style={{position:'relative',zIndex:400,background:'#fff',color:'#253d4b',padding:'8px 14px',display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',fontSize:12}}><label>نقش آزمون محلی <select value={role} onChange={event=>{actor=roles[event.target.value];setRole(event.target.value);history.replaceState({},'',location.pathname);setToken(value=>value+1);}}>{Object.entries(roles).map(([id,role])=><option key={id} value={id}>{role.roleTitle}</option>)}</select></label><button type="button" onClick={()=>{theme=dark?'light':'dark';setDark(!dark);document.documentElement.dataset.bpaTheme=theme;}}>حالت {dark?'روشن':'تاریک'}</button><button type="button" onClick={()=>{offline=!offline;setFailed(offline);}}>اتصال {failed?'وصل':'قطع'} شود</button><span>نوشتن واقعی صفر · درخواست غیرخواندنی شبیه‌سازی‌شده، شامل ثبت فعالیت: <output data-testid="fixture-writes" data-request-kind="mock-only">{mockWriteRequests}</output></span></div><Home key={role+':'+token}/></>;
+  const [role,setRole]=useState(roleKey),[token,setToken]=useState(0),[dark,setDark]=useState(false),[failed,setFailed]=useState(false);
+  return <><ScenarioControls onChange={()=>setToken(value=>value+1)}/><div className="fixture-controls" style={{position:'relative',zIndex:400,background:'#fff',color:'#253d4b',padding:'8px 14px',display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',fontSize:12}}><label>نقش آزمون محلی <select value={role} onChange={event=>{actor=roles[event.target.value];sessionStorage.setItem('manager-suite-actor',event.target.value);setRole(event.target.value);history.replaceState({},'',location.pathname);setToken(value=>value+1);}}>{Object.entries(roles).map(([id,role])=><option key={id} value={id}>{role.roleTitle}</option>)}</select></label><button type="button" onClick={()=>{theme=dark?'light':'dark';setDark(!dark);document.documentElement.dataset.bpaTheme=theme;}}>حالت {dark?'روشن':'تاریک'}</button><button type="button" onClick={()=>{offline=!offline;setFailed(offline);}}>اتصال {failed?'وصل':'قطع'} شود</button><span>نوشتن واقعی صفر · درخواست غیرخواندنی شبیه‌سازی‌شده، شامل ثبت فعالیت: <output data-testid="fixture-writes" data-request-kind="mock-only">{mockWriteRequests}</output></span></div><Home key={role+':'+token}/></>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);

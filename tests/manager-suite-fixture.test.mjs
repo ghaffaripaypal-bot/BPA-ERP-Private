@@ -40,7 +40,7 @@ const {ManagerOverview}=compile(path.join(root,'app/sections/ManagerOverview.tsx
  '../components/ReportSourceLink':{ReportSourceLink:Empty},
  '../components/SortableTable':{SortableTable:Empty},
 });
-const Dashboard=realFunction('app/page.tsx','Dashboard',{React,ManagerOverview,canReadScopedKpis,DailyReportReminder:Empty,RoleWorkbench:Empty,AuditRouteDirectory:Empty,isQaOwner:()=>false});
+const Dashboard=realFunction('app/page.tsx','Dashboard',{React,ManagerOverview,useState:React.useState,MiladDashboard:()=>React.createElement('main',{className:'milad-dashboard'}),MILAD_DASHBOARD_USER_ID:'usr-milad-zamani',canReadScopedKpis,DailyReportReminder:Empty,RoleWorkbench:Empty,AuditRouteDirectory:Empty,isQaOwner:()=>false});
 function renderDashboard(user){return renderToStaticMarkup(React.createElement(Dashboard,{user,allowedViews:userVisibleViews(user),notices:[],onOpenManagerReports:()=>{}}));}
 
 test('the actual Dashboard renders the new overview for the fixture manager with explicit monthly permission and production API eligibility',()=>{
@@ -55,6 +55,11 @@ test('the actual Dashboard renders the new overview for the fixture manager with
  const denied={...user,permissions:user.permissions.filter(row=>row.viewId!==monthlyPlanScope)};
  assert.equal(canReadScopedKpis(denied),false);
  assert.doesNotMatch(renderDashboard(denied),/manager-overview/);
+});
+test('the personal dashboard is mounted only for the exact owner identity',()=>{
+ const owner=managerSuiteUser(managerSuiteRoles.owner);
+ assert.match(renderDashboard(owner),/class="milad-dashboard"/);
+ assert.doesNotMatch(renderDashboard({...owner,id:'OTHER-MANAGER'}),/class="milad-dashboard"/);
 });
 test('both actual report modes render for the same permitted fixture account',()=>{
  const user=managerSuiteUser(managerSuiteRoles.manager);
@@ -71,7 +76,7 @@ test('both actual report modes render for the same permitted fixture account',()
 });
 test('every limited fixture role keeps monthly access and the managerial home closed, even with an injected planning grant for an execution role',()=>{
  for(const [key,actor] of Object.entries(managerSuiteRoles)){
-  if(key==='manager')continue;
+  if(key==='manager'||key==='owner')continue;
   const user=managerSuiteUser(actor);
   assert.equal(canReadMonthlyPlan(user),false,key);
   assert.equal(canReadScopedKpis(user),false,key);

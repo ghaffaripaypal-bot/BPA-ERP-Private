@@ -141,3 +141,72 @@ for(const width of [360,390,1440])test('factory pulse list stays reachable at '+
   assert.deepEqual(errors,[]);
  }finally{await page.close();}
 });
+
+for(const width of [390,1440])test('personal home drives production periods, device filters and the decision source at '+width,{timeout:120000},async()=>{
+ const page=await browser.newPage({viewport:{width,height:width===390?850:1000}});
+ try{
+  page.setDefaultTimeout(10000);
+  await page.clock.setFixedTime(new Date('2026-11-24T08:00:00Z')); // ۳ آذر تهران
+  const errors=await open(page,'?view=dashboard&fixtureActor=owner','داشبورد میلاد نمونهٔ محلی');
+  await page.addStyleTag({content:'#root>label,#root>.fixture-controls{display:none!important}'});
+  const home=page.getByRole('region',{name:'داشبورد میلاد'});
+  const panel=title=>home.locator('article').filter({has:page.getByRole('heading',{name:title,exact:true})});
+  const cleanroom=panel('محصولات تولیدشدهٔ کلین‌روم');
+  const injection=panel('آمار تزریق');
+  const stock=panel('موجودی انبار محصول نهایی');
+  const purchases=panel('خریدهای دریافت‌نشده');
+  const decisions=home.getByRole('button',{name:/منتظر تصمیم من/});
+  await decisions.waitFor();
+  await cleanroom.getByText('۵۲',{exact:true}).first().waitFor();
+  await injection.getByText('۲۱۰',{exact:true}).waitFor();
+  await stock.getByText('۹۵ عدد',{exact:true}).waitFor();
+  await purchases.getByText('۳ عدد',{exact:true}).waitFor();
+  await panel('عملکرد کلین‌روم در برابر برنامهٔ ماهانه').getByText('محصول نمونهٔ الف',{exact:true}).waitFor();
+  await home.getByRole('link',{name:/پروژه‌ها و وظایف/}).waitFor();
+  assert.equal(await home.getByRole('button',{name:'ماهانه',exact:true}).getAttribute('aria-pressed'),'true');
+
+  const device=injection.getByLabel('فیلتر دستگاه تزریق');
+  await device.selectOption('160-2');
+  await injection.getByText('۱۱۰',{exact:true}).waitFor();
+  assert.equal(await injection.getByText('۲۱۰',{exact:true}).count(),0);
+  await home.getByRole('button',{name:'روزانه',exact:true}).click();
+  await cleanroom.getByText('۳۳',{exact:true}).first().waitFor();
+  await injection.getByText('۱۷۰',{exact:true}).waitFor();
+  assert.equal(await device.inputValue(),'');
+  await home.getByRole('button',{name:'هفتگی',exact:true}).click();
+  await cleanroom.getByText('۳۳',{exact:true}).first().waitFor();
+  assert.match(await home.locator('.milad-range').innerText(),/۱۴۰۵\/۰۸\/۳۰.*۱۴۰۵\/۰۹\/۰۶/s);
+  await home.getByRole('button',{name:'ماهانه',exact:true}).click();
+  await cleanroom.getByText('۵۲',{exact:true}).first().waitFor();
+  await home.getByRole('button',{name:'بازهٔ دلخواه',exact:true}).click();
+  await home.getByRole('button',{name:'باز کردن تقویم تا تاریخ',exact:true}).click();
+  await home.getByRole('dialog',{name:'تقویم تا تاریخ'}).getByRole('button',{name:'۳',exact:true}).click();
+  await cleanroom.getByText('۳۳',{exact:true}).first().waitFor();
+  assert.match(await home.locator('.milad-range').innerText(),/۱۴۰۵\/۰۹\/۰۱.*۱۴۰۵\/۰۹\/۰۳/s);
+  assert.match(await decisions.innerText(),/۱/);
+  assert.equal(await stock.getByText('۹۵ عدد',{exact:true}).count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const lastCell=panel('عملکرد کلین‌روم در برابر برنامهٔ ماهانه').getByRole('columnheader',{name:'مانده'});
+  const bounds=await lastCell.boundingBox();
+  assert.ok(bounds&&bounds.x>=0&&bounds.x+bounds.width<=width,'monthly remainder must stay inside the viewport');
+
+  if(process.env.BPA_MILAD_DASHBOARD_SCREENSHOTS){
+   await home.getByRole('button',{name:'ماهانه',exact:true}).click();
+   await cleanroom.getByText('۵۲',{exact:true}).first().waitFor();
+   const layout=width===390?'mobile':'desktop';
+   await page.screenshot({path:join(process.env.BPA_MILAD_DASHBOARD_SCREENSHOTS,'implemented-'+layout+'.png'),fullPage:true});
+  }
+
+  await decisions.click();
+  const decisionLink=home.getByRole('link',{name:'تصمیم خرید نمونه',exact:true});
+  const destination=new URL(await decisionLink.getAttribute('href'),server.url);
+  assert.equal(destination.pathname,'/');
+  assert.equal(destination.searchParams.get('view'),'purchase');
+  assert.equal(destination.searchParams.get('request'),'P-0');
+  // Vite mounts the actual shell at the fixture URL. Preserve the real link's
+  // complete query when booting that shell, including the focused request.
+  await page.goto(server.url+'/tests/fixtures/manager-suite.html'+destination.search,{waitUntil:'domcontentloaded'});
+  await page.getByRole('dialog',{name:'درخواست خرید DRK-LOCAL-0'}).waitFor({timeout:15000});
+  assert.deepEqual(errors,[]);
+ }finally{await page.close();}
+});
