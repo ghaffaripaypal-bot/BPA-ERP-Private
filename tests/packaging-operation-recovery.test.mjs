@@ -1,3 +1,4 @@
+import * as moduleCancellationState from '../app/lib/module-cancellation-state.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -12,6 +13,7 @@ for(const [scope,warehouseId] of [['packaging:receive','WH-PACK'],['packaging:ca
  let assigned=false,record=true;
  const mod={exports:{}};
  const mocks={
+  '../../lib/module-cancellation-state.mjs':moduleCancellationState,
   '../../../db':{getD1:()=>({})},
   '../../../db/auth':{
    requireSessionUser:async()=>actor,hasRolePermission:async()=>true,
