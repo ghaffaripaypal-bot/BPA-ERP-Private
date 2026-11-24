@@ -1,6 +1,6 @@
 // Approved corrected washing worksheet + owner's 30 Mehr printing/laser and
 // valve rulings. Exact existing master codes only; no broad silicone exemption.
-export const processingRuleVersion='owner-14050730-v1';
+export const processingRuleVersion='owner-14050903-v2';
 export const processingSource={file:'لیست شستشو قطعات اصلاح شده.xlsx',sheet:'برنامه ی اصلاح شده',ownerDate:'1405/07/30'};
 const rules=new Map();
 const step=(water,minutes,frequency,method)=>({water,minutes,frequency,method});
@@ -20,7 +20,8 @@ set('ET051 ET052',16,'required',[step('RO3',30,80,'بدون محلول')]);
 set('ET053',17,'exempt');
 set('ET004 ET005',18,'required',[step('RO3',30,80,'با محلول')]);
 set('ET018',19,'exempt');
-set('ET035',20,'required',[step('RO2',30,80,'بدون محلول')]);
+set('ET035',20,'exempt');
+rules.get('ET035').wash.reason='طبق تأیید مدیر، سیلیکون ناخنی شست‌وشو ندارد.';
 set('ET046 ET047 ET048',21,'conditional',[step('RO2',30,80,'مرحله اول'),step('RO3',30,80,'مرحله دوم')],'nonInjected');
 set('ET019 ET020 ET022 ET030',22,'required',[step('RO2',20,80,'بدون محلول')]);
 set('ET001 ET002 ET003',23,'required',[step('RO3',20,60,'با محلول')]);

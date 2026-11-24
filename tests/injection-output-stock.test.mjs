@@ -50,6 +50,29 @@ async function create(f,p=payload(),key=crypto.randomUUID()){const r=await post(
 const good=id=>ctx.sql.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type='injection'").get(id);
 const receive=(f,id)=>{ctx.user=keeper;return post(f.quality,{action:'receive',id,receiptDate:todayInTehran()});};
 
+test('Vahedi can receive counted ET035 without washing while ET051 still requires washing',async()=>{
+ for(const code of ['ET035','ET051']){
+  const f=await fixture(code);
+  const record=await create(f,{...payload(),totalCount:17600,acceptedCount:17600,scrapCount:0,outputLotNumber:''});
+  const release=good(record.id);
+  assert.equal(release.status,'pending_qc');
+  ctx.user=keeper;
+  const response=await post(f.quality,{action:'receive',id:release.id,receiptDate:todayInTehran(),countedQuantity:'۱۶۰۳۵',varianceReason:'شمارنده دستگاه با شمارش تحویل اختلاف دارد'});
+  if(code==='ET051'){
+   assert.equal(response.status,409);
+   assert.match((await response.json()).error,/شست‌وشو/);
+   assert.equal(balance('WH-INJECTION'),17600);
+   assert.equal(balance('WH-CLEAN'),0);
+   continue;
+  }
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal(balance('WH-INJECTION'),0);
+  assert.equal(balance('WH-CLEAN'),16035);
+  const variance=f.sql.prepare('SELECT expected_quantity,counted_quantity,status,actor_id FROM injection_receipt_variances WHERE release_id=?').get(release.id);
+  assert.deepEqual({...variance},{expected_quantity:17600,counted_quantity:16035,status:'open',actor_id:keeper.id});
+ }
+});
+
 test('successor explicitly anchors production while consuming the same canonical delivered material from the old request',async()=>{
  const f=await fixture('ET053');
  f.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MAT-PC','material','PC','PC'),('MOLD-TM21','mold','TM21','پین و شفت');

@@ -5,7 +5,7 @@ test('removed washing and identified valves stay exempt; printing and laser rema
  assert.deepEqual(requiredProcessing('ET014',{}),['print']);
  assert.deepEqual(requiredProcessing('ES021',{}),['wash','laser']);
  assert.deepEqual(requiredProcessing('ES016',{}),['print']);
- assert.equal(processingRule('ET035').wash.mode,'required');
+ assert.equal(processingRule('ET035').wash.mode,'exempt');
  assert.deepEqual(requiredProcessing('EC018',{}),[]);
 });
 test('source conditional cases require explicit context, with injected holders exempt',()=>{
