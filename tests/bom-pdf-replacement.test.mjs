@@ -105,8 +105,8 @@ test('the reproducible packaged migration stays publisher-only and ordinary star
  assert.equal(releaseMigrations.find(m=>m.id==='0119-bom-pdf-replacement').mode,'publisher');
  const db=fixture();db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
  seed0420AdditiveFixture(db);
- // Exercise the publisher on the real amendment schema alongside the replacement.
- const pending = new Set(['0118-bom-revision-source-columns','0119-bom-pdf-replacement','0156-bom-revision-amendments']);
+ // Install the reviewed BOM structures at startup, then exercise publisher replay.
+ const pending = new Set(['0118-bom-revision-source-columns','0119-bom-pdf-replacement','0156-bom-revision-amendments','0157-bom-plan-cutovers']);
  for(const m of releaseMigrations.filter(m=>!pending.has(m.id)))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
  const before=history(db);await applyAdditiveReleaseMigrations(db,{sqlDirectory});
  assert.equal(history(db),before);assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'active');

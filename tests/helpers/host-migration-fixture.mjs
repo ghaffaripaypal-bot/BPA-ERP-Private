@@ -21,3 +21,10 @@ export function seed0420AdditiveFixture(database) {
   for (const file of ['0136_warehouse_stock_locations.sql', '0137_two_stage_leave.sql'])
     database.exec(readFileSync(new URL(file, drizzle), 'utf8'));
 }
+
+// These fixtures intentionally mark later migrations as installed; use their
+// reviewed SQL so the marker agrees with sqlite_schema on publisher replay.
+export function seedReviewedBomSchema(database) {
+  for (const file of ['0156_bom_revision_amendments.sql', '0157_bom_plan_cutovers.sql'])
+    database.exec(readFileSync(new URL(file, drizzle), 'utf8'));
+}

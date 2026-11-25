@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 
@@ -72,8 +73,8 @@ export const releaseMigrations=Object.freeze([
  {id:'0153-org-chart-publications',file:'0153_org_chart_publications.sql',mode:'additive'},
  {id:'0154-android-push',file:'0154_android_push.sql',mode:'additive'},
  {id:'0155-android-push-category-preferences',file:'0155_android_push_category_preferences.sql',mode:'additive'},
- {id:'0156-bom-revision-amendments',file:'0156_bom_revision_amendments.sql',mode:'publisher'},
- {id:'0157-bom-plan-cutovers',file:'0157_bom_plan_cutovers.sql',mode:'additive'},
+ {id:'0156-bom-revision-amendments',file:'0156_bom_revision_amendments.sql',mode:'additive',atomicGroup:'bom-plan-amendments'},
+ {id:'0157-bom-plan-cutovers',file:'0157_bom_plan_cutovers.sql',mode:'additive',atomicGroup:'bom-plan-amendments'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -100,16 +101,24 @@ function verifyAdditiveSchema(database,definitions,errorCode){
    throw Error(errorCode);
  }
 }
-// Compare the complete stored DDL with the reviewed migration, not just names:
-// this includes columns, keys, references, checks, unique indexes and triggers.
-function verifyBomAmendmentSchema(database,source){
+// The reviewed SQL creates schema objects only. Pin the source before execution:
+// a trigger body contains UPDATE and a view contains SELECT, so checking only
+// the first token cannot establish that a changed script is still additive.
+const reviewedBomMigrations = new Map([
+ ['0156-bom-revision-amendments',{digest:'d4e9acbeedbabfd566fbb029b1e6ac54ccf87dcb1bfea47ee250655cf6f8613e',error:'BOM_AMENDMENT_SCHEMA_MISMATCH'}],
+ ['0157-bom-plan-cutovers',{digest:'f9f8e6fb3917001dfe4432b1cc8155e827a19e1796d99ddd9c2f8d1d34d07d86',error:'BOM_CUTOVER_SCHEMA_MISMATCH'}],
+]);
+function reviewedBomDefinitions(source,rule){
+ const canonical=source.replaceAll('\r\n','\n');
+ if(createHash('sha256').update(canonical).digest('hex')!==rule.digest)throw Error(rule.error);
  const definitions=new Map();
- for(const ddl of source.split('--> statement-breakpoint').map(s=>s.trim().replace(/;$/,''))){
-   const match=/^CREATE (?:UNIQUE )?(TABLE|INDEX|TRIGGER) IF NOT EXISTS (\w+)/.exec(ddl);
-   if(!match)throw Error('BOM_AMENDMENT_SCHEMA_MISMATCH');
-   definitions.set(match[2],{type:match[1].toLowerCase(),ddl:ddl.replace(' IF NOT EXISTS','').replace(/\r\n/g,'\n')});
+ for(const part of canonical.split('--> statement-breakpoint')){
+  const ddl=part.replace(/^--[^\n]*$/gm,'').trim().replace(/;$/,'');
+  const match=/^CREATE (?:UNIQUE )?(TABLE|INDEX|TRIGGER|VIEW) IF NOT EXISTS (\w+)/.exec(ddl);
+  if(!match||definitions.has(match[2]))throw Error(rule.error);
+  definitions.set(match[2],{type:match[1].toLowerCase(),ddl:ddl.replace(' IF NOT EXISTS','')});
  }
- verifyAdditiveSchema(database,definitions,'BOM_AMENDMENT_SCHEMA_MISMATCH');
+ return definitions;
 }
 function verifyInjectionWeightSchema(database,source){
  const ddl=source.match(/CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+[\s\S]*?\bEND\s*;|CREATE\s+(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+\w+[\s\S]*?;/gi)||[];
@@ -154,8 +163,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    if(group.length>1&&installed.some(Boolean)&&!installed.every(Boolean))throw Error('PARTIAL_RELEASE_MIGRATION_GROUP');
    for(const [index,migration] of group.entries()){
     const additive0420=Object.hasOwn(schema0420,migration.id)?additiveDefinitions(contents[index],schema0420[migration.id],'RELEASE_0420_SCHEMA_MISMATCH'):null;
+    const bomRule=reviewedBomMigrations.get(migration.id);
+    const bomDefinitions=bomRule?reviewedBomDefinitions(contents[index],bomRule):null;
     if(installed[index]){
-     if(migration.id==='0156-bom-revision-amendments')verifyBomAmendmentSchema(database,contents[index]);
+     if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
      if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
@@ -256,7 +267,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     database.exec(executable);
     if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
-    if(migration.id==='0156-bom-revision-amendments')verifyBomAmendmentSchema(database,contents[index]);
+    if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
     if(migration.id==='0155-android-push-category-preferences'){
       const code='ANDROID_PUSH_CATEGORY_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{android_push_category_preferences:'table'},code),code);

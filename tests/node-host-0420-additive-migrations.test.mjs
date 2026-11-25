@@ -1,3 +1,4 @@
+import {seedReviewedBomSchema} from './helpers/host-migration-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -17,6 +18,7 @@ function fixture(t){
  for(const file of readdirSync(drizzle).filter(file=>/^\d{4}_.+\.sql$/.test(file)&&file<'0135').sort())
   db.exec(readFileSync(new URL(file,drizzle),'utf8'));
  db.exec("CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+ seedReviewedBomSchema(db);
  const mark=db.prepare('INSERT OR IGNORE INTO host_schema_updates(id) VALUES(?)');
  for(const migration of releaseMigrations.filter(m=>!ids.includes(m.id)))mark.run(migration.id);
  return db;
