@@ -29,7 +29,7 @@ function FileList({files,onRemove}:{files:DailyAttachment[];onRemove?:(index:num
   return <div className="dr-files">{files.map((file,index)=><div className="dr-file" key={file.data}><span className="dr-file-type">{file.name.split('.').at(-1)?.toUpperCase().slice(0,5)||'FILE'}</span><a href={fileHref(file)} download={file.name} target="_blank" rel="noopener noreferrer"><b>{file.name}</b><small>دریافت فایل · {num(Math.ceil(file.size/1024))} کیلوبایت</small></a>{onRemove&&<button type="button" className="dr-remove" aria-label={`حذف پیوست ${file.name}`} onClick={()=>onRemove(index)}>×</button>}</div>)}</div>;
 }
 export {DailyReportReminder} from './DailyReportReminder';
-export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{user:User;focus?:{id:string;token:number};performanceOnly?:boolean;DatePicker?:ComponentType<{label:string;value:string;onChange:(value:string)=>void;allowTextInput?:boolean}>}){
+export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{user:User;focus?:{id:string;token:number;digestDate?:string};performanceOnly?:boolean;DatePicker?:ComponentType<{label:string;value:string;onChange:(value:string)=>void;allowTextInput?:boolean}>}){
   const [date,setDate]=useState(()=>performanceOnly&&typeof window!=='undefined'?parseReportDate(new URLSearchParams(window.location.search).get('performanceDate')||'')||tehranDay():tehranDay()),[dateText,setDateText]=useState(()=>displayReportDate(date));
   const reportDraft=useDraftActions(`daily-report:${date}`),calendarDraft=useDraftActions(`daily-report-calendar:${date}`);
   const draftStatus=useRef({report:reportDraft.hasDraft,calendar:calendarDraft.hasDraft});
@@ -90,6 +90,12 @@ export function DailyWorkReports({user,focus,DatePicker,performanceOnly=false}:{
       void tabLoader.current.prefetch(owner,url,async signal=>{const result=await requestJson<Data>(url,{cache:'no-store',signal});if(result.userId!==user.id||result.isManager!==manager)throw Error('SESSION_CHANGED');return result;});
     }
   },[loading,data,dataOwner,user.id,performanceOnly,focus?.id,tab,date,filters,manager,owner,allowedTabs]);
+  useEffect(() => {
+    if (!manager || performanceOnly || !focus?.digestDate || parseReportDate(focus.digestDate) !== focus.digestDate) return;
+    setDate(focus.digestDate);
+    setDateText(displayReportDate(focus.digestDate));
+    setTab('missing');
+  }, [focus?.token, focus?.digestDate, manager, performanceOnly]);
   useEffect(()=>{if(!focus?.id)return;const reportDate=focus.id.slice(-10);if(parseReportDate(reportDate)){setDate(reportDate);setDateText(displayReportDate(reportDate));setTab(manager||(copyRecipient&&!focus.id.startsWith('DWR-'+user.id+'-'))?'inbox':'history');}},[focus?.token,focus?.id,manager,copyRecipient,user.id]);
   useEffect(()=>{
     if(!focus?.id||!data||loading||(consumedFocus.current?.id===focus.id&&consumedFocus.current.token===focus.token))return;

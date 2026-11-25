@@ -31,9 +31,10 @@ import {loadXlsx,writeRtlWorkbook,useActionDialog,DataFeedback,formatNumber,toJa
 
 
 export function NonconformitiesView({
-  onChanged,
+  onChanged, focus,
 }: {
   onChanged: () => Promise<void>;
+  focus?: {id:string;token:number};
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [loading,setLoading] = useState(true);
@@ -54,7 +55,8 @@ export function NonconformitiesView({
   const load = useCallback(async () => {
     setLoading(true);setLoadError("");
     try {
-    const response = await fetch(`/api/nonconformities${new URLSearchParams(window.location.search).get("task")?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, { cache: "no-store" });
+    const id = focus?.id || new URLSearchParams(window.location.search).get('task') || '';
+    const response = await fetch(`/api/nonconformities${id ? '?focus='+encodeURIComponent(id) : ''}`, { cache: "no-store" });
     const data = (await response.json()) as {
       ncrs?: Nonconformity[];
       people?: NcrPerson[];
@@ -79,10 +81,10 @@ export function NonconformitiesView({
     );
     } catch(error){setLoadError(readableError(error));}
     finally {setLoading(false);}
-  }, []);
+  }, [focus?.id]);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, focus?.token]);
   const statusLabels: Record<string, string> = {
     awaiting_disposition: "در انتظار تعیین تکلیف",
     quarantined: "قرنطینه",

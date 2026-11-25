@@ -3,6 +3,7 @@ import { getRuntimeD1 } from '../../../../db/runtime-schema';
 import { requireSessionUser } from '../../../../db/auth';
 import { sessionCookieId } from '../../../../db/session-management.mjs';
 import { listNativePushCandidates } from '../../../../db/android-push';
+import { nativeCategoryPreferences, saveNativeCategoryChoices } from '../../../../db/android-push-category-preferences';
 import { nativeDevice, removeNativeDevice, renewNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../../../../db/android-push-store.mjs';
 
 function response(body: object, status = 200) {
@@ -28,7 +29,8 @@ export async function GET(request: Request) {
     const device = installationId
       ? await nativeDevice(getRuntimeD1(), installationId, user.id, sessionCookieId(request))
       : null;
-    return response({ configured: true, registered: Boolean(device), bindingId: device?.id });
+    return response({ configured: true, registered: Boolean(device), bindingId: device?.id,
+      categoryPreferences: await nativeCategoryPreferences(getRuntimeD1(), user.id) });
   } catch (error) { return failure(error); }
 }
 
@@ -43,6 +45,12 @@ async function update(request: Request, revoke: boolean) {
       if (raw.length > 8192) return response({ code: 'PAYLOAD_TOO_LARGE' }, 413);
       input = JSON.parse(raw);
     } catch { return response({ code: 'INVALID_DEVICE' }, 400); }
+    if (!revoke && input?.categoryPreferences !== undefined) {
+      if (!configured()) return response({ code:'NATIVE_PUSH_DISABLED' },503);
+      const db = getRuntimeD1();
+      if (!await saveNativeCategoryChoices(db, user.id, input.categoryPreferences)) return response({ code:'INVALID_PREFERENCES' },400);
+      return response({ configured:true, categoryPreferences:await nativeCategoryPreferences(db,user.id) });
+    }
     const installationId = input?.installationId;
     if (!validNativeId(installationId)) return response({ code: 'INVALID_DEVICE' }, 400);
     if (!configured()) return response({ code: 'NATIVE_PUSH_DISABLED' }, 503);

@@ -1756,7 +1756,7 @@ export default function Home() {
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [view, setView] = useState<View>("dashboard");
   const [planningScope, setPlanningScope] = useState<PlanningScope>({product:"",month:""});
-  const [workbenchFocus,setWorkbenchFocus]=useState({view:"",id:"",token:0});
+  const [workbenchFocus,setWorkbenchFocus]=useState<{view:string;id:string;token:number;digestDate?:string}>({view:"",id:"",token:0});
   const [workbenchFocusState,setWorkbenchFocusState]=useState<"waiting"|"found"|"missing">("waiting");
   const [warehouseSection, setWarehouseSection] = useState("stock");
   const [financeSection, setFinanceSection] = useState("ledger");
@@ -1902,7 +1902,7 @@ export default function Home() {
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("view") as View | null;
       setManagerReport(params.get("overview")==="production"||params.get("overview")==="obstacles");
-      setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",token:previous.token+1}));
+      setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",digestDate:requested==='daily-reports'?params.get('dailyReportDate')||undefined:undefined,token:previous.token+1}));
       if(requested==='tasks')setTaskFocus(previous=>({taskId:params.get('taskId')||'',reportId:params.get('reportId')||undefined,token:previous.token+1}));
       if(requested==='chat')setChatNotificationFocus(previous=>({id:params.get('conversationId')||'',messageId:params.get('messageId')||undefined,token:previous.token+1}));
       if(requested==='leave')setLeaveFocusSection(params.get('section')==='work'?'work':'leaves');
@@ -1966,7 +1966,7 @@ export default function Home() {
         const url = new URL(target, window.location.origin);
         const view = url.searchParams.get('view') as View;
         if (url.origin !== window.location.origin || url.pathname !== '/' ||
-            !['tasks', 'leave', 'purchase', 'injection-plan'].includes(view) || !historyPermission.current(view)) return;
+            !['tasks', 'leave', 'purchase', 'injection-plan', 'daily-reports', 'chat', 'nonconformities'].includes(view) || !historyPermission.current(view)) return;
         const dirty = Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]'));
         const accepted = !dirty || await historyConfirm.current();
         if (controller.signal.aborted) return;
@@ -3404,6 +3404,7 @@ export default function Home() {
     ),
     nonconformities: (
       <NonconformitiesView
+        focus={workbenchFocus.view==="nonconformities"&&workbenchFocus.id?workbenchFocus:undefined}
         onChanged={async () => {
           await Promise.all([
             refreshQualityReleases(),

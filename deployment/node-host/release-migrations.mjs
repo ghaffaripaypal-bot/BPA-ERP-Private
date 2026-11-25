@@ -71,6 +71,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0152-injection-request-catalog-source',file:'0152_injection_request_catalog_source.sql',mode:'additive'},
  {id:'0153-org-chart-publications',file:'0153_org_chart_publications.sql',mode:'additive'},
  {id:'0154-android-push',file:'0154_android_push.sql',mode:'additive'},
+ {id:'0155-android-push-category-preferences',file:'0155_android_push_category_preferences.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -243,6 +244,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     database.exec(executable);
     if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
+    if(migration.id==='0155-android-push-category-preferences'){
+      const code='ANDROID_PUSH_CATEGORY_SCHEMA_MISMATCH';
+      verifyAdditiveSchema(database,additiveDefinitions(contents[index],{android_push_category_preferences:'table'},code),code);
+    }
     if(migration.id==='0154-android-push'){
       const code='ANDROID_PUSH_SCHEMA_MISMATCH';
       const definitions={android_push_devices:'table',android_push_events:'table',
