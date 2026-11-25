@@ -1,6 +1,6 @@
 import {approvedOvertimeEvidenceSql,refreshWorkPayroll} from './payroll-overtime.mjs';
 import {actualDateError} from './factory-integrity.mjs';
-import {canManageAllLeaves,canRegisterAllPersonnelHr,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
+import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
 import {leaveReviewContext} from './leave-approval.mjs';
 import {workApprovalFields,canReviewWork,workReviewAuthorityFence,workDecisionStatement,workReviewNotice} from './hr-org.mjs';
 
@@ -8,7 +8,6 @@ export class PersonnelWorkError extends Error {
   constructor(message,status=400) { super(message);this.status=status; }
 }
 const fail=(message,status=400)=>{throw new PersonnelWorkError(message,status);};
-export const canRecordMission = user => ['usr-azizi','usr-yazdan','usr-milad-zamani','usr-0a582200-0'].includes(user?.id) || canRegisterAllPersonnelHr(user);
 export async function canRecordPersonnelWork(d1,user) {
   return (await resolveLeaveAccess(d1,user,true,'overtime')).canEdit;
 }
@@ -19,7 +18,7 @@ const workRevision = row => JSON.stringify([...revisionColumns.filter(key=>key!=
 const workSelect = `SELECT *,${revisionCount} AS editCount,${workApprovalFields} FROM personnel_work_records`;
 const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,status:workStatus(row),supervisorUserId:row.supervisorUserId||'',rejectionReason:row.rejectionReason||'',createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
 
-export async function workRecordData(d1,user) {
+export async function workRecordData(d1,user,allowRecord=true) {
   const scope=await resolveLeaveAccess(d1,user,true,'overtime');
   const missionScope=await resolveLeaveAccess(d1,user,true,'mission');
   const personnel=(await d1.prepare('SELECT id,full_name AS fullName,personnel_no AS personnelNo FROM personnel WHERE is_active=1 ORDER BY CAST(personnel_no AS INTEGER),full_name').all()).results.filter(row=>canAccessLeavePerson(scope,row.id));
@@ -30,7 +29,7 @@ export async function workRecordData(d1,user) {
     view.canReview=canReviewWork(context,user.id,{...view,createdByUserId:row.created_by_user_id});
     return view.canReview||canAccessLeavePerson(row.work_type==='mission'?missionScope:scope,row.personnel_id)?[view]:[];
   });
-  return {personnel,missionPersonnel,rows,permissions:{canRecord:Boolean(scope.canEdit),canEdit:canManageAllLeaves(user),canRecordMission:canRecordMission(user)}};
+  return {personnel,missionPersonnel,rows,permissions:{canRecord:Boolean(allowRecord && scope.canEdit && personnel.length),canEdit:canManageAllLeaves(user),canRecordMission:Boolean(allowRecord && missionScope.canEdit && missionPersonnel.length)}};
 }
 
 function workValues(input) {
@@ -45,7 +44,6 @@ function workValues(input) {
 async function scopedPerson(d1,user,input,before=null) {
   const scope=await resolveLeaveAccess(d1,user,true,input.workType),personnelId=String(input.personnelId||'');
   if(!scope.canEdit||!canAccessLeavePerson(scope,personnelId))fail('دسترسی کارکرد این پرسنل فعال نیست.',403);
-  if(input.workType==='mission'&&!canRecordMission(user))fail('دسترسی ثبت مأموریت فعال نیست.',403);
   const person=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND (is_active=1 OR id=?)').bind(personnelId,before?.personnel_id||'').first();
   if(!person)fail('پرسنل فعال را انتخاب کنید.');
   return {...person,scope};

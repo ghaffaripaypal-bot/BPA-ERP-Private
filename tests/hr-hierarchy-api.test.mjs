@@ -156,7 +156,7 @@ test('Abdoli and Karimi register and audit their own leave while team and foreig
 });
 test('team work registration remains private in GET and save responses and never changes financial records',async()=>{
  await fixture();for(const id of people)assert.equal((await post(work(id))).status,200);
- setActor('usr-abdoli');const response=await post(work('PER-HR-007'));assert.equal(response.status,200);const body=await response.json();assert.deepEqual(new Set(body.rows.map(r=>r.personnelId)),new Set(['PER-HR-002','PER-HR-007','PER-HR-011','PER-HR-015']));assert.ok(body.rows.every(r=>typeof r.revision==='string'&&r.revision));assert.equal(body.permissions.canEdit,false);assert.equal(body.permissions.canRecordMission,false);assert.doesNotMatch(JSON.stringify(body),/PRIVATE-|Salary|netPay/);
+ setActor('usr-abdoli');const response=await post(work('PER-HR-007'));assert.equal(response.status,200);const body=await response.json();assert.deepEqual(new Set(body.rows.map(r=>r.personnelId)),new Set(['PER-HR-002','PER-HR-007','PER-HR-011','PER-HR-015']));assert.ok(body.rows.every(r=>typeof r.revision==='string'&&r.revision));assert.equal(body.permissions.canEdit,false);assert.equal(body.permissions.canRecordMission,true);assert.doesNotMatch(JSON.stringify(body),/PRIVATE-|Salary|netPay/);
  assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);assert.equal(db.prepare('SELECT agreed_salary FROM personnel LIMIT 1').get().agreed_salary,999999);
 });
 test('group overtime commits the selected team atomically and replays only the same membership and details',async()=>{
@@ -253,7 +253,46 @@ test('work request replay is idempotent and rejects payload or actor reuse witho
  await fixture();setActor('usr-karimi');const payload=work('PER-HR-008');assert.equal((await post(payload)).status,200);const before=snapshot();assert.equal((await post(payload)).status,200);assert.equal(snapshot(),before);
  assert.equal((await post({...payload,notes:'شرح متفاوت'})).status,409);setActor('employee');assert.equal((await post(payload)).status,409);assert.equal(snapshot(),before);
 });
-test('only legacy mission grantees retain mission capability; overtime grant never authorizes missions',async()=>{
+test('Abdoli can find work from leave and submit personal overtime and mission to the factory manager',async()=>{
+ await fixture();
+ const reviewer=factoryManager(db);
+ setActor('usr-abdoli');
+ const leaves=await (await get('leaves')).json();
+ assert.equal(leaves.canRecordWork,true);
+ const form=await (await get('work')).json();
+ assert.equal(form.permissions.canRecordMission,true);
+ assert.deepEqual(form.missionPersonnel.map(person=>person.id),['PER-HR-002']);
+ for(const workType of ['overtime','mission']){
+  assert.equal((await post(work('PER-HR-002',{workType}))).status,200);
+ }
+ const submitted=db.prepare('SELECT w.work_type, a.status FROM personnel_work_records w JOIN personnel_work_approvals a ON a.work_id=w.id ORDER BY w.work_type').all();
+ assert.deepEqual(submitted.map(r=>[r.work_type,r.status]),[['mission','pending_manager'],['overtime','pending_manager']]);
+ assert.deepEqual(db.prepare('SELECT user_id FROM user_notifications ORDER BY id').all().map(n=>n.user_id),[reviewer.id,reviewer.id]);
+ const before=snapshot();
+ assert.equal((await post(work('PER-HR-007',{workType:'mission'}))).status,403);
+ assert.equal(snapshot(),before);
+});
+test('ordinary personnel can submit both own work types but cannot claim a peer mission; manager never reviews own request',async()=>{
+ await fixture();
+ const reviewer=factoryManager(db);
+ for(const [id,person] of [['employee','PER-HR-008'],['usr-karimi','PER-HR-007'],[reviewer.id,'PER-75fb7cb1-b']]){
+  setActor(id);if(id===reviewer.id)actor=reviewer;
+  const form=await (await get()).json();
+  assert.equal(form.permissions.canRecordMission,true);
+  for(const workType of ['overtime','mission']){
+   assert.equal((await post(work(person,{workType}))).status,200);
+   const recipient=db.prepare('SELECT user_id FROM user_notifications ORDER BY rowid DESC LIMIT 1').get();
+   assert.equal(recipient.user_id,id===reviewer.id?manager:reviewer.id);
+  }
+  if(id!==reviewer.id)assert.equal((await post(work('FOREIGN',{workType:'mission'}))).status,403);
+ }
+ setActor('unlinked');assert.equal((await (await get()).json()).permissions.canRecordMission,false);
+ assert.equal((await post(work('FOREIGN',{workType:'mission'}))).status,403);
+ setActor('employee');db.prepare('UPDATE personnel SET is_active=0 WHERE id=?').run('PER-HR-008');
+ assert.equal((await (await get()).json()).permissions.canRecordMission,false);
+ assert.equal((await post(work('PER-HR-008',{workType:'mission'}))).status,403);
+});
+test('existing mission scope is preserved; overtime grant never authorizes missions',async()=>{
  await fixture();db.exec("UPDATE personnel SET department='اداری',job_title='اداری' WHERE id='PER-HR-007'");setActor('usr-karimi');assert.equal((await post(work('PER-HR-008',{workType:'mission'}))).status,403);
  db.prepare('INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,?,?)').run('usr-azizi','FOREIGN','approved-test');
  setActor('usr-azizi');let body=await (await get()).json();assert.equal(body.permissions.canRecordMission,true);assert.equal((await post(work('FOREIGN',{workType:'mission'}))).status,200);assert.equal((await post(work('PER-HR-007',{workType:'mission'}))).status,403);

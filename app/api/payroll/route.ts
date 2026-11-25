@@ -512,13 +512,13 @@ export async function GET(request: Request) {
           return groupReceipt?Response.json({groupReceipt},{headers}):Response.json({error:'رسید ثبت گروهی هنوز پیدا نشد.'},{status:404,headers});
         }catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status,headers});throw error;}
       }
-      return Response.json(await workRecordData(await ensureSchema(),user));
+      return Response.json(await workRecordData(await ensureSchema(),user,await hasRolePermission(user,"leave","record")));
     }
     if(new URL(request.url).searchParams.get("scope")==="leaves"){
       const grants=await leaveGrants(user);
       if(!grants.canView)return Response.json({error:"دسترسی مشاهدهٔ مرخصی برای این حساب فعال نیست."},{status:403});
       const d1=await ensureSchema();
-      return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user,grants,true),user),canRecordWork:await canRecordPersonnelWork(d1,user)});
+      return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user,grants,true),user),canRecordWork:await hasRolePermission(user,"leave","view")&&await hasRolePermission(user,"leave","record")&&await canRecordPersonnelWork(d1,user)});
     }
     let page;try{page=operationalPage(new URL(request.url).searchParams);}catch(error){return Response.json({error:(error as Error).message},{status:400});}
     const d1 = await ensureSchema();
@@ -624,7 +624,7 @@ export async function POST(request: Request) {
       const d1=await ensureSchema();
       try{await decideWorkRecord(d1,user,payload,action==='reject-work');}
       catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status});throw error;}
-      return Response.json(await workRecordData(d1,user));
+      return Response.json(await workRecordData(d1,user,await hasRolePermission(user,"leave","record")));
     }
     if(action==='save-work'||action==='save-work-group'||action==='update-work'){
       await requireRolePermission(user,"leave",action==='update-work'?"edit":"record");
@@ -632,7 +632,7 @@ export async function POST(request: Request) {
       let groupReceipt;
       try{if(action==='update-work')await updateWorkRecord(d1,user,payload);else if(action==='save-work-group')groupReceipt=await saveGroupOvertime(d1,user,payload);else await saveWorkRecord(d1,user,payload);}
       catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status});throw error;}
-      return Response.json({...await workRecordData(d1,user),...(groupReceipt?{groupReceipt}:{})});
+      return Response.json({...await workRecordData(d1,user,await hasRolePermission(user,"leave","record")),...(groupReceipt?{groupReceipt}:{})});
     }
     if(action==='reveal-personnel-iban'){
       await requireRolePermission(user,"payroll","view");

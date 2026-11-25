@@ -759,7 +759,7 @@ export function PayrollView({
     await writeRtlWorkbook(workbook,`BPA-Payroll-Input-${periodLabel.replaceAll("/","-")}.xlsx`);
   };
   const tabs =
-    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},{id:"manual-attendance",label:"تردد دستی و اصلاح"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری و مأموریت"}]:[])] : initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری و مأموریت"}]:[]),{id:"absences",label:"ثبت غیبت"},{id:"manual-attendance",label:"تردد دستی و اصلاح"}] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
@@ -1094,14 +1094,14 @@ export function PayrollView({
     normalizeSelectSearch(`${leave.personnelName} ${personnel.find(p=>p.id===leave.personnelId)?.personnelNo||""} ${leave.leaveDate} ${leave.leaveEndDate} ${leaveCategoryLabels[leave.leaveCategory||"annual"]} ${leave.notes}`).includes(normalizeSelectSearch(leaveQuery)))
     .sort((a,b)=>Number(b.id===selectedLeaveId)-Number(a.id===selectedLeaveId));
   return (
-    <section ref={workspaceRef} className="payroll-page">
+    <section ref={workspaceRef} className="payroll-page" data-personnel-requests={leaveOnly || undefined}>
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">{shiftsOnly?"تعاریف پایه":leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
-          <h1>{leaveOnly?"مرخصی و غیبت پرسنل":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
+          <p className="eyebrow">{shiftsOnly?"تعاریف پایه":leaveOnly?"حقوق و دستمزد":"پرونده پرسنلی، کارکرد و کسورات"}</p>
+          <h1>{leaveOnly?"درخواست‌های پرسنلی":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
           {!leaveOnly&&initialTab!=="shifts"&&<p className="muted" data-payroll-money-policy>واحد ذخیره و ورود مبالغ حقوق و مساعده: {PAYROLL_MONEY_POLICY.label}؛ فایل دارای تومان یا واحد دیگر پذیرفته نمی‌شود.</p>}
           <p className="muted">
-            {shiftsOnly?"ساعت شروع، پایان و استراحت شیفت‌های کاری را اینجا ببینید.":leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
+            {shiftsOnly?"ساعت شروع، پایان و استراحت شیفت‌های کاری را اینجا ببینید.":leaveOnly?(canRecordWork?"برای ثبت درخواست، مرخصی یا اضافه‌کاری و مأموریت را انتخاب کنید.":"برای ثبت یا پیگیری، نوع درخواست را انتخاب کنید."):"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
         </div>
         <button type="button" className="secondary" data-payroll-refresh disabled={saving||refreshingPayroll} onClick={()=>{setError("");void load();}}>{refreshingPayroll?"در حال تازه‌سازی…":"تازه‌سازی اطلاعات"}</button>
@@ -1119,7 +1119,7 @@ export function PayrollView({
         </div>}
       </div>
       {<WorkspaceSubnav
-        label={shiftsOnly?"تعاریف پایه":leaveOnly?"مرخصی و غیبت":"بخش‌های حقوق"}
+        label={shiftsOnly?"تعاریف پایه":leaveOnly?"نوع درخواست پرسنلی":"بخش‌های حقوق"}
         items={tabs}
         active={tab}
         onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts")onTabChange?.(id as PayrollTab);});}}

@@ -22,7 +22,7 @@ export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   }
   if (!user?.id) return { all: false, personnelId: '', personnelIds: [], leaveGrantIds: [], canEdit: false };
   const rows = (await db.prepare(`SELECT p.id AS personnelId FROM daily_report_penalty_links l
-    LEFT JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=?`).bind(user.id).all()).results;
+    LEFT JOIN personnel p ON p.id=l.personnel_id ${['overtime','mission'].includes(purpose)?'AND p.is_active=1':''} WHERE l.user_id=?`).bind(user.id).all()).results;
   // Both directions must be unique, even if a damaged legacy table lost its constraints.
   const personnelId = rows.length === 1 ? String(rows[0].personnelId || '') : '';
   const owners = personnelId ? (await db.prepare('SELECT user_id FROM daily_report_penalty_links WHERE personnel_id=?').bind(personnelId).all()).results : [];
@@ -48,7 +48,7 @@ export function leaveScopeFence(db, user, access, personnelId, purpose = 'leave'
   const grantBinds = purpose==='mission' ? [] : [user.id,personnelId];
   return db.prepare(`SELECT CASE WHEN
     (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
-    AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=? AND l.personnel_id=?)
+    AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=? AND l.personnel_id=? ${['mission','overtime'].includes(purpose)?'AND p.is_active=1':''})
     AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
     AND EXISTS(SELECT 1 FROM personnel WHERE id=? AND (id=?${workforce} OR ${grantSql}))
     THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)

@@ -465,7 +465,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     icon: "◷",
     group: "حقوق و دستمزد",
   },
-  {id:"leave",label:"مرخصی و غیبت پرسنل",icon:"◷",group:"حقوق و دستمزد"},
+  {id:"leave",label:"مرخصی، اضافه‌کاری و مأموریت",icon:"◷",group:"حقوق و دستمزد"},
   {id:"org-chart",label:"چارت سازمانی و سِمت‌ها",icon:"◷",group:"تعاریف پایه"},
   {
     id: "shift-definitions",
