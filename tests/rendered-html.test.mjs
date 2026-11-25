@@ -922,7 +922,12 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
   assert.match(workflow, /ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود/);
 
   const apiRoot = new URL("../app/api/", import.meta.url);
-  const publicRoutes = new Set(["auth/login/route.ts", "auth/sms-login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
+  const clientVersionPath = "client-version/route.ts";
+  const clientVersionRoute = await readFile(new URL(clientVersionPath, apiRoot), "utf8");
+  assert.match(clientVersionRoute, /import \{ version \} from ['"]\.\.\/\.\.\/\.\.\/package\.json['"]/);
+  assert.deepEqual([...clientVersionRoute.matchAll(/^export function (\w+)/gm)].map(match => match[1]), ["GET"]);
+  assert.match(clientVersionRoute, /Response\.json\(\{ version \}, \{ headers: \{ 'Cache-Control': 'no-store' \} \}\)/);
+  const publicRoutes = new Set(["auth/login/route.ts", "auth/sms-login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts", clientVersionPath]);
   const entries = await readdir(apiRoot, { recursive: true });
   const routes = entries.filter((entry) => entry.endsWith("route.ts"));
   assert.ok(routes.length > 20, "دامنه آزمون باید بیشتر APIهای عملیاتی را پوشش دهد");
