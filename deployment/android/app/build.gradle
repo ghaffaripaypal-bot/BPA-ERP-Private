@@ -1,0 +1,56 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application' version '8.10.1'
+}
+
+def webVersion = new JsonSlurper().parse(rootProject.file('../../package.json')).version
+def versionParts = webVersion.tokenize('.')
+if (versionParts.size() != 3 || !versionParts.every { it ==~ /0|[1-9][0-9]{0,2}/ }) {
+    throw new GradleException("Invalid BPA ERP version for Android: ${webVersion}")
+}
+def (major, minor, patch) = versionParts.collect { it.toInteger() }
+
+def iconResources = layout.buildDirectory.dir('generated/erp-icon')
+def syncLauncherIcon = tasks.register('syncLauncherIcon', Sync) {
+    from(rootProject.file('../../public/app-icon-192.png'))
+    into(iconResources.map { it.dir('drawable-nodpi') })
+    rename { 'bpa_launcher.png' }
+}
+
+android {
+    namespace 'com.evotecmed.bpaerp'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.evotecmed.bpaerp'
+        minSdk 23
+        targetSdk 36
+        versionCode major * 1_000_000 + minor * 1_000 + patch
+        versionName webVersion
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main.res.srcDir(iconResources)
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn(syncLauncherIcon)
+}
+
+dependencies {
+    implementation 'androidx.browser:browser:1.8.0'
+}
