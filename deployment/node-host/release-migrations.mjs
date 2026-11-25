@@ -70,6 +70,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0151-injection-softener-deliveries',file:'0151_injection_softener_deliveries.sql',mode:'additive'},
  {id:'0152-injection-request-catalog-source',file:'0152_injection_request_catalog_source.sql',mode:'additive'},
  {id:'0153-org-chart-publications',file:'0153_org_chart_publications.sql',mode:'additive'},
+ {id:'0154-android-push',file:'0154_android_push.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -242,6 +243,12 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     database.exec(executable);
     if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
+    if(migration.id==='0154-android-push'){
+      const code='ANDROID_PUSH_SCHEMA_MISMATCH';
+      const definitions={android_push_devices:'table',android_push_events:'table',
+        android_push_devices_user:'index',android_push_due:'index'};
+      verifyAdditiveSchema(database,additiveDefinitions(contents[index],definitions,code),code);
+    }
     if(migration.id==='0153-org-chart-publications'){
       const code='ORG_CHART_PUBLICATIONS_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{org_chart_publications:'table'},code),code);

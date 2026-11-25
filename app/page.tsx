@@ -45,6 +45,7 @@ import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
 import {workbenchTarget} from "./lib/workbench-navigation.mjs";
 import {AppearanceProvider} from './components/Appearance';
 import {PushProvider} from './components/PushPreferences';
+import {NativePushRegistration,clearNativePushBinding,acknowledgeNativeNotice} from './components/NativePushPreferences';
 import {findVisibleWorkbenchTarget} from './lib/workbench-focus.mjs';
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
@@ -1802,6 +1803,8 @@ export default function Home() {
     return()=>{release();document.removeEventListener('keydown',escape);previous?.focus();};
   },[inboxOpen]);
   const [navigationNotice, setNavigationNotice] = useState("");
+  const [nativeNotice, setNativeNotice] = useState('');
+  const applyNativeUrlView = useRef<(() => void) | null>(null);
   const [hasExportableTable, setHasExportableTable] = useState(false);
   const navigationNoticeTimer = useRef<number | null>(null);
   const { discardUnsavedFormChanges } =
@@ -1920,9 +1923,58 @@ export default function Home() {
       setMenuOpen(false);setNotificationsOpen(false);
     };
     const dispose=installAppHistory({browser:window,hasChanges:()=>Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]')),confirmLeave:()=>historyConfirm.current(),apply:applyUrlView,canNavigate:(url:string)=>{const target=new URL(url,window.location.origin).searchParams.get("view")||"dashboard";return navItems.some(item=>item.id===target)&&historyPermission.current(target as View);},onDenied:()=>setNavigationNotice("دسترسی لازم برای این مسیر ندارید؛ فرم فعلی حفظ شد.")});
+    applyNativeUrlView.current = applyUrlView;
     applyUrlView();
-    return dispose;
+    return () => { applyNativeUrlView.current = null; dispose(); };
   }, []);
+  useEffect(() => {
+    const accept = (id: unknown) => {
+      if (typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) setNativeNotice(id);
+    };
+    const receive = (event: Event) => accept((event as CustomEvent<{eventId?: unknown}>).detail?.eventId);
+    accept(new URLSearchParams(window.location.search).get('nativeNotice'));
+    window.addEventListener('bpa:native-notice', receive);
+    return () => window.removeEventListener('bpa:native-notice', receive);
+  }, []);
+  useEffect(() => {
+    if (!loggedIn || !currentUser || !nativeNotice) return;
+    const controller = new AbortController();
+    async function resolve() {
+      let keepForLogin = false;
+      try {
+        const response = await fetch('/api/native-push/destination?' + new URLSearchParams({ eventId: nativeNotice }),
+          { cache: 'no-store', signal: controller.signal });
+        if (response.status === 401) { keepForLogin = true; return; }
+        if (!response.ok) {
+          if (!controller.signal.aborted) {
+            setNavigationNotice('این اعلان دیگر در دسترس نیست.');
+            if (response.status === 404 || response.status === 403) acknowledgeNativeNotice(nativeNotice);
+          }
+          return;
+        }
+        const { target } = await response.json();
+        if (typeof target !== 'string') return;
+        const url = new URL(target, window.location.origin);
+        const view = url.searchParams.get('view') as View;
+        if (url.origin !== window.location.origin || url.pathname !== '/' ||
+            !['tasks', 'leave', 'purchase', 'injection-plan'].includes(view) || !historyPermission.current(view)) return;
+        const dirty = Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]'));
+        if (dirty && !await historyConfirm.current()) return;
+        if (controller.signal.aborted) return;
+        if (pushAppLocation({}, '', url.pathname + url.search)) {
+          applyNativeUrlView.current?.();
+          acknowledgeNativeNotice(nativeNotice);
+        }
+      } catch {
+        if (!controller.signal.aborted) setNavigationNotice('باز کردن اعلان انجام نشد. دوباره تلاش کنید.');
+      } finally {
+        if (!keepForLogin && !controller.signal.aborted) setNativeNotice(value => value === nativeNotice ? '' : value);
+      }
+    }
+    void resolve();
+    return () => controller.abort();
+  }, [loggedIn, currentUser?.id, nativeNotice]);
+
   useEffect(() => {
     const closeTransientUi = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -2982,6 +3034,8 @@ export default function Home() {
       setNavigationNotice(error instanceof Error ? error.message : "خروج از سامانه تأیید نشد؛ نشست هنوز فعال است.");
       return;
     }
+    clearNativePushBinding();
+    setNativeNotice('');
     replaceAppLocation({}, "", "/");
     setView("dashboard");
     setPlanningScope({product:"",month:""});
@@ -3678,7 +3732,7 @@ export default function Home() {
     ),
   }[activeView];
   return (
-    <FormDraftProvider key={currentUser.id} userId={currentUser.id}><AppearanceProvider userId={currentUser.id}><PushProvider userId={currentUser.id} onOpenSettings={()=>navigateTo("profile")}><main
+    <FormDraftProvider key={currentUser.id} userId={currentUser.id}><AppearanceProvider userId={currentUser.id}><PushProvider userId={currentUser.id} onOpenSettings={()=>navigateTo("profile")}><NativePushRegistration userId={currentUser.id}/><main
       className={`app-shell ${activeView==="dashboard"||activeView==="reports"?"manager-suite":""} ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
       dir="rtl"
     >

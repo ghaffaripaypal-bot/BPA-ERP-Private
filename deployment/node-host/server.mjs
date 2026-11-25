@@ -148,7 +148,14 @@ if(!production){
   pushHandler=createPushHandler({db:DB,applicationJobs,config:{publicKey:process.env.BPA_VAPID_PUBLIC_KEY,privateKey:process.env.BPA_VAPID_PRIVATE_KEY,subject:process.env.BPA_VAPID_SUBJECT}});
   env.BPA_PUSH_ENABLED='1';env.BPA_VAPID_PUBLIC_KEY=process.env.BPA_VAPID_PUBLIC_KEY;
  }
- scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs,pushHandler}));
+ let nativePushHandler;
+ if(process.env.BPA_ANDROID_PUSH_ENABLED==='1'){
+  const {createAndroidPushHandler}=await import('./push.mjs');
+  nativePushHandler=createAndroidPushHandler({db:DB,applicationJobs,credentials:process.env.BPA_ANDROID_FCM_CREDENTIALS});
+  if(nativePushHandler)env.BPA_ANDROID_PUSH_ENABLED='1';
+  else console.warn('ANDROID_PUSH_CONFIGURATION_UNAVAILABLE');
+ }
+ scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs,pushHandler,nativePushHandler}));
 }
 const {routes}=await import('./routes.mjs');
 const server=createHost({routes,publicDirectory:path.join(root,'public'),origin:production?config.origin:(process.env.PUBLIC_ORIGIN||config.origin),environment,gateHash:config.gateHash,gateSecret:config.gateSecret,barrier,maintenance:production&&!activated});

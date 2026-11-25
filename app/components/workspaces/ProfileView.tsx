@@ -11,6 +11,7 @@ import {readableError} from "../../lib/ui-feedback.mjs";
 import {AppearanceSettings} from '../../components/Appearance';
 import {PersonalSoundPreference} from '../PersonalSoundPreference';
 import {PushPreferences} from '../../components/PushPreferences';
+import {NativePushPreferences} from '../NativePushPreferences';
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import {LoginMethods} from '../../components/LoginMethods';
 import {SecondFactorSettings} from '../../components/SecondFactor';
@@ -278,7 +279,7 @@ export function ProfileView({
           </div>
         </DraftForm>      </details>
       <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
-      <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PersonalSoundPreference key={currentUser.id} userId={currentUser.id}/><PushPreferences /></details>
+      <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PersonalSoundPreference key={currentUser.id} userId={currentUser.id}/><PushPreferences /><NativePushPreferences userId={currentUser.id}/></details>
       <details className="profile-section" id="profile-security"><summary>روش ورود، نشست‌ها و تأیید دومرحله‌ای</summary><ActiveSessions key={currentUser.id}/><LoginMethods /><SecondFactorSettings /></details>
         {canManageApi && (<details className="profile-section" id="profile-connections"><summary>اتصال‌های نرم‌افزاری</summary>
           <Suspense fallback={<article className="panel api-panel" role="status">در حال بارگذاری مدیریت کلیدها…</article>}>

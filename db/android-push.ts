@@ -1,0 +1,73 @@
+import { hasRolePermission, permissionsForUser, type AuthUser } from './auth';
+import { getRuntimeD1 } from './runtime-schema';
+import { notificationList } from '../app/api/notifications/route';
+import { requireTask, taskContext } from '../app/lib/task-store.mjs';
+import { hrReviewerSql } from '../app/lib/factory-hr-approval.mjs';
+import { isUserSupervisorOfSql } from '../app/lib/hr-position-tree.mjs';
+import { routePushNotice } from './push-routing.mjs';
+import { collectNativeWork, deliverNativeWork } from './android-push-store.mjs';
+
+type Notice = { key: string; category: 'action' | 'approval'; target: string };
+type NativePayload = { eventId: string; category: string; bindingId: string };
+
+export async function listNativePushCandidates(userId: string): Promise<Notice[]> {
+  const db = getRuntimeD1();
+  const row = await db.prepare(`SELECT id,username,display_name AS displayName,role_title AS roleTitle,0 AS mustChangePin
+    FROM factory_users WHERE id=? AND is_active=1`).bind(userId).first<AuthUser>();
+  if (!row) return [];
+  const user = { ...row, accessResolved: true, permissions: await permissionsForUser(row) };
+  const can = (scope: string, action = 'view') => hasRolePermission(user, scope, action as 'view' | 'record' | 'approve');
+  const result = new Map<string, Notice>();
+  let context: ReturnType<typeof taskContext> | undefined;
+
+  for (const notice of await notificationList(db, user)) {
+    const key = String(notice.dedupeKey || notice.requestKey || '');
+    if (notice.isRead || !key) continue;
+    const view = notice.targetView;
+    if (view === 'tasks') {
+      const parts = key.split(':');
+      if (parts[0] !== 'task-assigned' || parts.at(-1) !== userId || !parts[1] ||
+          ![3, 4].includes(parts.length) || parts.length === 4 && !/^r\d+$/.test(parts[2]) ||
+          !await can('dashboard:tasks')) continue;
+      context ??= taskContext(db, user);
+      try {
+        const { access, task } = await requireTask(db, await context, parts[1], 'assignee');
+        if (access.assignee && !['done', 'cancelled', 'archived'].includes(task.status)) {
+          result.set(key, { key, category: 'action', target: '/?' + new URLSearchParams({ view, taskId: parts[1] }) });
+        }
+      } catch (error) {
+        if (![403, 404].includes(Number((error as {status?:number}).status))) throw error;
+      }
+    } else if (view === 'leave') {
+      const parts = key.split(':');
+      if (parts.length !== 3 || parts[2] !== userId || !/^(leave|work)-(review|final)$/.test(parts[0]) ||
+          !await can(view) || !await can(view, 'approve')) continue;
+      const work = parts[0].startsWith('work-');
+      const final = parts[0].endsWith('-final');
+      const status = final ? 'pending_manager' : 'pending_supervisor';
+      const stage = work ? '(SELECT status FROM personnel_work_approvals a WHERE a.work_id=r.id)' : 'r.status';
+      const reviewer = final ? 'actor.id=(' + hrReviewerSql('r.personnel_id') + ')' : isUserSupervisorOfSql('actor.id', 'r.personnel_id');
+      const matching = await db.prepare(`SELECT r.id FROM ${work ? 'personnel_work_records' : 'personnel_leaves'} r
+        JOIN factory_users actor ON actor.id=? AND actor.is_active=1
+        WHERE r.id=? AND r.created_by_user_id<>actor.id AND ${stage}=? AND ${reviewer}`)
+        .bind(userId, parts[1], status).first();
+      if (matching) result.set(key, { key, category: 'approval',
+        target: '/?' + new URLSearchParams({ view, task: parts[1], section: work ? 'work' : 'leaves' }) });
+    } else if (view === 'purchase' || view === 'injection-plan') {
+      const candidate = await routePushNotice(db, user, notice, can);
+      if (candidate?.category === 'approval') result.set(key, { ...candidate, category: 'approval' });
+    }
+  }
+  return [...result.values()];
+}
+
+export async function runNativePushCycle(db: D1Database, send: (token: string, data: NativePayload, ttl: number) => Promise<void>) {
+  const enrolled = await db.prepare(`SELECT DISTINCT d.user_id AS userId FROM android_push_devices d
+    JOIN app_sessions s ON s.id=d.session_id AND s.user_id=d.user_id AND s.revoked_at=''
+    JOIN factory_users u ON u.id=d.user_id AND u.is_active=1`).all<{userId:string}>();
+  const now = Date.now();
+  for (const user of enrolled.results) {
+    await collectNativeWork(db, user.userId, await listNativePushCandidates(user.userId), now);
+  }
+  await deliverNativeWork(db, { send, candidates: listNativePushCandidates, now });
+}
