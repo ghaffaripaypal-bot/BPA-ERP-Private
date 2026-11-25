@@ -9,7 +9,7 @@ const produced = "(SELECT COALESCE(SUM(w.total_count),0) FROM workflow_records w
 
 export async function prepareBomPlanRemainder(db,{sourceRevisionId,targetRevisionId,productId,actorId,actorName,reason}) {
   const source=await db.prepare("SELECT r.status,(SELECT COUNT(*) FROM bom_revisions a WHERE a.product_id=r.product_id AND a.status='active') AS activeCount FROM bom_revisions r WHERE r.product_id=? AND r.id=?").bind(productId,sourceRevisionId).first();
-  if(!source||!['active','available'].includes(source.status)||!actorId||!String(reason||'').trim()) throw Error('BOM_AMENDMENT_INVALID');
+  if(!source||!['active','available','archived'].includes(source.status)||!actorId||!String(reason||'').trim()) throw Error('BOM_AMENDMENT_INVALID');
   const targetNo='(SELECT revision_no FROM bom_revisions WHERE id=?)';
   const columns='scope,entity_id,source_revision_id,target_revision_id,prior_binding_id,target_count,remaining_count,module_watermark,actor_id,actor_name,reason';
   return [
