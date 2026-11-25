@@ -72,6 +72,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0153-org-chart-publications',file:'0153_org_chart_publications.sql',mode:'additive'},
  {id:'0154-android-push',file:'0154_android_push.sql',mode:'additive'},
  {id:'0155-android-push-category-preferences',file:'0155_android_push_category_preferences.sql',mode:'additive'},
+ {id:'0156-bom-revision-amendments',file:'0156_bom_revision_amendments.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -100,6 +101,15 @@ function verifyAdditiveSchema(database,definitions,errorCode){
 }
 // Compare the complete stored DDL with the reviewed migration, not just names:
 // this includes columns, keys, references, checks, unique indexes and triggers.
+function verifyBomAmendmentSchema(database,source){
+ const definitions=new Map();
+ for(const ddl of source.split('--> statement-breakpoint').map(s=>s.trim().replace(/;$/,''))){
+   const match=/^CREATE (?:UNIQUE )?(TABLE|INDEX|TRIGGER) IF NOT EXISTS (\w+)/.exec(ddl);
+   if(!match)throw Error('BOM_AMENDMENT_SCHEMA_MISMATCH');
+   definitions.set(match[2],{type:match[1].toLowerCase(),ddl:ddl.replace(' IF NOT EXISTS','').replace(/\r\n/g,'\n')});
+ }
+ verifyAdditiveSchema(database,definitions,'BOM_AMENDMENT_SCHEMA_MISMATCH');
+}
 function verifyInjectionWeightSchema(database,source){
  const ddl=source.match(/CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+[\s\S]*?\bEND\s*;|CREATE\s+(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+\w+[\s\S]*?;/gi)||[];
  const expected=['injection_weight_batches','injection_weight_standards','idx_injection_weight_part_revision','injection_weight_standards_no_update','injection_weight_standards_no_delete','injection_weight_batches_no_update','injection_weight_batches_no_delete'];
@@ -144,6 +154,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    for(const [index,migration] of group.entries()){
     const additive0420=Object.hasOwn(schema0420,migration.id)?additiveDefinitions(contents[index],schema0420[migration.id],'RELEASE_0420_SCHEMA_MISMATCH'):null;
     if(installed[index]){
+     if(migration.id==='0156-bom-revision-amendments')verifyBomAmendmentSchema(database,contents[index]);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
      if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
@@ -244,6 +255,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     database.exec(executable);
     if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
+    if(migration.id==='0156-bom-revision-amendments')verifyBomAmendmentSchema(database,contents[index]);
     if(migration.id==='0155-android-push-category-preferences'){
       const code='ANDROID_PUSH_CATEGORY_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{android_push_category_preferences:'table'},code),code);

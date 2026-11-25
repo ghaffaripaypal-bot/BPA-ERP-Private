@@ -63,3 +63,10 @@ test('BOM line editor and catalog link send stored notes on update-line', () => 
   assert.match(link,/notes:\s*line\.notes/);
   assert.match(link,/safeBomAmount/);
 });
+test('explicit editing keeps the entered amount when the operator selects a new consumption unit',async()=>{
+  setup();sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES('C','LOCAL-MASS','ماده آزمون','کیلوگرم',1); UPDATE bom_lines SET catalog_item_id='C' WHERE id='L'");
+  const response=await post({action:'update-line',explicitConsumptionUnit:true,lineId:'L',itemName:'ماده آزمون',itemCode:'LOCAL-MASS',catalogItemId:'C',quantity:'2',unit:'کیلوگرم'});
+  assert.equal(response.status,201);
+  const row=sql.prepare("SELECT unit,quantity FROM bom_lines WHERE id='L'").get();
+  assert.deepEqual({...row},{unit:'کیلوگرم',quantity:'2'});
+});

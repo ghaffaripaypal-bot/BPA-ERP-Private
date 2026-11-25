@@ -661,6 +661,8 @@ export type CatalogProduct = {
 };
 
 export type BomRevision = {
+  amendmentSourceId?: string;
+  amendmentVersion?: number;
   isUsed?: boolean;
   canEdit?: boolean;
   canEditMetadata?: boolean;

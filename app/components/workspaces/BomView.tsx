@@ -34,9 +34,11 @@ import {useActionDialog,DataFeedback,userCan,formatNumber} from "./WorkspaceShar
 import {useMasterDefinitions} from './WorkspacePrivate';
 
 
-function bomQuantityIssue(quantity: string, unit: string) {
+function bomQuantityIssue(quantity: string, unit: string, item?: InventoryCatalogItem) {
   if(!quantity.trim())return "مقدار مصرف الزامی است.";
-  const amount = safeBomAmount({quantity, unit});
+  const amount = item
+    ? safeBomAmount({catalogItemId:item.id,quantity,unit,bomAuthoring:true},[item])
+    : safeBomAmount({quantity, unit});
   return amount.valid && Number.isFinite(amount.amount) && amount.amount > 0
     ? "" : `مقدار مصرف باید عدد یا کسر معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason}`;
 }
@@ -106,7 +108,8 @@ export function BomView({
   const [addLineUnit, setAddLineUnit] = useDraftState(addLineDraftId,'unit',"");
   const [addLineQuantity, setAddLineQuantity] = useDraftState(addLineDraftId,'quantity',"");
   const selectedNewLineCatalogItem = catalogItems.find(item => item.id === newLineCatalogItemId);
-  const addLineQuantityError = bomQuantityIssue(addLineQuantity, selectedNewLineCatalogItem?.baseUnit || addLineUnit);
+  const effectiveAddUnit=addLineUnit || selectedNewLineCatalogItem?.baseUnit || "";
+  const addLineQuantityError = bomQuantityIssue(addLineQuantity,effectiveAddUnit,selectedNewLineCatalogItem);
   useEffect(() => {
     setNewLineCatalogPickerOpen(false);
     setNewLineCatalogPickerQuery("");
@@ -144,6 +147,7 @@ export function BomView({
     });
     const data = (await response.json()) as {
       error?: string;
+      createdRevisionId?: string;
       products?: CatalogProduct[];
       revisions?: BomRevision[];
       lines?: BomLine[];
@@ -177,21 +181,23 @@ export function BomView({
       );
     }
   };
-  const addRevision = async () => {
+  const addRevision = async (plannedAmendment=false) => {
     if (!selectedProduct || !canCreateRevision) return;
+    const existing=plannedAmendment&&activeRevision&&productRevisions.find(revision=>revision.amendmentSourceId===activeRevision.id);
+    if(existing){setSelectedRevisionId(existing.id);return;}
     const values = await openDialog({
-      draftId:`bom-create-revision:${selectedProduct.id}`,
-      title: "ایجاد BOM جدید",
-      description: activeRevision
+      draftId:`bom-create-revision:${selectedProduct.id}:${plannedAmendment?activeRevision?.id:"new"}`,
+      title: plannedAmendment?"اصلاح BOM برنامه":"ایجاد BOM جدید",
+      description: plannedAmendment?"ابتدا ردیف‌ها را در پیش‌نویس ویرایش کنید. با ثبت نهایی، اصلاحات برای مقدار باقی‌ماندهٔ برنامه‌ها و دستورهای باز مرتبط با این نسخه اعمال می‌شود.":activeRevision
         ? `قطعات «${activeRevision.bomName || `BOM ${activeRevision.revisionNo}`}» برای «${selectedProduct.name}» کپی می‌شوند؛ سپس می‌توانید منبع هر ردیف را تعیین، ردیف اضافه یا حذف کنید.`
         : `نسخه جدید و خالی برای «${selectedProduct.name}» ساخته می‌شود.`,
-      confirmLabel: "ایجاد BOM",
+      confirmLabel: plannedAmendment?"باز کردن پیش‌نویس":"ایجاد BOM",
       fields: [
         ...(selectedProduct.requiresManagementChange ? [{name:"changeReason",label:"علت استثنای تغییر BOM با تأیید مدیر",required:true,type:"textarea" as const}] : []),
         {
           name: "bomName",
           label: "نام BOM",
-          value: `BOM ${productRevisions.length + 1}`,
+          value: plannedAmendment?activeRevision?.bomName:`BOM ${productRevisions.length + 1}`,
           required: true,
         },
         {
@@ -210,8 +216,9 @@ export function BomView({
         productId: selectedProduct.id,
         sourceRevisionId: activeRevision?.id || "",
         asAlternative:Boolean(activeRevision),
+        ...(plannedAmendment?{plannedAmendment:true}:{}),
         bomName: values.bomName.trim(),
-        sourceName: "",
+        sourceName: plannedAmendment?activeRevision?.sourceName||"":"",
         notes: values.notes,
         changeReason: values.changeReason || "",
       });
@@ -219,9 +226,9 @@ export function BomView({
       const createdRevision = data.revisions
         ?.filter((revision) => revision.productId === selectedProduct.id)
         .sort((first, second) => second.revisionNo - first.revisionNo)[0];
-      setSelectedRevisionId(createdRevision?.id || "");
+      setSelectedRevisionId(data.createdRevisionId || createdRevision?.id || "");
       setNotice(
-        activeRevision
+        plannedAmendment?"پیش‌نویس آمادهٔ ویرایش ردیف‌هاست.":activeRevision
           ? `«${values.bomName.trim()}» با قطعات نسخه قبلی ساخته شد؛ اکنون منبع ردیف‌ها را بررسی کنید.`
           : `«${values.bomName.trim()}» ساخته شد و نسخه فعال محصول است.`,
       );
@@ -230,6 +237,19 @@ export function BomView({
         error instanceof Error ? error.message : "ایجاد BOM انجام نشد.",
       );
     }
+  };
+  const publishAmendment = async () => {
+    if(!activeRevision?.amendmentSourceId||!canEditRevision)return;
+    const confirmation=await openDialog({
+      title:"اعمال اصلاح BOM",
+      description:`اصلاح «${activeRevision.bomName}» روی مقدار باقی‌ماندهٔ برنامه‌ها و دستورهای باز مرتبط با این نسخه اعمال می‌شود. تولید و مصرف ثبت‌شده با نسخهٔ قبلی قابل پیگیری است.`,
+      confirmLabel:"ثبت نهایی اصلاح BOM",
+    });
+    if(!confirmation)return;
+    try{
+      await mutate({action:'publish-planned-bom-edit',revisionId:activeRevision.id,expectedVersion:activeRevision.amendmentVersion});
+      setNotice('اصلاح BOM ثبت شد و برای باقیماندهٔ برنامه‌های مرتبط اعمال شد.');
+    }catch(error){setNotice(error instanceof Error?error.message:'اعمال اصلاح انجام نشد.');}
   };
   const editRevision = async () => {
     if (!activeRevision || !canEditRevisionMetadata) return;
@@ -343,7 +363,7 @@ export function BomView({
     if (addingLineRef.current || !activeRevision || !canEditRevision) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    if(bomQuantityIssue(String(form.get("quantity") || ""), catalogItems.find(item => item.id === newLineCatalogItemId)?.baseUnit || String(form.get("unit") || "")))return;
+    if(bomQuantityIssue(String(form.get("quantity") || ""),String(form.get("unit") || ""),selectedNewLineCatalogItem))return;
     addingLineRef.current = true;
     setAddingLine(true);
     try {
@@ -356,8 +376,9 @@ export function BomView({
         catalogItemId: form.get("catalogItemId"),
         quantity: form.get("quantity"),
         unit: form.get("unit"),
+        notes: form.get("notes"),
       });
-      setNotice("قلم به BOM فعال اضافه شد.");
+      setNotice(activeRevision.amendmentSourceId?"قلم به پیش‌نویس اصلاح BOM اضافه شد.":"قلم به BOM فعال اضافه شد.");
       markFormCommitted(formElement);
       formElement.reset();
       setNewLineCatalogItemId("");
@@ -374,22 +395,23 @@ export function BomView({
   };
   const editLine = async (line: BomLine) => {
     const linkedCatalogItem = catalogItems.find((item) => item.id === line.catalogItemId);
+    const noteText=String(line.notes||'').trimStart();
+    const structuredNotes=noteText.startsWith('{')||noteText.startsWith('[');
     const currentUnit = line.unit || linkedCatalogItem?.baseUnit || "";
     const unitOptions = [...new Set([...unitDefinitions.map(row => row.name), currentUnit].filter(Boolean))];
     const values = await openDialog({
       draftId:`bom-edit-line:${line.id}`,
       title: "ویرایش ردیف BOM",
-      description: `ویرایش «${line.itemName}» در نسخه انتخاب‌شده`,
+      description: linkedCatalogItem
+        ? `کالای مرجع: ${linkedCatalogItem.name} (${linkedCatalogItem.code}). برای تعویض کالا، «کالای مرکزی» همین ردیف را در جدول انتخاب کنید.`
+        : `ویرایش «${line.itemName}» در نسخه انتخاب‌شده`,
       confirmLabel: "ذخیره ردیف",
       fields: [
         { name: "section", label: "گروه", value: line.section },
-        {
-          name: "itemName",
-          label: "شرح قلم",
-          value: line.itemName,
-          required: true,
-        },
-        { name: "itemCode", label: "کد مهندسی / گرید", value: line.itemCode },
+        ...(!linkedCatalogItem?[
+          {name:"itemName",label:"شرح قلم",value:line.itemName,required:true},
+          {name:"itemCode",label:"کد مهندسی / گرید",value:line.itemCode},
+        ]:[]),
         {
           name: "quantity",
           label: "مقدار مصرف",
@@ -403,20 +425,24 @@ export function BomView({
           },
         },
         { name: "unit", label: "واحد", value: currentUnit, required: true, type: "select", options: unitOptions },
+        ...(!structuredNotes?[{name:"notes",label:"توضیح ردیف",type:"textarea" as const,value:line.notes||""}]:[]),
       ],
     });
-    if (!values?.itemName.trim()) return;
+    if(!values)return;
+    const itemName=(linkedCatalogItem?.name||values.itemName||"").trim();
+    if(!itemName)return;
     try {
       await mutate({
         action: "update-line",
         lineId: line.id,
         section: values.section,
-        itemName: values.itemName.trim(),
-        itemCode: values.itemCode,
+        itemName,
+        itemCode: linkedCatalogItem?.code||values.itemCode,
         catalogItemId: line.catalogItemId,
         quantity: values.quantity,
         unit: values.unit,
-        notes: line.notes,
+        explicitConsumptionUnit: true,
+        notes: values.notes ?? line.notes,
       });
       markFormCommitted(values);
       setNotice("ردیف BOM ویرایش شد.");
@@ -613,8 +639,9 @@ export function BomView({
                 }}>＋ افزودن ردیف</button>
               )}
               {activeRevision?.isUsed && canCreateRevision && (
-                <button type="button" className="secondary" onClick={() => void addRevision()}>ویرایش در نسخه جدید</button>
+                <button type="button" className="row-edit" onClick={() => void addRevision(true)}>ویرایش BOM برنامه</button>
               )}
+              {activeRevision?.amendmentSourceId&&canEditRevision&&<button type="button" className="primary" onClick={()=>void publishAmendment()}>اعمال اصلاح بر باقیماندهٔ برنامه</button>}
               {productRevisions.length > 0 && (
                 <label className="bom-revision-picker">
                   انتخاب BOM
@@ -630,7 +657,7 @@ export function BomView({
                     {productRevisions.map((revision) => (
                       <option key={revision.id} value={revision.id}>
                         {revision.bomName || "BOM"} · نسخه {formatNumber(revision.revisionNo)}
-                        {revision.status === "active" ? " (فعال)" : ""}
+                        {revision.amendmentSourceId?" (پیش‌نویس اصلاح)":revision.status === "active" ? " (فعال)" : ""}
                       </option>
                     ))}
                   </select>
@@ -662,7 +689,7 @@ export function BomView({
               )}
             </div>
           </div>
-          {activeRevision?.isUsed && <p className="inline-notice" role="status">این نسخه در برنامه یا تولید استفاده شده و قفل است؛ سوابق تغییر نمی‌کنند. استثنای مدیر فقط با نسخهٔ جدید و ثبت علت انجام می‌شود.</p>}
+          {activeRevision?.isUsed && canCreateRevision && <p className="inline-notice" role="status">این نسخه در برنامه یا تولید استفاده شده است. از «ویرایش BOM برنامه» می‌توانید ردیف‌های آن را در یک پیش‌نویس اصلاح و برای باقیماندهٔ برنامه اعمال کنید.</p>}
           <DraftForm draftId={catalogLinkDraftId} onSubmit={event=>event.preventDefault()}><div className="responsive-table">
             <SortableTable className="mobile-card-table bom-lines-table">
               <thead>
@@ -863,20 +890,20 @@ export function BomView({
                 واحد
                 <select
                   name="unit"
-                  required={!newLineCatalogItemId}
-                  disabled={addingLine || Boolean(newLineCatalogItemId)}
-                  value={catalogItems.find((item) => item.id === newLineCatalogItemId)?.baseUnit || addLineUnit}
+                  required
+                  disabled={addingLine}
+                  value={effectiveAddUnit}
                   onChange={(event) => setAddLineUnit(event.target.value)}
                 >
                   <option value="">انتخاب واحد</option>
-                  {(unitDefinitions.length
+                  {[...new Set([...(unitDefinitions.length
                     ? unitDefinitions.map((row) => row.name)
-                    : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]
-                  ).map((unit) => (
+                    : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]),effectiveAddUnit].filter(Boolean))].map((unit) => (
                     <option key={unit}>{unit}</option>
                   ))}
                 </select>
               </label>
+              <label>توضیح ردیف<input name="notes" disabled={addingLine}/></label>
               <div className="form-actions">
                 <button className="primary" type="submit" disabled={addingLine || Boolean(addLineQuantityError)}>
                   {addingLine ? "در حال ثبت ردیف…" : "＋ افزودن ردیف به همین BOM"}

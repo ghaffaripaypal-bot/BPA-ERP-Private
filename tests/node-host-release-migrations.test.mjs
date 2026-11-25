@@ -40,7 +40,7 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
   const warehouses=db.prepare('SELECT * FROM warehouses ORDER BY id').all();
   const links=db.prepare('SELECT * FROM warehouse_user_access ORDER BY id').all();
   db.prepare("UPDATE factory_users SET role_title=? WHERE id='usr-vahedi'").run(role);
-  assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[...jk4Markers,'0131-purchase-receipt-overage','0132-injection-return-stock-origins','0133-el009-policy','0134-injection-weight-standards']);
+  assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[...jk4Markers,'0131-purchase-receipt-overage','0132-injection-return-stock-origins','0133-el009-policy','0134-injection-weight-standards','0156-bom-revision-amendments']);
   assert.equal(countMarkers(),2);
   assert.equal(db.prepare("SELECT role_title FROM factory_users WHERE id='usr-vahedi'").get().role_title,'انباردار کلین‌روم');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM factory_users WHERE role_title='مدیر کارخانه'").get().n,0);

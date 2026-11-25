@@ -88,3 +88,59 @@ test('unused draft BOM is editable without becoming selectable and metadata edit
 test('deleting unused alternative does not replace active default or archive other alternatives',async()=>{setup(false);sql.exec("INSERT INTO bom_revisions(id,product_id,revision_no,status,bom_name,created_by_user_id,created_by_name) VALUES('ALT','P',2,'available','الف','test','test'),('ALT2','P',3,'available','ب','test','test')");const r=await post({action:'delete-revision',revisionId:'ALT'});assert.equal(r.status,201);assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id='R'").get().status,'active');assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id='ALT2'").get().status,'available');});
 
 test('draft BOM cannot be promoted through clone to active or available',async()=>{for(const asAlternative of[false,true]){setup(false);sql.exec("INSERT INTO bom_revisions(id,product_id,revision_no,status,bom_name,created_by_user_id,created_by_name) VALUES('DRAFT','P',2,'draft','ناقص','test','test')");const r=await post({action:'create-revision',productId:'P',sourceRevisionId:'DRAFT',asAlternative});assert.equal(r.status,409);assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id='R'").get().status,'active');assert.equal(sql.prepare("SELECT count(*) n FROM bom_revisions WHERE product_id='P'").get().n,2);}});
+
+test('owner edits a used BOM in a single reusable offline draft with complete row controls',async()=>{
+  setup();
+  const create={action:'create-revision',productId:'P',sourceRevisionId:'R',plannedAmendment:true,bomName:'اصلاح',changeReason:'اصلاح دستور تولید'};
+  const start=await post(create);assert.equal(start.status,201);
+  const catalog=await start.json(),id=catalog.createdRevisionId;
+  const draft=catalog.revisions.find(row=>row.id===id),old=catalog.revisions.find(row=>row.id==='R');
+  assert.equal(draft.status,'draft');assert.equal(draft.amendmentVersion,0);
+  assert.equal(old.status,'active');assert.equal(old.isUsed,true);
+  assert.equal((await (await post(create)).json()).createdRevisionId,id);
+  const line=catalog.lines.find(row=>row.bomRevisionId===id);
+  const change={action:'update-line',lineId:line.id,itemName:'جزء اصلاحی',itemCode:'LOCAL-1',section:'تولید',quantity:'3',unit:'گرم',notes:'توضیح'};
+  user.id='other';
+  assert.equal((await post(change)).status,403);assert.equal((await post(create)).status,403);
+  user.id='usr-milad-zamani';
+  const changed=await post(change);assert.equal(changed.status,201);
+  assert.equal((await changed.json()).revisions.find(row=>row.id===id).amendmentVersion,1);
+  const add=await post({action:'add-line',bomRevisionId:id,itemName:'ردیف اضافه',itemCode:'TEST-X',quantity:'2',unit:'عدد'});
+  assert.equal(add.status,201);
+  const added=(await add.json()).lines.find(r=>r.itemCode==='TEST-X');
+  assert.equal((await post({action:'delete-line',lineId:added.id})).status,201);
+  assert.equal((await post({action:'publish-planned-bom-edit',revisionId:id,expectedVersion:0})).status,409);
+  assert.deepEqual({...sql.prepare("SELECT item_name,quantity FROM bom_lines WHERE id='L'").get()},{item_name:'قطعه',quantity:'1'});
+  assert.equal(sql.prepare("SELECT bom_revision_id FROM production_plans WHERE id='PLAN'").get().bom_revision_id,'R');
+});
+
+test('publish applies only the reviewed draft to remaining plan work and records one atomic audit',async()=>{
+  setup();
+  const start=await post({action:'create-revision',productId:'P',sourceRevisionId:'R',plannedAmendment:true,bomName:'اصلاح',changeReason:'ردیف تأییدشده'});
+  const {createdRevisionId:id}=await start.json();
+  const publish=()=>post({action:'publish-planned-bom-edit',revisionId:id,expectedVersion:0});
+  user.id='other';assert.equal((await publish()).status,403);
+  user.id='usr-milad-zamani';
+  sql.exec("CREATE TRIGGER test_reject_audit BEFORE INSERT ON audit_events WHEN NEW.action='publish-planned-bom-edit' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END");
+  assert.equal((await publish()).status,500);
+  assert.equal(sql.prepare("SELECT bom_revision_id FROM production_plans WHERE id='PLAN'").get().bom_revision_id,'R');
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM bom_plan_cutovers").get().n,0);
+  sql.exec('DROP TRIGGER test_reject_audit');
+  const response=await publish();assert.equal(response.status,201,JSON.stringify(await response.json()));
+  assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id='R'").get().status,'archived');
+  assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id=?").get(id).status,'active');
+  assert.equal(sql.prepare("SELECT bom_revision_id FROM production_plans WHERE id='PLAN'").get().bom_revision_id,id);
+  assert.deepEqual({...sql.prepare("SELECT source_revision_id,target_revision_id,remaining_count,actor_id FROM bom_plan_cutovers WHERE scope='plan' AND entity_id='PLAN'").get()},
+    {source_revision_id:'R',target_revision_id:id,remaining_count:10,actor_id:user.id});
+  assert.equal((await publish()).status,201);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='publish-planned-bom-edit'").get().n,1);
+});
+
+test('late draft edits abort publication even when the initial read and quantity check succeeded',async()=>{
+  setup();
+  const {createdRevisionId:id}=await (await post({action:'create-revision',productId:'P',sourceRevisionId:'R',plannedAmendment:true,bomName:'اصلاح',changeReason:'تغییر'})).json();
+  beforeBatch=()=>sql.prepare("UPDATE bom_lines SET quantity='9' WHERE bom_revision_id=?").run(id);
+  assert.equal((await post({action:'publish-planned-bom-edit',revisionId:id,expectedVersion:0})).status,409);
+  assert.equal(sql.prepare("SELECT version.status FROM bom_revisions version WHERE id=?").get(id).status,'draft');
+  assert.equal(sql.prepare("SELECT bom_revision_id FROM production_plans WHERE id='PLAN'").get().bom_revision_id,'R');
+});

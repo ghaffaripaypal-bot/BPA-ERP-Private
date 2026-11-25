@@ -3016,10 +3016,15 @@ export default function Home() {
     "گزارش‌ها",
     "تنظیمات",
   ];
+  const settingsBom = currentUser?.id==="usr-milad-zamani" && userCan(currentUser,"bom","edit")
+    ? visibleNavItems.find(item=>item.id==="bom") : undefined;
   const sidebarGroups = navGroups
     .map((title) => ({
       title,
-      items: visibleNavItems.filter((item) => item.group === title),
+      items: [
+        ...visibleNavItems.filter((item) => item.group === title),
+        ...(title==="تنظیمات"&&settingsBom?[{...settingsBom,label:"ویرایش BOM محصولات"}]:[]),
+      ],
     }))
     .filter((group) => group.items.length > 0);
   const isGroupCollapsed = (title: string) => collapsedGroups[title] !== false;

@@ -23,13 +23,14 @@ test('base definitions keep their routes, permissions and actual desktop/mobile 
     const page = await browser.newPage({viewport:{width,height:900}});
     const extra = ['payroll','leave','org-chart','shift-definitions','admin','admin:system-owner'];
     let grants = extra;
+    let accountId='TEST-NAV';
     const payrollRequests = [];
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (!url.pathname.startsWith('/api/')) return route.continue();
-      const permissions = ['dashboard','profile',...grants].map(viewId => ({viewId,canView:1}));
-      const user = {id:'TEST-NAV',displayName:'نمونه',roleTitle:'نقش آزمون',permissions,accessResolved:true};
+      const permissions = ['dashboard','profile',...grants].map(viewId => ({viewId,canView:1,canEdit:Number(viewId==='bom')}));
+      const user = {id:accountId,displayName:'نمونه',roleTitle:'نقش آزمون',permissions,accessResolved:true};
       if (url.pathname === '/api/auth/me' || url.pathname === '/api/profile') return route.fulfill({json:{user}});
       if (url.pathname === '/api/payroll') {
         const scope = url.searchParams.get('scope');
@@ -80,6 +81,18 @@ test('base definitions keep their routes, permissions and actual desktop/mobile 
     await page.getByText('این بخش برای نقش شما مجاز نیست؛ به نمای کلی هدایت شدید.').waitFor();
     assert.equal(payrollRequests.filter(x=>x==='shifts').length,priorShiftReads);
     assert.equal(payrollRequests.includes(null),false,'definitions must never request general payroll data');
+    grants=['bom'];
+    await open('dashboard');await showMenu();
+    const settings=menu.getByRole('button',{name:'تنظیمات',exact:true});
+    if(await settings.getAttribute('aria-expanded')!=='true')await settings.click();
+    assert.equal(await item('تنظیمات','bom').count(),0);
+    accountId='usr-milad-zamani';
+    await open('dashboard');await showMenu();
+    if(await settings.getAttribute('aria-expanded')!=='true')await settings.click();
+    const shortcut=item('تنظیمات','bom');
+    await shortcut.getByText('ویرایش BOM محصولات',{exact:true}).waitFor();
+    await shortcut.click();
+    assert.equal(new URL(page.url()).searchParams.get('view'),'bom');
     await page.close();
   }
 });

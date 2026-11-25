@@ -1,3 +1,4 @@
+import {publishBomAmendment, targetsOpenBomAmendment} from '../../lib/bom-amendments.mjs';
 import {readCatalogAlerts} from '../../lib/system-alerts-read.mjs';
 import {injectionEligibility} from '../../lib/injection-mold-catalog.mjs';
 import {findInjectionWorkbookReference} from '../../lib/injection-mold-workbook-reference.mjs';
@@ -159,7 +160,20 @@ async function readCatalog(d1: D1Database, user?: {id:string}) {
   const usedRows=await d1.prepare('SELECT bom_revision_id FROM bom_revision_usage').all<{bom_revision_id:string}>();
   const usedIds=new Set(usedRows.results.map(row=>row.bom_revision_id));
   const labels=await d1.prepare('SELECT * FROM bom_revision_display_labels').all<{bom_revision_id:string;display_name:string;display_notes:string;revision:number}>();
-  const decoratedRevisions=revisions.results.map(raw=>{const r=raw as Record<string,unknown>;const product=products.results.find(raw=>(raw as Record<string,unknown>).id===r.productId) as Record<string,unknown>|undefined;const label=labels.results.find(l=>l.bom_revision_id===r.id),selectable=['active','available','draft'].includes(String(r.status))&&Boolean(product?.isActive);return {...r,...(label?{bomName:label.display_name,notes:label.display_notes}:{}),metadataRevision:label?.revision||0,canEditMetadata:selectable,isUsed:usedIds.has(String(r.id)),canEdit:!usedIds.has(String(r.id))&&selectable&&(r.status==='draft'||revisions.results.filter(raw=>(raw as Record<string,unknown>).productId===r.productId&&(raw as Record<string,unknown>).status==='active').length===1)};});
+  const amendments=await d1.prepare('SELECT revision_id,source_revision_id,content_version FROM bom_revision_amendments WHERE published_at IS NULL').all<{revision_id:string;source_revision_id:string;content_version:number}>();
+  const amendmentByRevision=new Map(amendments.results.map(row=>[row.revision_id,row]));
+  const decoratedRevisions=revisions.results.map(raw=>{
+    const revision=raw as Record<string,unknown>;
+    const product=products.results.find(row=>(row as Record<string,unknown>).id===revision.productId) as Record<string,unknown>|undefined;
+    const amendment=amendmentByRevision.get(String(revision.id));
+    const label=labels.results.find(row=>row.bom_revision_id===revision.id);
+    const selectable=['active','available','draft'].includes(String(revision.status))&&Boolean(product?.isActive)&&(!amendment||user?.id===BOM_OWNER_ID);
+    const used=usedIds.has(String(revision.id));
+    const activeCount=revisions.results.filter(row=>{const r=row as Record<string,unknown>;return r.productId===revision.productId&&r.status==='active';}).length;
+    return {...revision,...(amendment?{amendmentSourceId:amendment.source_revision_id,amendmentVersion:amendment.content_version}:{}),
+      ...(label?{bomName:label.display_name,notes:label.display_notes}:{}),metadataRevision:label?.revision||0,
+      canEditMetadata:selectable,isUsed:used,canEdit:!used&&selectable&&(revision.status==='draft'||activeCount===1)};
+  });
   const catalog=await d1.prepare("SELECT id,code,base_unit AS baseUnit FROM inventory_catalog WHERE is_active=1").all<{id:string;code:string;baseUnit:string}>();
   const computed=products.results.map(raw=>{
     const p=raw as Record<string,unknown>;
@@ -208,7 +222,11 @@ export async function POST(request: Request) {
     const d1 = getRuntimeD1();
     const action = asText(payload, "action");
     let auditWritten=false;
+    let createdRevisionId='';
     await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
+    if(user.id!==BOM_OWNER_ID&&await targetsOpenBomAmendment(d1,action,payload)){
+      return Response.json({error:'ویرایش پیش‌نویس اصلاح BOM با میلاد زمانی است.'},{status:403});
+    }
     if (action === "initialize-catalog-v1") {
       await requireRolePermission(user, "admin", "edit");
       const initialized = await bootstrapCatalogIfEmpty(d1);
@@ -243,6 +261,16 @@ export async function POST(request: Request) {
       const bomName = asText(payload, "bomName") || `BOM ${revisionNo}`;
       const revisionId = `BOM-${crypto.randomUUID().slice(0, 8)}`;
       const sourceRevisionId = asText(payload, "sourceRevisionId");
+      const amendment=payload.plannedAmendment===true;
+      if(amendment){
+        if(user.id!==BOM_OWNER_ID)return Response.json({error:'تنها میلاد زمانی می‌تواند BOM برنامه را اصلاح کند.'},{status:403});
+        await requireRolePermission(user,'bom','edit');
+        if(!sourceRevisionId||!changeReason||!await revisionIsUsed(d1,sourceRevisionId))
+          return Response.json({error:'نسخهٔ مورد استفاده و علت اصلاح را مشخص کنید.'},{status:400});
+        const pending=await d1.prepare('SELECT a.revision_id FROM bom_revision_amendments a JOIN bom_revisions s ON s.id=a.source_revision_id WHERE a.source_revision_id=? AND s.product_id=? AND a.published_at IS NULL').bind(sourceRevisionId,productId).first<{revision_id:string}>();
+        if(pending)return Response.json({...await readCatalog(d1,user),createdRevisionId:pending.revision_id});
+      }
+
       let sourceStatus='',sourceSnapshot='',sourceSnapshotSql='';
       const cloneCorrections:Array<{lineId:string;itemCode:string;fromQuantity:string;fromUnit:string;toQuantity:string;toUnit:string;reason:string}>=[];
       if (sourceRevisionId) {
@@ -272,9 +300,9 @@ export async function POST(request: Request) {
       }
       const asAlternative=payload.asAlternative===true&&before.results.some(r=>r.status==='active');
       const statements = [
-        ...(!asAlternative?[d1.prepare("UPDATE bom_revisions SET status = 'archived' WHERE product_id = ? AND status = 'active'").bind(productId)]:[]),
-        d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, bom_name, source_name, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(revisionId, productId, revisionNo, asAlternative?'available':'active', bomName, asText(payload, "sourceName"), asText(payload, "notes"), user.id, user.displayName),
-        d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId),
+        ...(!asAlternative&&!amendment?[d1.prepare("UPDATE bom_revisions SET status = 'archived' WHERE product_id = ? AND status = 'active'").bind(productId)]:[]),
+        d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, bom_name, source_name, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(revisionId, productId, revisionNo, amendment?'draft':asAlternative?'available':'active', bomName, asText(payload, "sourceName"), asText(payload, "notes"), user.id, user.displayName),
+        ...(amendment?[]:[d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId)]),
       ];
       if (sourceRevisionId) {
         const correctionIds=cloneCorrections.map(row=>row.lineId),marks=correctionIds.map(()=>'?').join(',');
@@ -290,9 +318,15 @@ export async function POST(request: Request) {
         AND (SELECT COALESCE(MAX(revision_no),0) FROM bom_revisions WHERE product_id=?)=?
         AND (?=1 OR NOT EXISTS(SELECT 1 FROM bom_revisions r JOIN bom_revision_usage u ON u.bom_revision_id=r.id WHERE r.product_id=?))
         THEN 1 ELSE json('BOM_REVISION_CONFLICT') END`).bind(productId,product.code,product.name,productId,revisionNo-1,user.id===BOM_OWNER_ID&&Boolean(changeReason)?1:0,productId));
+      if(amendment)statements.push(d1.prepare('INSERT INTO bom_revision_amendments(revision_id,source_revision_id,change_reason) VALUES(?,?,?)').bind(revisionId,sourceRevisionId,changeReason));
       statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
-        VALUES (?,'catalog','create-revision','bom_revision',?,'نسخه جدید BOM با حفظ سابقه ساخته شد',?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,revisionId,JSON.stringify(before.results),JSON.stringify({revisionId,productId,revisionNo,sourceRevisionId,changeReason,cloneCorrections}),user.id,user.displayName));
+        VALUES (?,'catalog','create-revision','bom_revision',?,'نسخه جدید BOM با حفظ سابقه ساخته شد',?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,revisionId,JSON.stringify(before.results),JSON.stringify({revisionId,productId,revisionNo,sourceRevisionId,changeReason,plannedAmendment:amendment,cloneCorrections}),user.id,user.displayName));
       await d1.batch(statements);
+      createdRevisionId=revisionId;
+      auditWritten=true;
+    } else if (action === 'publish-planned-bom-edit') {
+      if(user.id!==BOM_OWNER_ID)return Response.json({error:'تنها میلاد زمانی می‌تواند اصلاح BOM را اعمال کند.'},{status:403});
+      await publishBomAmendment(d1,user,{revisionId:payload.revisionId,expectedVersion:payload.expectedVersion});
       auditWritten=true;
     } else if (action === 'update-revision-label') {
       const id=asText(payload,'revisionId'),name=asText(payload,'bomName'),notes=asText(payload,'notes'),expected=payload.expectedMetadataRevision;
@@ -367,7 +401,7 @@ export async function POST(request: Request) {
       const notes = Object.prototype.hasOwnProperty.call(payload, "notes") ? asText(payload, "notes") : String(current.notes ?? "");
       let quantity = asText(payload, "quantity");
       let unit = line.unit;
-      if (line.catalogItemId && unit && String(current.unit || "").trim() && unit !== String(current.unit).trim() && quantity === String(current.quantity ?? "").trim()) {
+      if (payload.explicitConsumptionUnit!==true && line.catalogItemId && unit && String(current.unit || "").trim() && unit !== String(current.unit).trim() && quantity === String(current.quantity ?? "").trim()) {
         const catalog = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1 LIMIT 1").bind(line.catalogItemId).first<CanonicalCatalogItem>();
         if (catalog && unit === String(catalog.baseUnit || "").trim()) {
           const converted = safeBomAmount({ catalogItemId: catalog.id, itemCode: catalog.code, quantity: String(current.quantity ?? ""), unit: String(current.unit ?? ""), bomAuthoring: true }, [catalog]);
@@ -392,10 +426,11 @@ export async function POST(request: Request) {
       "add-line": "ردیف BOM اضافه شد", "update-line": "ردیف BOM ویرایش شد", "delete-line": "ردیف BOM حذف شد",
     };
     if(!auditWritten)await writeAudit(user, { area: "catalog", action, entityType, entityId, summary: summaries[action] || "تعاریف کالا تغییر کرد", after: payload });
-    return Response.json(await readCatalog(d1,user), { status: 201 });
+    return Response.json({...(await readCatalog(d1,user)),...(createdRevisionId?{createdRevisionId}:{})}, { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد.";
     if(error instanceof Error && "code" in error && error.code === "INVALID_QTY")return Response.json({error:message,code:"INVALID_QTY",field:"quantity"},{status:422});
+    if(message.startsWith('BOM_AMENDMENT_')||message.includes('UNIQUE constraint failed: bom_revision_amendments.source_revision_id'))return Response.json({error:'پیش‌نویس، برنامه یا نسخهٔ مبنا تغییر کرده است. فهرست را تازه کنید و دوباره بررسی کنید.'},{status:409});
     if(/BOM_REVISION_USED/.test(message))return Response.json({error:'این نسخه BOM در گردش تولید استفاده شده و تغییر یا حذف آن مجاز نیست؛ نسخه جدید بسازید.'},{status:409});
     if(/BOM_REVISION_(?:INACTIVE|AMBIGUOUS|CONFLICT)|malformed JSON/.test(message))return Response.json({error:'نسخه BOM فعال و یکتا نیست یا هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(message==='BOM_REVISION_MISSING')return Response.json({error:'نسخه BOM پیدا نشد.'},{status:404});
