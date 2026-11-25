@@ -33,6 +33,7 @@ async function components({bomProductId}={}){
  const selectedProductId=${JSON.stringify(bomProductId||'')};
  const useDraftState=(draftId,field,initial)=>actualUseDraftState(draftId,field,draftId==='bom-context'&&field==='productId'&&selectedProductId?selectedProductId:initial);
  import {safeBomAmount} from ${JSON.stringify(new URL('app/lib/bom-amount.mjs',root).href)};
+ import {BOM_OWNER_ID} from ${JSON.stringify(new URL('app/lib/bom-revision-policy.mjs',root).href)};
  import {selectCleanroomRequests} from ${JSON.stringify(new URL('app/lib/cleanroom-request-list.mjs',root).href)};
  const useMasterDefinitions=()=>({active:()=>[]});const useActionDialog=()=>({openDialog:async()=>null,dialogNode:null});const userCan=()=>true;const isQaOwner=u=>u.id==='usr-milad-zamani';const formatNumber=String;const normalizeSelectSearch=s=>String(s||'');const bomReadiness=()=>[];const catalogProductForPlan=(p)=>p[0];const displayDigits=String;const normalizeJalaliDate=String;const toJalaliString=()=> '1405/08/01';const formUnitOptions=[];const formatDate=String;const formatNotificationDate=String;
  const useDiagnosticError=()=>{const [error,setError]=useState('');return [error,setError,'']};const DiagnosticReference=()=>null;const usePlanningWorkspace=()=>null;const useProductionPlanShortages=()=>({summaries:[],loading:false,error:""});const OrderPlanShortage=()=>null;
