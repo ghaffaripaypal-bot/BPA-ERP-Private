@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ActionButton } from './Workspace';
+import { nativeNoticeKindIds, nativeNoticeKinds, type NativeNoticeKind } from '../lib/native-notice-kinds';
 
 type NativeStatus = 'ready' | 'unavailable' | 'permission_required' | 'permission_granted' | 'permission_denied';
 type NativeMessage = { requestId?: string; type?: string; status?: NativeStatus; installationId?: string; token?: string };
@@ -100,6 +101,7 @@ export function NativePushPreferences({ userId }: { userId: string }) {
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [categories, setCategories] = useState<Record<NativeNoticeKind, boolean> | null>(null);
   const action = useRef<AbortController | null>(null);
   useEffect(() => () => action.current?.abort(), [userId]);
   useEffect(() => {
@@ -108,7 +110,10 @@ export function NativePushPreferences({ userId }: { userId: string }) {
     setPresent(true);
     setEnabled(localStorage.getItem(optInKey(userId)) === '1');
     void fetch(endpoint, { cache: 'no-store', signal: controller.signal })
-      .then(response => response.json()).then(result => setConfigured(result.configured === true))
+      .then(response => response.json()).then(result => {
+        setConfigured(result.configured === true);
+        if (result.categoryPreferences) setCategories(result.categoryPreferences);
+      })
       .catch(() => { if (!controller.signal.aborted) setFeedback('تنظیم اعلان اندروید دریافت نشد.'); });
     return () => controller.abort();
   }, [userId]);
@@ -160,12 +165,37 @@ export function NativePushPreferences({ userId }: { userId: string }) {
     }
   }
 
+  async function saveCategories() {
+    if (!categories) return;
+    setBusy(true);
+    setFeedback('');
+    try {
+      const response = await fetch(endpoint, { method:'POST', cache:'no-store',
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify({categoryPreferences:categories}) });
+      if (!response.ok) throw new Error('PREFERENCE_FAILED');
+      const result = await response.json();
+      setCategories(result.categoryPreferences);
+      setFeedback('گزینه‌های اعلان اندروید ذخیره شد.');
+    } catch {
+      setFeedback('ذخیرهٔ گزینه‌های اعلان اندروید انجام نشد.');
+    } finally { setBusy(false); }
+  }
   if (!present) return null;
   return <section>
     <h3>اعلان BPA ERP در اندروید</h3>
     <ActionButton type="button" busy={busy} disabled={!configured && !enabled} onClick={() => void change(!enabled)}>
       {enabled ? 'خاموش‌کردن اعلان اندروید' : 'فعال‌کردن اعلان اندروید'}
     </ActionButton>
+    {enabled && configured && categories && <fieldset className="push-types" disabled={busy}>
+      <legend>نوع اعلان اندروید</legend>
+      {nativeNoticeKindIds.map(kind => <label key={kind}>
+        <input type="checkbox" checked={categories[kind]} onChange={event => {
+          const checked = event.currentTarget.checked;
+          setCategories(current => current && {...current, [kind]:checked});
+        }}/> {nativeNoticeKinds[kind]}
+      </label>)}
+      <ActionButton type="button" tone="secondary" busy={busy} onClick={() => void saveCategories()}>ذخیرهٔ گزینه‌ها</ActionButton>
+    </fieldset>}
     {!configured && !feedback && <p>ارسال اعلان اندروید هنوز در سرور فعال نشده است.</p>}
     {feedback && <p role="status">{feedback}</p>}
   </section>;

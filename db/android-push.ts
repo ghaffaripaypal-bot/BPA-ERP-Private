@@ -6,8 +6,11 @@ import { hrReviewerSql } from '../app/lib/factory-hr-approval.mjs';
 import { isUserSupervisorOfSql } from '../app/lib/hr-position-tree.mjs';
 import { routePushNotice } from './push-routing.mjs';
 import { collectNativeWork, deliverNativeWork } from './android-push-store.mjs';
+import { nativeCategoryChoices } from './android-push-category-preferences';
+import { currentTaskReminderNotices, routeExtendedNativeNotice, type ExtendedNativeNotice } from './android-native-notice-routing';
+import { notificationTimestamp } from '../app/lib/notification-time.mjs';
 
-type Notice = { key: string; category: 'action' | 'approval'; target: string };
+type Notice = { key: string; category: 'action' | 'approval'; target: string } | ExtendedNativeNotice;
 type NativePayload = { eventId: string; category: string; bindingId: string };
 
 export async function listNativePushCandidates(userId: string, { includeRead = false } = {}): Promise<Notice[]> {
@@ -18,25 +21,39 @@ export async function listNativePushCandidates(userId: string, { includeRead = f
   const user = { ...row, accessResolved: true, permissions: await permissionsForUser(row) };
   const can = (scope: string, action = 'view') => hasRolePermission(user, scope, action as 'view' | 'record' | 'approve');
   const result = new Map<string, Notice>();
+  const choices = includeRead ? null : await nativeCategoryChoices(db, userId);
+  const canSendCategory = (notice: ExtendedNativeNotice, createdAt: unknown) => {
+    if (!choices) return true;
+    const since = choices[notice.kind];
+    const timestamp = notificationTimestamp(createdAt);
+    return since !== null && timestamp !== null && timestamp >= since;
+  };
   let context: ReturnType<typeof taskContext> | undefined;
+  const taskCache = new Map<string, ReturnType<typeof requireTask>>();
+  const getTask = async (id: string) => {
+    context ??= taskContext(db, user);
+    if (!taskCache.has(id)) taskCache.set(id, requireTask(db, await context, id));
+    try { return await taskCache.get(id)!; }
+    catch (error) { if ([403,404].includes(Number((error as {status?:number}).status))) return null; throw error; }
+  };
 
   for (const notice of await notificationList(db, user)) {
     const key = String(notice.dedupeKey || notice.requestKey || '');
     if (!key || (!includeRead && notice.isRead)) continue;
     const view = notice.targetView;
+    const extension = await routeExtendedNativeNotice({ db, user, notice, key, can, getTask, includeRead });
+    if (extension) {
+      if (canSendCategory(extension, notice.createdAt)) result.set(key, extension);
+      continue;
+    }
     if (view === 'tasks') {
       const parts = key.split(':');
       if (parts[0] !== 'task-assigned' || parts.at(-1) !== userId || !parts[1] ||
           ![3, 4].includes(parts.length) || parts.length === 4 && !/^r\d+$/.test(parts[2]) ||
           !await can('dashboard:tasks')) continue;
-      context ??= taskContext(db, user);
-      try {
-        const { access, task } = await requireTask(db, await context, parts[1], 'assignee');
-        if (access.assignee && !['done', 'cancelled', 'archived'].includes(task.status)) {
-          result.set(key, { key, category: 'action', target: '/?' + new URLSearchParams({ view, taskId: parts[1] }) });
-        }
-      } catch (error) {
-        if (![403, 404].includes(Number((error as {status?:number}).status))) throw error;
+      const assignment = await getTask(parts[1]);
+      if (assignment?.access.assignee && !['done', 'cancelled', 'archived'].includes(assignment.task.status)) {
+        result.set(key, { key, category: 'action', target: '/?' + new URLSearchParams({ view, taskId: parts[1] }) });
       }
     } else if (view === 'leave') {
       const parts = key.split(':');
@@ -56,6 +73,11 @@ export async function listNativePushCandidates(userId: string, { includeRead = f
     } else if (view === 'purchase' || view === 'injection-plan') {
       const candidate = await routePushNotice(db, user, notice, can);
       if (candidate?.category === 'approval') result.set(key, { ...candidate, category: 'approval' });
+    }
+  }
+  if ((!choices || choices['task-followup'] !== null) && await can('dashboard:tasks')) {
+    for (const reminder of await currentTaskReminderNotices(db, userId, getTask)) {
+      if (canSendCategory(reminder, reminder.createdAt)) result.set(reminder.key, reminder);
     }
   }
   return [...result.values()];

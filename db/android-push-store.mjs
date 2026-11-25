@@ -48,8 +48,8 @@ export async function collectNativeWork(db, userId, notices, now = Date.now()) {
     const devices = await db.prepare(`SELECT d.id FROM android_push_devices d
       JOIN app_sessions s ON s.id=d.session_id AND s.user_id=d.user_id AND s.revoked_at=''
       LEFT JOIN push_preferences p ON p.user_id=d.user_id
-      WHERE d.user_id=? AND COALESCE(CASE WHEN ?='approval' THEN p.approval ELSE p.action END,1)=1`)
-      .bind(userId, notice.category).all();
+      WHERE d.user_id=? AND (?=1 OR COALESCE(CASE WHEN ?='approval' THEN p.approval ELSE p.action END,1)=1)`)
+      .bind(userId, Number(Boolean(notice.kind)), notice.category).all();
     if (devices.results.length) {
       await db.batch(devices.results.map(({ id }) => db.prepare(`INSERT OR IGNORE INTO android_push_events
         (id,device_id,user_id,notice_key,category,expires_at,status)
@@ -60,12 +60,12 @@ export async function collectNativeWork(db, userId, notices, now = Date.now()) {
 }
 
 function nativeEventQuery() {
-  return `SELECT e.*,d.token FROM android_push_events e
+  return `SELECT e.*,d.token,COALESCE(CASE WHEN e.category='approval' THEN p.approval ELSE p.action END,1) AS legacy_allowed FROM android_push_events e
     JOIN android_push_devices d ON d.id=e.device_id AND d.user_id=e.user_id
     JOIN app_sessions s ON s.id=d.session_id AND s.user_id=e.user_id AND s.revoked_at=''
     JOIN factory_users u ON u.id=e.user_id AND u.is_active=1
     LEFT JOIN push_preferences p ON p.user_id=e.user_id
-    WHERE e.id=? AND e.expires_at>? AND COALESCE(CASE WHEN e.category='approval' THEN p.approval ELSE p.action END,1)=1`;
+    WHERE e.id=? AND e.expires_at>?`;
 }
 
 export async function resolveNativeEvent(db, eventId, userId, candidates, now = Date.now()) {
@@ -73,7 +73,8 @@ export async function resolveNativeEvent(db, eventId, userId, candidates, now = 
     .bind(eventId, now, userId).first();
   if (!event) return null;
   const visible = await candidates(userId);
-  return visible.find(notice => notice.key === event.notice_key && notice.category === event.category)?.target ?? null;
+  const notice = visible.find(notice => notice.key === event.notice_key && notice.category === event.category);
+  return notice && (notice.kind || event.legacy_allowed) ? notice.target : null;
 }
 
 export async function deliverNativeWork(db, { send, candidates, now = Date.now(), limit = 4 }) {
@@ -91,12 +92,13 @@ export async function deliverNativeWork(db, { send, candidates, now = Date.now()
     try {
       const event = await db.prepare(nativeEventQuery()).bind(id, now).first();
       const visible = event ? await candidates(event.user_id) : [];
-      if (!event || !visible.some(item => item.category === event.category && item.key === event.notice_key)) {
+      const target = event && visible.find(item => item.category === event.category && item.key === event.notice_key);
+      if (!target || (!target.kind && !event.legacy_allowed)) {
         await finish('expired');
         continue;
       }
       const active = await db.prepare(nativeEventQuery()).bind(id, now).first();
-      if (!active || active.token !== event.token || active.lease_owner !== owner) {
+      if (!active || (!target.kind && !active.legacy_allowed) || active.token !== event.token || active.lease_owner !== owner) {
         await finish('pending', now + 30000);
         continue;
       }

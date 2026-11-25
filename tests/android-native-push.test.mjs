@@ -55,6 +55,9 @@ test('native migrations mirror exactly and validate device data', () => {
   const left = new URL('../drizzle/0154_android_push.sql', import.meta.url);
   const right = new URL('../deployment/node-host/release-migrations/0154_android_push.sql', import.meta.url);
   assert.deepEqual(readFileSync(left), readFileSync(right));
+  const categories = new URL('../drizzle/0155_android_push_category_preferences.sql', import.meta.url);
+  const hostCategories = new URL('../deployment/node-host/release-migrations/0155_android_push_category_preferences.sql', import.meta.url);
+  assert.deepEqual(readFileSync(categories), readFileSync(hostCategories));
   assert.equal(validNativeId(installationId), true);
   assert.equal(validNativeId('https://outside.invalid'), false);
   assert.equal(validNativeToken(token), true);
@@ -236,6 +239,161 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
   }
   sql.exec("UPDATE tasks SET assignee_user_id='owner-test' WHERE id='TASK-SAMPLE';UPDATE purchase_requests SET status='approved' WHERE id='BUY-SAMPLE'");
   for (const data of sent) assert.equal((await getNotice(data.eventId)).status, 404);
+  const categoryKinds = ['daily-submission','daily-discussion','direct-message','group-mention',
+    'daily-overdue','purchase-delay','assigned-discrepancy','task-followup'];
+  const settings = session => registration.GET(new Request(endpoint, {headers:{cookie:'bpa_session='+session}}));
+  sql.exec(`CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    INSERT INTO host_schema_updates VALUES('0155-android-push-category-preferences','2020-01-01 00:00:00');`);
+  const ownerSettings = (await (await settings('session-reviewer')).json()).categoryPreferences;
+  const outsiderSettings = (await (await settings('session-owner')).json()).categoryPreferences;
+  assert.deepEqual(Object.keys(ownerSettings).sort(), [...categoryKinds].sort());
+  assert.ok(Object.values(ownerSettings).every(Boolean), 'existing owner opt-in adds the explicitly enabled categories at rollout');
+  assert.ok(Object.values(outsiderSettings).every(value => !value), 'other accounts must opt in individually');
+  const preferenceRequest = (choices, host=origin) => new Request(endpoint, {method:'POST',
+    headers:{cookie:'bpa_session=session-reviewer',origin:host,'content-type':'application/json'},
+    body:JSON.stringify({categoryPreferences:choices})});
+  assert.equal((await registration.POST(preferenceRequest(ownerSettings,'https://outside.invalid'))).status,403);
+  assert.equal((await registration.POST(preferenceRequest({'direct-message':true}))).status,400);
+
+  const {tehranDay} = await import('../app/lib/daily-work-report.mjs');
+  const currentDay=tehranDay();
+  const delaySince=new Date(Date.now()-12*86400000).toISOString().slice(0,19).replace('T',' ');
+  const publicOwner='usr-milad-zamani';
+  const reportId='DWR-owner-test-'+currentDay;
+  sql.exec(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record) VALUES
+    ('r-chat','مدیر کارخانه','chat',1,1),('r-daily','مدیر کارخانه','daily-reports',1,1),
+    ('r-ncr','مدیر کارخانه','nonconformities',1,1)
+    ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=1;
+    INSERT INTO push_preferences(user_id,action) VALUES ('${publicOwner}',0)
+      ON CONFLICT(user_id) DO UPDATE SET action=0;
+    INSERT INTO daily_work_reports(id,user_id,report_date,author_name,author_role,recipient_user_id,status,submitted_at,last_request_id,request_hash,created_at,updated_at)
+      VALUES('${reportId}','owner-test','${currentDay}','آزمون','آزمون','${publicOwner}','submitted',CURRENT_TIMESTAMP,'R','H',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+    INSERT INTO daily_report_approvals(report_id,approved_by,approved_at) VALUES('${reportId}','${publicOwner}',CURRENT_TIMESTAMP);
+    INSERT INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at)
+      VALUES('DR-REPLY','${reportId}','owner-test','آزمون','متن خصوصی','M',CURRENT_TIMESTAMP);
+    INSERT INTO factory_users(id,username,display_name,role_title,is_active)
+      VALUES('REPORT-MISSING','missing','آزمون','اپراتور',1);
+    INSERT INTO daily_report_workdays(user_id,report_date,is_required,deadline_at,configured_by,configured_at)
+      VALUES('REPORT-MISSING','${currentDay}',1,DATETIME('now','-1 hour'),'${publicOwner}',CURRENT_TIMESTAMP);
+    INSERT INTO daily_report_breaches(id,user_id,report_date,deadline_at,detected_at)
+      VALUES('REPORT-BREACH','REPORT-MISSING','${currentDay}',DATETIME('now','-1 hour'),CURRENT_TIMESTAMP);
+    INSERT INTO conversations(id,type,created_by_user_id,created_by_name) VALUES
+      ('CHAT-DIRECT','direct','owner-test','آزمون'),('CHAT-GROUP','group','owner-test','آزمون'),
+      ('CHAT-NONMEMBER','direct','owner-test','آزمون');
+    INSERT INTO conversation_members(id,conversation_id,user_id) VALUES
+      ('CM-1','CHAT-DIRECT','${publicOwner}'),('CM-2','CHAT-GROUP','${publicOwner}');
+    INSERT INTO conversation_messages(id,conversation_id,sender_user_id,sender_name,body) VALUES
+      ('CHAT-DM','CHAT-DIRECT','owner-test','آزمون','محتوای شخصی'),
+      ('CHAT-PING','CHAT-GROUP','owner-test','آزمون','گروه خصوصی'),
+      ('CHAT-FORBIDDEN','CHAT-NONMEMBER','owner-test','آزمون','عضو خارج از دامنه'),
+      ('CHAT-MUTED','CHAT-DIRECT','owner-test','آزمون','گزینهٔ خاموش');
+    INSERT INTO task_mentions(id,user_id,actor_user_id,actor_name,source,conversation_id,message_id)
+      VALUES('CHAT-MENTION','${publicOwner}','owner-test','آزمون','chat','CHAT-GROUP','CHAT-PING');
+    INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,status,assigned_to_user_id,created_by_user_id,created_by_name)
+      VALUES('NCR-SAMPLE','NCR-SAMPLE','I','RELEASE','عنوان خصوصی','rework_assigned','${publicOwner}','owner-test','آزمون');
+    INSERT INTO purchase_requests(id,request_no,requested_by_user_id,requested_by_name,status,subject,approved_at,approved_by_user_id)
+      VALUES('BUY-STAGE','BUY-STAGE','owner-test','آزمون','approved','کالای خصوصی','${delaySince}','${publicOwner}');
+    INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,before_data,after_data,created_by_user_id,created_by_name,created_at)
+      VALUES('BUY-EPISODE','BUY-STAGE','BUY-STAGE','approve','{"status":"pending"}','{"status":"approved","decisionAuthorized":1}','${publicOwner}','آزمون','${delaySince}');
+    INSERT INTO tasks(id,title,status,assignee_user_id,created_by_user_id,created_by_name,due_date)
+      VALUES('TASK-FOLLOW-UP','موعد خصوصی','todo','${publicOwner}','owner-test','آزمون','${currentDay}');
+    INSERT INTO task_reminders(id,dedupe_key,user_id,task_id,kind,level,detail)
+      VALUES('TASK-REMIND','due:TASK-FOLLOW-UP:${currentDay}:${publicOwner}','${publicOwner}','TASK-FOLLOW-UP','due',0,'شرح خصوصی');
+    INSERT INTO task_reports(id,task_id,author_user_id,author_name,body,report_date) VALUES
+      ('TASK-REPORT-OWN','TASK-FOLLOW-UP','${publicOwner}','آزمون','گزارش خصوصی','${currentDay}'),
+      ('TASK-REPORT-REPLY','TASK-FOLLOW-UP','owner-test','آزمون','پاسخ خصوصی','${currentDay}');
+    INSERT INTO task_report_replies(report_id,parent_report_id,task_id)
+      VALUES('TASK-REPORT-REPLY','TASK-REPORT-OWN','TASK-FOLLOW-UP');`);
+  const inbox = sql.prepare('INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,?)');
+  const noticeRows = [
+    ['A-SUBMIT','daily-report:'+reportId+':'+publicOwner,'daily-reports'],
+    ['A-REPORT-REPLY','daily-report-message:'+reportId+':DR-REPLY','daily-reports'],
+    ['A-DIGEST','daily-report-breaches:'+currentDay,'daily-reports'],
+    ['A-DM','chat-room:CHAT-DIRECT:CHAT-DM:'+publicOwner,'chat'],
+    ['A-PING','task-mention:chat:CHAT-GROUP:CHAT-PING:'+publicOwner,'chat'],
+    ['A-FORBIDDEN','chat-room:CHAT-NONMEMBER:CHAT-FORBIDDEN:'+publicOwner,'chat'],
+    ['A-STAGE','purchase-stage:BUY-STAGE:BUY-EPISODE:manager:1:'+publicOwner,'purchase'],
+    ['A-NCR','ncr-assigned:NCR-SAMPLE:'+publicOwner,'nonconformities'],
+    ['A-COMMENT','task-report-reply:TASK-REPORT-REPLY:'+publicOwner,'tasks'],
+    ['A-EXCLUDED-QC','quality-review-EXCLUDED-BATCH-'+publicOwner,'transfer'],
+    ['A-EXCLUDED-PACK','quality-receive-EXCLUDED-PACK-'+publicOwner,'transfer'],
+    ['A-EXCLUDED-MATERIAL','injection-material:requested:EXCLUDED-MATERIAL:'+publicOwner,'injection-materials']
+  ];
+  for (const [id,key,view] of noticeRows) inbox.run(id,key,publicOwner,'عنوان خصوصی','متن خصوصی',view);
+  sql.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at) VALUES(?,?,?,?,?,?,'2019-01-01')")
+    .run('A-HISTORICAL','chat-room:CHAT-DIRECT:CHAT-MUTED:'+publicOwner,publicOwner,'قدیمی','خصوصی','chat');
+  const extended = [];
+  await applicationJobs.runNativePushCycle(db, async (_token, data) => extended.push(data));
+  await applicationJobs.runNativePushCycle(db, async (_token, data) => extended.push(data));
+  await applicationJobs.runNativePushCycle(db, async (_token, data) => extended.push(data));
+  const targets = [];
+  for (const data of extended) {
+    assert.deepEqual(Object.keys(data).sort(), ['bindingId','category','eventId']);
+    assert.equal(data.category,'action');
+    const response = await getNotice(data.eventId);
+    assert.equal(response.status,200,await response.clone().text());
+    targets.push((await response.json()).target);
+    assert.equal((await getNotice(data.eventId, 'session-owner')).status,404);
+  }
+  assert.deepEqual(targets.sort(), [
+    '/?view=daily-reports&task='+reportId, '/?view=daily-reports&task='+reportId,
+    '/?view=daily-reports&dailyReportTab=missing&dailyReportDate='+currentDay,
+    '/?view=chat&conversationId=CHAT-DIRECT&messageId=CHAT-DM',
+    '/?view=chat&conversationId=CHAT-GROUP&messageId=CHAT-PING',
+    '/?view=purchase&request=BUY-STAGE', '/?view=nonconformities&task=NCR-SAMPLE',
+    '/?view=tasks&taskId=TASK-FOLLOW-UP', '/?view=tasks&taskId=TASK-FOLLOW-UP&reportId=TASK-REPORT-REPLY'
+  ].sort());
+
+  const disableDirect = await registration.POST(preferenceRequest({...ownerSettings,'direct-message':false}));
+  assert.equal(disableDirect.status,200,await disableDirect.clone().text());
+  assert.equal((await disableDirect.json()).categoryPreferences['direct-message'],false);
+  sql.exec(`INSERT INTO conversation_messages(id,conversation_id,sender_user_id,sender_name,body)
+    VALUES('CHAT-DISABLED','CHAT-DIRECT','owner-test','آزمون','خاموش');
+    UPDATE user_notifications SET is_read=1 WHERE id='A-DM';`);
+  inbox.run('A-DISABLED','chat-room:CHAT-DIRECT:CHAT-DISABLED:'+publicOwner,publicOwner,'عنوان','متن','chat');
+  await applicationJobs.runNativePushCycle(db, async () => assert.fail('A disabled category and a read notice must not produce another background send'));
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM android_push_events WHERE notice_key LIKE '%CHAT-DISABLED%'").get().n,0);
+  const sentDirect = extended.find(({eventId}) => sql.prepare("SELECT 1 FROM android_push_events WHERE id=? AND notice_key LIKE '%:CHAT-DM:%'").get(eventId));
+  assert.equal((await getNotice(sentDirect.eventId)).status,200,'disabling a category must not break its already delivered authorized destination');
+  sql.exec(`DELETE FROM conversation_members WHERE conversation_id='CHAT-DIRECT' AND user_id='${publicOwner}';`);
+  assert.equal((await getNotice(sentDirect.eventId)).status,404,'loss of chat membership removes authorization');
+  const extendedReviewId='DRM-REVIEW-SAMPLE';
+  const routeFor = session => new Request(endpoint,{method:'POST',headers:{cookie:'bpa_session='+session,
+    origin,'content-type':'application/json'},body:JSON.stringify({categoryPreferences:ownerSettings})});
+  sql.exec(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record) VALUES
+    ('r-operator-report','اپراتور','daily-reports',1,1),('r-operator-purchase','اپراتور','purchase',1,1),
+    ('r-operator-buy','اپراتور','purchase:buy',1,1)
+    ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=1;`);
+  const actorDevice = await registration.POST(new Request(endpoint,{method:'POST',
+    headers:{cookie:'bpa_session=session-owner',origin,'content-type':'application/json'},
+    body:JSON.stringify({enable:true,installationId:crypto.randomUUID(),token:'second_device_test_token_12345'})}));
+  assert.equal(actorDevice.status,200,await actorDevice.clone().text());
+  const actorBinding=(await actorDevice.json()).bindingId;
+  const actorPrefs=await registration.POST(routeFor('session-owner'));
+  assert.equal(actorPrefs.status,200,await actorPrefs.clone().text());
+  sql.exec(`INSERT INTO daily_report_review_receipts(report_id,request_id,request_hash)
+    VALUES('${reportId}','SAMPLE','REVIEW-HASH');
+    INSERT INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at)
+      VALUES('${extendedReviewId}','${reportId}','${publicOwner}','آزمون','متن خصوصی','M2',CURRENT_TIMESTAMP);
+    INSERT INTO purchase_requests(id,request_no,requested_by_user_id,requested_by_name,buyer_user_id,status,subject)
+      VALUES('BUY-DISCREPANCY','BUY-DISCREPANCY','${publicOwner}','آزمون','owner-test','partially_received','کالای خصوصی');
+    INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,after_data,created_by_user_id,created_by_name)
+      VALUES('DISCREPANCY-HISTORY','BUY-DISCREPANCY','BUY-DISCREPANCY','report-receipt-discrepancy',
+        '{"receiptDiscrepancyKey":"purchase-receipt-discrepancy:BUY-DISCREPANCY:E1:owner-test"}','${publicOwner}','آزمون');`);
+  inbox.run('A-REVIEW','daily-report-review:'+reportId+':SAMPLE','owner-test','عنوان خصوصی','متن خصوصی','daily-reports');
+  inbox.run('A-DISCREPANCY','purchase-receipt-discrepancy:BUY-DISCREPANCY:E1:owner-test','owner-test','عنوان خصوصی','متن خصوصی','purchase');
+  const forActor = [];
+  await applicationJobs.runNativePushCycle(db, async (_token, data) => forActor.push(data));
+  const actualActorTargets = [];
+  for (const data of forActor) {
+    assert.equal(data.bindingId,actorBinding);
+    assert.equal((await getNotice(data.eventId)).status,404);
+    const response=await getNotice(data.eventId,'session-owner');
+    assert.equal(response.status,200,await response.clone().text());
+    actualActorTargets.push((await response.json()).target);
+  }
+  assert.deepEqual(actualActorTargets.sort(),['/?view=daily-reports&task='+reportId,'/?view=purchase&request=BUY-DISCREPANCY'].sort());
+  sql.exec("DELETE FROM app_sessions WHERE id='session-owner'");
   assert.equal((await registration.DELETE(request({ method: 'DELETE' }))).status, 200);
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM android_push_devices').get().n, 0);
 });
