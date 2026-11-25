@@ -56,10 +56,10 @@ test('the actual app effects handle cold and warm digest taps and explain a decl
       if (id === '/native-notice-fixture.js') return script;
     } }],
     optimizeDeps: { noDiscovery: true, include: ['react', 'react-dom/client'] },
-    server: { host: '127.0.0.1', port: 0, hmr: false } });
+    server: { host: '127.0.0.1', port: 0, hmr: false, ws: false, watch: null } });
   await vite.listen();
   t.after(() => vite.close());
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ channel: process.env.BPA_BROWSER_CHANNEL || 'msedge', headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
@@ -72,7 +72,7 @@ test('the actual app effects handle cold and warm digest taps and explain a decl
   await page.route('**/api/native-push/destination?*', route => route.fulfill({
     json: { target: new URL(route.request().url()).searchParams.get('eventId') === denied ? '/?view=warehouse' : target },
   }));
-  await page.goto(origin + '/?nativeNotice=' + first);
+  await page.goto(origin + '/?nativeNotice=' + first, { waitUntil: 'commit' });
   await page.waitForFunction(id => document.querySelector('#acknowledged')?.textContent === id, first);
   assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, target);
 
