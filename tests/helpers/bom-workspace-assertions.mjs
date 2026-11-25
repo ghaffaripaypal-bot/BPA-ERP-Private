@@ -58,12 +58,14 @@ export async function assertBomNewLineWorkflow() {
   }
   assert.equal(createDraftStore('fixture-user',scope('first'),storage).get('catalogItemId'),'fixture-active','returning to the original revision restores its own unfinished draft');
 
-  const formValues={quantity:'1/14',catalogItemId:'fixture-active',section:'گروه آزمون',itemName:'',itemCode:'',unit:''};
+  const formValues={quantity:'1/14',catalogItemId:'fixture-active',section:'گروه آزمون',itemName:'',itemCode:'',unit:'',notes:'توضیح قلم آزمون'};
+  const selectedNewLineCatalogItem=workspaceBinding('BomView','selectedNewLineCatalogItem',{catalogItems,newLineCatalogItemId:formValues.catalogItemId});
+  assert.equal(selectedNewLineCatalogItem.id,'fixture-active');
   const writes=[],busy=[],cleared={},addingLineRef={current:false};
   let releaseMutation;
   const handler=workspaceBinding('BomView','addLine',{
     activeRevision:{id:'fixture-revision'},canEditRevision:true,addingLineRef,bomQuantityIssue,markFormCommitted,
-    catalogItems,newLineCatalogItemId:'fixture-active',FormData:class{get(key){return formValues[key];}},
+    selectedNewLineCatalogItem,FormData:class{get(key){return formValues[key];}},
     mutate:payload=>{writes.push(payload);return new Promise(resolve=>{releaseMutation=resolve;});},
     setAddingLine:value=>busy.push(value),setNotice(){},setNewLineCatalogItemId:value=>{cleared.item=value;},
     setAddLineUnit:value=>{cleared.unit=value;},setAddLineQuantity:value=>{cleared.quantity=value;},
@@ -74,7 +76,7 @@ export async function assertBomNewLineWorkflow() {
   const first=handler(event);assert.equal(addingLineRef.current,true);assert.deepEqual(busy,[true]);
   assert.equal(commits,0,'a pending mutation must keep its draft');
   await handler(event);assert.equal(writes.length,1,'a second submit while saving cannot duplicate the row');
-  assert.deepEqual(writes[0],{action:'add-line',bomRevisionId:'fixture-revision',section:'گروه آزمون',itemName:'',itemCode:'',catalogItemId:'fixture-active',quantity:'1/14',unit:''});
+  assert.deepEqual(writes[0],{action:'add-line',bomRevisionId:'fixture-revision',section:'گروه آزمون',itemName:'',itemCode:'',catalogItemId:'fixture-active',quantity:'1/14',unit:'',notes:'توضیح قلم آزمون'});
   releaseMutation();await first;assert.equal(addingLineRef.current,false);assert.deepEqual(busy,[true,false]);
   assert.equal(commits,1,'only the successful mutation commits the submitted draft');
   assert.deepEqual(cleared,{formReset:true,item:'',unit:'',quantity:'',open:false,query:''});
