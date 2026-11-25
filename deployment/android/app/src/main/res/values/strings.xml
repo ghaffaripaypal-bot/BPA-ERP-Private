@@ -2,5 +2,11 @@
 <resources>
     <string name="app_name" translatable="false">BPA ERP</string>
     <string name="dashboard_url" translatable="false">https://erp.evotecmed.com/?view=dashboard</string>
-    <string name="browser_missing">برای باز کردن سامانه، یک مرورگر وب نصب یا فعال کنید.</string>
+    <string name="external_link_blocked">فقط صفحه‌های سامانه در این برنامه باز می‌شوند.</string>
+    <string name="file_picker_unavailable">فایل‌منیجر اندروید در دسترس نیست.</string>
+    <string name="file_save_failed">فایل ذخیره نشد. دوباره تلاش کنید.</string>
+    <string name="file_save_complete">فایل ذخیره شد.</string>
+    <string name="file_save_busy">ابتدا ذخیرهٔ فایل قبلی را کامل کنید.</string>
+    <string name="file_webview_update">برای ذخیرهٔ خروجی، Android System WebView را به‌روز کنید.</string>
+    <string name="file_too_large">حجم این خروجی برای ذخیره در برنامه بیش از حد مجاز است.</string>
 </resources>
