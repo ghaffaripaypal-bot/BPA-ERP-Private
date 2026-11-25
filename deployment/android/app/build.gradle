@@ -1,0 +1,77 @@
+plugins {
+    id 'com.android.application' version '8.10.1'
+}
+
+def firebaseConfig = providers.environmentVariable('BPA_ANDROID_FIREBASE_CONFIG').orNull
+def firebaseResources = [:]
+if (firebaseConfig) {
+    def config
+    try {
+        config = new groovy.json.JsonSlurper().parse(file(firebaseConfig))
+    } catch (Exception invalid) {
+        throw new GradleException('Firebase Android configuration could not be read')
+    }
+    def entry = config?.client?.find { it.client_info?.android_client_info?.package_name == 'com.evotecmed.bpaerp' }
+    if (!entry || config?.project_info?.project_id != 'bpa-erp') {
+        throw new GradleException('Firebase Android configuration does not match BPA ERP release')
+    }
+    firebaseResources = [
+        'google_app_id': entry.client_info.mobilesdk_app_id,
+        'gcm_defaultSenderId': config.project_info.project_number,
+        'google_api_key': entry.api_key?.find { it.current_key }?.current_key,
+        'project_id': config.project_info.project_id
+    ]
+    if (!firebaseResources.values().every { it instanceof String && it ==~ /[A-Za-z0-9_:.-]+/ }) {
+        throw new GradleException('Firebase Android configuration is incomplete')
+    }
+}
+
+def iconResources = layout.buildDirectory.dir('generated/erp-icon')
+def syncLauncherIcon = tasks.register('syncLauncherIcon', Sync) {
+    from(rootProject.file('../../public/app-icon-192.png'))
+    into(iconResources.map { it.dir('drawable-nodpi') })
+    rename { 'bpa_launcher.png' }
+}
+
+android {
+    namespace 'com.evotecmed.bpaerp'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.evotecmed.bpaerp'
+        minSdk 23
+        targetSdk 36
+        versionCode 65002
+        versionName '0.65.0-webview.2'
+    }
+
+    buildTypes {
+        release {
+            firebaseResources.each { name, value -> resValue 'string', name, value }
+        }
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main.res.srcDir(iconResources)
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn(syncLauncherIcon)
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.15.0'
+    implementation platform('com.google.firebase:firebase-bom:34.8.0')
+    implementation 'com.google.firebase:firebase-messaging'
+    testImplementation 'junit:junit:4.13.2'
+}
