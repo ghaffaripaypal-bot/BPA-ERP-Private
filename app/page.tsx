@@ -45,6 +45,7 @@ import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
 import {workbenchTarget} from "./lib/workbench-navigation.mjs";
 import {AppearanceProvider} from './components/Appearance';
 import {PushProvider} from './components/PushPreferences';
+import {nativeNoticeDestination} from './lib/native-notice-kinds';
 import {NativeClientUpdate,NativePushRegistration,clearNativePushBinding,acknowledgeNativeNotice} from './components/NativePushPreferences';
 import {findVisibleWorkbenchTarget} from './lib/workbench-focus.mjs';
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
@@ -1980,17 +1981,20 @@ export default function Home() {
           return;
         }
         const { target } = await response.json();
-        if (typeof target !== 'string') return;
-        const url = new URL(target, window.location.origin);
-        const view = url.searchParams.get('view') as View;
-        if (url.origin !== window.location.origin || url.pathname !== '/' ||
-            !['tasks', 'leave', 'purchase', 'injection-plan', 'daily-reports', 'chat', 'nonconformities'].includes(view) || !historyPermission.current(view)) return;
-        const dirty = Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]'));
+        const destination = nativeNoticeDestination(target, window.location.origin);
+        if (!destination || !historyPermission.current(destination.view)) {
+          if (!controller.signal.aborted) {
+            setNavigationNotice('این اعلان دیگر در دسترس نیست.');
+            acknowledgeNativeNotice(nativeNotice);
+            clearEntryMarker();
+          }
+          return;
+        }        const dirty = Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]'));
         const accepted = !dirty || await historyConfirm.current();
         if (controller.signal.aborted) return;
         clearEntryMarker();
         if (!accepted) { acknowledgeNativeNotice(nativeNotice); return; }
-        if (pushAppLocation({}, '', url.pathname + url.search)) {
+        if (pushAppLocation({}, '', destination.path)) {
           applyNativeUrlView.current?.();
           acknowledgeNativeNotice(nativeNotice);
         }

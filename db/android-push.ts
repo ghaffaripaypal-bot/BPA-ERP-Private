@@ -9,9 +9,10 @@ import { collectNativeWork, deliverNativeWork } from './android-push-store.mjs';
 import { nativeCategoryChoices } from './android-push-category-preferences';
 import { currentTaskReminderNotices, routeExtendedNativeNotice, type ExtendedNativeNotice } from './android-native-notice-routing';
 import { notificationTimestamp } from '../app/lib/notification-time.mjs';
+import type { NativeNoticeKind } from '../app/lib/native-notice-kinds';
 
 type Notice = { key: string; category: 'action' | 'approval'; target: string } | ExtendedNativeNotice;
-type NativePayload = { eventId: string; category: string; bindingId: string };
+type NativePayload = { eventId: string; category: string; bindingId: string; kind?: NativeNoticeKind };
 
 export async function listNativePushCandidates(userId: string, { includeRead = false } = {}): Promise<Notice[]> {
   const db = getRuntimeD1();

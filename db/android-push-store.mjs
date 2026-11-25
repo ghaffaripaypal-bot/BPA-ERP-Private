@@ -102,7 +102,7 @@ export async function deliverNativeWork(db, { send, candidates, now = Date.now()
         await finish('pending', now + 30000);
         continue;
       }
-      await send(event.token, { eventId: id, category: event.category, bindingId: event.device_id },
+      await send(event.token, { eventId: id, category: event.category, bindingId: event.device_id, ...(target.kind ? { kind: target.kind } : {}) },
         Math.min(3600, Math.max(1, Math.floor((event.expires_at - now) / 1000))));
       await finish('sent');
     } catch (error) {

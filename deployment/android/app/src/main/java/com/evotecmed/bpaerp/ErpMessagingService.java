@@ -76,8 +76,8 @@ public final class ErpMessagingService extends FirebaseMessagingService {
         PendingIntent tap = PendingIntent.getActivity(
                 this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification notification = builder
-                .setContentTitle(getString(R.string.app_name))
-                .setContentText(getString("approval".equals(notice.category) ? R.string.push_approval : R.string.push_action))
+                .setContentTitle(getString(notice.titleResource()))
+                .setContentText(getString(R.string.push_open_detail))
                 .setSmallIcon(R.drawable.bpa_notice_icon)
                 .setContentIntent(tap)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)

@@ -31,4 +31,38 @@ public final class PushNoticeTest {
         assertNull(PushNotice.url(dashboard, ""));
         assertNull(PushNotice.url("https://another.example/", EVENT));
     }
+
+    @Test
+    public void displaysTheSpecificTypeWithoutRequiringPrivateRecordData() {
+        PushNotice digest = PushNotice.parse(Map.of("eventId", EVENT, "category", "action", "bindingId", ACTIVE,
+                "kind", "daily-overdue"), ACTIVE);
+        assertNotNull(digest);
+        assertEquals(R.string.push_kind_daily_overdue, digest.titleResource());
+        PushNotice legacy = PushNotice.parse(Map.of("eventId", EVENT, "category", "approval", "bindingId", ACTIVE), ACTIVE);
+        assertNotNull(legacy);
+        assertEquals(R.string.push_title_approval, legacy.titleResource());
+    }
+
+    @Test
+    public void eachExtendedKindHasItsOwnVerifiedTitleAndAnUnknownKindIsCompatible() {
+        Map<String, Integer> titles = Map.of(
+                "daily-submission", R.string.push_kind_daily_submission,
+                "daily-discussion", R.string.push_kind_daily_discussion,
+                "direct-message", R.string.push_kind_direct_message,
+                "group-mention", R.string.push_kind_group_mention,
+                "daily-overdue", R.string.push_kind_daily_overdue,
+                "purchase-delay", R.string.push_kind_purchase_delay,
+                "assigned-discrepancy", R.string.push_kind_assigned_discrepancy,
+                "task-followup", R.string.push_kind_task_followup);
+        titles.forEach((kind, title) -> {
+            PushNotice notice = PushNotice.parse(Map.of("eventId", EVENT, "category", "action", "bindingId", ACTIVE,
+                    "kind", kind), ACTIVE);
+            assertNotNull(notice);
+            assertEquals(title.intValue(), notice.titleResource());
+        });
+        PushNotice fallback = PushNotice.parse(Map.of("eventId", EVENT, "category", "action", "bindingId", ACTIVE,
+                "kind", "future-notice-kind"), ACTIVE);
+        assertNotNull(fallback);
+        assertEquals(R.string.push_title_action, fallback.titleResource());
+    }
 }

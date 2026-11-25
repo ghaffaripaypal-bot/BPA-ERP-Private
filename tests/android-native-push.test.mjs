@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { nativeNoticeDestination } from '../app/lib/native-notice-kinds.ts';
 import { collectNativeWork, deliverNativeWork, nativeDevice, removeNativeDevice, resolveNativeEvent,
   renewNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../db/android-push-store.mjs';
 
@@ -331,13 +332,19 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
   await applicationJobs.runNativePushCycle(db, async (_token, data) => extended.push(data));
   await applicationJobs.runNativePushCycle(db, async (_token, data) => extended.push(data));
   await applicationJobs.runNativePushCycle(db, async (_token, data) => extended.push(data));
+  assert.deepEqual([...new Set(extended.map(data => data.kind))].sort(), ['assigned-discrepancy','daily-discussion','daily-overdue','daily-submission','direct-message','group-mention','purchase-delay','task-followup']);
   const targets = [];
   for (const data of extended) {
-    assert.deepEqual(Object.keys(data).sort(), ['bindingId','category','eventId']);
+    assert.deepEqual(Object.keys(data).sort(), ['bindingId','category','eventId','kind']);
     assert.equal(data.category,'action');
+    if (data.kind === 'daily-overdue') {
+      sql.prepare("UPDATE user_notifications SET is_read=1 WHERE id='A-DIGEST'").run();
+    }
     const response = await getNotice(data.eventId);
     assert.equal(response.status,200,await response.clone().text());
-    targets.push((await response.json()).target);
+    const { target } = await response.json();
+    assert.equal(nativeNoticeDestination(target, 'https://erp.example')?.path, target);
+    targets.push(target);
     assert.equal((await getNotice(data.eventId, 'session-owner')).status,404);
   }
   assert.deepEqual(targets.sort(), [

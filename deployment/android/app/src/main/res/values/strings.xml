@@ -9,7 +9,17 @@
     <string name="file_save_busy">ابتدا ذخیرهٔ فایل قبلی را کامل کنید.</string>
     <string name="file_webview_update">برای ذخیرهٔ خروجی، Android System WebView را به‌روز کنید.</string>
     <string name="file_too_large">حجم این خروجی برای ذخیره در برنامه بیش از حد مجاز است.</string>
-    <string name="push_channel">وظایف و تأییدها</string>
-    <string name="push_action">یک کار برای پیگیری دارید.</string>
-    <string name="push_approval">یک مورد در انتظار تصمیم شماست.</string>
+
+    <string name="push_channel">اعلان‌های BPA ERP</string>
+    <string name="push_title_action">کار نیازمند پیگیری</string>
+    <string name="push_title_approval">درخواست در انتظار تأیید</string>
+    <string name="push_kind_daily_submission">گزارش روزانهٔ تازه</string>
+    <string name="push_kind_daily_discussion">پاسخ یا بررسی گزارش روزانه</string>
+    <string name="push_kind_direct_message">پیام مستقیم</string>
+    <string name="push_kind_group_mention">منشن شما در گفت‌وگو</string>
+    <string name="push_kind_daily_overdue">جمع‌بندی گزارش‌های روزانهٔ ثبت‌نشده</string>
+    <string name="push_kind_purchase_delay">تأخیر مراحل خرید</string>
+    <string name="push_kind_assigned_discrepancy">مغایرت یا عدم انطباق ارجاع‌شده</string>
+    <string name="push_kind_task_followup">سررسید یا پیام وظیفه</string>
+    <string name="push_open_detail">برای باز کردن جزئیات، اعلان را لمس کنید.</string>
 </resources>
