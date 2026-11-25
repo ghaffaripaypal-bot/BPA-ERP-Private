@@ -10,7 +10,7 @@ import { collectNativeWork, deliverNativeWork } from './android-push-store.mjs';
 type Notice = { key: string; category: 'action' | 'approval'; target: string };
 type NativePayload = { eventId: string; category: string; bindingId: string };
 
-export async function listNativePushCandidates(userId: string): Promise<Notice[]> {
+export async function listNativePushCandidates(userId: string, { includeRead = false } = {}): Promise<Notice[]> {
   const db = getRuntimeD1();
   const row = await db.prepare(`SELECT id,username,display_name AS displayName,role_title AS roleTitle,0 AS mustChangePin
     FROM factory_users WHERE id=? AND is_active=1`).bind(userId).first<AuthUser>();
@@ -22,7 +22,7 @@ export async function listNativePushCandidates(userId: string): Promise<Notice[]
 
   for (const notice of await notificationList(db, user)) {
     const key = String(notice.dedupeKey || notice.requestKey || '');
-    if (notice.isRead || !key) continue;
+    if (!key || (!includeRead && notice.isRead)) continue;
     const view = notice.targetView;
     if (view === 'tasks') {
       const parts = key.split(':');

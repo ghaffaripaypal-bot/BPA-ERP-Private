@@ -204,7 +204,9 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
   INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     VALUES('NOTICE-T','task-assigned:TASK-SAMPLE:usr-milad-zamani','usr-milad-zamani','عنوان خصوصی','متن خصوصی','tasks');
   INSERT INTO purchase_requests(id,request_no,requested_by_user_id,requested_by_name,status,subject)
-    VALUES('BUY-SAMPLE','BUY-SAMPLE','owner-test','کاربر نمونه','pending','موضوع خصوصی');`);
+    VALUES('BUY-SAMPLE','BUY-SAMPLE','owner-test','کاربر نمونه','pending','موضوع خصوصی');
+  INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
+    VALUES('NOTICE-A','purchase-approve-BUY-SAMPLE-usr-milad-zamani','usr-milad-zamani','عنوان خصوصی','متن خصوصی','purchase');`);
   const sent = [];
   await applicationJobs.runNativePushCycle(db, async (_token, data) => sent.push(data));
   assert.deepEqual(sent.map(item => item.category).sort(), ['action', 'approval']);
@@ -216,6 +218,19 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
     assert.equal((await getNotice(data.eventId, 'session-owner')).status, 404);
     const response = await getNotice(data.eventId);
     assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).target, data.category === 'action'
+      ? '/?view=tasks&taskId=TASK-SAMPLE' : '/?view=purchase&request=BUY-SAMPLE');
+  }
+  sql.exec(`UPDATE user_notifications SET is_read=1, read_at=CURRENT_TIMESTAMP WHERE id IN ('NOTICE-T','NOTICE-A');
+  INSERT INTO tasks(id,title,status,assignee_user_id,created_by_user_id,created_by_name)
+    VALUES('TASK-ALREADY-READ','وظیفه خوانده‌شده','todo','usr-milad-zamani','owner-test','آزمون');
+  INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,is_read,read_at)
+    VALUES('NOTICE-READ','task-assigned:TASK-ALREADY-READ:usr-milad-zamani','usr-milad-zamani','عنوان خصوصی','متن خصوصی','tasks',1,CURRENT_TIMESTAMP);`);
+  await applicationJobs.runNativePushCycle(db, async () => assert.fail('Opening after inbox read must not requeue a read notice'));
+  assert.equal(sql.prepare('SELECT COUNT(*) count FROM android_push_events').get().count, 2);
+  for (const data of sent) {
+    const response = await getNotice(data.eventId);
+    assert.equal(response.status, 200, 'Reading the inbox before Android opens a sent event must preserve its authorized target');
     assert.equal((await response.json()).target, data.category === 'action'
       ? '/?view=tasks&taskId=TASK-SAMPLE' : '/?view=purchase&request=BUY-SAMPLE');
   }

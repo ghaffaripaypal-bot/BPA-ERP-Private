@@ -12,7 +12,9 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     const eventId = new URL(request.url).searchParams.get('eventId');
     if (!validNativeId(eventId)) return response({ code: 'NOT_FOUND' }, 404);
-    const target = await resolveNativeEvent(getRuntimeD1(), eventId, user.id, listNativePushCandidates);
+    // An already delivered notification remains actionable after the inbox is read.
+    const target = await resolveNativeEvent(getRuntimeD1(), eventId, user.id,
+      (userId: string) => listNativePushCandidates(userId, { includeRead: true }));
     return target ? response({ target }) : response({ code: 'NOT_FOUND' }, 404);
   } catch (error) {
     if (error instanceof Error && error.message === 'AUTH_REQUIRED') return response({ code: 'AUTH_REQUIRED' }, 401);
