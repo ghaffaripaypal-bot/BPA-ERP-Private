@@ -37,11 +37,13 @@ export function UserAdminView({
   currentUser,
   onChanged,
   onSessionChanged,
+  onOpenOrgChart,
 }: {
   users: FactoryUser[];
   currentUser: FactoryUser;
   onChanged: (users: FactoryUser[]) => void;
   onSessionChanged: (user: FactoryUser) => void;
+  onOpenOrgChart?: () => void;
 }) {
   const [selected, setSelected] = useState<FactoryUser | null>(null);
   const [adminNewPassword, setAdminNewPassword] = useState("");
@@ -58,6 +60,43 @@ export function UserAdminView({
   const defaultAdminTab=permissionAllows(currentUser,'admin:roles')?'roles':permissionAllows(currentUser,'admin:users')?'users':canReadDailyLog?'logs':'users';
   const [requestedAdminTab, setAdminTab] = useState<"roles" | "users" | "logs">(defaultAdminTab);
   const adminTab=requestedAdminTab==='logs'&&!canReadDailyLog?defaultAdminTab:requestedAdminTab;
+
+  const canViewOrgChart = permissionAllows(currentUser, 'org-chart');
+  const canEditOrgChart = permissionAllows(currentUser, 'org-chart', 'edit');
+  const canViewAccountTitles = canViewOrgChart && permissionAllows(currentUser, 'admin:users');
+  const readAccountTitles = canViewAccountTitles && adminTab !== 'logs';
+  const [chartDirectory, setChartDirectory] = useState<{
+    account: string;
+    titles: Record<string, string[]>;
+    error?: boolean;
+  } | null>(null);
+  const visibleChart = readAccountTitles && chartDirectory?.account === currentUser.id ? chartDirectory : null;
+  const chartTitle = (user: FactoryUser) => visibleChart && !visibleChart.error
+    ? (visibleChart.titles[user.id] ?? []).join('، ') || 'سمتی در چارت ثبت نشده'
+    : '—';
+  useEffect(() => {
+    if (!readAccountTitles) return;
+    let request: AbortController | undefined;
+    const refresh = async () => {
+      request?.abort();
+      const current = new AbortController();
+      request = current;
+      try {
+        const response = await fetch('/api/payroll?scope=account-chart-titles', {
+          cache: 'no-store', signal: current.signal,
+        });
+        if (!response.ok) throw Error('CHART_DIRECTORY_UNAVAILABLE');
+        const { titles } = await response.json() as { titles: Record<string, string[]> };
+        if (!titles || typeof titles !== "object" || Array.isArray(titles)) throw Error('CHART_DIRECTORY_UNAVAILABLE');
+        if (!current.signal.aborted) setChartDirectory({ account: currentUser.id, titles });
+      } catch {
+        if (!current.signal.aborted) setChartDirectory({ account: currentUser.id, titles: {}, error: true });
+      }
+    };
+    void refresh();
+    window.addEventListener('bpa-org-chart-updated', refresh);
+    return () => { request?.abort(); window.removeEventListener('bpa-org-chart-updated', refresh); };
+  }, [currentUser.id, readAccountTitles]);
   const changeAccessContext=(change:()=>void)=>{if(document.querySelector('.detailed-access[data-access-dirty="true"]')&&!window.confirm('تغییرات دسترسی ذخیره نشده است. کنار گذاشته شود؟'))return;change();};
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -261,6 +300,7 @@ export function UserAdminView({
       {canReadDailyLog && <button type="button" className="row-edit" aria-pressed={adminTab === "logs"} onClick={()=>changeAccessContext(()=>setAdminTab("logs"))}>سوابق روزانهٔ مدیر</button>}
       {adminTab === "logs" && canReadDailyLog && <ManagerDailyLog DatePicker={JalaliDatePicker}/>}
       {adminTab === "roles" && permissionAllows(currentUser,'admin:roles') && (
+        <>
         <article className="panel role-access-panel">
           <div className="panel-head">
             <div>
@@ -270,8 +310,13 @@ export function UserAdminView({
               </p>
             </div>
             <div className="role-access-tools">
+              {canViewOrgChart && onOpenOrgChart && (
+                <button type="button" className="secondary" onClick={() => changeAccessContext(onOpenOrgChart)}>
+                  {canEditOrgChart ? "ویرایش چارت سازمانی" : "مشاهده چارت سازمانی"}
+                </button>
+              )}
               <label className="role-picker">
-                نقش
+                نقش دسترسی
                 <select
                   value={selectedRole}
                   onChange={(event) => changeAccessContext(()=>setSelectedRole(event.target.value))}
@@ -282,7 +327,7 @@ export function UserAdminView({
                 </select>
               </label>
               <DraftForm draftId="settings-role:new" onSubmit={event=>{event.preventDefault();void createRole();}}><label>
-                نقش جدید
+                نقش دسترسی جدید
                 <span className="inline-role-create">
                   <input
                     value={newRoleName}
@@ -306,7 +351,23 @@ export function UserAdminView({
           <button type="button" className="secondary" disabled={saving || rolesLoading} onClick={() => void refreshRoleAccess()}>تازه‌سازی فهرست نقش‌ها</button>
           {selectedRole && <DetailedAccessEditor key={selectedRole} kind="role" id={selectedRole} items={accessNavItems} canEdit={permissionAllows(currentUser,'admin:roles','edit')} onSaved={async()=>{await refreshRoleAccess(); const response=await fetch('/api/auth/me',{cache:'no-store'});const data=await response.json();if(response.ok&&data.user)onSessionChanged(data.user);}}/>}
         </article>
-      )}
+          {canViewAccountTitles && <article className="panel table-panel">
+            <div className="panel-head"><div>
+              <h3>حساب‌ها و سمت‌های سازمانی</h3>
+              <p>نقش دسترسی، مجوزهای سامانه را تعیین می‌کند. سمت سازمانی از چارت خوانده می‌شود.</p>
+            </div></div>
+            {!visibleChart && <p role="status">در حال دریافت سمت‌های سازمانی…</p>}
+            {visibleChart?.error && <p role="alert">سمت‌های سازمانی دریافت نشدند.</p>}
+            <div className="responsive-table">
+              <SortableTable>
+                <thead><tr><th>نام حساب</th><th>نقش دسترسی</th><th>سمت در چارت</th></tr></thead>
+                <tbody>{users.map(user => <tr key={user.id}>
+                  <td><b>{user.displayName}</b></td><td>{user.roleTitle}</td><td>{chartTitle(user)}</td>
+                </tr>)}</tbody>
+              </SortableTable>
+            </div>
+          </article>}
+        </>      )}
       {adminTab === "users" && permissionAllows(currentUser,'admin:users') && (
         <>
           <DraftForm draftId={`settings-user:${selected?.id||'new'}`}
@@ -346,7 +407,7 @@ export function UserAdminView({
                 />
               </label>
               <label>
-                نقش
+                نقش دسترسی
                 <select
                   name="roleTitle"
                   value={adminPasswordRole}
@@ -435,7 +496,8 @@ export function UserAdminView({
                   <tr>
                     <th>نام</th>
                     <th>نام کاربری</th>
-                    <th>نقش</th>
+                    <th>نقش دسترسی</th>
+                    {canViewAccountTitles && <th>سمت در چارت</th>}
                     <th>وضعیت</th>
                     <th>عملیات</th>
                   </tr>
@@ -448,6 +510,7 @@ export function UserAdminView({
                       </td>
                       <td>{user.username}</td>
                       <td>{user.roleTitle}</td>
+                      {canViewAccountTitles && <td>{chartTitle(user)}</td>}
                       <td>
                         <span
                           className={`status ${user.isActive ? "done" : "pending"}`}

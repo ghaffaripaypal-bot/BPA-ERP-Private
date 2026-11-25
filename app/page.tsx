@@ -3765,6 +3765,7 @@ export default function Home() {
         currentUser={currentUser}
         onChanged={setUsers}
         onSessionChanged={setCurrentUser}
+        onOpenOrgChart={() => { void navigateTo("org-chart", true); }}
       />
     ),
     backup: <BackupRestoreView currentUser={currentUser} />,

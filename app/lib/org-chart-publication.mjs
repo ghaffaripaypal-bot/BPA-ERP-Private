@@ -92,20 +92,41 @@ export async function readChart(db,editing=false){
  const chart=await storedChart(db);
  return chart?publishedView(chart,editing):null;
 }
+const uniquePersonnelAccountLinks = `SELECT candidate.user_id AS accountId,candidate.personnel_id AS id FROM
+ (SELECT user_id,MIN(personnel_id) AS personnel_id FROM daily_report_penalty_links GROUP BY user_id HAVING COUNT(*)=1) candidate
+ WHERE NOT EXISTS(SELECT 1 FROM daily_report_penalty_links other
+   WHERE other.personnel_id=candidate.personnel_id AND other.user_id<>candidate.user_id)`;
+
+async function independentManagerPersonnel(db){
+ const manager=await db.prepare(`SELECT p.id FROM personnel p JOIN factory_users u ON u.id=? AND u.is_active=1
+   WHERE p.id=? AND p.is_active=1 AND (SELECT ok FROM (${managerSql}))
+   AND NOT EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=u.id OR personnel_id=p.id)`)
+   .bind(factoryManagerAccountId,factoryManagerPersonnelId,factoryManagerPersonnelId).first();
+ return manager?.id;
+}
+
+function titlesForHolder(chart,userId,personnelId){
+ return chart.positions.filter(slot=>slot.holders.some(holder=>holder.type==='account'?holder.id===userId:holder.id===personnelId)).map(slot=>slot.title);
+}
+
 export async function ownPublishedTitles(db,userId){
  const chart=await storedChart(db);
  if(!chart)return [];
- const link=await db.prepare(`SELECT id FROM (SELECT MIN(personnel_id) AS id FROM daily_report_penalty_links WHERE user_id=? HAVING COUNT(*)=1) candidate
-   WHERE NOT EXISTS(SELECT 1 FROM daily_report_penalty_links other WHERE other.personnel_id=candidate.id AND other.user_id<>?)`).bind(userId,userId).first();
- let personnelId=link?.id;
- if(!personnelId&&userId===factoryManagerAccountId){
-   const manager=await db.prepare(`SELECT p.id FROM personnel p JOIN factory_users u ON u.id=? AND u.is_active=1
-     WHERE p.id=? AND p.is_active=1 AND (SELECT ok FROM (${managerSql}))
-     AND NOT EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=u.id OR personnel_id=p.id)`)
-     .bind(userId,factoryManagerPersonnelId,factoryManagerPersonnelId).first();
-   personnelId=manager?.id;
+ const linked=await db.prepare(uniquePersonnelAccountLinks+' AND candidate.user_id=?').bind(userId).first();
+ const personnelId=linked?.id??(userId===factoryManagerAccountId?await independentManagerPersonnel(db):undefined);
+ return titlesForHolder(chart,userId,personnelId);
+}
+
+export async function publishedAccountTitles(db){
+ const {results:accounts}=await db.prepare('SELECT id FROM factory_users ORDER BY rowid').all();
+ const chart=await storedChart(db);
+ if(!chart)return Object.fromEntries(accounts.map(({id})=>[id,[]]));
+ const {results:links}=await db.prepare(uniquePersonnelAccountLinks).all();
+ const personnelByAccount=new Map(links.map(link=>[link.accountId,link.id]));
+ if(!personnelByAccount.has(factoryManagerAccountId)){
+  personnelByAccount.set(factoryManagerAccountId,await independentManagerPersonnel(db));
  }
- return chart.positions.filter(slot=>slot.holders.some(holder=>holder.type==='account'?holder.id===userId:holder.id===personnelId)).map(slot=>slot.title);
+ return Object.fromEntries(accounts.map(({id})=>[id,titlesForHolder(chart,id,personnelByAccount.get(id))]));
 }
 export async function editPublishedSlot(db,actor,payload){
  const chart=await storedChart(db);

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
+import {chartSource} from '../app/lib/org-chart-publication.mjs';
 import {backfillHrOrgDefaults,LEGACY_OVERTIME_TEAMS} from '../app/lib/hr-org.mjs';
 
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
@@ -505,4 +506,32 @@ test('standalone shift bootstrap preserves the established default on older loca
  const {shifts}=await first.json();assert.equal(shifts.length,1);assert.equal(shifts[0].id,'SHIFT-1');
  db.prepare("UPDATE work_shifts SET name='عنوان قبلی' WHERE id='SHIFT-1'").run();
  const again=await(await get('shifts')).json();assert.equal(again.shifts[0].name,'عنوان قبلی');
+});
+
+test('account chart titles require both existing view grants but no chart editing grant',async()=>{
+ schema();seedPeople();
+ const slots=[
+  {id:11,parentId:0,title:'معاونت تولید',holders:[{type:'account',id:'usr-milad-zamani',name:'حساب مالک'}],vacancy:null},
+  {id:98,parentId:11,title:'مسئول خرید',holders:[{type:'person',id:'PER-HR-002',name:'متصدی نمونه'}],vacancy:null},
+  {id:164,parentId:11,title:'مسئول اداری و منابع انسانی',holders:[{type:'person',id:'PER-HR-002',name:'متصدی نمونه'}],vacancy:null}
+ ];
+ db.prepare('INSERT INTO org_chart_publications(source_hash,revision,holders_json,created_by_user_id) VALUES(?,?,?,?)')
+   .run(chartSource,'fixture',JSON.stringify({positions:slots}),'usr-milad-zamani');
+ for(const permission of ['admin:users:view','org-chart:view']){
+  denied.add(permission);
+  const response=await get('account-chart-titles');
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).titles,undefined);
+  denied.delete(permission);
+ }
+ denied.add('org-chart:edit');
+ const before=db.prepare('SELECT total_changes() n').get().n;
+ const response=await get('account-chart-titles');
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'private, no-store');
+ const {titles}=await response.json();
+ assert.deepEqual(titles['usr-milad-zamani'],['معاونت تولید']);
+ assert.deepEqual(titles['usr-abdoli'],['مسئول خرید','مسئول اداری و منابع انسانی']);
+ assert.deepEqual(titles.employee,[]);
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
 });

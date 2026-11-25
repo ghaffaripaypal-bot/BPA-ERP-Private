@@ -20,7 +20,7 @@ import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/ma
 
 import {leavePending,leaveSupervisors,leaveReviewContext,canReviewLeave,leaveApprovalFields,leaveReviewAuthorityFence,leaveDecisionStatement,saveLeaveSupervisor,leaveReviewNotice} from "../../lib/leave-approval.mjs";
 import {archiveOrgPosition,ensureHrPositions,hrOrgSchemaStatements,orgTreeData,saveOrgNode,saveOrgPosition,savePositionGrants} from "../../lib/hr-org.mjs";
-import {previewChart,applyChart,readChart,editPublishedSlot,ownPublishedTitles} from '../../lib/org-chart-publication.mjs';
+import {previewChart,applyChart,readChart,editPublishedSlot,ownPublishedTitles,publishedAccountTitles} from '../../lib/org-chart-publication.mjs';
 import {ownerAccountId} from '../../lib/factory-hr-approval.mjs';
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
@@ -495,7 +495,12 @@ export async function GET(request: Request) {
     if(searchParams.get('scope')==='my-chart-titles'){
       return Response.json({titles:await ownPublishedTitles(getD1(),user.id)},{headers:{'Cache-Control':'private, no-store'}});
     }
-    if(searchParams.get('scope')==='org-chart'){
+    if(searchParams.get('scope')==='account-chart-titles'){
+      if(!await hasRolePermission(user,'admin:users','view') || !await hasRolePermission(user,'org-chart','view')){
+        return Response.json({error:'دسترسی مشاهدهٔ کاربران و چارت سازمانی لازم است.'},{status:403});
+      }
+      return Response.json({titles:await publishedAccountTitles(getD1())},{headers:{'Cache-Control':'private, no-store'}});
+    }    if(searchParams.get('scope')==='org-chart'){
       const d1=await ensureSchema();
       const canEdit=await hasRolePermission(user,'org-chart','edit');
       if(!await hasRolePermission(user,'org-chart','view'))return Response.json({error:'دسترسی مشاهده چارت سازمانی فعال نیست.'},{status:403});

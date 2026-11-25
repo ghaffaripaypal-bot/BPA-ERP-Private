@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {approvedSlots,identityPin,previewChart,applyChart,readChart,editPublishedSlot,ownPublishedTitles} from '../app/lib/org-chart-publication.mjs';
+import {approvedSlots,identityPin,previewChart,applyChart,readChart,editPublishedSlot,ownPublishedTitles,publishedAccountTitles} from '../app/lib/org-chart-publication.mjs';
 import {factoryManagerAccountId,factoryManagerPersonnelId,ownerAccountId} from '../app/lib/factory-hr-approval.mjs';
 
 function fixture(t){
@@ -119,4 +119,28 @@ test('directory drift after preview and an audit failure roll back without chang
  db.exec("UPDATE personnel SET is_active=1 WHERE id='p44'");adapter.batch=batch;
  db.exec("CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'audit'); END");
  await assert.rejects(()=>applyChart(adapter,actor,revision,pins));assert.equal(await readChart(adapter),null);
+});
+
+test('the roles directory projects every account using the same published titles as the header',async t=>{
+ const {adapter,pins,actor,db}=fixture(t);
+ const addAccount=db.prepare('INSERT INTO factory_users VALUES(?,?,?)');
+ for(const id of [factoryManagerAccountId,'purchase-account','planner-account','unassigned-account','inactive-account']) {
+   addAccount.run(id,'حساب نمونه',Number(id!=='inactive-account'));
+ }
+ db.exec("INSERT INTO daily_report_penalty_links VALUES ('purchase-account','p98'),('planner-account','p108')");
+ const preview=await previewChart(adapter,pins);
+ await applyChart(adapter,actor,preview.revision,pins);
+ const before=db.prepare('SELECT total_changes() n').get().n;
+ const rolesDirectory=await publishedAccountTitles(adapter);
+ assert.equal(Object.keys(rolesDirectory).length,6);
+ assert.deepEqual(rolesDirectory[actor.id],['معاونت تولید']);
+ assert.deepEqual(rolesDirectory[factoryManagerAccountId],['مدیر کارخانه']);
+ assert.deepEqual(rolesDirectory['purchase-account'],['مسئول خرید','مسئول اداری و منابع انسانی']);
+ assert.deepEqual(rolesDirectory['unassigned-account'],[]);
+ assert.deepEqual(rolesDirectory['inactive-account'],[]);
+ for(const [account,titles] of Object.entries(rolesDirectory)) assert.deepEqual(titles,await ownPublishedTitles(adapter,account));
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+ db.exec("INSERT INTO daily_report_penalty_links VALUES ('unassigned-account','p98')");
+ assert.deepEqual((await publishedAccountTitles(adapter))['purchase-account'],[]);
+ assert.deepEqual((await publishedAccountTitles(adapter))['unassigned-account'],[]);
 });
