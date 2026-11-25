@@ -46,9 +46,9 @@ createRoot(document.querySelector('#root')).render(createElement(Shell));
 `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 
 test('the actual app effects handle cold and warm digest taps and explain a declined destination', { timeout: 60000 }, async t => {
-  const module = process.env.BPA_PLAYWRIGHT_MODULE || pathToFileURL(process.env.USERPROFILE +
+  const playwrightModule = process.env.BPA_PLAYWRIGHT_MODULE || pathToFileURL(process.env.USERPROFILE +
     '/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs').href;
-  const { chromium } = await import(module);
+  const { chromium } = await import(playwrightModule);
   const vite = await createServer({ root, configFile: false, logLevel: 'error',
     plugins: [{ name: 'native-notice-effects-fixture', resolveId(id) {
       if (id === '/native-notice-fixture.js') return id;
