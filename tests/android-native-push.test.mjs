@@ -279,16 +279,17 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
       VALUES('REPORT-BREACH','REPORT-MISSING','${currentDay}',DATETIME('now','-1 hour'),CURRENT_TIMESTAMP);
     INSERT INTO conversations(id,type,created_by_user_id,created_by_name) VALUES
       ('CHAT-DIRECT','direct','owner-test','آزمون'),('CHAT-GROUP','group','owner-test','آزمون'),
-      ('CHAT-NONMEMBER','direct','owner-test','آزمون');
+      ('CHAT-NONMEMBER','direct','owner-test','آزمون'),('CHAT-TASK','task','owner-test','آزمون');
     INSERT INTO conversation_members(id,conversation_id,user_id) VALUES
-      ('CM-1','CHAT-DIRECT','${publicOwner}'),('CM-2','CHAT-GROUP','${publicOwner}');
+      ('CM-1','CHAT-DIRECT','${publicOwner}'),('CM-2','CHAT-GROUP','${publicOwner}'),('CM-TASK','CHAT-TASK','${publicOwner}');
     INSERT INTO conversation_messages(id,conversation_id,sender_user_id,sender_name,body) VALUES
       ('CHAT-DM','CHAT-DIRECT','owner-test','آزمون','محتوای شخصی'),
       ('CHAT-PING','CHAT-GROUP','owner-test','آزمون','گروه خصوصی'),
       ('CHAT-FORBIDDEN','CHAT-NONMEMBER','owner-test','آزمون','عضو خارج از دامنه'),
-      ('CHAT-MUTED','CHAT-DIRECT','owner-test','آزمون','گزینهٔ خاموش');
+      ('CHAT-MUTED','CHAT-DIRECT','owner-test','آزمون','گزینهٔ خاموش'),
+      ('CHAT-TASK-PLAIN','CHAT-TASK','owner-test','آزمون','پاسخ'),('CHAT-TASK-MENTION','CHAT-TASK','owner-test','آزمون','منشن');
     INSERT INTO task_mentions(id,user_id,actor_user_id,actor_name,source,conversation_id,message_id)
-      VALUES('CHAT-MENTION','${publicOwner}','owner-test','آزمون','chat','CHAT-GROUP','CHAT-PING');
+      VALUES('CHAT-MENTION','${publicOwner}','owner-test','آزمون','chat','CHAT-GROUP','CHAT-PING'),('TASK-MENTION','${publicOwner}','owner-test','آزمون','chat','CHAT-TASK','CHAT-TASK-MENTION');
     INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,status,assigned_to_user_id,created_by_user_id,created_by_name)
       VALUES('NCR-SAMPLE','NCR-SAMPLE','I','RELEASE','عنوان خصوصی','rework_assigned','${publicOwner}','owner-test','آزمون');
     INSERT INTO purchase_requests(id,request_no,requested_by_user_id,requested_by_name,status,subject,approved_at,approved_by_user_id)
@@ -297,6 +298,7 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
       VALUES('BUY-EPISODE','BUY-STAGE','BUY-STAGE','approve','{"status":"pending"}','{"status":"approved","decisionAuthorized":1}','${publicOwner}','آزمون','${delaySince}');
     INSERT INTO tasks(id,title,status,assignee_user_id,created_by_user_id,created_by_name,due_date)
       VALUES('TASK-FOLLOW-UP','موعد خصوصی','todo','${publicOwner}','owner-test','آزمون','${currentDay}');
+    UPDATE tasks SET conversation_id='CHAT-TASK' WHERE id='TASK-FOLLOW-UP';
     INSERT INTO task_reminders(id,dedupe_key,user_id,task_id,kind,level,detail)
       VALUES('TASK-REMIND','due:TASK-FOLLOW-UP:${currentDay}:${publicOwner}','${publicOwner}','TASK-FOLLOW-UP','due',0,'شرح خصوصی');
     INSERT INTO task_reports(id,task_id,author_user_id,author_name,body,report_date) VALUES
@@ -312,6 +314,9 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
     ['A-DM','chat-room:CHAT-DIRECT:CHAT-DM:'+publicOwner,'chat'],
     ['A-PING','task-mention:chat:CHAT-GROUP:CHAT-PING:'+publicOwner,'chat'],
     ['A-FORBIDDEN','chat-room:CHAT-NONMEMBER:CHAT-FORBIDDEN:'+publicOwner,'chat'],
+    ['A-TASK-PLAIN','chat-room:CHAT-TASK:CHAT-TASK-PLAIN:'+publicOwner,'chat'],
+    ['A-TASK-REGULAR','chat-room:CHAT-TASK:CHAT-TASK-MENTION:'+publicOwner,'chat'],
+    ['A-TASK-MENTION','task-mention:chat:CHAT-TASK:CHAT-TASK-MENTION:'+publicOwner,'chat'],
     ['A-STAGE','purchase-stage:BUY-STAGE:BUY-EPISODE:manager:1:'+publicOwner,'purchase'],
     ['A-NCR','ncr-assigned:NCR-SAMPLE:'+publicOwner,'nonconformities'],
     ['A-COMMENT','task-report-reply:TASK-REPORT-REPLY:'+publicOwner,'tasks'],
@@ -340,6 +345,8 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
     '/?view=daily-reports&dailyReportTab=missing&dailyReportDate='+currentDay,
     '/?view=chat&conversationId=CHAT-DIRECT&messageId=CHAT-DM',
     '/?view=chat&conversationId=CHAT-GROUP&messageId=CHAT-PING',
+    '/?view=chat&conversationId=CHAT-TASK&messageId=CHAT-TASK-PLAIN',
+    '/?view=chat&conversationId=CHAT-TASK&messageId=CHAT-TASK-MENTION',
     '/?view=purchase&request=BUY-STAGE', '/?view=nonconformities&task=NCR-SAMPLE',
     '/?view=tasks&taskId=TASK-FOLLOW-UP', '/?view=tasks&taskId=TASK-FOLLOW-UP&reportId=TASK-REPORT-REPLY'
   ].sort());

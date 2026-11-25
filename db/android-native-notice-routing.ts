@@ -57,17 +57,25 @@ export async function routeExtendedNativeNotice({ db, user, notice, key, can, ge
   }
   if (view === 'chat') {
     const mention = parts.length === 5 && parts[0] === 'task-mention' && parts[1] === 'chat';
-    const direct = parts.length === 4 && parts[0] === 'chat-room';
-    if ((!mention && !direct) || parts.at(-1) !== userId) return null;
+    const roomNotice = parts.length === 4 && parts[0] === 'chat-room';
+    if ((!mention && !roomNotice) || parts.at(-1) !== userId) return null;
     const conversationId = parts[mention ? 2 : 1], messageId = parts[mention ? 3 : 2];
-    const conversation = await one(`SELECT m.id FROM conversation_messages m
-      JOIN conversations c ON c.id=m.conversation_id AND c.is_active=1
+    const conversation = await db.prepare(`SELECT c.type,
+      CASE WHEN c.type='task' THEN (SELECT t.id FROM tasks t WHERE t.conversation_id=c.id LIMIT 1) END AS taskId
+      FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id AND c.is_active=1
       JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=?
       WHERE c.id=? AND m.id=? AND m.deleted_at='' AND m.sender_user_id<>? AND
       ${mention ? `c.type IN ('group','channel','task','project') AND EXISTS(SELECT 1 FROM task_mentions t WHERE t.user_id=cm.user_id
-        AND t.source='chat' AND t.conversation_id=c.id AND t.message_id=m.id AND t.actor_user_id=m.sender_user_id)` : "c.type='direct'"}
-      ${includeRead ? '' : 'AND '+unreadMessageSql('m')}`, userId, conversationId, messageId, userId);
-    return conversation ? native(mention ? 'group-mention' : 'direct-message', { conversationId, messageId }) : null;
+        AND t.source='chat' AND t.conversation_id=c.id AND t.message_id=m.id AND t.actor_user_id=m.sender_user_id)`
+        : `(c.type='direct' OR (c.type='task' AND NOT EXISTS(SELECT 1 FROM task_mentions t WHERE t.user_id=cm.user_id
+          AND t.source='chat' AND t.conversation_id=c.id AND t.message_id=m.id AND t.actor_user_id=m.sender_user_id)))`}
+      ${includeRead ? '' : 'AND '+unreadMessageSql('m')}`).bind(userId, conversationId, messageId, userId)
+      .first<{type:string;taskId:string|null}>();
+    if (!conversation) return null;
+    if (mention) return native('group-mention', { conversationId, messageId });
+    if (conversation.type === 'direct') return native('direct-message', { conversationId, messageId });
+    return conversation.taskId && await can('dashboard:tasks') && (await getTask(conversation.taskId))?.access.assignee
+      ? native('task-followup', { conversationId, messageId }) : null;
   }
   if (view === 'purchase') {
     // The notification list already calls the exact guarded reminder producer's predicate.
