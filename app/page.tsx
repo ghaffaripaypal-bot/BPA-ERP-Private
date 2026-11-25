@@ -1939,6 +1939,12 @@ export default function Home() {
   useEffect(() => {
     if (!loggedIn || !currentUser || !nativeNotice) return;
     const controller = new AbortController();
+    function clearEntryMarker() {
+      const current = new URL(window.location.href);
+      if (current.searchParams.get('nativeNotice') !== nativeNotice) return;
+      current.searchParams.delete('nativeNotice');
+      replaceAppLocation({}, '', current.pathname + current.search + current.hash);
+    }
     async function resolve() {
       let keepForLogin = false;
       try {
@@ -1950,11 +1956,7 @@ export default function Home() {
             setNavigationNotice('این اعلان دیگر در دسترس نیست.');
             if (response.status === 404 || response.status === 403) {
               acknowledgeNativeNotice(nativeNotice);
-              const current = new URL(window.location.href);
-              if (current.searchParams.get('nativeNotice') === nativeNotice) {
-                current.searchParams.delete('nativeNotice');
-                replaceAppLocation({}, '', current.pathname + current.search);
-              }
+              clearEntryMarker();
             }
           }
           return;
@@ -1966,8 +1968,10 @@ export default function Home() {
         if (url.origin !== window.location.origin || url.pathname !== '/' ||
             !['tasks', 'leave', 'purchase', 'injection-plan'].includes(view) || !historyPermission.current(view)) return;
         const dirty = Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]'));
-        if (dirty && !await historyConfirm.current()) return;
+        const accepted = !dirty || await historyConfirm.current();
         if (controller.signal.aborted) return;
+        clearEntryMarker();
+        if (!accepted) { acknowledgeNativeNotice(nativeNotice); return; }
         if (pushAppLocation({}, '', url.pathname + url.search)) {
           applyNativeUrlView.current?.();
           acknowledgeNativeNotice(nativeNotice);
