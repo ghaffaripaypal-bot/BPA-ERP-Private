@@ -7,7 +7,7 @@ import {notificationTimestamp,sortNotificationsNewestFirst} from "../../lib/noti
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
-import { monthlyPlanRecordIdFromNotificationKey, purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey, cleanroomRequestIdFromNotificationKey, qualityReleaseIdFromNotificationKey,assignmentRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
+import { monthlyPlanRecordIdFromNotificationKey, purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey, cleanroomRequestIdFromNotificationKey, qualityReleaseIdFromNotificationKey,assignmentRecordIdFromNotificationKey,hrReviewNotificationTarget } from "../../lib/notification-target.mjs";
 import {pendingAssignments} from "../../lib/assigned-notifications.mjs";
 import {injectionExecutorUserId,injectionReviewerUserId} from "../../lib/injection-workflow-policy.mjs";
 import {currentPurchaseReviewReminder,purchaseReviewReminderTarget} from "../../../db/purchase-review-reminders.mjs";
@@ -178,10 +178,12 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     const date=/^\d{4}-\d{2}-\d{2}$/.test(report.reportDate)?new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran'}).format(new Date(report.reportDate+'T12:00:00Z')):report.reportDate;
     return {title:String(row.dedupeKey).startsWith('daily-report-message:')?`پاسخ ${peer} به گزارش روزانه`:'نتیجهٔ بررسی مدیر',detail:`${peer} · گزارش ${date}`};
   };
-  const saved = await Promise.all(visible.map(async row => ({
+  const saved = await Promise.all(visible.map(async row => {
+    const hrTarget = row.targetView === 'leave' ? hrReviewNotificationTarget(row.dedupeKey,user.id) : null;
+    return {
     ...row,...reportIdentity(row),
-    targetRecordType: row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : "",
-    targetRecordId: row.targetView === "plan" ? monthlyPlanRecordIdFromNotificationKey(row.dedupeKey,user.id) : row.targetView === "purchase"
+    targetRecordType: hrTarget?.section || (row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : ""),
+    targetRecordId: row.targetView === "leave" ? hrTarget?.id || "" : row.targetView === "plan" ? monthlyPlanRecordIdFromNotificationKey(row.dedupeKey,user.id) : row.targetView === "purchase"
       ? purchaseBuyerNoteTarget(row.dedupeKey,user.id)?.requestId || purchaseStageReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseReviewReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
       : row.targetView === "transfer"
         ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id) || qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id)
@@ -192,7 +194,8 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
                   .bind(String(row.dedupeKey).slice("cleanroom-delivery:".length)).first<{requestId:string}>())?.requestId || ""
               : "")
           : row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id),
-  })));
+    };
+  }));
   return visibleNotificationActions([...pending.filter(row=>!stored.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved]);
 }
 
