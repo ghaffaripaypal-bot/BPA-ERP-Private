@@ -74,3 +74,10 @@ test('failed publication rolls back all allocations; a later amendment preserves
   assert.deepEqual(sql.prepare("SELECT revision_id,processed FROM bom_order_segment_quantities WHERE order_id='O1' ORDER BY revision_id").all().map(r=>[r.revision_id,r.processed]),[['R1',10],['R2',20],['R3',0]]);
   assert.equal((await supplyForOrder(db,'O1')).lines[0].required,150);
 });
+test('legacy plan with exact BOM id accepts a missing displayed revision number but never a contradictory one',async t=>{
+  const {sql,db}=setup();t.after(()=>sql.close());
+  plan(sql,'LEGACY','R1',null);plan(sql,'CONFLICT','R1',null);
+  sql.exec("UPDATE production_plans SET bom_revision_no=CASE id WHEN 'LEGACY' THEN 0 ELSE 7 END WHERE id IN ('LEGACY','CONFLICT');UPDATE bom_revisions SET status='available' WHERE id='R1'");
+  await db.batch(await prepareBomPlanRemainder(db,publication));
+  assert.deepEqual(sql.prepare("SELECT id,bom_revision_id FROM production_plans ORDER BY id").all().map(r=>[r.id,r.bom_revision_id]),[['CONFLICT','R1'],['LEGACY','R2']]);
+});

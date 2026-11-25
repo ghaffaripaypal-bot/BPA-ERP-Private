@@ -25,7 +25,7 @@ export async function prepareBomPlanRemainder(db,{sourceRevisionId,targetRevisio
     db.prepare(`INSERT INTO bom_plan_cutovers(${columns})
       SELECT 'plan',p.id,?,?,COALESCE(p.bom_revision_id,''),p.target_count,p.target_count-${issued},0,?,?,?
       FROM production_plans p WHERE ${openPlan} AND p.target_count>${issued}
-        AND ((p.bom_revision_id=? AND p.bom_revision_no=(SELECT revision_no FROM bom_revisions WHERE id=p.bom_revision_id) AND (COALESCE(p.product_id,'')='' OR p.product_id=?))
+        AND ((p.bom_revision_id=? AND (p.bom_revision_no=0 OR p.bom_revision_no=(SELECT revision_no FROM bom_revisions WHERE id=p.bom_revision_id)) AND (COALESCE(p.product_id,'')='' OR p.product_id=?))
           OR (p.product_id=? AND COALESCE(p.bom_revision_id,'')='' AND ?=1))
         AND NOT EXISTS(SELECT 1 FROM workflow_records w WHERE w.plan_id=p.id AND w.form_type='production' AND w.result<>'cancelled'
           AND NOT EXISTS(SELECT 1 FROM production_orders o WHERE o.plan_id=p.id AND o.status<>'cancelled' AND w.work_order_code IN(o.id,o.order_code)))`)
