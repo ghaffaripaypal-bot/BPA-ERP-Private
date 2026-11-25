@@ -9,6 +9,38 @@ async function selectFixtureProduct(page){
  if(await desktop.isVisible())await desktop.click({force:true});
  else{await page.locator('.bom-product-picker-toggle').click();await page.getByRole('option').filter({hasText:'محصول آزمون'}).click();}
 }
+
+const invalidQuantities=['','  ','متن','12abc','1 عدد اضافی','0','۰','٠','۰٫۰۰','٠/٢','-1','-١','−۱','1/-2','-1/-2','1/','1/0','Infinity','9'.repeat(400),'0.'+'0'.repeat(400)+'1'];
+const validQuantities=['۱٫۵','١٫٥','1.12345','1/6','1/72','1/5000','1/10000'];
+
+// Keep the controlled-field events and assertions inside the fixture browser so
+// host/CDP latency does not multiply across every invalid value and assertion.
+async function probeQuantities(form, values, forceSubmit) {
+ const results=await form.evaluate(async (element,{values,forceSubmit})=>{
+  const quantity=element.querySelector('input[name="quantity"]');
+  const submit=element.querySelector('button[type="submit"]');
+  const setNativeValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  const results=[];
+  for(const value of values){
+   setNativeValue.call(quantity,value);
+   quantity.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:value}));
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   const errorId=quantity.getAttribute('aria-describedby');
+   const alert=errorId?document.getElementById(errorId):null;
+   const visibleError=Boolean(alert?.matches('[role="alert"]')&&alert.textContent.includes('مقدار')&&
+     alert.getClientRects().length&&getComputedStyle(alert).visibility==='visible');
+   results.push({value:quantity.value,disabled:submit.disabled,ariaInvalid:quantity.getAttribute('aria-invalid'),visibleError});
+   if(forceSubmit)element.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+  }
+  return results;
+ },{values,forceSubmit});
+ assert.deepEqual(results.map(row=>row.value),values);
+ for(const {value,disabled,ariaInvalid,visibleError} of results){
+  assert.equal(disabled,forceSubmit,`unexpected submit state for ${value.slice(0,20)}`);
+  if(forceSubmit){assert.equal(ariaInvalid,'true');assert.equal(visibleError,true);}
+ }
+}
+
 for(const width of [1440,390])for(const linked of [false,true])test(`BOM add/edit reject invalid quantity inline and retain approved fractions at ${width} ${linked?'catalog':'manual'}`,{timeout:180000},async t=>{
  const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
@@ -21,16 +53,12 @@ for(const width of [1440,390])for(const linked of [false,true])test(`BOM add/edi
  const add=page.locator('#bom-add-line'),quantity=add.locator('[name=quantity]'),save=add.getByRole('button',{name:/افزودن ردیف/});
  await add.locator('[name=itemName]').fill('قلم جدید آزمون');await add.locator('[name=unit]').selectOption('عدد');
  if(linked){await add.getByRole('button',{name:'انتخاب کالای مرکزی یا ثبت قلم دستی',exact:true}).click();await add.getByRole('option').filter({hasText:'LOCAL-C'}).click();}
- async function rejected(form,input,button){const before=writes.length;for(const value of ['','  ','متن','12abc','1 عدد اضافی','0','۰','٠','۰٫۰۰','٠/٢','-1','-١','−۱','1/-2','-1/-2','1/','1/0','Infinity','9'.repeat(400),'0.'+'0'.repeat(400)+'1']){
-  await input.fill(value);assert.equal(await button.isDisabled(),true,`must disable save for ${value.slice(0,20)}`);
-  assert.equal(await input.getAttribute('aria-invalid'),'true');await form.getByRole('alert').filter({hasText:/مقدار/}).waitFor();
-  assert.ok(await input.getAttribute('aria-describedby'));await form.evaluate(f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.equal(writes.length,before);
- }}
- await rejected(add,quantity,save);
- for(const value of ['۱٫۵','١٫٥','1.12345','1/6','1/72','1/5000','1/10000','1000001']){await quantity.fill(value);assert.equal(await save.isEnabled(),true,value);}
+ async function rejected(form,input){const before=writes.length;await input.fill('متن');await probeQuantities(form,invalidQuantities,true);assert.equal(writes.length,before);}
+ await rejected(add,quantity);
+ await probeQuantities(add,[...validQuantities,'1000001'],false);
  if(!linked){await add.getByRole('button',{name:'انتخاب کالای مرکزی یا ثبت قلم دستی',exact:true}).click();await add.getByRole('option').filter({hasText:'LOCAL-C'}).click();}await quantity.fill('۱/۵۰۰۰');await save.click();await page.getByText('قلم به BOM فعال اضافه شد.',{exact:true}).waitFor();assert.equal(writes.at(-1).quantity,'۱/۵۰۰۰');assert.equal(writes.at(-1).catalogItemId,'C');
  await page.getByRole('button',{name:'ویرایش LOCAL-L — قلم آزمون — گروه آزمون',exact:true}).click();const dialog=page.getByRole('dialog'),editQty=dialog.locator('[name=quantity]'),editSave=dialog.getByRole('button',{name:'ذخیره ردیف',exact:true});
- await rejected(dialog,editQty,editSave);for(const value of ['۱٫۵','١٫٥','1.12345','1/6','1/72','1/5000','1/10000']){await editQty.fill(value);assert.equal(await editSave.isEnabled(),true,value);}
+ await rejected(dialog,editQty);await probeQuantities(dialog,validQuantities,false);
  await mkdir('output/base-bom-qty',{recursive:true});await editQty.fill('صفر');await page.screenshot({path:`output/base-bom-qty/edit-error-${width}-${linked?'catalog':'manual'}.png`,fullPage:true});await editQty.fill('٠٫٣٠/٢٠٠');await editSave.click();await page.getByText('ردیف BOM ویرایش شد.',{exact:true}).waitFor();assert.equal(writes.at(-1).action,'update-line');assert.equal(writes.at(-1).quantity,'٠٫٣٠/٢٠٠');assert.deepEqual(errors,[]);
  assert.equal(writes.length,2,'Only the two valid submissions reach the API');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
 });
