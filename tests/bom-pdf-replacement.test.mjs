@@ -105,12 +105,16 @@ test('the reproducible packaged migration stays publisher-only and ordinary star
  assert.equal(releaseMigrations.find(m=>m.id==='0119-bom-pdf-replacement').mode,'publisher');
  const db=fixture();db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
  seed0420AdditiveFixture(db);
- for(const m of releaseMigrations.filter(m=>!m.id.startsWith('0118-')&&!m.id.startsWith('0119-')))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
+ // Exercise the publisher on the real amendment schema alongside the replacement.
+ const pending = new Set(['0118-bom-revision-source-columns','0119-bom-pdf-replacement','0156-bom-revision-amendments']);
+ for(const m of releaseMigrations.filter(m=>!pending.has(m.id)))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);
  const before=history(db);await applyAdditiveReleaseMigrations(db,{sqlDirectory});
  assert.equal(history(db),before);assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'active');
  assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='bom_pdf_replacement_runs'").get(),undefined);
  await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,environment:'liara-production',productionEnabled:'1',backupVerified:true}),/MAINTENANCE/);
  assert.equal(history(db),before);
+ await applyPublisherReleaseMigrations(db,{sqlDirectory,environment:'liara-production',productionEnabled:'0',backupVerified:true});
+ assert.ok(db.prepare("SELECT 1 FROM host_schema_updates WHERE id='0156-bom-revision-amendments'").get());
  await applyPublisherReleaseMigrations(db,{sqlDirectory,environment:'liara-production',productionEnabled:'0',backupVerified:true});
  assert.equal(history(db),before);assert.equal(db.prepare("SELECT status FROM bom_revisions WHERE id='OLD'").get().status,'archived');db.close();
 });
