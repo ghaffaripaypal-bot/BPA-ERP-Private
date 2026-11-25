@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { installClientVersionRefresh } from '../lib/background-refresh.mjs';
 import { ActionButton } from './Workspace';
 import { nativeNoticeKindIds, nativeNoticeKinds, type NativeNoticeKind } from '../lib/native-notice-kinds';
 
@@ -199,4 +200,21 @@ export function NativePushPreferences({ userId }: { userId: string }) {
     {!configured && !feedback && <p>ارسال اعلان اندروید هنوز در سرور فعال نشده است.</p>}
     {feedback && <p role="status">{feedback}</p>}
   </section>;
+}
+
+export function NativeClientUpdate({ version }: { version: string }) {
+  const [update, setUpdate] = useState<'deferred' | 'manual' | null>(null);
+  const apply = useRef<(() => boolean) | null>(null);
+  useEffect(() => {
+    const host = window as Window & { BpaSaveFile?: unknown };
+    if (!androidBridge() && !host.BpaSaveFile) return;
+    const watch = installClientVersionRefresh({ browser: window, document, localVersion: version, onUpdate: setUpdate });
+    apply.current = watch.apply;
+    return () => { watch.dispose(); apply.current = null; };
+  }, [version]);
+  if (!update) return null;
+  return <div className="navigation-notice no-print" role="status">
+    {update === 'deferred' ? 'نسخهٔ تازه آماده است. ابتدا کار جاری را کامل کنید.' : 'نسخهٔ تازهٔ سامانه آماده است.'}
+    <button className="secondary" type="button" onClick={() => apply.current?.()}>دریافت نسخهٔ تازه</button>
+  </div>;
 }

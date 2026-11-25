@@ -45,7 +45,7 @@ import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
 import {workbenchTarget} from "./lib/workbench-navigation.mjs";
 import {AppearanceProvider} from './components/Appearance';
 import {PushProvider} from './components/PushPreferences';
-import {NativePushRegistration,clearNativePushBinding,acknowledgeNativeNotice} from './components/NativePushPreferences';
+import {NativeClientUpdate,NativePushRegistration,clearNativePushBinding,acknowledgeNativeNotice} from './components/NativePushPreferences';
 import {findVisibleWorkbenchTarget} from './lib/workbench-focus.mjs';
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
@@ -3950,6 +3950,7 @@ export default function Home() {
         </header>
         <div className="content" data-access-scope-root={activeView==='warehouse'?'warehouse:'+warehouseSection:activeView}>
           {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
+          <NativeClientUpdate version={APP_VERSION} />
           <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>
           {!activePlanningView && <PageContext item={activeNavItem} groupTarget={visibleNavItems.find(item=>item.group===activeNavItem?.group)?.id} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />}
           {!activePlanningView && isManualPlanningView && <div className="form-actions">{planningRefreshButton}</div>}
