@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {approvedSlots,identityPin,previewChart,applyChart,readChart} from '../app/lib/org-chart-publication.mjs';
+import {approvedSlots,identityPin,previewChart,applyChart,readChart,editPublishedSlot,ownPublishedTitles} from '../app/lib/org-chart-publication.mjs';
 import {factoryManagerPersonnelId,ownerAccountId} from '../app/lib/factory-hr-approval.mjs';
 
 function fixture(t){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  db.exec(`CREATE TABLE personnel(id TEXT PRIMARY KEY,full_name TEXT,is_active INTEGER);
  CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,is_active INTEGER);
+ CREATE TABLE daily_report_penalty_links(user_id TEXT,personnel_id TEXT);
  CREATE TABLE hr_positions(id TEXT PRIMARY KEY,is_active INTEGER,is_final_approver INTEGER);
  CREATE TABLE hr_position_assignments(position_id TEXT,personnel_id TEXT,ends_at TEXT);
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT);`);
@@ -57,11 +58,55 @@ test('two reviewers confirming the same preview concurrently share one publicati
  assert.equal(db.prepare('SELECT COUNT(*) n FROM org_chart_publications').get().n,1);
 });
 
+test('editor revises one published position from the original snapshot and self titles follow explicit identities',async t=>{
+ const {db,adapter,pins,actor}=fixture(t);
+ db.exec("INSERT INTO daily_report_penalty_links VALUES('purchase-account','p98'),('planner-account','p108')");
+ const preview=await previewChart(adapter,pins);
+ await applyChart(adapter,actor,preview.revision,pins);
+ assert.deepEqual(await ownPublishedTitles(adapter,actor.id),['معاونت تولید']);
+ assert.deepEqual(await ownPublishedTitles(adapter,'purchase-account'),['مسئول خرید','مسئول اداری و منابع انسانی']);
+ assert.deepEqual(await ownPublishedTitles(adapter,'planner-account'),['مسئول برنامه‌ریزی']);
+ assert.deepEqual(await ownPublishedTitles(adapter,'other'),[]);
+ const editView=await readChart(adapter,true);
+ assert.deepEqual(editView.positions.find(row=>row.id===108).holderKeys,['person:p108']);
+ const payload={slotId:108,title:'برنامه‌ریزی تولید',parentId:98,holderKeys:['person:p98'],expectedRevision:preview.revision};
+ const edit=await editPublishedSlot(adapter,actor,payload);
+ assert.notEqual(edit.revision,preview.revision);
+ const saved=await readChart(adapter);
+ assert.deepEqual(saved.positions.filter(row=>row.id!==108),preview.positions.filter(row=>row.id!==108));
+ assert.deepEqual(saved.positions.find(row=>row.id===108),{id:108,parentId:98,title:payload.title,holders:['شخص 98'],vacancy:null});
+ assert.deepEqual(await ownPublishedTitles(adapter,'purchase-account'),['مسئول خرید',payload.title,'مسئول اداری و منابع انسانی']);
+ assert.deepEqual(await ownPublishedTitles(adapter,'planner-account'),[]);
+ await assert.rejects(()=>editPublishedSlot(adapter,actor,payload),/تغییر/);
+ await assert.rejects(()=>editPublishedSlot(adapter,actor,{...payload,expectedRevision:edit.revision,slotId:98,parentId:108}),/چرخه/);
+ await assert.rejects(()=>editPublishedSlot(adapter,actor,{...payload,expectedRevision:edit.revision,holderKeys:['person:unknown']}),/فعال/);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM hr_position_assignments').get().n,1);
+ const audit=db.prepare("SELECT * FROM audit_events WHERE action='edit_chart_slot'").all();
+ assert.equal(audit.length,1);assert.equal(audit[0].created_by_user_id,actor.id);
+ assert.equal(JSON.parse(audit[0].before_data).title,'مسئول برنامه‌ریزی');assert.equal(JSON.parse(audit[0].after_data).title,payload.title);
+ db.exec("INSERT INTO daily_report_penalty_links VALUES('duplicate-login','p98')");
+ assert.deepEqual(await ownPublishedTitles(adapter,'purchase-account'),[]);
+});
+
 test('inactive, ambiguous, renamed or reassigned identities and manager mismatch fail closed',async t=>{
  const {adapter,pins,db}=fixture(t);
  for(const change of ["UPDATE personnel SET is_active=0 WHERE id='p44'","INSERT INTO personnel VALUES('other','شخص 44',1)","UPDATE personnel SET full_name='شخص نو' WHERE id='p44'","UPDATE hr_positions SET is_final_approver=0","UPDATE factory_users SET is_active=0"]){
   db.exec('SAVEPOINT checkcase');db.exec(change);await assert.rejects(()=>previewChart(adapter,pins));db.exec('ROLLBACK TO checkcase; RELEASE checkcase');
  }
+});
+
+test('concurrent edits and a newly inactive assignee cannot overwrite a newer chart or add an audit',async t=>{
+ const {db,adapter,pins,actor}=fixture(t);
+ const preview=await previewChart(adapter,pins);await applyChart(adapter,actor,preview.revision,pins);
+ const payload={slotId:118,parentId:21,title:'کیفیت',holderKeys:['person:p108'],expectedRevision:preview.revision};
+ const write=adapter.batch;
+ adapter.batch=statements=>{db.exec("UPDATE personnel SET is_active=0 WHERE id='p108'");return write(statements);};
+ await assert.rejects(()=>editPublishedSlot(adapter,actor,payload),/تغییر/);
+ assert.deepEqual(await readChart(adapter),preview);
+ adapter.batch=write;db.exec("UPDATE personnel SET is_active=1 WHERE id='p108'");
+ const replies=await Promise.allSettled([editPublishedSlot(adapter,actor,payload),editPublishedSlot(adapter,actor,{...payload,title:'کنترل'})]);
+ assert.equal(replies.filter(reply=>reply.status==='fulfilled').length,1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='edit_chart_slot'").get().n,1);
 });
 test('directory drift after preview and an audit failure roll back without changing HR or storing chart',async t=>{
  const {adapter,pins,db,actor}=fixture(t);const {revision}=await previewChart(adapter,pins);

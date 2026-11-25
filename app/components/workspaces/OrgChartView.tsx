@@ -212,7 +212,9 @@ export function OrgChartView(){
     <section className="org-chart" aria-labelledby="org-chart-title">
       <header>
         <h1 id="org-chart-title">چارت سازمانی و سِمت‌ها</h1>
-        <OrgChartPublication published={publishedChart} canPublish={canPublishChart} onPublished={setPublishedChart}/>
+        <OrgChartPublication published={publishedChart} canPublish={canPublishChart} canEdit={data.permissions.canEdit}
+          candidates={[...data.people.map(person=>({key:'person:'+person.id,name:person.fullName})),...data.accounts.filter(account=>!account.personnelId).map(account=>({key:'account:'+account.id,name:account.name+' (حساب کاربری)'}))]}
+          onPublished={chart=>{setPublishedChart(chart);window.dispatchEvent(new Event('bpa-org-chart-updated'));}}/>
         {publishedChart&&<button type="button" aria-expanded={showOperational} onClick={()=>setShowOperational(current=>!current)}>سِمت‌های عملیاتی و اختیار ثبت</button>}
         {(!publishedChart||showOperational)&&<>
         <ul className="legend">

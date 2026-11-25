@@ -41,10 +41,12 @@ const ApiKeyPanel = lazy(() => import("../ApiKeyPanel").then((module) => ({ defa
 
 export function ProfileView({
   currentUser,
+  organizationalTitle,
   onChanged,
   onNavigate,
 }: {
   currentUser: FactoryUser;
+  organizationalTitle?: string;
   onChanged: (user: FactoryUser) => void;
   onNavigate: (view: View, qcSection?: string) => void;
 }) {
@@ -154,7 +156,8 @@ export function ProfileView({
             و تغییر شمارهٔ موبایل با واردکردن رمز ورود فعلی انجام می‌شود.
           </p>
         </div>
-        <span className="revision-chip">{currentUser.roleTitle}</span>
+        <div>{organizationalTitle&&<span className="revision-chip">{organizationalTitle}</span>}
+          <span className="revision-chip">نقش دسترسی · {currentUser.roleTitle}</span></div>
       </div>
 
       <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>

@@ -71,9 +71,76 @@ export async function previewChart(db,pins=approvedPins){
  const {holders,revision}=await resolveRoster(db,pins);
  return visible(holders,revision);
 }
-export async function readChart(db){
+async function storedChart(db){
  const row=await db.prepare('SELECT revision,holders_json FROM org_chart_publications WHERE source_hash=?').bind(chartSource).first();
- return row?visible(JSON.parse(row.holders_json),row.revision):null;
+ if(!row)return null;
+ const stored=JSON.parse(row.holders_json);
+ const positions=stored.positions??approvedSlots.map(([id,parentId,title,refs])=>({
+   id,parentId,title,holders:refs.map(ref=>({...stored[ref],type:ref==='owner'?'account':'person'})),
+   vacancy:refs.length?null:([88,118].includes(id)?'explicit':'unassigned')
+ }));
+ return {revision:row.revision,positions};
+}
+const holderKey=holder=>holder.type+':'+holder.id;
+function publishedView(chart,editing){
+ return {sourceHash:chartSource,revision:chart.revision,positions:chart.positions.map(slot=>({
+   ...slot,holders:slot.holders.map(holder=>holder.name),
+   ...(editing?{holderKeys:slot.holders.map(holderKey)}:{})
+ }))};
+}
+export async function readChart(db,editing=false){
+ const chart=await storedChart(db);
+ return chart?publishedView(chart,editing):null;
+}
+export async function ownPublishedTitles(db,userId){
+ const chart=await storedChart(db);
+ if(!chart)return [];
+ const link=await db.prepare(`SELECT id FROM (SELECT MIN(personnel_id) AS id FROM daily_report_penalty_links WHERE user_id=? HAVING COUNT(*)=1) candidate
+   WHERE NOT EXISTS(SELECT 1 FROM daily_report_penalty_links other WHERE other.personnel_id=candidate.id AND other.user_id<>?)`).bind(userId,userId).first();
+ return chart.positions.filter(slot=>slot.holders.some(holder=>holder.type==='account'?holder.id===userId:holder.id===link?.id)).map(slot=>slot.title);
+}
+export async function editPublishedSlot(db,actor,payload){
+ const chart=await storedChart(db);
+ if(!chart||chart.revision!==payload.expectedRevision)conflict('چارت تغییر کرده است. آخرین نسخه را دریافت کنید.');
+ const slot=chart.positions.find(row=>row.id===payload.slotId);
+ const title=typeof payload.title==='string'?payload.title.trim():'';
+ const keys=payload.holderKeys;
+ if(!slot||!title||title.length>120||!Array.isArray(keys)||keys.length>50||new Set(keys).size!==keys.length)conflict('سمت یا فهرست متصدیان معتبر نیست.');
+ const parentId=payload.parentId;
+ if(slot.parentId===0?parentId!==0:!chart.positions.some(row=>row.id===parentId))conflict('سمت بالادست معتبر نیست.');
+ for(let ancestor=parentId;ancestor;ancestor=chart.positions.find(row=>row.id===ancestor).parentId){
+   if(ancestor===slot.id)conflict('سمت بالادست باعث ایجاد چرخه در چارت می‌شود.');
+ }
+ const holders=[];
+ const newAssignments=[];
+ for(const key of keys){
+   if(typeof key!=='string'||!key.includes(':'))conflict('متصدی معتبر نیست.');
+   const index=key.indexOf(':'),type=key.slice(0,index),id=key.slice(index+1);
+   if(!['person','account'].includes(type))conflict('نوع متصدی معتبر نیست.');
+   const source=type==='account'?'SELECT display_name AS name FROM factory_users':'SELECT full_name AS name FROM personnel';
+   const active=await db.prepare(source+' WHERE id=? AND is_active=1').bind(id).first();
+   const prior=slot.holders.find(holder=>holderKey(holder)===key);
+   if(!active&&!prior)conflict('متصدی انتخاب‌شده فعال نیست.');
+   holders.push({id,name:active?.name??prior.name,type});
+   if(!prior)newAssignments.push({id,type,name:active.name});
+ }
+ const next={...slot,parentId,title,holders,vacancy:holders.length?null:(slot.vacancy??'unassigned')};
+ const positions=chart.positions.map(row=>row.id===slot.id?next:row);
+ if(digest([slot.title,slot.parentId,slot.holders.map(holderKey)])===digest([title,parentId,keys]))return publishedView(chart,true);
+ const revision=digest([chart.revision,positions]);
+ const result=await db.batch([
+   db.prepare(`UPDATE org_chart_publications SET revision=?,holders_json=? WHERE source_hash=? AND revision=?
+     AND NOT EXISTS(SELECT 1 FROM json_each(?) h WHERE
+       CASE json_extract(h.value,'$.type') WHEN 'account' THEN NOT EXISTS(
+         SELECT 1 FROM factory_users WHERE id=json_extract(h.value,'$.id') AND display_name=json_extract(h.value,'$.name') AND is_active=1)
+       ELSE NOT EXISTS(SELECT 1 FROM personnel WHERE id=json_extract(h.value,'$.id') AND full_name=json_extract(h.value,'$.name') AND is_active=1) END)`)
+     .bind(revision,JSON.stringify({positions}),chartSource,chart.revision,JSON.stringify(newAssignments)),
+   db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+     SELECT ?,'org-chart','edit_chart_slot','org_chart_publication',?,'ویرایش جایگاه چارت سازمانی',?,?,?,? WHERE changes()=1`)
+     .bind(randomUUID(),String(slot.id),JSON.stringify(slot),JSON.stringify(next),actor.id,actor.displayName)
+ ]);
+ if(result[0].meta.changes!==1)conflict('چارت یا اطلاعات متصدی هم‌زمان تغییر کرد. صفحه را تازه کنید.');
+ return publishedView({positions,revision},true);
 }
 
 export async function applyChart(db,actor,expected,pins=approvedPins){

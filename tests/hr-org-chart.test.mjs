@@ -66,6 +66,11 @@ test('source-linked chart preview and publishing require the owner with independ
   const missing=await post({action},'org-chart');assert.equal(missing.status,409);
  }
  assert.equal(db.prepare('SELECT count(*) n FROM org_chart_publications').get().n,0);
+ actor=user('editor');
+ for(const grant of ['org-chart:edit','org-chart:view']){
+   denied.add(grant);assert.equal((await post({action:'edit-published-chart-slot'},'org-chart')).status,403);denied.delete(grant);
+ }
+ assert.equal((await post({action:'edit-published-chart-slot'},'org-chart')).status,409);
 });
 
 test('workforce leave and group overtime reach only the designated manager, without requiring a daily report identity',async()=>{

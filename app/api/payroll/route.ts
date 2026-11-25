@@ -20,7 +20,7 @@ import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/ma
 
 import {leavePending,leaveSupervisors,leaveReviewContext,canReviewLeave,leaveApprovalFields,leaveReviewAuthorityFence,leaveDecisionStatement,saveLeaveSupervisor,leaveReviewNotice} from "../../lib/leave-approval.mjs";
 import {archiveOrgPosition,ensureHrPositions,hrOrgSchemaStatements,orgTreeData,saveOrgNode,saveOrgPosition,savePositionGrants} from "../../lib/hr-org.mjs";
-import {previewChart,applyChart,readChart} from '../../lib/org-chart-publication.mjs';
+import {previewChart,applyChart,readChart,editPublishedSlot,ownPublishedTitles} from '../../lib/org-chart-publication.mjs';
 import {ownerAccountId} from '../../lib/factory-hr-approval.mjs';
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
@@ -492,11 +492,14 @@ export async function GET(request: Request) {
       if(!await hasRolePermission(user, "shift-definitions", "view"))return Response.json({error:"دسترسی مشاهدهٔ شیفت‌ها فعال نیست."},{status:403});
       return Response.json(await shiftDefinitions(await ensureShiftSchema(),user));
     }
+    if(searchParams.get('scope')==='my-chart-titles'){
+      return Response.json({titles:await ownPublishedTitles(getD1(),user.id)},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(searchParams.get('scope')==='org-chart'){
       const d1=await ensureSchema();
       const canEdit=await hasRolePermission(user,'org-chart','edit');
       if(!await hasRolePermission(user,'org-chart','view'))return Response.json({error:'دسترسی مشاهده چارت سازمانی فعال نیست.'},{status:403});
-      return Response.json({...await orgTreeData(d1,user,canEdit),publishedChart:await readChart(d1),canPublishChart:canEdit&&user.id===ownerAccountId},{headers:{'Cache-Control':'no-store'}});
+      return Response.json({...await orgTreeData(d1,user,canEdit),publishedChart:await readChart(d1,canEdit),canPublishChart:canEdit&&user.id===ownerAccountId},{headers:{'Cache-Control':'no-store'}});
     }
     if(searchParams.get('scope')==='work'){
       if(!await hasRolePermission(user,"leave","view"))return Response.json({error:'دسترسی مشاهده کارکرد فعال نیست.'},{status:403});
@@ -572,6 +575,11 @@ export async function POST(request: Request) {
       }
       return Response.json(await shiftDefinitions(d1,user));
     }
+    if(action==='edit-published-chart-slot'){
+      if(!await hasRolePermission(user,'org-chart','view')||!await hasRolePermission(user,'org-chart','edit'))return Response.json({error:'دسترسی ویرایش چارت فعال نیست.'},{status:403});
+      try{return Response.json({chart:await editPublishedSlot(getD1(),user,payload)},{headers:{'Cache-Control':'no-store'}});}
+      catch(error){if((error as {status?:number}).status===409)return Response.json({error:(error as Error).message},{status:409});throw error;}
+    }
     if(action==='preview-approved-chart'||action==='publish-approved-chart'){
       if(user.id!==ownerAccountId||!await hasRolePermission(user,'org-chart','view')||!await hasRolePermission(user,'org-chart','edit')){
         return Response.json({error:'تأیید چارت با حساب مالک و دسترسی ویرایش چارت انجام می‌شود.'},{status:403});
@@ -579,7 +587,7 @@ export async function POST(request: Request) {
       try{
         const d1=getD1();
         const chart=action==='preview-approved-chart'?await previewChart(d1):await applyChart(d1,user,payload.expectedRevision);
-        return Response.json({chart},{headers:{'Cache-Control':'no-store'}});
+        return Response.json({chart:action==='publish-approved-chart'?await readChart(d1,true):chart},{headers:{'Cache-Control':'no-store'}});
       }catch(error){
         if(error instanceof Error&&(error as Error&{status?:number}).status===409)return Response.json({error:error.message},{status:409});
         throw error;

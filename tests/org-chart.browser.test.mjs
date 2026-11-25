@@ -20,6 +20,10 @@ test('owner reviews and confirms the display chart; the operational editor remai
   await page.route('**/api/payroll?scope=org-chart',route=>{
    if(route.request().method()==='GET')return route.fulfill({json:{canPublishChart:true,permissions:{canEdit:true},positions:[],people:[],accounts:[],unassigned:[]}});
    const body=route.request().postDataJSON();actions.push(body.action);
+   if(body.action==='edit-published-chart-slot'){
+     assert.deepEqual(body,{action:'edit-published-chart-slot',slotId:118,title:'کیفیت آزمایشی',parentId:11,holderKeys:[],expectedRevision:chart.revision});
+     return route.fulfill({json:{chart:{...chart,revision:'edited',positions:chart.positions.map(p=>p.id===118?{...p,title:body.title}:p)}}});
+   }
    if(body.action==='publish-approved-chart')assert.equal(body.expectedRevision,chart.revision);
    return route.fulfill({json:{chart}});
   });
@@ -32,6 +36,12 @@ test('owner reviews and confirms the display chart; the operational editor remai
   await page.getByRole('button',{name:'تأیید و ثبت چارت'}).click();
   await page.getByRole('heading',{name:'چارت سازمانی مصوب',exact:true}).waitFor();
   await page.getByText('بلاتصدی',{exact:true}).waitFor();
+  await page.getByText('ویرایش چارت سازمانی',{exact:true}).click();
+  await page.getByLabel('انتخاب جایگاه').selectOption('118');
+  await page.getByLabel('عنوان سمت').fill('کیفیت آزمایشی');
+  await page.getByRole('button',{name:'ثبت تغییرات جایگاه'}).click();
+  await page.getByLabel('درخت چارت مصوب').getByText('کیفیت آزمایشی',{exact:true}).waitFor();
+  assert.ok(actions.includes('edit-published-chart-slot'));
   assert.equal(await page.getByRole('heading',{name:'درخت سِمت‌ها'}).count(),0);
   await page.getByRole('button',{name:'سِمت‌های عملیاتی و اختیار ثبت'}).click();
   await page.getByRole('heading',{name:'درخت سِمت‌ها'}).waitFor();await page.close();

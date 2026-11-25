@@ -1785,6 +1785,24 @@ export default function Home() {
   const [chatNotificationFocus,setChatNotificationFocus]=useState<{id:string;token:number;messageId?:string}>({id:'',token:0});
   const [taskFocus,setTaskFocus]=useState<{taskId:string;reportId?:string;projectId?:string;token:number}>({taskId:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
+  const currentAccountId=currentUser?.id;
+  const [chartJob,setChartJob]=useState<{account:string;titles:string[]}|null>(null);
+  const organizationalTitle=chartJob&&chartJob.account===currentAccountId?chartJob.titles.join('، '):'';
+  useEffect(()=>{
+    if(!currentAccountId)return;
+    let active=true,serial=0;
+    const refresh=async()=>{
+      const request=++serial;
+      try{
+        const response=await fetch('/api/payroll?scope=my-chart-titles',{cache:'no-store'});
+        if(!response.ok)return;
+        const data=await response.json();
+        if(active&&request===serial&&Array.isArray(data.titles))setChartJob({account:currentAccountId,titles:data.titles});
+      }catch{/* The account title remains available if the directory is offline. */}
+    };
+    void refresh();window.addEventListener('bpa-org-chart-updated',refresh);
+    return ()=>{active=false;window.removeEventListener('bpa-org-chart-updated',refresh);};
+  },[currentAccountId]);
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [productionExecutors, setProductionExecutors] = useState<FactoryUser[]>(
     [],
@@ -3739,7 +3757,7 @@ export default function Home() {
     ),
     backup: <BackupRestoreView currentUser={currentUser} />,
     profile: (
-      <ProfileView currentUser={currentUser} onChanged={setCurrentUser} onNavigate={(target, section) => { void navigateTo(target, true, section); }} />
+      <ProfileView currentUser={currentUser} organizationalTitle={organizationalTitle} onChanged={setCurrentUser} onNavigate={(target, section) => { void navigateTo(target, true, section); }} />
     ),
   }[activeView];
   return (
@@ -3917,7 +3935,7 @@ export default function Home() {
               />
               <div>
                 <b>{currentUser.displayName}</b>
-                <small>{currentUser.roleTitle}</small>
+                <small>{organizationalTitle||currentUser.roleTitle}</small>
               </div>
             </button>
           </div>
