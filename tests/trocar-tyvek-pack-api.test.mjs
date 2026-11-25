@@ -111,3 +111,32 @@ test('Tyvek reversal refuses a rebound catalog lot despite a second valid assemb
  assert.equal(f.qty('LOCAL-NEW-ET058'),100);
  assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n,movementCount);
 });
+
+for(const [valve,row] of [['4 تکه',346],['یک تکه',358]])test('BPO-12 optical valve '+valve+' consumes, revises and cancels fractional ET054 once',async t=>{
+ const f=await setup(t),productName='تروکار اپتیکال سایز 12',moduleName='بسته بندی تروکار اپتیکال - ولو '+valve;
+ f.sql.prepare("INSERT INTO products(id,code,name,family) VALUES('OPT','BPO-12',?,'تروکار')").run(productName);
+ f.sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-CA5D08DE-E','ET054','تایوک تروکار سایز 10-12','رول')");
+ const entity=f.sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES('LOCAL-TYVEK',?,'trocar',?,?,?,?)");
+ const component='تایوک رولی سایز 5';
+ entity.run('trocar:'+moduleName,moduleName,'ready','عدد','linked');entity.run('trocar:'+component,component,'raw','','unit_or_code_missing');
+ f.sql.prepare("INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('LOCAL-TYVEK',?,?,0.004,?)").run('trocar:'+moduleName,'trocar:'+component,row);
+ const entry={...f.entry,productName,moduleName,totalCount:3,healthyCount:3};
+ f.sql.prepare("UPDATE inventory_catalog SET base_unit='عدد' WHERE code='ET054'").run();
+ const badUnit=await f.preview(entry),badJson=await badUnit.json();assert.match(JSON.stringify(badJson),/ET054/);
+ assert.notEqual(badJson.ready,true);
+ f.sql.prepare("UPDATE inventory_catalog SET base_unit='رول' WHERE code='ET054'").run();
+ const missing=await ok(await f.preview(entry));
+ assert.equal(missing.ready,false);
+ assert.ok(missing.preview.inputs.length,JSON.stringify(missing));assert.equal(missing.preview.inputs[0].catalogCode,'ET054');assert.equal(missing.preview.inputs[0].shortage,0.012);
+ f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty) VALUES('ROLL','TEST-AM','تایوک تروکار سایز 10-12','رول','CAT-CA5D08DE-E','ROLL-LOT',1)");
+ const preview=await ok(await f.preview(entry));
+ assert.equal(preview.ready,true);assert.equal(preview.preview.inputs[0].requiredQty,0.012);
+ const key=crypto.randomUUID(),id=(await ok(await f.post(entry,{actor,key}),201)).record.id;
+ await ok(await f.post(entry,{actor,key}));
+ assert.equal(f.qty('ROLL'),0.988);assert.equal(f.qty('LOCAL-ET058'),5);
+ const handoff=readLabelHandoff(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(id).details_json);
+ assert.ok(handoff);assert.deepEqual(packagingHandoffLines({productCode:'BPO-12',labelHandoff:handoff},[{itemName:'تایوک سایز 12',itemCode:'ET054'}]),[]);
+ await ok(await f.post({...entry,action:'update',id,expectedRevision:0,reason:'اصلاح شمارش',totalCount:2,healthyCount:2},{actor}));
+ assert.equal(f.qty('ROLL'),0.992);
+ await ok(await f.cancel(id));assert.equal(f.qty('ROLL'),1);
+});

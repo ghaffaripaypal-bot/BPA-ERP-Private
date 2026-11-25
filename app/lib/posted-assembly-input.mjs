@@ -5,6 +5,8 @@ import {ProductionRevisionError} from './production-revision-error.mjs';
 // its physical lots across create and quantity-correction movements.
 export async function postedAssemblyInputReversalFence(db,record,approval,policy){
  const reject=()=>{throw new ProductionRevisionError(policy.conflictMessage,409);};
+ const fractional=policy.unit==='رول';
+ const validQuantity=fractional?value=>Number.isFinite(value)&&Math.abs(value)<=Number.MAX_SAFE_INTEGER:Number.isSafeInteger;
  if(!approval||typeof approval.catalogId!=='string'||!approval.catalogId||
    typeof approval.warehouseId!=='string'||!approval.warehouseId||
    (policy.catalogId&&approval.catalogId!==policy.catalogId)||
@@ -29,7 +31,7 @@ export async function postedAssemblyInputReversalFence(db,record,approval,policy
  const lots=[];
  for(const [itemId,{quantity,debits}] of inputs){
   if(!debits.length||quantity===0)continue;
-  if(!Number.isSafeInteger(quantity)||quantity>0||debits.some(m=>
+  if(!validQuantity(quantity)||quantity>0||debits.some(m=>
    m.currentCatalogId!==approval.catalogId||m.currentWarehouseId!==approval.warehouseId||m.currentUnit!==approval.unit||
    m.warehouse_id!==approval.warehouseId||m.unit!==approval.unit||m.lot_number!==m.currentLot))reject();
   returnedQuantity-=quantity;
@@ -38,7 +40,8 @@ export async function postedAssemblyInputReversalFence(db,record,approval,policy
  const waste=decodeModuleDetails(record.scrap_details).waste
    .filter(row=>normalizeModuleText(row.part)===policy.componentName).reduce((sum,row)=>sum+row.count,0);
  const expectedQuantity=record.total_count*policy.quantity+waste;
- if(!Number.isSafeInteger(expectedQuantity)||expectedQuantity<=0||returnedQuantity!==expectedQuantity)reject();
+ const tolerance=fractional?Number.EPSILON*Math.max(1,expectedQuantity,returnedQuantity)*Math.max(8,movements.length):0;
+ if(!validQuantity(expectedQuantity)||expectedQuantity<=0||Math.abs(returnedQuantity-expectedQuantity)>tolerance)reject();
 
  const snapshot=movements.map(m=>[m.id,m.item_id,m.quantity,m.warehouse_id,m.unit,m.lot_number,m.notes]);
  return db.prepare(`SELECT CASE WHEN EXISTS(${catalogCheck})
