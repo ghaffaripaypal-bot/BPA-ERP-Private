@@ -23,9 +23,9 @@ createRoot(document.querySelector('#root')).render(createElement(FormDraftProvid
 `;
 
 test('Roles shows chart assignments independently and preserves the existing chart authority', { timeout: 90000 }, async t => {
-  const module = process.env.BPA_PLAYWRIGHT_MODULE || pathToFileURL(process.env.USERPROFILE +
+  const playwrightModule = process.env.BPA_PLAYWRIGHT_MODULE || pathToFileURL(process.env.USERPROFILE +
     '/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs').href;
-  const { chromium } = await import(module);
+  const { chromium } = await import(playwrightModule);
   const vite = await createServer({ root, configFile: false, logLevel: 'error',
     plugins: [{ name: 'roles-chart-fixture', resolveId(id) { if (id === '/roles-chart-fixture.js') return id; },
       load(id) { if (id === '/roles-chart-fixture.js') return script; } }],
