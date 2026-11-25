@@ -70,6 +70,7 @@ public final class ErpMessagingService extends FirebaseMessagingService {
             builder = new Notification.Builder(this).setDefaults(Notification.DEFAULT_ALL);
         }
         Intent open = new Intent(this, NoticeTapActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .setData(Uri.fromParts("bpa-notice", notice.eventId, null))
                 .putExtra("bindingId", notice.bindingId);
         PendingIntent tap = PendingIntent.getActivity(
