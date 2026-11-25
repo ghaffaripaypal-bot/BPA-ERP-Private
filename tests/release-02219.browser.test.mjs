@@ -4,7 +4,12 @@ import {mkdir} from 'node:fs/promises';
 import {createServer} from 'vite';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 test('incoming scope is editable with reasons, updates choices and remains readable on mobile and desktop',async()=>{
- const server=await createServer({configFile:false,server:{host:'127.0.0.1',port:63338,strictPort:true}});await server.listen();
+ const server=await createServer({
+  configFile:false,
+  optimizeDeps:{entries:['tests/fixtures/release-02219.html']},
+  server:{host:'127.0.0.1',port:63338,strictPort:true},
+ });
+ await server.listen();
  const browser=await chromium.launch({headless:true});await mkdir('output/release-02219',{recursive:true});
  try{for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
