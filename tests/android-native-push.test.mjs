@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { nativeNoticeDestination } from '../app/lib/native-notice-kinds.ts';
 import { collectNativeWork, deliverNativeWork, nativeDevice, removeNativeDevice, resolveNativeEvent,
-  renewNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../db/android-push-store.mjs';
+  queueNativeSelfTest, renewNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../db/android-push-store.mjs';
 
 const installationId = '0a93d2b0-0000-4000-8000-000000000001';
 const task = { key: 'task-assigned:TASK-1:reviewer', category: 'action', target: '/?view=tasks&taskId=TASK-1' };
@@ -51,6 +51,58 @@ function fixture(t) {
     userId: 'reviewer', sessionId: 'session1', baseline: [], now: 1000, ...overrides });
   return { sql, db, save };
 }
+
+test('a device can test one existing notice without duplicating ordinary receipts', async t => {
+  const { sql, db, save } = fixture(t);
+  const first = await save({ baseline: [task] });
+  const otherInstallation = '0a93d2b0-0000-4000-8000-000000000002';
+  await save({ installationId: otherInstallation, token: token + 'other', sessionId: 'session2' });
+  const request = { installationId, userId: 'reviewer', sessionId: 'session1', notices: [task], now: 1000 };
+  assert.equal(await queueNativeSelfTest(db, { ...request, sessionId: 'session2' }), null);
+  assert.equal(await queueNativeSelfTest(db, { ...request, notices: [{ ...task, target: '/?view=tasks' }] }), null);
+  const requests = await Promise.all([queueNativeSelfTest(db, request), queueNativeSelfTest(db, request)]);
+  assert.equal(requests.filter(Boolean).length, 1);
+  const receipt = requests.find(Boolean);
+  assert.ok(validNativeId(receipt.id));
+  assert.equal(await queueNativeSelfTest(db, { ...request, installationId: otherInstallation, sessionId: 'session2' }), null);
+  const sent = [];
+  const candidates = async (userId, options) => userId === 'reviewer' && options?.selfTest ? [task] : [];
+  await deliverNativeWork(db, { send: async (...args) => sent.push(args), candidates, now: 1100 });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], token);
+  assert.deepEqual(sent[0][1], { eventId: receipt.id, bindingId: first.id, category: 'action' });
+  assert.equal(await resolveNativeEvent(db, receipt.id, 'reviewer', candidates, 1200, 'session1'), task.target);
+  assert.equal(await resolveNativeEvent(db, receipt.id, 'reviewer', candidates, 1200, 'session2'), null);
+  assert.equal(await resolveNativeEvent(db, receipt.id, 'reviewer', async () => [], 1200, 'session1'), null);
+  assert.equal(sql.prepare('SELECT status FROM android_push_events WHERE notice_key=?').get(task.key).status, 'suppressed');
+});
+
+test('an Android test expires on session rotation and a transient failure is attempted once', async t => {
+  const { sql, db, save } = fixture(t);
+  await save();
+  const request = { installationId, userId: 'reviewer', sessionId: 'session1', notices: [task], now: 1000 };
+  const outdated = await queueNativeSelfTest(db, request);
+  await renewNativeDevice(db, { installationId, token, userId: 'reviewer', sessionId: 'session2' });
+  let attempts = 0;
+  const send = async () => { attempts++; throw new Error('transport failure'); };
+  const candidates = async () => [task];
+  await deliverNativeWork(db, { send, candidates, now: 2000 });
+  assert.equal(attempts, 0);
+  assert.equal(sql.prepare('SELECT status FROM android_push_events WHERE id=?').get(outdated.id).status, 'expired');
+  const current = await queueNativeSelfTest(db, { ...request, sessionId: 'session2', now: 601001 });
+  await deliverNativeWork(db, { send, candidates, now: 602000 });
+  await deliverNativeWork(db, { send, candidates, now: 720000 });
+  assert.equal(attempts, 1);
+  assert.deepEqual({ ...sql.prepare('SELECT status,attempts FROM android_push_events WHERE id=?').get(current.id) },
+    { status: 'failed', attempts: 1 });
+  const revokedWhileChecking = await queueNativeSelfTest(db, { ...request, sessionId: 'session2', now: 1201002 });
+  await deliverNativeWork(db, { send, now: 1202000, candidates: async () => {
+    sql.exec("UPDATE app_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE id='session2'");
+    return [task];
+  } });
+  assert.equal(attempts, 1);
+  assert.equal(sql.prepare('SELECT status FROM android_push_events WHERE id=?').get(revokedWhileChecking.id).status, 'expired');
+});
 
 test('native migrations mirror exactly and validate device data', () => {
   const left = new URL('../drizzle/0154_android_push.sql', import.meta.url);
@@ -238,6 +290,30 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
     assert.equal((await response.json()).target, data.category === 'action'
       ? '/?view=tasks&taskId=TASK-SAMPLE' : '/?view=purchase&request=BUY-SAMPLE');
   }
+  const selfTest = routes['/api/native-push/self-test'];
+  const testRequest = ({ session = 'session-reviewer', host = origin, device = installationId } = {}) => new Request(
+    origin + '/api/native-push/self-test', { method: 'POST', headers: { origin: host, cookie: 'bpa_session=' + session },
+      body: JSON.stringify({ installationId: device }) });
+  assert.equal((await selfTest.POST(testRequest({ session: '' }))).status, 401);
+  assert.equal((await selfTest.POST(testRequest({ session: 'session-owner' }))).status, 403);
+  assert.equal((await selfTest.POST(testRequest())).status, 403, 'The account ID alone does not grant this test');
+  sql.exec(`UPDATE factory_users SET role_title='ممیز جامع سامانه' WHERE id='usr-milad-zamani';
+    INSERT INTO role_permissions(id,role_title,view_id,can_view,can_approve) VALUES
+    ('self-owner','ممیز جامع سامانه','admin:system-owner',1,0),('self-buy','ممیز جامع سامانه','purchase',1,1)
+    ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_approve=excluded.can_approve;`);
+  assert.equal((await selfTest.POST(testRequest({ host: 'https://outside.invalid' }))).status, 403);
+  assert.equal((await selfTest.POST(testRequest({ device: '0a93d2b0-0000-4000-8000-000000000003' }))).status, 409);
+  const queued = await selfTest.POST(testRequest());
+  assert.equal(queued.status, 202, await queued.clone().text());
+  const testId = (await queued.json()).eventId;
+  assert.ok(validNativeId(testId));
+  assert.equal((await selfTest.POST(testRequest())).status, 409);
+  const selfNotifications = [];
+  await applicationJobs.runNativePushCycle(db, async (_token, data) => selfNotifications.push(data));
+  assert.deepEqual(selfNotifications.map(n => [n.eventId, n.category]), [[testId, 'approval']]);
+  assert.equal((await (await getNotice(testId)).json()).target, '/?view=purchase&request=BUY-SAMPLE');
+  sql.exec("UPDATE factory_users SET role_title='مدیر کارخانه' WHERE id='usr-milad-zamani'");
+  assert.equal((await getNotice(testId)).status, 404, 'The test tap rechecks owner authorization');
   sql.exec("UPDATE tasks SET assignee_user_id='owner-test' WHERE id='TASK-SAMPLE';UPDATE purchase_requests SET status='approved' WHERE id='BUY-SAMPLE'");
   for (const data of sent) assert.equal((await getNotice(data.eventId)).status, 404);
   const categoryKinds = ['daily-submission','daily-discussion','direct-message','group-mention',

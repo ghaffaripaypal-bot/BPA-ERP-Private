@@ -99,6 +99,7 @@ export function NativePushRegistration({ userId }: { userId: string }) {
 export function NativePushPreferences({ userId }: { userId: string }) {
   const [present, setPresent] = useState(false);
   const [configured, setConfigured] = useState(false);
+  const [canSelfTest, setCanSelfTest] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -113,6 +114,7 @@ export function NativePushPreferences({ userId }: { userId: string }) {
     void fetch(endpoint, { cache: 'no-store', signal: controller.signal })
       .then(response => response.json()).then(result => {
         setConfigured(result.configured === true);
+        setCanSelfTest(result.canSelfTest === true);
         if (result.categoryPreferences) setCategories(result.categoryPreferences);
       })
       .catch(() => { if (!controller.signal.aborted) setFeedback('تنظیم اعلان اندروید دریافت نشد.'); });
@@ -181,12 +183,56 @@ export function NativePushPreferences({ userId }: { userId: string }) {
       setFeedback('ذخیرهٔ گزینه‌های اعلان اندروید انجام نشد.');
     } finally { setBusy(false); }
   }
+
+  async function testNotification() {
+    const bridge = androidBridge();
+    if (!bridge || action.current) return;
+    const attempt = new AbortController();
+    action.current = attempt;
+    const timeout = setTimeout(() => attempt.abort(new Error('NATIVE_TEST_TIMEOUT')), 20000);
+    setBusy(true);
+    setFeedback('');
+    try {
+      const device = await sendRequest(bridge, 'prepare', attempt.signal);
+      if (device.status !== 'ready' || !device.installationId) {
+        setFeedback('ابتدا اجازهٔ اعلان اندروید را برای همین دستگاه بررسی کنید.');
+        return;
+      }
+      const response = await fetch('/api/native-push/self-test', { method: 'POST', cache: 'no-store', signal: attempt.signal,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installationId: device.installationId }) });
+      const result = await response.json();
+      attempt.signal.throwIfAborted();
+      if (response.status === 202) {
+        setFeedback('آزمایش در صف همین دستگاه قرار گرفت. بعد از دریافت اعلان، روی آن بزنید تا درخواست یا وظیفهٔ مربوط باز شود.');
+      } else if (result.code === 'UNREGISTERED_DEVICE') {
+        setFeedback('اعلان اندروید را در همین نشست دوباره فعال کنید.');
+      } else if (result.code === 'NO_ELIGIBLE_NOTICE') {
+        setFeedback('وظیفه یا درخواست تأیید قابل‌دسترسی برای آزمایش پیدا نشد.');
+      } else if (result.code === 'SELF_TEST_UNAVAILABLE') {
+        setFeedback('آزمایش در دسترس نیست. وضعیت دستگاه یا انتظار ده‌دقیقه‌ای بین آزمایش‌ها را بررسی کنید.');
+      } else {
+        setFeedback('امکان ثبت آزمایش اعلان وجود ندارد.');
+      }
+    } catch {
+      if (!attempt.signal.aborted || attempt.signal.reason?.message === 'NATIVE_TEST_TIMEOUT') {
+        setFeedback('ثبت آزمایش اعلان تأیید نشد. وضعیت اتصال را بررسی کنید.');
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (action.current === attempt) {
+        action.current = null;
+        setBusy(false);
+      }
+    }
+  }
   if (!present) return null;
   return <section>
     <h3>اعلان BPA ERP در اندروید</h3>
     <ActionButton type="button" busy={busy} disabled={!configured && !enabled} onClick={() => void change(!enabled)}>
       {enabled ? 'خاموش‌کردن اعلان اندروید' : 'فعال‌کردن اعلان اندروید'}
     </ActionButton>
+    {enabled && configured && canSelfTest && <ActionButton type="button" tone="secondary" busy={busy}
+      onClick={() => void testNotification()}>آزمایش اعلان همین دستگاه</ActionButton>}
     {enabled && configured && categories && <fieldset className="push-types" disabled={busy}>
       <legend>نوع اعلان اندروید</legend>
       {nativeNoticeKindIds.map(kind => <label key={kind}>

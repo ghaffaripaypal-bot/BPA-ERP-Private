@@ -2,7 +2,8 @@ import { hasRolePermission, permissionsForUser, type AuthUser } from './auth';
 import { getRuntimeD1 } from './runtime-schema';
 import { notificationList } from '../app/api/notifications/route';
 import { requireTask, taskContext } from '../app/lib/task-store.mjs';
-import { hrReviewerSql } from '../app/lib/factory-hr-approval.mjs';
+import { hrReviewerSql, ownerAccountId } from '../app/lib/factory-hr-approval.mjs';
+import { isSystemOwner } from '../app/lib/system-access.mjs';
 import { isUserSupervisorOfSql } from '../app/lib/hr-position-tree.mjs';
 import { routePushNotice } from './push-routing.mjs';
 import { collectNativeWork, deliverNativeWork } from './android-push-store.mjs';
@@ -14,15 +15,21 @@ import type { NativeNoticeKind } from '../app/lib/native-notice-kinds';
 type Notice = { key: string; category: 'action' | 'approval'; target: string } | ExtendedNativeNotice;
 type NativePayload = { eventId: string; category: string; bindingId: string; kind?: NativeNoticeKind };
 
-export async function listNativePushCandidates(userId: string, { includeRead = false } = {}): Promise<Notice[]> {
+export function canUseNativeSelfTest(user: AuthUser) {
+  return user.id === ownerAccountId && isSystemOwner(user);
+}
+
+export async function listNativePushCandidates(userId: string, { includeRead = false, selfTest = false } = {}): Promise<Notice[]> {
   const db = getRuntimeD1();
   const row = await db.prepare(`SELECT id,username,display_name AS displayName,role_title AS roleTitle,0 AS mustChangePin
     FROM factory_users WHERE id=? AND is_active=1`).bind(userId).first<AuthUser>();
   if (!row) return [];
   const user = { ...row, accessResolved: true, permissions: await permissionsForUser(row) };
+  if (selfTest && !canUseNativeSelfTest(user)) return [];
+  const readAllowed = includeRead || selfTest;
   const can = (scope: string, action = 'view') => hasRolePermission(user, scope, action as 'view' | 'record' | 'approve');
   const result = new Map<string, Notice>();
-  const choices = includeRead ? null : await nativeCategoryChoices(db, userId);
+  const choices = readAllowed ? null : await nativeCategoryChoices(db, userId);
   const canSendCategory = (notice: ExtendedNativeNotice, createdAt: unknown) => {
     if (!choices) return true;
     const since = choices[notice.kind];
@@ -40,9 +47,9 @@ export async function listNativePushCandidates(userId: string, { includeRead = f
 
   for (const notice of await notificationList(db, user)) {
     const key = String(notice.dedupeKey || notice.requestKey || '');
-    if (!key || (!includeRead && notice.isRead)) continue;
+    if (!key || (!readAllowed && notice.isRead)) continue;
     const view = notice.targetView;
-    const extension = await routeExtendedNativeNotice({ db, user, notice, key, can, getTask, includeRead });
+    const extension = await routeExtendedNativeNotice({ db, user, notice, key, can, getTask, includeRead: readAllowed });
     if (extension) {
       if (canSendCategory(extension, notice.createdAt)) result.set(key, extension);
       continue;
@@ -81,7 +88,8 @@ export async function listNativePushCandidates(userId: string, { includeRead = f
       if (canSendCategory(reminder, reminder.createdAt)) result.set(reminder.key, reminder);
     }
   }
-  return [...result.values()];
+  const notices = [...result.values()];
+  return selfTest ? notices.sort((left, right) => Number(right.category === 'approval') - Number(left.category === 'approval')) : notices;
 }
 
 export async function runNativePushCycle(db: D1Database, send: (token: string, data: NativePayload, ttl: number) => Promise<void>) {
