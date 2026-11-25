@@ -3178,6 +3178,13 @@ export default function Home() {
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='tasks'&&notification.targetRecordId)setTaskFocus(current=>({taskId:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
+    if(notification.targetView==='leave'&&notification.targetRecordId&&
+      (notification.targetRecordType==='work'||notification.targetRecordType==='leaves')) {
+      const id=notification.targetRecordId, section=notification.targetRecordType;
+      setLeaveFocusSection(section);
+      setWorkbenchFocus(current=>({view:'leave',id,token:current.token+1}));
+      replaceAppLocation({},'', '/?'+new URLSearchParams({view:'leave',task:id,section}));
+    }
     if(notification.targetView==='injection-plan')setInjectionSection(String(notification.dedupeKey||notification.requestKey||'').startsWith('injection:submit:')?'approval':'schedule');
     if(notification.targetView==='warehouse'&&String(notification.dedupeKey||notification.requestKey||'').includes('injection-material:'))setWarehouseSection('injection');
     if (notification.targetView === "purchase") {

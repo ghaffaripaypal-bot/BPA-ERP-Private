@@ -64,3 +64,9 @@ export function monthlyPlanRecordIdFromNotificationKey(dedupeKey, userId) {
   const match = /^monthly-plan:([^:]+):usr-abdoli$/.exec(String(dedupeKey || ''));
   return match?.[1] || '';
 }
+
+export function hrReviewNotificationTarget(dedupeKey, userId) {
+  const match = /^(leave|work)-(?:review|final):([^:]+):([^:]+)$/.exec(String(dedupeKey ?? ''));
+  if (!userId || !match || match[3] !== userId) return null;
+  return { id: match[2], section: match[1] === 'work' ? 'work' : 'leaves' };
+}

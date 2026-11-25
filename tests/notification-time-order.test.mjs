@@ -8,6 +8,7 @@ import ts from 'typescript';
 import * as targets from '../app/lib/notification-target.mjs';
 import {purchaseBuyerNoteKey} from '../app/lib/purchase-buyer-notes.mjs';
 import * as purchaseReviewReminders from '../db/purchase-review-reminders.mjs';
+import {readAppPageSource} from './helpers/app-page-source.mjs';
 
 async function fixture() {
  const db=new DatabaseSync(':memory:');
@@ -22,6 +23,9 @@ async function fixture() {
  const user={id:'usr-milad-zamani',roleTitle:'مدیر',accessResolved:true,permissions:[{viewId:'purchase:decision',canView:1}]};
  const mocks={'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>({id:'w',keeperUserId:user.id})},'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(actor,view,action)=>['purchase:decision','purchase:buy'].includes(view)?actor.permissions.some(row=>row.viewId===view&&row.canView===1):['purchase','cleanroom-requests'].includes(view)&&(view!=='purchase'||action!=='approve'||actor.roleTitle!=='مدیر کارخانه')},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
+ const standardPermission=mocks['../../../db/auth'].hasRolePermission;
+ mocks['../../../db/auth'].hasRolePermission=(actor,view,action)=>view==='leave'
+  ?actor.permissions.some(row=>row.viewId===view&&row.canView===1):standardPermission(actor,view,action);
  mocks['../../../db/purchase-stage-reminders.mjs']=purchaseStageReminders;
  mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async()=>false};
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};
@@ -33,6 +37,42 @@ async function fixture() {
 function saved(f,id,time,isRead=0){purchase(f,id,time);f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view,created_at,is_read) VALUES(?,?,'usr-milad-zamani',?,'purchase',?,?)").run(id,'purchase-approve-'+id+'-usr-milad-zamani',id,time,isRead);}
 function purchase(f,id,time){f.db.prepare("INSERT INTO purchase_requests VALUES(?,?,?,'همکار','pending',?)").run(id,id,id,time);}
 function cleanroom(f,id,time){f.db.prepare("INSERT INTO cleanroom_material_requests VALUES(?,?,'همکار','requested','w',?)").run(id,id,time);}
+
+test('factory reviewer opens the actual notification target for leave, overtime and mission',async()=>{
+ const f=await fixture();
+ try {
+  const reviewer={id:'usr-c25f4657-3',roleTitle:'مدیر کارخانه',permissions:[{viewId:'leave',canView:1,canApprove:1}]};
+  const other={...reviewer,id:'another-account'};
+  const cases=[['leave','LEAVE-1','leaves'],['work','OVERTIME-1','work'],['work','MISSION-1','work']];
+  const insert=f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view) VALUES(?,?,?,?,'leave')");
+  for(const [kind,id] of cases)insert.run(id,`${kind}-final:${id}:${reviewer.id}`,reviewer.id,id);
+  insert.run('bad-recipient',`work-final:OTHER-PERSON:${other.id}`,reviewer.id,'bad-recipient');
+  const notices=await f.api.notificationList(f.adapter,reviewer);
+  assert.equal((await f.api.notificationList(f.adapter,other)).length,0);
+  assert.equal((await f.api.notificationList(f.adapter,{...reviewer,permissions:[]})).length,0);
+  assert.equal(notices.find(n=>n.id==='bad-recipient').targetRecordId,'');
+
+  const definition=readAppPageSource().match(/^ {2}const markNotification = async [\s\S]+?(?=^ {2}const markAllNotifications)/m)?.[0];
+  assert.ok(definition,'extract the current shell notice handler');
+  const code=ts.transpileModule(definition,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+  for(const [,id,section] of cases){
+   const notice=notices.find(n=>n.id===id),read=[];
+   assert.equal(notice.targetRecordId,id);
+   let focus,tab,location;
+   const context={URLSearchParams,navigateTo:async(view)=>view==='leave',view:'leave',
+    mutateNotifications:async(action,id)=>read.push([action,id]),setNewNotification(){},setInboxOpen(){},setNotificationsOpen(){},
+    setWorkbenchFocus:update=>{focus=update({token:0});},setLeaveFocusSection:value=>{tab=value;},
+    replaceAppLocation:(_state,_title,url)=>{location=new URL(url,'https://test.invalid');}};
+   const open=vm.runInNewContext(code+'\nmarkNotification',context);
+   await open(notice);
+   assert.deepEqual(read,[['read',id]]);
+   assert.equal(focus?.view,'leave');assert.equal(focus?.id,id);assert.equal(focus?.token,1);assert.equal(tab,section);
+   assert.equal(location?.searchParams.get('view'),'leave');assert.equal(location?.searchParams.get('task'),id);
+   assert.equal(location?.searchParams.get('section'),section);
+  }
+  assert.equal(f.writes(),0);
+ } finally { f.db.close(); }
+});
 
 test('buyer note notification opens the exact readable request and disappears after reassignment or loss of purchase stage',async()=>{
  const f=await fixture();
