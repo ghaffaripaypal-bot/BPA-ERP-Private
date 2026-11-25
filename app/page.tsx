@@ -1948,7 +1948,14 @@ export default function Home() {
         if (!response.ok) {
           if (!controller.signal.aborted) {
             setNavigationNotice('این اعلان دیگر در دسترس نیست.');
-            if (response.status === 404 || response.status === 403) acknowledgeNativeNotice(nativeNotice);
+            if (response.status === 404 || response.status === 403) {
+              acknowledgeNativeNotice(nativeNotice);
+              const current = new URL(window.location.href);
+              if (current.searchParams.get('nativeNotice') === nativeNotice) {
+                current.searchParams.delete('nativeNotice');
+                replaceAppLocation({}, '', current.pathname + current.search);
+              }
+            }
           }
           return;
         }
@@ -3034,7 +3041,7 @@ export default function Home() {
       setNavigationNotice(error instanceof Error ? error.message : "خروج از سامانه تأیید نشد؛ نشست هنوز فعال است.");
       return;
     }
-    clearNativePushBinding();
+    clearNativePushBinding(currentUser?.id);
     setNativeNotice('');
     replaceAppLocation({}, "", "/");
     setView("dashboard");

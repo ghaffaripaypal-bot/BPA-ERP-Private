@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActionButton } from './Workspace';
 
 type NativeStatus = 'ready' | 'unavailable' | 'permission_required' | 'permission_granted' | 'permission_denied';
@@ -16,8 +16,11 @@ export function acknowledgeNativeNotice(eventId: string) {
   androidBridge()?.postMessage(JSON.stringify({ op: 'notice_consumed', eventId }));
 }
 
-export function clearNativePushBinding() {
-  androidBridge()?.postMessage(JSON.stringify({ op: 'signed_out' }));
+export function clearNativePushBinding(userId?: string) {
+  const bridge = androidBridge();
+  if (!bridge) return;
+  if (userId) localStorage.removeItem(optInKey(userId));
+  bridge.postMessage(JSON.stringify({ op: 'signed_out' }));
 }
 
 function sendRequest(bridge: Bridge, op: string, signal: AbortSignal): Promise<NativeMessage> {
@@ -47,11 +50,11 @@ function sendRequest(bridge: Bridge, op: string, signal: AbortSignal): Promise<N
 const endpoint = '/api/native-push/registration';
 const optInKey = (userId: string) => 'bpa:native-push:enabled:' + userId;
 
-async function bindDevice(device: NativeMessage, signal: AbortSignal) {
+async function bindDevice(device: NativeMessage, signal: AbortSignal, enable = false) {
   if (device.status !== 'ready' || !device.installationId || !device.token) throw new Error('DEVICE_UNAVAILABLE');
   const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ installationId: device.installationId, token: device.token }) });
+    body: JSON.stringify({ installationId: device.installationId, token: device.token, enable }) });
   const result = await response.json();
   if (!response.ok || !result.registered || typeof result.bindingId !== 'string') throw new Error('DEVICE_BIND_FAILED');
   signal.throwIfAborted();
@@ -66,15 +69,20 @@ export function NativePushRegistration({ userId }: { userId: string }) {
     if (!bridge || localStorage.getItem(optInKey(userId)) !== '1') return;
     const controller = new AbortController();
     let inFlight = false;
+    let repeat = false;
     async function refresh() {
-      if (inFlight || !bridge) return;
+      if (!bridge || controller.signal.aborted || localStorage.getItem(optInKey(userId)) !== '1') return;
+      if (inFlight) { repeat = true; return; }
       inFlight = true;
       try {
         const device = await sendRequest(bridge, 'prepare', controller.signal);
         if (device.status === 'ready') await bindDevice(device, controller.signal);
       } catch {
         // The profile exposes explicit retry and permission feedback.
-      } finally { inFlight = false; }
+      } finally {
+        inFlight = false;
+        if (repeat) { repeat = false; void refresh(); }
+      }
     }
     const receive = (event: MessageEvent<string>) => {
       try { if (JSON.parse(event.data)?.type === 'token_changed') void refresh(); } catch { /* Ignore unrelated messages. */ }
@@ -92,6 +100,8 @@ export function NativePushPreferences({ userId }: { userId: string }) {
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const action = useRef<AbortController | null>(null);
+  useEffect(() => () => action.current?.abort(), [userId]);
   useEffect(() => {
     if (!androidBridge()) return;
     const controller = new AbortController();
@@ -108,7 +118,11 @@ export function NativePushPreferences({ userId }: { userId: string }) {
     if (!bridge) return;
     setBusy(true);
     setFeedback('');
-    const signal = AbortSignal.timeout(90000);
+    const attempt = new AbortController();
+    action.current?.abort();
+    action.current = attempt;
+    const timeout = setTimeout(() => attempt.abort(), 90000);
+    const signal = attempt.signal;
     try {
       let device = await sendRequest(bridge, 'prepare', signal);
       if (turnOn) {
@@ -120,7 +134,7 @@ export function NativePushPreferences({ userId }: { userId: string }) {
           setFeedback('در تنظیمات گوشی، اجازهٔ اعلان برای BPA ERP را روشن کنید.');
           return;
         }
-        await bindDevice(device, signal);
+        await bindDevice(device, signal, true);
         localStorage.setItem(optInKey(userId), '1');
         setEnabled(true);
         setFeedback('اعلان اندروید روی این دستگاه فعال شد.');
@@ -129,14 +143,21 @@ export function NativePushPreferences({ userId }: { userId: string }) {
         const response = await fetch(endpoint, { method: 'DELETE', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ installationId: device.installationId }) });
         if (!response.ok) throw new Error('REVOKE_FAILED');
+        signal.throwIfAborted();
         clearNativePushBinding();
         localStorage.removeItem(optInKey(userId));
         setEnabled(false);
         setFeedback('اعلان اندروید روی این دستگاه خاموش شد.');
       }
     } catch {
-      setFeedback('تغییر وضعیت اعلان انجام نشد. اتصال و تنظیمات گوشی را بررسی کنید.');
-    } finally { setBusy(false); }
+      if (!attempt.signal.aborted) setFeedback('تغییر وضعیت اعلان انجام نشد. اتصال و تنظیمات گوشی را بررسی کنید.');
+    } finally {
+      clearTimeout(timeout);
+      if (action.current === attempt) {
+        action.current = null;
+        setBusy(false);
+      }
+    }
   }
 
   if (!present) return null;

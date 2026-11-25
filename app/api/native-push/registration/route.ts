@@ -3,7 +3,7 @@ import { getRuntimeD1 } from '../../../../db/runtime-schema';
 import { requireSessionUser } from '../../../../db/auth';
 import { sessionCookieId } from '../../../../db/session-management.mjs';
 import { listNativePushCandidates } from '../../../../db/android-push';
-import { nativeDevice, removeNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../../../../db/android-push-store.mjs';
+import { nativeDevice, removeNativeDevice, renewNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../../../../db/android-push-store.mjs';
 
 function response(body: object, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -52,13 +52,11 @@ async function update(request: Request, revoke: boolean) {
       return response({ configured: true, registered: false });
     }
     if (!validNativeToken(input.token)) return response({ code: 'INVALID_DEVICE' }, 400);
-    const device = await saveNativeDevice(db, {
-      installationId, token: input.token, userId: user.id, sessionId,
-      baseline: await listNativePushCandidates(user.id)
-    });
-    return device
-      ? response({ configured: true, registered: true, bindingId: device.id })
-      : response({ code: 'AUTH_REQUIRED' }, 401);
+    const enrollment = { installationId, token: input.token, userId: user.id, sessionId };
+    const device = input.enable === true
+      ? await saveNativeDevice(db, { ...enrollment, baseline: await listNativePushCandidates(user.id) })
+      : await renewNativeDevice(db, enrollment);
+    return response({ configured: true, registered: Boolean(device), bindingId: device?.id });
   } catch (error) { return failure(error); }
 }
 

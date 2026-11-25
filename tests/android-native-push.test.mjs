@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { collectNativeWork, deliverNativeWork, nativeDevice, removeNativeDevice, resolveNativeEvent,
-  saveNativeDevice, validNativeId, validNativeToken } from '../db/android-push-store.mjs';
+  renewNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../db/android-push-store.mjs';
 
 const installationId = '0a93d2b0-0000-4000-8000-000000000001';
 const task = { key: 'task-assigned:TASK-1:reviewer', category: 'action', target: '/?view=tasks&taskId=TASK-1' };
@@ -190,7 +190,7 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
   const destination = routes['/api/native-push/destination'];
   const origin = 'https://erp.evotecmed.com';
   const endpoint = origin + '/api/native-push/registration';
-  const payload = JSON.stringify({ installationId, token });
+  const payload = JSON.stringify({ installationId, token, enable: true });
   const request = ({ host = origin, session = 'session-reviewer', method = 'POST' } = {}) => new Request(endpoint, {
     method, headers: { origin: host, cookie: session ? 'bpa_session=' + session : '', 'content-type': 'application/json' }, body: payload
   });
@@ -223,4 +223,77 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
   for (const data of sent) assert.equal((await getNotice(data.eventId)).status, 404);
   assert.equal((await registration.DELETE(request({ method: 'DELETE' }))).status, 200);
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM android_push_devices').get().n, 0);
+});
+
+test('rotation cannot re-enroll a disabled installation, and a delivery lease suppresses concurrent replay', async t => {
+  const { sql, db, save } = fixture(t);
+  const device = await save();
+  await collectNativeWork(db, 'reviewer', [task], 2000);
+  let complete;
+  let entered;
+  const inSend = new Promise(resolve => { entered = resolve; });
+  const sending = new Promise(resolve => { complete = resolve; });
+  const candidates = async () => [task];
+  let count = 0;
+  const send = async () => { count++; entered(); await sending; };
+  const first = deliverNativeWork(db, { now: 3000, candidates, send });
+  await inSend;
+  await deliverNativeWork(db, { now: 3000, candidates, send });
+  assert.equal(count, 1);
+  complete();
+  await first;
+  const eventId = sql.prepare('SELECT id FROM android_push_events').get().id;
+  const renew = (userId, sessionId, nextToken) => renewNativeDevice(db, { installationId, userId, sessionId, token: nextToken });
+  assert.equal((await renew('reviewer', 'session1', token + 'rotation')).id, device.id);
+  assert.equal(await renew('outsider', 'other', token + 'rotation'), null);
+  assert.equal(await resolveNativeEvent(db, eventId, 'reviewer', candidates, 100000000), null, 'expired event must not replay');
+  sql.exec("UPDATE app_sessions SET revoked_at='now' WHERE id='session1'");
+  assert.equal(await renew('reviewer', 'session1', token), null);
+  assert.equal(await resolveNativeEvent(db, eventId, 'reviewer', candidates, 3001), null, 'revoked session must not resolve');
+  await removeNativeDevice(db, installationId, 'reviewer', 'session1');
+  assert.equal(await renew('reviewer', 'session2', token), null, 'refresh cannot re-register an opted-out installation');
+});
+
+test('FCM transport signs OAuth assertions and sends only permitted data to the fixed project', async () => {
+  const { generateKeyPairSync, createVerify } = await import('node:crypto');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const json = JSON.stringify({ type: 'service_account', project_id: 'bpa-erp',
+    client_email: 'mock-sender@bpa-erp.iam.gserviceaccount.com', private_key: privateKey.export({ format: 'pem', type: 'pkcs8' }) });
+  const path = new URL('../deployment/node-host/push.mjs', import.meta.url);
+  const source = readFileSync(path, 'utf8');
+  // Keep real crypto and native transport; the legacy Web Push dependency is unrelated.
+  const url = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
+  const { createAndroidPushHandler } = await import(url(source.replace("'web-push'", JSON.stringify(url('export default {};')))));
+  const envelope = { eventId: crypto.randomUUID(), bindingId: crypto.randomUUID(), category: 'approval' };
+  const requests = [];
+  let fcmResponse = new Response('{}');
+  const request = async (endpoint, options) => {
+    requests.push(endpoint);
+    assert.equal(options.redirect, 'error');
+    if (endpoint === 'https://oauth2.googleapis.com/token') {
+      const assertion = options.body.get('assertion');
+      const [header, claims, signature] = assertion.split('.');
+      const verify = createVerify('RSA-SHA256');
+      verify.update(header + '.' + claims);
+      assert.ok(verify.verify(publicKey, Buffer.from(signature, 'base64url')));
+      const payload = JSON.parse(Buffer.from(claims, 'base64url').toString());
+      assert.equal(payload.aud, endpoint);
+      assert.equal(payload.scope, 'https://www.googleapis.com/auth/firebase.messaging');
+      assert.equal(payload.exp - payload.iat, 3600);
+      return Response.json({ access_token: 'fake-cached-access', expires_in: 3600 });
+    }
+    assert.equal(endpoint, 'https://fcm.googleapis.com/v1/projects/bpa-erp/messages:send');
+    assert.equal(options.headers.Authorization, 'Bearer fake-cached-access');
+    assert.deepEqual(JSON.parse(options.body), { message: { token, data: envelope, android: { priority: 'HIGH', ttl: '60s' } } });
+    return fcmResponse.clone();
+  };
+  const applicationJobs = { runNativePushCycle: async (_db, send) => send(token, envelope, 60) };
+  assert.equal(createAndroidPushHandler({ applicationJobs, credentials: json.replace('"bpa-erp"', '"other-project"'), request }), null);
+  const handler = createAndroidPushHandler({ applicationJobs, credentials: json, request });
+  await handler();
+  fcmResponse = Response.json({ error: { details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } }, { status: 404 });
+  await assert.rejects(handler(), error => error.code === 'FCM_UNREGISTERED' && error.token === token);
+  fcmResponse = Response.json({}, { status: 404 });
+  await assert.rejects(handler(), { code: 'FCM_REJECTED' });
+  assert.equal(requests.filter(endpoint => endpoint === 'https://oauth2.googleapis.com/token').length, 1);
 });

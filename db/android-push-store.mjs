@@ -30,6 +30,14 @@ export async function saveNativeDevice(db, { installationId, token, userId, sess
   return nativeDevice(db, installationId, userId, sessionId);
 }
 
+export async function renewNativeDevice(db, { installationId, token, userId, sessionId }) {
+  return db.prepare(`UPDATE android_push_devices SET token=?, session_id=?
+    WHERE installation_id=? AND user_id=? AND EXISTS (SELECT 1 FROM app_sessions s
+      JOIN factory_users u ON u.id=s.user_id AND u.is_active=1
+      WHERE s.id=? AND s.user_id=? AND s.revoked_at='' AND s.expires_at>CURRENT_TIMESTAMP)
+    RETURNING id`).bind(token, sessionId, installationId, userId, sessionId, userId).first();
+}
+
 export async function removeNativeDevice(db, installationId, userId, sessionId) {
   await db.prepare('DELETE FROM android_push_devices WHERE installation_id=? AND user_id=? AND session_id=?')
     .bind(installationId, userId, sessionId).run();
