@@ -37,7 +37,11 @@ export async function sealCandidate(repo) {
   const changedRuntime = split.runtime, lineEndingOnlyMigrations = split.lineEndingOnly;
   if (lineEndingOnlyMigrations.length) process.stderr.write('seal: registered migration files differing only by CRLF->LF (content unchanged): ' + lineEndingOnlyMigrations.join(', ') + '\n');
   if (delta.publisher.length) throw Error('NEW_PUBLISHER_MIGRATION_NOT_REHEARSABLE');
-  const expected = expectedRuntimeChanges(delta);
+  const pushChanged = changedRuntime.includes('push.mjs');
+  const expected = expectedRuntimeChanges(delta, {
+    stagedPushSha256: files['push.mjs'],
+    sourcePushSha256: pushChanged ? hash(await fs.readFile(path.join(repo, 'deployment/node-host/push.mjs'))) : undefined,
+  });
   if (changedRuntime.some(name => !expected.allowed.has(name)) || expected.required.some(name => !changedRuntime.includes(name) || !files[name])) {
     throw Error('UNEXPECTED_RUNTIME_DELTA');
   }

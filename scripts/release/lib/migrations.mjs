@@ -27,10 +27,12 @@ export async function candidateMigrationDelta(repo, baselineStage, candidateRegi
   return {prior, next, ...migrationDelta(prior, next)};
 }
 
-export function expectedRuntimeChanges(delta) {
+export function expectedRuntimeChanges(delta, {stagedPushSha256, sourcePushSha256} = {}) {
   const required = ['private-config.json', ...delta.files.map(name => 'release-migrations/' + name)];
   if (delta.files.length) required.push('release-migrations.mjs');
-  return {required, allowed: new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs', 'backup.mjs', 'files.mjs', 'sqlite.mjs']))};
+  const allowed = new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs', 'backup.mjs', 'files.mjs', 'sqlite.mjs']));
+  if (/^[a-f0-9]{64}$/.test(stagedPushSha256) && stagedPushSha256 === sourcePushSha256) allowed.add('push.mjs');
+  return {required, allowed};
 }
 
 // A migration file that the Live baseline already registers counts as unchanged only when its bytes are

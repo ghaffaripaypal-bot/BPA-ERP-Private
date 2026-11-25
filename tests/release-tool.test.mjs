@@ -16,6 +16,17 @@ import {safeProvider} from '../scripts/release/lib/io.mjs';
 import {main, parseArgs} from '../scripts/release/cli.mjs';
 import {captureOnlineSnapshot} from '../scripts/release/lib/online-snapshot.mjs';
 
+test('changed push adapter requires the exact source fingerprint in the release', () => {
+  const delta = {files: []};
+  const sha = 'a'.repeat(64);
+  assert.equal(expectedRuntimeChanges(delta).allowed.has('push.mjs'), false);
+  assert.equal(expectedRuntimeChanges(delta, {stagedPushSha256: sha, sourcePushSha256: 'b'.repeat(64)}).allowed.has('push.mjs'), false);
+  assert.equal(expectedRuntimeChanges(delta, {stagedPushSha256: '', sourcePushSha256: ''}).allowed.has('push.mjs'), false);
+  const exact = expectedRuntimeChanges(delta, {stagedPushSha256: sha, sourcePushSha256: sha});
+  assert.equal(exact.allowed.has('push.mjs'), true);
+  assert.equal(exact.allowed.has('other.mjs'), false);
+});
+
 test('release message is version-agnostic and parses the live Liara format', () => {
   const commit = 'a'.repeat(40);
   assert.equal(releaseCode('0.43.0'), '0430');
