@@ -15,9 +15,13 @@ import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 public final class LauncherActivity extends Activity {
     private WebView web;
     private ErpFiles files;
+    private PushState pushState;
+    private NativePushBridge nativePush;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -27,14 +31,19 @@ public final class LauncherActivity extends Activity {
         web = new WebView(this);
         configure(web);
         files = new ErpFiles(this, web);
-        web.setWebViewClient(new ErpWebClient(this, files));
+        pushState = new PushState(this);
+        nativePush = new NativePushBridge(this, web);
+        nativePush.install();
+        web.setWebViewClient(new ErpWebClient(this, files, nativePush));
         web.setWebChromeClient(files);
         web.setDownloadListener(files::downloadHttp);
         files.installBlobSupport();
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         if (state == null || web.restoreState(state) == null) {
-            web.loadUrl(getString(R.string.dashboard_url));
+            String dashboard = getString(R.string.dashboard_url);
+            String notice = PushNotice.url(dashboard, pushState.pendingTap());
+            web.loadUrl(notice == null ? dashboard : notice);
         }
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -105,6 +114,7 @@ public final class LauncherActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (nativePush != null) nativePush.destroy();
         if (files != null) files.destroy();
         if (web != null) {
             ((FrameLayout) web.getParent()).removeView(web);
@@ -113,6 +123,32 @@ public final class LauncherActivity extends Activity {
         super.onDestroy();
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        dispatchPendingNotice();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (nativePush != null) nativePush.onPermissionResult(code);
+    }
+
+    void dispatchPendingNotice() {
+        String event = pushState.pendingTap();
+        String url = PushNotice.url(getString(R.string.dashboard_url), event);
+        if (url == null || !ErpOrigin.allows(web.getUrl())) return;
+        if (event.equals(android.net.Uri.parse(web.getUrl()).getQueryParameter("nativeNotice"))) return;
+        web.evaluateJavascript("(() => {"
+                + "if (location.origin !== " + JSONObject.quote(ErpOrigin.HTTPS) + ") return;"
+                + "const eventId = " + JSONObject.quote(event) + ";"
+                + "const target = new URL(location.href);"
+                + "target.searchParams.set('nativeNotice', eventId);"
+                + "history.replaceState(history.state, '', target);"
+                + "window.dispatchEvent(new CustomEvent('bpa:native-notice', {detail:{eventId}}));"
+                + "})()", null);
+    }
     void notifyUser(int message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }

@@ -10,10 +10,12 @@ import java.io.ByteArrayInputStream;
 final class ErpWebClient extends WebViewClient {
     private final LauncherActivity activity;
     private final ErpFiles files;
+    private final NativePushBridge nativePush;
 
-    ErpWebClient(LauncherActivity activity, ErpFiles files) {
+    ErpWebClient(LauncherActivity activity, ErpFiles files, NativePushBridge nativePush) {
         this.activity = activity;
         this.files = files;
+        this.nativePush = nativePush;
     }
 
     @Override
@@ -43,7 +45,13 @@ final class ErpWebClient extends WebViewClient {
 
     @Override
     public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+        nativePush.pageChanged();
         files.endPageTransfer();
         if (blockNavigation(url, true)) view.stopLoading();
+    }
+
+    @Override
+    public void onPageFinished(WebView view, String url) {
+        if (ErpOrigin.allows(url)) activity.dispatchPendingNotice();
     }
 }

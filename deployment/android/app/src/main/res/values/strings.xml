@@ -9,4 +9,7 @@
     <string name="file_save_busy">ابتدا ذخیرهٔ فایل قبلی را کامل کنید.</string>
     <string name="file_webview_update">برای ذخیرهٔ خروجی، Android System WebView را به‌روز کنید.</string>
     <string name="file_too_large">حجم این خروجی برای ذخیره در برنامه بیش از حد مجاز است.</string>
+    <string name="push_channel">وظایف و تأییدها</string>
+    <string name="push_action">یک کار برای پیگیری دارید.</string>
+    <string name="push_approval">یک مورد در انتظار تصمیم شماست.</string>
 </resources>
