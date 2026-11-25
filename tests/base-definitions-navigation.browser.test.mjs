@@ -30,7 +30,7 @@ test('base definitions keep their routes, permissions and actual desktop/mobile 
       if (url.origin !== origin) return route.abort();
       if (!url.pathname.startsWith('/api/')) return route.continue();
       const permissions = ['dashboard','profile',...grants].map(viewId => ({viewId,canView:1,canEdit:Number(viewId==='bom')}));
-      const user = {id:accountId,displayName:'نمونه',roleTitle:'نقش آزمون',permissions,accessResolved:true};
+      const user = {id:accountId,displayName:accountId==='TEST-NAV'?'نمونه':'مالک آزمون',roleTitle:'نقش آزمون',permissions,accessResolved:true};
       if (url.pathname === '/api/auth/me' || url.pathname === '/api/profile') return route.fulfill({json:{user}});
       if (url.pathname === '/api/payroll') {
         const scope = url.searchParams.get('scope');
@@ -38,7 +38,7 @@ test('base definitions keep their routes, permissions and actual desktop/mobile 
         if (scope === 'shifts') return route.fulfill({json:{shifts:[shift],shiftPermissions:{canRecord:false,canEdit:false,canDelete:false}}});
         if (scope === 'org-chart') return route.fulfill({json:{positions:[],people:[],unassigned:[],permissions:{canEdit:false}}});
       }
-      return route.fulfill({json:{groups:[],items:[],metrics:[],notifications:[],definitions:[],records:[],warehouses:[],users:[],preferences:{}}});
+      return route.fulfill({json:{groups:[],items:[],metrics:[],notifications:[],definitions:[],records:[],warehouses:[],users:[],preferences:{},devices:[]}});
     });
     const open = view => page.goto(origin+'/tests/fixtures/planning-manual-refresh.html?view='+view);
     const menu = page.getByRole('navigation',{name:'منوی اصلی سامانه'});
@@ -82,15 +82,16 @@ test('base definitions keep their routes, permissions and actual desktop/mobile 
     assert.equal(payrollRequests.filter(x=>x==='shifts').length,priorShiftReads);
     assert.equal(payrollRequests.includes(null),false,'definitions must never request general payroll data');
     grants=['bom'];
-    await open('dashboard');await showMenu();
+    await open('profile');await page.getByRole('heading',{name:'پروفایل نمونه',exact:true}).waitFor();await showMenu();
     const settings=menu.getByRole('button',{name:'تنظیمات',exact:true});
     if(await settings.getAttribute('aria-expanded')!=='true')await settings.click();
     assert.equal(await item('تنظیمات','bom').count(),0);
     accountId='usr-milad-zamani';
-    await open('dashboard');await showMenu();
+    await open('profile');await page.getByRole('heading',{name:'پروفایل مالک آزمون',exact:true}).waitFor();await showMenu();
     if(await settings.getAttribute('aria-expanded')!=='true')await settings.click();
     const shortcut=item('تنظیمات','bom');
-    await shortcut.getByText('ویرایش BOM محصولات',{exact:true}).waitFor();
+    await shortcut.waitFor();
+    assert.match(await shortcut.innerText(),/ویرایش BOM محصولات/);
     await shortcut.click();
     assert.equal(new URL(page.url()).searchParams.get('view'),'bom');
     await page.close();
