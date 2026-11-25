@@ -296,3 +296,26 @@ test('operational conversion consumes the exact approved-count WIP identity of t
  await db.batch(await assemblyConversionStatements(db,request));
  assert.deepEqual(sql.prepare("SELECT current_qty FROM inventory_items WHERE id LIKE 'COUNT-%' ORDER BY id").all().map(row=>row.current_qty),[30,30,8,30]);
 });
+
+test('raw consumption cannot debit a prior production stage that shares its catalog id',async()=>{
+ const manifest=fixture();await importAssemblyFlow(db,manifest,owner);
+ sql.exec("UPDATE inventory_items SET current_qty=0 WHERE warehouse_id='A';INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,catalog_item_id,current_qty) VALUES('WIP-ROW','A','قطعه نمونه','assembly_count_baseline','عدد','P',50)");
+ const v=(await assemblyRouteOptions(db,params.productName)).versionId;
+ sql.prepare('INSERT INTO assembly_flow_stock_entities VALUES(?,?,?)').run('WIP-ROW',v,'trocar:ماندرن سایز 5');
+ const preview={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...params,preview});
+ assert.equal(preview.inputs[0].availableQty,0);
+ await assert.rejects(assemblyConversionStatements(db,{...params,captureInputs:true}),/موجودی/);
+ await assert.rejects(assemblyConversionStatements(db,params),/موجودی/);
+ sql.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('RAW-VALID','A','قطعه نمونه','عدد','P',4)");
+ const capture=await assemblyConversionStatements(db,{...params,captureInputs:true});
+ assert.deepEqual(capture.allocations.map(x=>[x.itemId,x.quantity]),[['RAW-VALID',4]]);
+ const pending=await assemblyConversionStatements(db,params);
+ sql.prepare('INSERT INTO assembly_flow_stock_entities VALUES(?,?,?)').run('RAW-VALID',v,'trocar:ماندرن سایز 5');
+ await assert.rejects(db.batch(pending));
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='RAW-VALID'").get().q,4);
+ sql.exec("DELETE FROM assembly_flow_stock_entities WHERE item_id='RAW-VALID'");
+ await db.batch(await assemblyConversionStatements(db,params));
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='WIP-ROW'").get().q,50);
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='RAW-VALID'").get().q,0);
+});

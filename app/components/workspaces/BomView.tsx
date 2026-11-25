@@ -9,6 +9,7 @@ import {SortableTable} from '../../components/SortableTable';
 import {BomInjectionWorkbookReference} from '../../components/BomInjectionWorkbookReference';
 import { displayDigits } from "../../lib/display-format.mjs";
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
+import {BOM_OWNER_ID} from '../../lib/bom-revision-policy.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import {
   FormEvent,
@@ -91,13 +92,18 @@ export function BomView({
     userCan(currentUser, "bom", "edit");
   const selectedProduct =
     products.find((product) => product.id === selectedProductId);
+  const ownerCanCopyArchive=currentUser.id===BOM_OWNER_ID&&userCan(currentUser,'bom','edit');
   const productRevisions = revisions.filter(
-    (revision) => revision.productId === selectedProduct?.id && revision.status !== 'archived',
+    (revision) => revision.productId === selectedProduct?.id && (revision.status !== 'archived'||ownerCanCopyArchive),
   );
   const activeRevision =
     productRevisions.find((revision) => revision.id === selectedRevisionId) ||
     productRevisions.find((revision) => revision.status === "active") ||
-    productRevisions[0];
+    productRevisions.find(revision=>revision.status!=='archived')||productRevisions[0];
+  const archiveSource=activeRevision?.status==='archived';
+  const inactiveProduct=Boolean(selectedProduct&&!selectedProduct.isActive);
+  const archiveDraft=Boolean(activeRevision?.amendmentSourceId&&productRevisions.some(r=>r.id===activeRevision.amendmentSourceId&&r.status==='archived'));
+  const archiveStatus=productRevisions.some(r=>r.status==='active')?'available':'active';
   const addLineDraftId=`bom-add-line:${activeRevision?.id||'none'}`;
   const catalogLinkDraftId=`bom-catalog-links:${activeRevision?.id||'none'}`;
   const catalogLinkDraftActions=useDraftActions(catalogLinkDraftId);
@@ -187,13 +193,13 @@ export function BomView({
     if(existing){setSelectedRevisionId(existing.id);return;}
     const values = await openDialog({
       draftId:`bom-create-revision:${selectedProduct.id}:${plannedAmendment?activeRevision?.id:"new"}`,
-      title: plannedAmendment?"اصلاح BOM برنامه":"ایجاد BOM جدید",
-      description: plannedAmendment?"ابتدا ردیف‌ها را در پیش‌نویس ویرایش کنید. با ثبت نهایی، اصلاحات برای مقدار باقی‌ماندهٔ برنامه‌ها و دستورهای باز مرتبط با این نسخه اعمال می‌شود.":activeRevision
+      title: archiveSource?"ساخت نسخهٔ قابل ویرایش از بایگانی":plannedAmendment?"اصلاح BOM برنامه":"ایجاد BOM جدید",
+      description: archiveSource?"اقلام نسخهٔ بایگانی در یک پیش‌نویس کپی می‌شوند. پس از بررسی اقلام و واحدها می‌توانید انتشار را جداگانه تأیید کنید.":plannedAmendment?"ابتدا ردیف‌ها را در پیش‌نویس ویرایش کنید. با ثبت نهایی، اصلاحات برای مقدار باقی‌ماندهٔ برنامه‌ها و دستورهای باز مرتبط با این نسخه اعمال می‌شود.":activeRevision
         ? `قطعات «${activeRevision.bomName || `BOM ${activeRevision.revisionNo}`}» برای «${selectedProduct.name}» کپی می‌شوند؛ سپس می‌توانید منبع هر ردیف را تعیین، ردیف اضافه یا حذف کنید.`
         : `نسخه جدید و خالی برای «${selectedProduct.name}» ساخته می‌شود.`,
       confirmLabel: plannedAmendment?"باز کردن پیش‌نویس":"ایجاد BOM",
       fields: [
-        ...(selectedProduct.requiresManagementChange ? [{name:"changeReason",label:"علت استثنای تغییر BOM با تأیید مدیر",required:true,type:"textarea" as const}] : []),
+        ...(selectedProduct.requiresManagementChange||archiveSource||inactiveProduct ? [{name:"changeReason",label:archiveSource?"علت ساخت نسخه از بایگانی":"علت استثنای تغییر BOM با تأیید مدیر",required:true,type:"textarea" as const}] : []),
         {
           name: "bomName",
           label: "نام BOM",
@@ -241,13 +247,13 @@ export function BomView({
   const publishAmendment = async () => {
     if(!activeRevision?.amendmentSourceId||!canEditRevision)return;
     const confirmation=await openDialog({
-      title:"اعمال اصلاح BOM",
-      description:`اصلاح «${activeRevision.bomName}» روی مقدار باقی‌ماندهٔ برنامه‌ها و دستورهای باز مرتبط با این نسخه اعمال می‌شود. تولید و مصرف ثبت‌شده با نسخهٔ قبلی قابل پیگیری است.`,
-      confirmLabel:"ثبت نهایی اصلاح BOM",
+      title:archiveDraft?"انتشار پیش‌نویس برگرفته از بایگانی":"اعمال اصلاح BOM",
+      description:archiveDraft?`نسخهٔ بازبینی‌شده به‌عنوان ${archiveStatus==='active'?'اولین BOM فعال این محصول':'یک BOM جایگزین برای این محصول'} منتشر می‌شود. اصلاح فقط برای باقیماندهٔ برنامه‌ها و دستورهای بازی اعمال می‌شود که مستقیماً به نسخهٔ بایگانی وصل‌اند.`:`اصلاح «${activeRevision.bomName}» روی مقدار باقی‌ماندهٔ برنامه‌ها و دستورهای باز مرتبط با این نسخه اعمال می‌شود. تولید و مصرف ثبت‌شده با نسخهٔ قبلی قابل پیگیری است.`,
+      confirmLabel:archiveDraft?"انتشار نسخهٔ بازبینی‌شده":"ثبت نهایی اصلاح BOM",
     });
     if(!confirmation)return;
     try{
-      await mutate({action:'publish-planned-bom-edit',revisionId:activeRevision.id,expectedVersion:activeRevision.amendmentVersion});
+      await mutate({action:'publish-planned-bom-edit',revisionId:activeRevision.id,expectedVersion:activeRevision.amendmentVersion,...(archiveDraft?{archiveStatus}:{})});
       setNotice('اصلاح BOM ثبت شد و برای باقیماندهٔ برنامه‌های مرتبط اعمال شد.');
     }catch(error){setNotice(error instanceof Error?error.message:'اعمال اصلاح انجام نشد.');}
   };
@@ -621,7 +627,7 @@ export function BomView({
               {activeRevision ? <details className="bom-notes"><summary>شرح و منبع BOM</summary><p>{activeRevision.notes || activeRevision.sourceName || "شرح تکمیلی ثبت نشده است."}</p></details> : <p>{loading ? "در حال دریافت BOM…" : loadError ? "دریافت BOM انجام نشد." : "برای این مدل BOM آماده نشده است."}</p>}
             </div>
             <div className="row-actions">
-              {isManager && (
+              {isManager && !archiveSource && !inactiveProduct && (
                 <button
                   type="button"
                   className="primary"
@@ -638,10 +644,12 @@ export function BomView({
                   form?.querySelector<HTMLInputElement>('input[name="section"]')?.focus({ preventScroll: true });
                 }}>＋ افزودن ردیف</button>
               )}
-              {activeRevision?.isUsed && canCreateRevision && (
+              {archiveSource && ownerCanCopyArchive && canCreateRevision && <button type="button" className="primary" onClick={()=>void addRevision(true)}>ساخت نسخهٔ قابل ویرایش از بایگانی</button>}
+              {!archiveSource && (activeRevision?.isUsed||inactiveProduct) && activeRevision && !activeRevision.amendmentSourceId && canCreateRevision && (
                 <button type="button" className="row-edit" onClick={() => void addRevision(true)}>ویرایش BOM برنامه</button>
               )}
-              {activeRevision?.amendmentSourceId&&canEditRevision&&<button type="button" className="primary" onClick={()=>void publishAmendment()}>اعمال اصلاح بر باقیماندهٔ برنامه</button>}
+              {activeRevision?.amendmentSourceId&&inactiveProduct&&<p role="status">این محصول غیرفعال است. پیش‌نویس برای بازبینی قابل ویرایش است.</p>}
+              {activeRevision?.amendmentSourceId&&!inactiveProduct&&canEditRevision&&<button type="button" className="primary" onClick={()=>void publishAmendment()}>{archiveDraft?'انتشار نسخهٔ بازبینی‌شده':'اعمال اصلاح بر باقیماندهٔ برنامه'}</button>}
               {productRevisions.length > 0 && (
                 <label className="bom-revision-picker">
                   انتخاب BOM
@@ -657,7 +665,7 @@ export function BomView({
                     {productRevisions.map((revision) => (
                       <option key={revision.id} value={revision.id}>
                         {revision.bomName || "BOM"} · نسخه {formatNumber(revision.revisionNo)}
-                        {revision.amendmentSourceId?" (پیش‌نویس اصلاح)":revision.status === "active" ? " (فعال)" : ""}
+                        {revision.amendmentSourceId?" (پیش‌نویس اصلاح)":revision.status === "active" ? " (فعال)" : revision.status==='archived'?' (بایگانی)':revision.status==='available'?' (جایگزین)':' (پیش‌نویس)'}
                       </option>
                     ))}
                   </select>
@@ -689,7 +697,7 @@ export function BomView({
               )}
             </div>
           </div>
-          {activeRevision?.isUsed && canCreateRevision && <p className="inline-notice" role="status">این نسخه در برنامه یا تولید استفاده شده است. از «ویرایش BOM برنامه» می‌توانید ردیف‌های آن را در یک پیش‌نویس اصلاح و برای باقیماندهٔ برنامه اعمال کنید.</p>}
+          {!archiveSource && activeRevision?.isUsed && canCreateRevision && <p className="inline-notice" role="status">این نسخه در برنامه یا تولید استفاده شده است. از «ویرایش BOM برنامه» می‌توانید ردیف‌های آن را در یک پیش‌نویس اصلاح و برای باقیماندهٔ برنامه اعمال کنید.</p>}
           <DraftForm draftId={catalogLinkDraftId} onSubmit={event=>event.preventDefault()}><div className="responsive-table">
             <SortableTable className="mobile-card-table bom-lines-table">
               <thead>

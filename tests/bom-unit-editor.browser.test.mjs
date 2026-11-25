@@ -42,3 +42,34 @@ for(const width of [1440,390])test(`existing 60P draft stays editable when a new
  await page.goto(server.url+'/tests/fixtures/bom-unit-editor.html',{waitUntil:'networkidle'});await selectProduct(page);assert.equal(await page.getByRole('button',{name:'＋ BOM جدید',exact:true}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'ویرایش BOM برنامه',exact:true}).count(),0);await page.getByRole('combobox',{name:'انتخاب BOM',exact:true}).selectOption('DRAFT');await page.getByText('این BOM پیش‌نویسِ نیازمند تکمیل است؛ فعلاً در دستور تولید قابل انتخاب نیست.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'ویرایش LOCAL-MASS — ماده آزمون — مواد',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.locator('select[name=unit]').selectOption('گرم');await dialog.getByRole('button',{name:'ذخیره ردیف',exact:true}).click();await page.getByText('ردیف BOM ویرایش شد.',{exact:true}).waitFor();assert.equal(writes.length,1);assert.equal(writes[0].action,'update-line');assert.equal(writes[0].lineId,'LD');assert.equal(fixture.revisions[1].status,'draft');assert.equal(fixture.lines[0].unit,'کیلوگرم');
 });
+
+test('archived-only product lets owner create and explicitly publish a reviewed copy',{timeout:180000},async t=>{
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});
+ t.after(()=>server.close());
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:850}});
+ const fixture=structuredClone(data),writes=[];
+ fixture.revisions[0].status='archived';fixture.revisions[0].isUsed=false;
+ await page.addInitScript(value=>window.__bomUnitData=value,fixture);
+ await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions}}));
+ await page.route('**/api/catalog',async r=>{
+  if(r.request().method()==='POST'){
+   const body=r.request().postDataJSON();writes.push(body);
+   if(body.action==='create-revision'){
+    fixture.revisions.push({...fixture.revisions[0],id:'D',revisionNo:2,status:'draft',amendmentSourceId:'R',amendmentVersion:0,canEdit:true,bomName:body.bomName});
+    fixture.lines.push({...fixture.lines[0],id:'DL',bomRevisionId:'D'});
+   }
+  }
+  await r.fulfill({json:{...fixture,createdRevisionId:'D'}});
+ });
+ await page.goto(server.url+'/tests/fixtures/bom-unit-editor.html',{waitUntil:'networkidle'});await selectProduct(page);
+ await page.getByRole('button',{name:'ساخت نسخهٔ قابل ویرایش از بایگانی'}).click();
+ const dialog=page.getByRole('dialog');await dialog.getByLabel('علت ساخت نسخه از بایگانی').fill('بازبینی مرجع');
+ await dialog.getByRole('button',{name:'باز کردن پیش‌نویس'}).click();
+ await page.getByRole('button',{name:'انتشار نسخهٔ بازبینی‌شده'}).click();
+ await dialog.getByText(/اولین BOM فعال/).waitFor();
+ assert.equal(writes.length,1);assert.equal(writes[0].sourceRevisionId,'R');assert.equal(writes[0].plannedAmendment,true);
+ await dialog.getByRole('button',{name:'انتشار نسخهٔ بازبینی‌شده'}).click();
+ await page.getByText('اصلاح BOM ثبت شد و برای باقیماندهٔ برنامه‌های مرتبط اعمال شد.').waitFor();
+ assert.equal(writes[1].archiveStatus,'active');assert.equal(writes[1].revisionId,'D');
+});

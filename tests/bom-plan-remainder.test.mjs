@@ -81,3 +81,15 @@ test('legacy plan with exact BOM id accepts a missing displayed revision number 
   await db.batch(await prepareBomPlanRemainder(db,publication));
   assert.deepEqual(sql.prepare("SELECT id,bom_revision_id FROM production_plans ORDER BY id").all().map(r=>[r.id,r.bom_revision_id]),[['CONFLICT','R1'],['LEGACY','R2']]);
 });
+
+test('archived source moves only explicitly bound open work and preserves prior output',async t=>{
+  const {sql,db}=setup();t.after(()=>sql.close());
+  sql.exec("UPDATE bom_revisions SET status='archived' WHERE id='R1'");
+  plan(sql,'PLAN','R1','P');plan(sql,'UNBOUND','','P');plan(sql,'CLOSED','R1','P',150,'closed');
+  production(sql,'OLD','DT1','R1',20);production(sql,'DONE','DT2','R1',50);
+  const before=snapshot(sql,'workflow_records');
+  await db.batch(await prepareBomPlanRemainder(db,publication));
+  assert.deepEqual(snapshot(sql,'workflow_records'),before);
+  assert.deepEqual(sql.prepare('SELECT id,bom_revision_id FROM production_plans ORDER BY id').all().map(r=>[r.id,r.bom_revision_id]),[['CLOSED','R1'],['PLAN','R2'],['UNBOUND','']]);
+  assert.deepEqual(sql.prepare('SELECT scope,remaining_count FROM bom_plan_cutovers ORDER BY scope').all().map(r=>[r.scope,r.remaining_count]),[['order',60],['plan',30]]);
+});

@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { getRuntimeD1 } from '../../../../db/runtime-schema';
 import { requireSessionUser } from '../../../../db/auth';
 import { sessionCookieId } from '../../../../db/session-management.mjs';
-import { listNativePushCandidates } from '../../../../db/android-push';
+import { canUseNativeSelfTest, listNativePushCandidates } from '../../../../db/android-push';
 import { nativeCategoryPreferences, saveNativeCategoryChoices } from '../../../../db/android-push-category-preferences';
 import { nativeDevice, removeNativeDevice, renewNativeDevice, saveNativeDevice, validNativeId, validNativeToken } from '../../../../db/android-push-store.mjs';
 
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     const device = installationId
       ? await nativeDevice(getRuntimeD1(), installationId, user.id, sessionCookieId(request))
       : null;
-    return response({ configured: true, registered: Boolean(device), bindingId: device?.id,
+    return response({ configured: true, registered: Boolean(device), bindingId: device?.id, canSelfTest: canUseNativeSelfTest(user),
       categoryPreferences: await nativeCategoryPreferences(getRuntimeD1(), user.id) });
   } catch (error) { return failure(error); }
 }

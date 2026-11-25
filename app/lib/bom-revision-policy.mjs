@@ -9,7 +9,8 @@ export async function assertEditableBomRevision(db,id){
  const revision=await db.prepare(`SELECT r.*,p.is_active AS product_active FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE r.id=?`).bind(id).first();
  if(!revision)throw Error('BOM_REVISION_MISSING');
  if(await revisionIsUsed(db,id))throw Error('BOM_REVISION_USED');
- if(!revision.product_active||!['active','available','draft'].includes(revision.status))throw Error('BOM_REVISION_INACTIVE');
+ const administrativeDraft=revision.status==='draft'&&!revision.product_active&&await db.prepare('SELECT 1 FROM bom_revision_amendments WHERE revision_id=? AND published_at IS NULL').bind(id).first();
+ if((!revision.product_active&&!administrativeDraft)||!['active','available','draft'].includes(revision.status))throw Error('BOM_REVISION_INACTIVE');
  const active=await db.prepare("SELECT COUNT(*) AS total FROM bom_revisions WHERE product_id=? AND status='active'").bind(revision.product_id).first();
  if(revision.status!=='draft'&&Number(active?.total)!==1)throw Error('BOM_REVISION_AMBIGUOUS');
  return revision;

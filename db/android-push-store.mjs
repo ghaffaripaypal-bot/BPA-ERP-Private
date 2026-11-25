@@ -1,4 +1,7 @@
 export const eventLifetime = 24 * 60 * 60 * 1000;
+const selfTestLifetime = 10 * 60 * 1000;
+const selfTestPrefix = 'native-self-test:';
+const selfTestPattern = selfTestPrefix + '%';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const validNativeId = value => typeof value === 'string' && uuid.test(value);
 export const validNativeToken = value => typeof value === 'string' && /^[A-Za-z0-9_:-]{20,4096}$/.test(value);
@@ -59,8 +62,40 @@ export async function collectNativeWork(db, userId, notices, now = Date.now()) {
   }
 }
 
+function isSelfTestNotice(notice) {
+  if (!notice?.key || !notice.target.startsWith('/?')) return false;
+  const params = new URLSearchParams(notice.target.slice(2));
+  const view = params.get('view');
+  return notice.category === 'approval'
+    ? ['leave', 'purchase', 'injection-plan'].includes(view) && Boolean(params.get(view === 'purchase' ? 'request' : 'task'))
+    : notice.category === 'action' && view === 'tasks' && Boolean(params.get('taskId'));
+}
+
+async function sessionDigest(sessionId) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sessionId));
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function queueNativeSelfTest(db, { installationId, userId, sessionId, notices, now = Date.now() }) {
+  const choices = await db.prepare(`SELECT COALESCE(p.approval,1) AS approval, COALESCE(p.action,1) AS action
+    FROM factory_users u LEFT JOIN push_preferences p ON p.user_id=u.id WHERE u.id=? AND u.is_active=1`).bind(userId).first();
+  const notice = choices && notices.find(item => isSelfTestNotice(item) && (item.kind || choices[item.category]));
+  if (!notice) return null;
+  const id = crypto.randomUUID();
+  // This receipt is independent from the canonical source's ordinary delivery history.
+  const key = `${selfTestPrefix}${await sessionDigest(sessionId)}:${id}:${notice.key}`;
+  return db.prepare(`INSERT INTO android_push_events(id,device_id,user_id,notice_key,category,expires_at,status)
+    SELECT ?,d.id,d.user_id,?,?,?,'pending' FROM android_push_devices d
+    JOIN app_sessions s ON s.id=d.session_id AND s.user_id=d.user_id
+    JOIN factory_users u ON u.id=d.user_id AND u.is_active=1
+    WHERE d.installation_id=? AND d.user_id=? AND d.session_id=? AND s.revoked_at='' AND s.expires_at>CURRENT_TIMESTAMP
+    AND NOT EXISTS (SELECT 1 FROM android_push_events e WHERE e.user_id=d.user_id AND e.notice_key LIKE ? AND e.expires_at>?)
+    RETURNING id`).bind(id, key, notice.category, now + selfTestLifetime, installationId, userId, sessionId, selfTestPattern, now).first();
+}
+
 function nativeEventQuery() {
-  return `SELECT e.*,d.token,COALESCE(CASE WHEN e.category='approval' THEN p.approval ELSE p.action END,1) AS legacy_allowed FROM android_push_events e
+  return `SELECT e.*,d.token,d.session_id,s.expires_at>CURRENT_TIMESTAMP AS active_session,
+    COALESCE(CASE WHEN e.category='approval' THEN p.approval ELSE p.action END,1) AS legacy_allowed FROM android_push_events e
     JOIN android_push_devices d ON d.id=e.device_id AND d.user_id=e.user_id
     JOIN app_sessions s ON s.id=d.session_id AND s.user_id=e.user_id AND s.revoked_at=''
     JOIN factory_users u ON u.id=e.user_id AND u.is_active=1
@@ -68,45 +103,62 @@ function nativeEventQuery() {
     WHERE e.id=? AND e.expires_at>?`;
 }
 
-export async function resolveNativeEvent(db, eventId, userId, candidates, now = Date.now()) {
+async function eventNotice(event, candidates, requestingSessionId) {
+  if (!event) return null;
+  const selfTest = event.notice_key.startsWith(selfTestPrefix);
+  let sourceKey = event.notice_key;
+  if (selfTest) {
+    const [, fingerprint, , ...key] = sourceKey.split(':');
+    if (!event.active_session || (requestingSessionId !== undefined && event.session_id !== requestingSessionId) ||
+      fingerprint !== await sessionDigest(event.session_id)) return null;
+    sourceKey = key.join(':');
+  }
+  const visible = await candidates(event.user_id, selfTest ? { selfTest: true } : undefined);
+  const notice = visible.find(item => item.key === sourceKey && item.category === event.category);
+  return notice && (notice.kind || event.legacy_allowed) && (!selfTest || isSelfTestNotice(notice)) ? notice : null;
+}
+
+export async function resolveNativeEvent(db, eventId, userId, candidates, now = Date.now(), sessionId = '') {
   const event = await db.prepare(nativeEventQuery() + " AND e.user_id=? AND e.status IN ('sent','pending') AND e.attempts>0")
     .bind(eventId, now, userId).first();
-  if (!event) return null;
-  const visible = await candidates(userId);
-  const notice = visible.find(notice => notice.key === event.notice_key && notice.category === event.category);
-  return notice && (notice.kind || event.legacy_allowed) ? notice.target : null;
+  return (await eventNotice(event, candidates, sessionId))?.target ?? null;
 }
 
 export async function deliverNativeWork(db, { send, candidates, now = Date.now(), limit = 4 }) {
-  const pending = await db.prepare(`SELECT id FROM android_push_events WHERE status='pending'
-    AND retry_at<=? AND lease_until<=? AND attempts<5 ORDER BY retry_at,rowid LIMIT ?`).bind(now, now, limit).all();
-  for (const { id } of pending.results) {
+  const pending = await db.prepare(`SELECT id,notice_key FROM android_push_events WHERE status='pending'
+    AND retry_at<=? AND lease_until<=? AND attempts<CASE WHEN notice_key LIKE ? THEN 1 ELSE 5 END
+    ORDER BY retry_at,rowid LIMIT ?`).bind(now, now, selfTestPattern, limit).all();
+  for (const { id, notice_key } of pending.results) {
+    const selfTest = notice_key.startsWith(selfTestPrefix);
     const owner = crypto.randomUUID();
     const claimed = await db.prepare(`UPDATE android_push_events SET lease_owner=?,lease_until=?,attempts=attempts+1
-      WHERE id=? AND status='pending' AND lease_until<=? AND retry_at<=? AND attempts<5 RETURNING attempts`)
-      .bind(owner, now + 60000, id, now, now).first();
+      WHERE id=? AND status='pending' AND lease_until<=? AND retry_at<=? AND attempts<? RETURNING attempts`)
+      .bind(owner, now + 60000, id, now, now, selfTest ? 1 : 5).first();
     if (!claimed) continue;
     const finish = (status, retry = 0) => db.prepare(`UPDATE android_push_events
       SET status=?,retry_at=?,lease_until=0,lease_owner='' WHERE id=? AND lease_owner=?`)
       .bind(status, retry, id, owner).run();
     try {
       const event = await db.prepare(nativeEventQuery()).bind(id, now).first();
-      const visible = event ? await candidates(event.user_id) : [];
-      const target = event && visible.find(item => item.category === event.category && item.key === event.notice_key);
-      if (!target || (!target.kind && !event.legacy_allowed)) {
+      const target = await eventNotice(event, candidates);
+      if (!target) {
         await finish('expired');
         continue;
       }
       const active = await db.prepare(nativeEventQuery()).bind(id, now).first();
-      if (!active || (!target.kind && !active.legacy_allowed) || active.token !== event.token || active.lease_owner !== owner) {
-        await finish('pending', now + 30000);
+      if (!active || (!target.kind && !active.legacy_allowed) || active.token !== event.token || active.lease_owner !== owner ||
+          (selfTest && (!active.active_session || active.session_id !== event.session_id))) {
+        if (selfTest) await finish('expired');
+        else await finish('pending', now + 30000);
         continue;
       }
       await send(event.token, { eventId: id, category: event.category, bindingId: event.device_id, ...(target.kind ? { kind: target.kind } : {}) },
         Math.min(3600, Math.max(1, Math.floor((event.expires_at - now) / 1000))));
       await finish('sent');
     } catch (error) {
-      if (error?.code === 'FCM_UNREGISTERED') {
+      if (selfTest) {
+        await finish('failed');
+      } else if (error?.code === 'FCM_UNREGISTERED') {
         // A token may rotate while this attempt is in progress. Retire only the rejected token.
         if (error.token) await db.prepare(`DELETE FROM android_push_devices
           WHERE token=? AND id=(SELECT device_id FROM android_push_events WHERE id=? AND lease_owner=?)`)
