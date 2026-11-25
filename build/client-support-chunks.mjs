@@ -51,6 +51,7 @@ export const initialSupportModules=Object.freeze([
  'app/lib/manager-overview-data.mjs',
  'app/lib/manager-overview-navigation.mjs',
  'app/lib/monthly-plan-policy.mjs',
+ 'app/lib/native-notice-kinds.ts',
  'app/lib/notification-motifs.mjs',
  'app/lib/notification-time.mjs',
  'app/lib/operation-payload.mjs',
