@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {factoryManagerPersonnelId,ownerAccountId} from './factory-hr-approval.mjs';
+import {factoryManagerPersonnelId,factoryManagerAccountId,ownerAccountId} from './factory-hr-approval.mjs';
 
 export const chartSource='ea8f53dda6fbc263db3a6ec8dbaa41a64c72b0dd2d569e65dd8fd969670b0693';
 // Reviewed Visio shape IDs, reporting edges and occupant references. Slots 88 and 118 were explicitly vacant.
@@ -97,7 +97,15 @@ export async function ownPublishedTitles(db,userId){
  if(!chart)return [];
  const link=await db.prepare(`SELECT id FROM (SELECT MIN(personnel_id) AS id FROM daily_report_penalty_links WHERE user_id=? HAVING COUNT(*)=1) candidate
    WHERE NOT EXISTS(SELECT 1 FROM daily_report_penalty_links other WHERE other.personnel_id=candidate.id AND other.user_id<>?)`).bind(userId,userId).first();
- return chart.positions.filter(slot=>slot.holders.some(holder=>holder.type==='account'?holder.id===userId:holder.id===link?.id)).map(slot=>slot.title);
+ let personnelId=link?.id;
+ if(!personnelId&&userId===factoryManagerAccountId){
+   const manager=await db.prepare(`SELECT p.id FROM personnel p JOIN factory_users u ON u.id=? AND u.is_active=1
+     WHERE p.id=? AND p.is_active=1 AND (SELECT ok FROM (${managerSql}))
+     AND NOT EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=u.id OR personnel_id=p.id)`)
+     .bind(userId,factoryManagerPersonnelId,factoryManagerPersonnelId).first();
+   personnelId=manager?.id;
+ }
+ return chart.positions.filter(slot=>slot.holders.some(holder=>holder.type==='account'?holder.id===userId:holder.id===personnelId)).map(slot=>slot.title);
 }
 export async function editPublishedSlot(db,actor,payload){
  const chart=await storedChart(db);

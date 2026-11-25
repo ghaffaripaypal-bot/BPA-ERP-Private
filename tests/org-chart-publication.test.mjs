@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {approvedSlots,identityPin,previewChart,applyChart,readChart,editPublishedSlot,ownPublishedTitles} from '../app/lib/org-chart-publication.mjs';
-import {factoryManagerPersonnelId,ownerAccountId} from '../app/lib/factory-hr-approval.mjs';
+import {factoryManagerAccountId,factoryManagerPersonnelId,ownerAccountId} from '../app/lib/factory-hr-approval.mjs';
 
 function fixture(t){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
@@ -67,6 +67,10 @@ test('editor revises one published position from the original snapshot and self 
  assert.deepEqual(await ownPublishedTitles(adapter,'purchase-account'),['مسئول خرید','مسئول اداری و منابع انسانی']);
  assert.deepEqual(await ownPublishedTitles(adapter,'planner-account'),['مسئول برنامه‌ریزی']);
  assert.deepEqual(await ownPublishedTitles(adapter,'other'),[]);
+ db.prepare('INSERT INTO factory_users VALUES(?,?,1)').run(factoryManagerAccountId,'حساب مدیر');
+ assert.deepEqual(await ownPublishedTitles(adapter,factoryManagerAccountId),['مدیر کارخانه']);
+ db.prepare('INSERT INTO daily_report_penalty_links VALUES(?,?)').run('conflict',factoryManagerPersonnelId);
+ assert.deepEqual(await ownPublishedTitles(adapter,factoryManagerAccountId),[]);
  const editView=await readChart(adapter,true);
  assert.deepEqual(editView.positions.find(row=>row.id===108).holderKeys,['person:p108']);
  const payload={slotId:108,title:'برنامه‌ریزی تولید',parentId:98,holderKeys:['person:p98'],expectedRevision:preview.revision};
