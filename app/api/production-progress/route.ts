@@ -29,10 +29,12 @@ export async function GET(request:Request) {
       MAX(o.created_at,COALESCE((SELECT MAX(w.created_at) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code=o.order_code),''),
         COALESCE((SELECT MAX(h.created_at) FROM cleanroom_material_request_history h JOIN cleanroom_material_requests r ON r.id=h.request_id WHERE r.production_order_id=o.id),'')) as lastActivity
       FROM production_orders o${orderFilter.where} ORDER BY o.created_at DESC,o.id LIMIT 200`).bind(...orderFilter.args).all();
-    const components=await d1.prepare(`SELECT o.id as orderId,b.id as bomLineId,b.item_name as partName,b.item_code as partCode,b.section as moduleName,b.unit,b.quantity as perProductQty,
+    const components=await d1.prepare(`SELECT o.id as orderId,b.id as bomLineId,b.item_name as partName,b.item_code as partCode,b.section as moduleName,b.unit,b.quantity as perProductQty,CASE WHEN s.unchanged=0 THEN (SELECT r.revision_no FROM bom_revisions r WHERE r.id=s.revision_id) END AS segmentRevisionNo,
+      CASE WHEN s.revision_id<>o.bom_revision_id THEN s.processed ELSE MAX(0,o.target_count-
+        (SELECT COALESCE(SUM(prior.processed),0) FROM bom_order_segment_quantities prior WHERE prior.order_id=o.id AND prior.revision_id<>o.bom_revision_id)) END as segmentQty,
       COALESCE((SELECT SUM(l.delivered_qty) FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id
         WHERE r.production_order_id=o.id AND r.status<>'cancelled' AND l.bom_line_id=b.id),0) as suppliedQty
-      FROM production_orders o JOIN bom_lines b ON b.bom_revision_id=o.bom_revision_id
+      FROM production_orders o JOIN bom_order_segment_quantities s ON s.order_id=o.id JOIN bom_lines b ON b.bom_revision_id=s.revision_id
       WHERE o.id IN (SELECT id FROM production_orders${filter.where} ORDER BY created_at DESC,id LIMIT 200)`).bind(...filter.args).all<Record<string,unknown>>();
     const supply=await d1.prepare(`SELECT r.production_order_id as orderId,r.request_no as requestNo,r.status,w.keeper_name as responsibleName
       FROM cleanroom_material_requests r LEFT JOIN warehouses w ON w.id=r.cleanroom_warehouse_id WHERE r.status<>'cancelled' AND r.production_order_id<>''
@@ -46,7 +48,7 @@ export async function GET(request:Request) {
       return {...row,remainingQty:Math.max(0,planned-produced),productionPercent:planned>0?produced/planned*100:null,
         supplyRequests:supply.results.filter(s=>s.orderId===row.id),
         components:components.results.filter(c=>c.orderId===row.id).map(c=>{
-          const required=requiredBomQty(c.perProductQty,c.unit,planned);
+          const required=requiredBomQty(c.perProductQty,c.unit,Number(c.segmentQty));
           return {...c,requiredQty:required,remainingQty:required==null?null:Math.max(0,required-Number(c.suppliedQty)),supplyPercent:required==null?null:Number(c.suppliedQty)/required*100};
         })};
     });

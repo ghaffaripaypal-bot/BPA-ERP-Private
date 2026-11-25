@@ -5,6 +5,7 @@ import {readyProducts} from './ready-product-packaging-policy.mjs';
 import {reportDayBounds} from './report-day-bounds.mjs';
 // All identifiers below are application constants. Request values are bound.
 const fields={
+ bomCutovers:['order_id','revision_id','processed'],
  products:['id','code','name'],orders:['id','order_code','plan_id','product_name','bom_revision_id','bom_revision_no','work_date','target_count','status'],plans:['id','plan_code','target_count','start_date','due_date'],
  declarations:['id','record_mode','work_order_code','product_name','work_date','accepted_count','repaired_count','total_count','scrap_count','result','bom_revision_id'],
  injections:['id','injection_material_request_id','product_name','work_date','accepted_count','repaired_count','scrap_count','material_kg','result'],
@@ -57,7 +58,8 @@ function scopeFlowSnapshot(snap,product){
  const itemIds=idSet(snap.items,'id');
  const requestIds=idSet(snap.materialRequests,'id');
  const programIds=idSet(snap.programs,'id');
- const revisionIds=new Set([...idSet(snap.orders,'bom_revision_id'),...idSet(snap.batches,'bom_revision_id')]);
+ snap.bomCutovers=pick(snap.bomCutovers,'order_id',orderIds);
+ const revisionIds=new Set([...idSet(snap.bomCutovers,'revision_id'),...idSet(snap.orders,'bom_revision_id'),...idSet(snap.batches,'bom_revision_id')]);
  const movementNos=new Set([...releaseNos,...batchNos,...dispatchNos,...supplyNos,...moduleIds,...declIds,...transferNos]);
  snap.plans=pick(snap.plans,'id',planIds);
  snap.movements=(snap.movements||[]).filter(t=>hasId(movementNos,t.reference_no));
@@ -145,7 +147,7 @@ export async function readFlowSnapshot(db,rawScope){
   jsonRows('dispatches','scoped_dispatch'),jsonRows('warehouses','warehouses'),jsonRows('items','scoped_items'),
   jsonRows('reservations','stock_reservations'),
   jsonRows('allocations','production_stock_allocations'),
-  jsonRows('revisions','bom_revisions'),jsonRows('bom','bom_lines'),jsonRows('catalog','inventory_catalog'),
+  jsonRows('bomCutovers','bom_order_segment_quantities',"t.unchanged=0 AND t.revision_id<>(SELECT o.bom_revision_id FROM production_orders o WHERE o.id=t.order_id)"),jsonRows('revisions','bom_revisions'),jsonRows('bom','bom_lines'),jsonRows('catalog','inventory_catalog'),
   jsonRows('entities','assembly_flow_entities'),jsonRows('edges','assembly_flow_inputs'),jsonRows('routes','assembly_record_routes'),jsonRows('readyAllocations','assembly_ready_allocations'),
   jsonRows('programs','scoped_programs'),jsonRows('injectionLinks','injection_supply_links'),jsonRows('materialLinks','injection_material_program_links'),jsonRows('materialRequests','scoped_requests'),
   jsonRows('supplyRequests','scoped_supply'),jsonRows('supplyLines','cleanroom_material_request_lines'),jsonRows('waste','production_waste_rows'),

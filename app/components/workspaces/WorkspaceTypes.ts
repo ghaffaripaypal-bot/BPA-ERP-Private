@@ -611,7 +611,7 @@ export type ConsumptionVarianceRow = {
   actualQty: number | null;
   varianceQty: number | null;
   variancePercent: number | null;
-  actualItemName: string;
+  segmentRevisionNo?: number|null; actualItemName: string;
   status:
     | "balanced"
     | "over"

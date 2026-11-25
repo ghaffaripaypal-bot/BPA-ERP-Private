@@ -321,7 +321,7 @@ export function ConsumptionVarianceView() {
                         <td>
                           <b>{stageLabel(row.stage)}</b>
                           <small className="table-subline">
-                            {row.section || "—"}
+                            {row.section || "—"}{row.segmentRevisionNo ? ` · نسخهٔ BOM ${formatNumber(row.segmentRevisionNo)}` : ""}
                           </small>
                           {row.quantityError && <small>{row.quantityError}</small>}
                         </td>

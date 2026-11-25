@@ -80,7 +80,8 @@ const outputCatalogSql = `
     JOIN bom_revisions r ON r.id=f.bom_revision_id AND r.revision_no=f.bom_revision_no
     JOIN products p ON p.id=r.product_id AND p.name=f.product_name AND p.is_active=1 AND p.code<>''
     JOIN production_orders o ON o.order_code=f.work_order_code AND o.plan_id=f.plan_id
-      AND o.product_name=f.product_name AND o.bom_revision_id=r.id AND o.bom_revision_no=r.revision_no
+      AND o.product_name=f.product_name AND (o.bom_revision_id=r.id AND o.bom_revision_no=r.revision_no
+        OR EXISTS(SELECT 1 FROM bom_plan_cutovers c WHERE c.scope='order' AND c.entity_id=o.id AND c.source_revision_id=r.id))
   )
   SELECT c.id,c.code,c.name,c.base_unit FROM inventory_catalog c JOIN release q ON c.name=q.item_name
     WHERE c.is_active=1 AND c.base_unit=q.unit

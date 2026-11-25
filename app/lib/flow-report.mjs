@@ -27,11 +27,12 @@ export function buildFlowReport(input,scope={}){
  const orders=unique(d.orders).filter(o=>matches(o.product_name)),orderMap=new Map(orders.map(o=>[o.id,o]));
  const findOrder=code=>{const found=orders.filter(o=>code&&(o.id===code||o.order_code===code));return found.length===1?found[0]:null;};
  const consumptionFor=id=>d.optionalReceipts.filter(r=>r.record_id===id).sort((a,b)=>b.revision-a.revision)[0];
+ const cutovers=d.bomCutovers||[];
  const declarationOrder=new Map(),validDeclarations=unique(d.declarations).filter(w=>w.result!=='cancelled'&&(matches(w.product_name)||findOrder(w.work_order_code)));
  const brokenProducts=new Set(),brokenOrderIds=new Set();
  for(const w of validDeclarations){
   if(isStatisticsRecord(w)){const applied=consumptionFor(w.id)?.status==='applied';add('declaration',w,number(w.total_count),'عدد محصول','',applied?'ثبت آمار تولید همراه مصرف مستند منبع آماده؛ بدون دریافت یا تأیید QC.':'ثبت مستقل آمار تولید؛ فاقد اثر دریافت، مصرف یا تأیید QC.',applied?'آمار مستقل تولید؛ مصرف واقعی ورودی ثبت شد':'آمار مستقل تولید؛ بدون اثر انبار');continue;}
-  const o=findOrder(w.work_order_code),valid=o&&o.product_name===w.product_name&&(!w.bom_revision_id||w.bom_revision_id===o.bom_revision_id);
+  const o=findOrder(w.work_order_code),valid=o&&o.product_name===w.product_name&&(!w.bom_revision_id||w.bom_revision_id===o.bom_revision_id||cutovers.some(c=>c.order_id===o.id&&c.revision_id===w.bom_revision_id));
   if(valid)declarationOrder.set(w.id,o.id);else{issue(w.id,'شناسهٔ دستور/محصول/نسخهٔ منبع وجود ندارد یا یکتا نیست.','declaration');brokenProducts.add(w.product_name);if(o)brokenOrderIds.add(o.id);}
   const value=number(w.accepted_count)!==null&&number(w.repaired_count)!==null?Number(w.accepted_count)+Number(w.repaired_count):null;
   if(value===null)issue(w.id,'تعداد معتبر اعلام تولید کامل نیست.','declaration');
@@ -188,14 +189,19 @@ export function buildFlowReport(input,scope={}){
   const stages={};for(const stage of ['declaration','receipt','packing','fg']){const events=evidence.filter(e=>e.orderId===o.id&&e.stage===stage&&e.unit==='عدد محصول');stages[stage]=events.length?measured(sum(events,'quantity')):stage==='declaration'?measured(0):unknown('در بازهٔ انتخاب‌شده سند مرتبط و شمارش/ورود قابل اثبات موجود نیست.');}
   if(broken)stages.declaration=unknown('اعلام/منبع مرتبط با این دستور دارای محصول یا ارتباط متناقض است.');
   stages.injection=unknown('تعداد واقعی تزریق به تفکیک این دستور قابل اثبات نیست.');stages.sterile=unknown('خروج استریل به موجودی تجمیعی متصل است؛ سهم دستور مستند نیست.');
-  const revision=d.revisions.find(r=>r.id===o.bom_revision_id&&Number(r.revision_no)===Number(o.bom_revision_no)),materials=[];
-  if(revision){const catalog=d.catalog.map(c=>({...c,baseUnit:c.base_unit}));const approved=approvedBomSource({bomRevisionId:o.bom_revision_id},d.bom.filter(l=>l.bom_revision_id===o.bom_revision_id).map(l=>({...l,itemName:l.item_name,itemCode:l.item_code,catalogItemId:l.catalog_item_id})),catalog,{entities:d.entities,edges:d.edges});
-   for(const l of approved.lines){if(l.moduleReference){materials.push({sourceId:l.id,itemName:l.itemName,unit:'عدد ماژول',required:null,reason:'مرجع ماژول کامل؛ قطعات دوباره جمع نمی‌شوند.'});continue;}const matches=l.catalogItemId?catalog.filter(c=>c.id===l.catalogItemId):catalog.filter(c=>l.itemCode&&String(c.code).toUpperCase()===String(l.itemCode).toUpperCase()),c=matches.length===1?matches[0]:null;
-    const isEl009=String(c?.code||'').toUpperCase()==='EL009',policy=isEl009?d.el009Policies.find(p=>p.order_id===o.id)?.policy:null;
-    const a=safeBomAmount({...l,catalogItemId:c?.id||'',productName:o.product_name,el009Policy:policy,el009LinePolicy:d.el009LinePolicies.find(p=>p.line_id===l.id)?.policy},catalog),policyMissing=isEl009&&!['legacy-v1','owner-500-v1'].includes(policy);
-    materials.push({sourceId:l.id,itemName:l.itemName,catalogId:c?.id||'',unit:c?.baseUnit||l.unit,required:c&&!l.sourceIssue&&a.valid&&!policyMissing?a.amount*l.stageMultiplier*Number(o.target_count):null,reason:l.sourceIssue||(!c?'اتصال یکتای کاتالوگ قابل اثبات نیست.':policyMissing?'نسخهٔ مبنای لیبل برای این دستور ثبت نشده؛ مقدار تاریخی نامشخص است.':!a.valid?a.reason:isEl009?(policy==='legacy-v1'?'نیاز نظری با مبنای ابلاغ پیش از تصمیم ۵۰۰تایی؛ نیاز آتی جدا محاسبه می‌شود.':'نیاز نظری با مبنای مصوب ۵۰۰ لیبل در هر رول.'):'نیاز ناخالص کل دستور از نسخهٔ ابلاغ‌شده؛ موجودی/رزرو جدا نمایش داده می‌شود.')});}
-   for(const a of approved.issues)issue(a.lineId,a.reason,'bom');
-  }else issue(o.id,'نسخهٔ BOM ابلاغ‌شده پیدا نشد یا شمارهٔ آن مغایر است.','bom');
+  const materials=[];
+  const history=cutovers.filter(c=>c.order_id===o.id).map(c=>({revisionId:c.revision_id,units:Number(c.processed)}));
+  const segments=[...history,{revisionId:o.bom_revision_id,units:Math.max(0,Number(o.target_count)-history.reduce((n,item)=>n+item.units,0))}];
+  for(const segment of segments){
+   const revision=d.revisions.find(r=>r.id===segment.revisionId&&(r.id!==o.bom_revision_id||Number(r.revision_no)===Number(o.bom_revision_no)));
+   if(revision){const catalog=d.catalog.map(c=>({...c,baseUnit:c.base_unit}));const approved=approvedBomSource({bomRevisionId:segment.revisionId},d.bom.filter(l=>l.bom_revision_id===segment.revisionId).map(l=>({...l,itemName:l.item_name,itemCode:l.item_code,catalogItemId:l.catalog_item_id})),catalog,{entities:d.entities,edges:d.edges});
+    for(const l of approved.lines){if(l.moduleReference){materials.push({sourceId:l.id,itemName:l.itemName,unit:'عدد ماژول',required:null,reason:'مرجع ماژول کامل؛ قطعات دوباره جمع نمی‌شوند.'});continue;}const matches=l.catalogItemId?catalog.filter(c=>c.id===l.catalogItemId):catalog.filter(c=>l.itemCode&&String(c.code).toUpperCase()===String(l.itemCode).toUpperCase()),c=matches.length===1?matches[0]:null;
+     const isEl009=String(c?.code||'').toUpperCase()==='EL009',policy=isEl009?d.el009Policies.find(p=>p.order_id===o.id)?.policy:null;
+     const a=safeBomAmount({...l,catalogItemId:c?.id||'',productName:o.product_name,el009Policy:policy,el009LinePolicy:d.el009LinePolicies.find(p=>p.line_id===l.id)?.policy},catalog),policyMissing=isEl009&&!['legacy-v1','owner-500-v1'].includes(policy);
+     materials.push({sourceId:l.id,itemName:l.itemName,catalogId:c?.id||'',unit:c?.baseUnit||l.unit,required:c&&!l.sourceIssue&&a.valid&&!policyMissing?a.amount*l.stageMultiplier*segment.units:null,reason:l.sourceIssue||(!c?'اتصال یکتای کاتالوگ قابل اثبات نیست.':policyMissing?'نسخهٔ مبنای لیبل برای این دستور ثبت نشده؛ مقدار تاریخی نامشخص است.':!a.valid?a.reason:isEl009?(policy==='legacy-v1'?'نیاز نظری با مبنای ابلاغ پیش از تصمیم ۵۰۰تایی؛ نیاز آتی جدا محاسبه می‌شود.':'نیاز نظری با مبنای مصوب ۵۰۰ لیبل در هر رول.'):'نیاز ناخالص کل دستور از نسخهٔ ابلاغ‌شده؛ موجودی/رزرو جدا نمایش داده می‌شود.')});}
+    for(const a of approved.issues)issue(a.lineId,a.reason,'bom');
+   }else issue(o.id,'نسخهٔ BOM ابلاغ‌شده پیدا نشد یا شمارهٔ آن مغایر است.','bom');
+  }
   const target=number(o.target_count);return {id:o.id,orderCode:o.order_code,productName:o.product_name,planId:d.plans.find(p=>p.id===o.plan_id)?.id||'',planCode:d.plans.find(p=>p.id===o.plan_id)?.plan_code||'نامشخص',scheduleDate:reportDate(o.work_date),target:measured(target),lifetimeProduced:lifetime,remaining:lifetime.value===null||target===null?unknown(lifetime.reason||'هدف دستور معتبر نیست.'):measured(Math.max(0,target-lifetime.value)),surplus:lifetime.value===null||target===null?null:Math.max(0,lifetime.value-target),bomRevision:o.bom_revision_id,status:o.status,stages,materials};
  }).filter(o=>inPeriod(o.scheduleDate)||evidence.some(e=>e.orderId===o.id)||unplaced.some(e=>e.orderId===o.id));
  const stock=unique(d.items).map(i=>{

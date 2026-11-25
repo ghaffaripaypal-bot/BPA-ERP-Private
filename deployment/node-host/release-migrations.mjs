@@ -73,6 +73,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0154-android-push',file:'0154_android_push.sql',mode:'additive'},
  {id:'0155-android-push-category-preferences',file:'0155_android_push_category_preferences.sql',mode:'additive'},
  {id:'0156-bom-revision-amendments',file:'0156_bom_revision_amendments.sql',mode:'publisher'},
+ {id:'0157-bom-plan-cutovers',file:'0157_bom_plan_cutovers.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={

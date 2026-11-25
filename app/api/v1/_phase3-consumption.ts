@@ -21,7 +21,8 @@ export const consumptionReport: Resource = {
   fields: ["id", "order_id", "bom_line_id", "section", "item_name", "item_code", "quantity", "unit", "product_name", "bom_revision_id", "notes", "catalog_item_id", "catalog_code", "catalog_unit", "el009_policy", "el009_line_policy", "el009_cutover", "assembly_basis", "packaging_basis", "assembly_basis_min_created", "assembly_basis_max_created", "assembly_basis_missing_created", "packaging_basis_min_created", "packaging_basis_max_created", "packaging_basis_missing_created", "assembly_count", "assembly_visible", "assembly_actual", "assembly_min_unit", "assembly_max_unit", "assembly_min_created", "assembly_max_created", "assembly_missing_created", "packaging_count", "packaging_visible", "packaging_actual", "packaging_min_unit", "packaging_max_unit", "packaging_min_created", "packaging_max_created", "packaging_missing_created"],
   table: (user, values, url) => {
     const orders = sourceRows(phase2Resources["production-orders"], ["id", "order_code", "product_name", "bom_revision_id"], user, values);
-    const workflows = sourceRows(phase2Resources["workflow-records"], ["id", "form_type", "work_order_code", "accepted_count", "repaired_count", "result", "created_at"], user, values);
+    const workflows = sourceRows(phase2Resources["workflow-records"], ["id", "form_type", "work_order_code", "bom_revision_id", "accepted_count", "repaired_count", "result", "created_at"], user, values);
+    const inSegment = "(s.unchanged OR w.bom_revision_id=s.revision_id OR (s.accepts_legacy AND COALESCE(w.bom_revision_id,'')=''))";
     const batches = sourceRows(phase2Resources["packaging-batches"], ["id", "source_workflow_record_id", "packed_qty", "created_at"], user, values);
     const stock = sourceRows(stockSource, ["id"], user, values);
     const assemblyVisible = managesWarehouses(user) ? "1 = 1" : "EXISTS (SELECT 1 FROM visible_stock s WHERE s.id = l.inventory_item_id)";
@@ -47,18 +48,18 @@ export const consumptionReport: Resource = {
         FROM packaging_consumptions c JOIN batches b ON b.id = c.packaging_batch_id
         JOIN workflows w ON w.id = b.source_workflow_record_id GROUP BY w.work_order_code, c.bom_line_id)
       SELECT o.id || ':' || l.id AS id, o.id AS order_id, l.id AS bom_line_id, l.section, l.item_name, l.item_code, l.quantity, l.unit,
-        o.product_name,o.bom_revision_id,l.notes,l.catalog_item_id,ic.code AS catalog_code,ic.base_unit AS catalog_unit,op.policy AS el009_policy,lp.policy AS el009_line_policy,cut.applied_at AS el009_cutover,
-        (SELECT COALESCE(SUM(w.accepted_count + w.repaired_count),0) FROM workflows w WHERE w.form_type = 'production' AND w.work_order_code = o.order_code) AS assembly_basis,
-        (SELECT COALESCE(SUM(b.packed_qty),0) FROM batches b JOIN workflows w ON w.id = b.source_workflow_record_id WHERE w.work_order_code = o.order_code) AS packaging_basis,
-        (SELECT MIN(w.created_at) FROM workflows w WHERE w.form_type='production' AND w.work_order_code=o.order_code AND w.accepted_count+w.repaired_count>0) AS assembly_basis_min_created,
-        (SELECT MAX(w.created_at) FROM workflows w WHERE w.form_type='production' AND w.work_order_code=o.order_code AND w.accepted_count+w.repaired_count>0) AS assembly_basis_max_created,
-        (SELECT COUNT(*) FROM workflows w WHERE w.form_type='production' AND w.work_order_code=o.order_code AND w.accepted_count+w.repaired_count>0 AND (w.created_at IS NULL OR w.created_at='')) AS assembly_basis_missing_created,
-        (SELECT MIN(b.created_at) FROM batches b JOIN workflows w ON w.id=b.source_workflow_record_id WHERE w.work_order_code=o.order_code AND b.packed_qty>0) AS packaging_basis_min_created,
-        (SELECT MAX(b.created_at) FROM batches b JOIN workflows w ON w.id=b.source_workflow_record_id WHERE w.work_order_code=o.order_code AND b.packed_qty>0) AS packaging_basis_max_created,
-        (SELECT COUNT(*) FROM batches b JOIN workflows w ON w.id=b.source_workflow_record_id WHERE w.work_order_code=o.order_code AND b.packed_qty>0 AND (b.created_at IS NULL OR b.created_at='')) AS packaging_basis_missing_created,
+        o.product_name,l.bom_revision_id,l.notes,l.catalog_item_id,ic.code AS catalog_code,ic.base_unit AS catalog_unit,op.policy AS el009_policy,lp.policy AS el009_line_policy,cut.applied_at AS el009_cutover,
+        (SELECT COALESCE(SUM(w.accepted_count + w.repaired_count),0) FROM workflows w WHERE w.form_type = 'production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment}) AS assembly_basis,
+        (SELECT COALESCE(SUM(b.packed_qty),0) FROM batches b JOIN workflows w ON w.id = b.source_workflow_record_id WHERE w.work_order_code IN(o.order_code,o.id) AND ${inSegment}) AS packaging_basis,
+        (SELECT MIN(w.created_at) FROM workflows w WHERE w.form_type='production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND w.accepted_count+w.repaired_count>0) AS assembly_basis_min_created,
+        (SELECT MAX(w.created_at) FROM workflows w WHERE w.form_type='production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND w.accepted_count+w.repaired_count>0) AS assembly_basis_max_created,
+        (SELECT COUNT(*) FROM workflows w WHERE w.form_type='production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND w.accepted_count+w.repaired_count>0 AND (w.created_at IS NULL OR w.created_at='')) AS assembly_basis_missing_created,
+        (SELECT MIN(b.created_at) FROM batches b JOIN workflows w ON w.id=b.source_workflow_record_id WHERE w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND b.packed_qty>0) AS packaging_basis_min_created,
+        (SELECT MAX(b.created_at) FROM batches b JOIN workflows w ON w.id=b.source_workflow_record_id WHERE w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND b.packed_qty>0) AS packaging_basis_max_created,
+        (SELECT COUNT(*) FROM batches b JOIN workflows w ON w.id=b.source_workflow_record_id WHERE w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND b.packed_qty>0 AND (b.created_at IS NULL OR b.created_at='')) AS packaging_basis_missing_created,
         COALESCE(a.all_count,0) AS assembly_count, COALESCE(a.visible_count,0) AS assembly_visible, a.actual_qty AS assembly_actual, a.min_unit AS assembly_min_unit, a.max_unit AS assembly_max_unit,a.min_created AS assembly_min_created,a.max_created AS assembly_max_created,COALESCE(a.missing_created,0) AS assembly_missing_created,
         COALESCE(p.all_count,0) AS packaging_count, COALESCE(p.visible_count,0) AS packaging_visible, p.actual_qty AS packaging_actual, p.min_unit AS packaging_min_unit, p.max_unit AS packaging_max_unit,p.min_created AS packaging_min_created,p.max_created AS packaging_max_created,COALESCE(p.missing_created,0) AS packaging_missing_created
-      FROM orders o JOIN bom_lines l ON l.bom_revision_id = o.bom_revision_id
+      FROM orders o JOIN bom_order_revision_segments s ON s.order_id=o.id JOIN bom_lines l ON l.bom_revision_id=s.revision_id
       LEFT JOIN inventory_catalog ic ON ic.id=l.catalog_item_id LEFT JOIN el009_order_policy op ON op.order_id=o.id LEFT JOIN el009_line_policy lp ON lp.line_id=l.id LEFT JOIN el009_policy_cutover cut ON cut.id='owner-500-v1'
       LEFT JOIN assembly a ON a.production_order_id = o.id AND a.bom_line_id = l.id
       LEFT JOIN packing p ON p.work_order_code = o.order_code AND p.bom_line_id = l.id WHERE o.id = ?)`;

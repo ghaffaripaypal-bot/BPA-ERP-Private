@@ -785,6 +785,10 @@ export async function POST(request: Request) {
       statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,programId:injectionProgramId,itemName:injectionOutputName,catalogId:injectionOutputCatalogId,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
       if(injectionProgramId)statements.push(d1.prepare('INSERT INTO injection_workflow_program_links(workflow_record_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,injectionProgramId,user.id,user.displayName));
     }
+    if (formType==='production' && productionOrderId) {
+      statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status='released' AND bom_revision_id=? AND bom_revision_no=?) THEN 1 ELSE json('PRODUCTION_ORDER_CHANGED') END")
+        .bind(productionOrderId,bomRevisionId,bomRevisionNo));
+    }
     await operation.commit(statements, { id });
     const created = await readCreatedWorkflow(d1, id);
     return Response.json({ record: created }, { status: 201 });
