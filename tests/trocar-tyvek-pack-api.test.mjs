@@ -128,6 +128,7 @@ for(const [valve,row] of [['4 تکه',346],['یک تکه',358]])test('BPO-12 opt
  const missing=await ok(await f.preview(entry));
  assert.equal(missing.ready,false);
  assert.ok(missing.preview.inputs.length,JSON.stringify(missing));assert.equal(missing.preview.inputs[0].catalogCode,'ET054');assert.equal(missing.preview.inputs[0].shortage,0.012);
+ assert.equal(missing.preview.inputs[0].name,'تایوک تروکار سایز 10-12');assert.match(missing.preview.issues[0],/سایز 10-12/);
  f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty) VALUES('ROLL','TEST-AM','تایوک تروکار سایز 10-12','رول','CAT-CA5D08DE-E','ROLL-LOT',1)");
  const preview=await ok(await f.preview(entry));
  assert.equal(preview.ready,true);assert.equal(preview.preview.inputs[0].requiredQty,0.012);
