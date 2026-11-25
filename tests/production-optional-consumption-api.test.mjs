@@ -32,6 +32,7 @@ async function fixture(t){
  }
  sql.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PERSON-STAT-CI','LOCAL-STAT-CI','آزمون محلی');INSERT OR IGNORE INTO work_shifts(id,code,name,start_time,end_time) VALUES('SHIFT-STAT-CI','1','روز','07:00','17:00')");
  sql.exec("CREATE TABLE IF NOT EXISTS module_inventory_guards(id TEXT PRIMARY KEY,ok INTEGER NOT NULL CHECK(ok=1));INSERT INTO module_inventory_guards VALUES('LOCAL-SENTINEL',1)");
+ sql.exec(readFileSync(new URL('drizzle/0157_bom_plan_cutovers.sql',root),'utf8'));
  const migration=new URL('drizzle/0097_production_record_modes.sql',root);if(existsSync(migration))sql.exec(readFileSync(migration,'utf8'));
  sql.exec(readFileSync(new URL('drizzle/0098_optional_production_consumption.sql',root),'utf8'));
  // Older migration-only fixtures predate two runtime-added columns. Historical
