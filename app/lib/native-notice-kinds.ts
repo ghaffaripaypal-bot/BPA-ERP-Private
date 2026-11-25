@@ -6,7 +6,7 @@ export const nativeNoticeKinds = {
   'daily-overdue': 'جمع‌بندی گزارش‌های ثبت‌نشده',
   'purchase-delay': 'تأخیر مراحل خرید',
   'assigned-discrepancy': 'عدم انطباق یا مغایرت ارجاع‌شده',
-  'task-followup': 'سررسید یا پاسخ وظایف من'
+  'task-followup': 'سررسید یا پیام وظایف من'
 } as const;
 
 export type NativeNoticeKind = keyof typeof nativeNoticeKinds;
