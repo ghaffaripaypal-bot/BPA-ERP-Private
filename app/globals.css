@@ -1,5 +1,13 @@
 @import "tailwindcss";
 @source not "../.beads";
+/* The ERP uses regular text throughout, including semantic headings and controls.
+   Important layer precedence keeps component styles and inline weights consistent. */
+@layer bpa-type-policy {
+  :where(html, body, body *, body *::before, body *::after) {
+    font-weight: 400 !important;
+    font-synthesis-weight: none;
+  }
+}
 .time-field { display: grid; gap: 8px; align-content: start; }
 
 @font-face {
@@ -28,7 +36,7 @@ body {
   font-size: 14px;
   direction: rtl;
   text-align: right;
-  font-synthesis: weight;
+  font-synthesis-weight: none;
   font-feature-settings: "kern", "liga", "calt";
 }
 button,

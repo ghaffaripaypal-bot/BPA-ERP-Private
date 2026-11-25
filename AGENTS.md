@@ -17,7 +17,7 @@ Treat repository files and current live evidence as authoritative. Memory and ol
 - Keep master definitions separate from operational records. Resetting test transactions must not remove users, roles, warehouses, products, BOMs, catalog items, or form definitions.
 - Preserve auditability: important edits, approvals, reversals, QC releases, and status changes need actor, timestamp, before/after context, or a linked history record.
 - Permission checks must fail closed. Confirm the exact role, screen, action, and warehouse scope before changing access.
-- Persian UI and exports are RTL. Use Vazirmatn and Jalali dates where the product already expects them.
+- Persian UI and exports are RTL. Use only regular-weight Persian type throughout the website, including the login greeting and form controls. Use Vazirmatn and Jalali dates where the product already expects them.
 
 ## Working method
 

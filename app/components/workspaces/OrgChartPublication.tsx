@@ -1,17 +1,17 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 
 type Slot={id:number;parentId:number;title:string;holders:string[];holderKeys?:string[];vacancy:'explicit'|'unassigned'|null};
 export type ApprovedChart={sourceHash:string;revision:string;positions:Slot[]};
 
-function ChartTree({chart}:{chart:ApprovedChart}){
+function ChartTree({chart,onEdit}:{chart:ApprovedChart;onEdit?:(id:string)=>void}){
  const children=(parentId:number)=>chart.positions.filter(slot=>slot.parentId===parentId);
  const node=(slot:Slot)=>{
    const below=children(slot.id);
    return <li key={slot.id}><div className={'node'+(slot.holders.length?'':' vacant')}>
      <div className="node-row"><span className="meta"><b>{slot.title}</b>
        <span>{slot.holders.length?slot.holders.join('، '):slot.vacancy==='explicit'?'بلاتصدی':'متصدی تعیین نشده'}</span>
-     </span></div>
+     </span>{onEdit&&<button type="button" className="chart-row-edit" id={'chart-edit-slot-'+slot.id} aria-label={'ویرایش '+slot.title} onClick={()=>onEdit(String(slot.id))}>ویرایش</button>}</div>
      {below.length>0&&<ul className="kids">{below.map(node)}</ul>}
    </div></li>;
  };
@@ -21,11 +21,28 @@ function ChartTree({chart}:{chart:ApprovedChart}){
 type Candidate={key:string;name:string};
 function ChartEditor({chart,candidates,onPublished}:{chart:ApprovedChart;candidates:Candidate[];onPublished:(chart:ApprovedChart)=>void}){
  const [slot,setSlot]=useState<Slot|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [choosing,setChoosing]=useState(false),[message,setMessage]=useState('');
+ const heading=useRef<HTMLHeadingElement>(null);
+ const editButton=useRef<HTMLButtonElement>(null);
+ const picker=useRef<HTMLSelectElement>(null);
+ const returnFocus=useRef('');
+ const slotId=slot?.id;
+ useEffect(()=>{
+   if(slotId)heading.current?.focus();
+   else if(choosing)picker.current?.focus();
+   else if(returnFocus.current){
+     const trigger=document.getElementById(returnFocus.current)||editButton.current;
+     trigger?.focus();
+     returnFocus.current='';
+   }
+ },[slotId,choosing]);
  const [revision,setRevision]=useState('');
  const select=(id:string)=>{
    const row=chart.positions.find(position=>position.id===Number(id));
    setSlot(row?{...row,holderKeys:[...(row.holderKeys||[])]}:null);
-   setRevision(chart.revision);setError('');
+   if(!row)return;
+   if(!choosing)returnFocus.current='chart-edit-slot-'+row.id;
+   setChoosing(false);setMessage('');setRevision(chart.revision);setError('');
  };
  const save=async()=>{
    if(!slot||busy)return;
@@ -35,7 +52,7 @@ function ChartEditor({chart,candidates,onPublished}:{chart:ApprovedChart;candida
        body:JSON.stringify({action:'edit-published-chart-slot',slotId:slot.id,title:slot.title,parentId:slot.parentId,holderKeys:slot.holderKeys,expectedRevision:revision})});
      const result=await response.json();
      if(!response.ok)throw Error(result.error||'ویرایش جایگاه انجام نشد.');
-     onPublished(result.chart);setSlot(null);
+     onPublished(result.chart);setMessage('تغییرات «'+slot.title.trim()+'» ثبت شد.');setSlot(null);
    }catch(e){setError(e instanceof Error?e.message:'ثبت انجام نشد.');}finally{setBusy(false);}
  };
  const selected=slot?.holderKeys??[];
@@ -49,17 +66,31 @@ function ChartEditor({chart,candidates,onPublished}:{chart:ApprovedChart;candida
    for(const row of chart.positions)if(row.parentId===id)collect(row.id);
  };
  if(slot)collect(slot.id);
- return <details><summary>ویرایش چارت سازمانی</summary>
-   <label>انتخاب جایگاه<select disabled={busy} value={slot?.id||''} onChange={e=>select(e.target.value)}><option value="">انتخاب کنید</option>{chart.positions.map(row=><option key={row.id} value={row.id}>{row.title}</option>)}</select></label>
-   {slot&&<fieldset disabled={busy}><label>عنوان سمت<input maxLength={120} value={slot.title} onChange={e=>setSlot({...slot,title:e.target.value})}/></label>
-     {slot.parentId!==0&&<label>سمت بالادست<select value={slot.parentId} onChange={e=>setSlot({...slot,parentId:Number(e.target.value)})}>{chart.positions.filter(row=>!descendants.has(row.id)).map(row=><option key={row.id} value={row.id}>{row.title}</option>)}</select></label>}
-     {selected.map(key=><p key={key}>{names.get(key)} <button type="button" aria-label={'برداشتن '+names.get(key)} onClick={()=>setSlot({...slot,holderKeys:selected.filter(ref=>ref!==key)})}>برداشتن</button></p>)}
-     <label>افزودن متصدی<select value="" onChange={e=>{if(e.target.value)setSlot({...slot,holderKeys:[...selected,e.target.value]});}}><option value="">انتخاب کنید</option>{candidates.filter(item=>!selected.includes(item.key)).map(item=><option value={item.key} key={item.key}>{item.name}</option>)}</select></label>
-     <button type="button" disabled={!slot.title.trim()} onClick={()=>void save()}>ثبت تغییرات جایگاه</button>{' '}
-     <button type="button" onClick={()=>setSlot(null)}>انصراف</button>
-   </fieldset>}
-   {error&&<p role="alert">{error}</p>}
- </details>;
+ return <div className="published-chart">
+   {!slot&&<>
+     <div className="chart-tools"><button ref={editButton} id="chart-edit-toggle" type="button" className="chart-edit-toggle" aria-expanded={choosing} onClick={()=>{
+       returnFocus.current='chart-edit-toggle';setChoosing(!choosing);setError('');
+     }}>ویرایش چارت سازمانی</button>
+     {choosing&&<label>انتخاب جایگاه<select ref={picker} value="" onChange={e=>select(e.target.value)}><option value="">یک سمت انتخاب کنید</option>{chart.positions.map(row=><option key={row.id} value={row.id}>{row.title}</option>)}</select></label>}</div>
+     {message&&<p role="status">{message}</p>}
+     <ChartTree chart={chart} onEdit={select}/>
+   </>}
+   {slot&&<form className="chart-slot-form" onSubmit={e=>{e.preventDefault();void save();}}>
+     <h3 ref={heading} tabIndex={-1}>ویرایش جایگاه «{original?.title}»</h3>
+     <fieldset disabled={busy}><legend>مشخصات جایگاه</legend>
+       <div className="chart-fields"><label>عنوان سمت<input required maxLength={120} value={slot.title} onChange={e=>setSlot({...slot,title:e.target.value})}/></label>
+       {slot.parentId!==0&&<label>سمت بالادست<select value={slot.parentId} onChange={e=>setSlot({...slot,parentId:Number(e.target.value)})}>{chart.positions.filter(row=>!descendants.has(row.id)).map(row=><option key={row.id} value={row.id}>{row.title}</option>)}</select></label>}</div>
+     </fieldset>
+     <fieldset disabled={busy}><legend>متصدیان جایگاه</legend>
+       {selected.length?<ul>{selected.map(key=><li key={key}><span>{names.get(key)}</span>
+         <button type="button" className="chart-remove" aria-label={'برداشتن '+names.get(key)} onClick={()=>setSlot({...slot,holderKeys:selected.filter(ref=>ref!==key)})}>برداشتن</button></li>)}</ul>:<p className="sub">متصدی تعیین نشده</p>}
+       <label>افزودن متصدی<select value="" onChange={e=>{if(e.target.value)setSlot({...slot,holderKeys:[...selected,e.target.value]});}}><option value="">انتخاب کنید</option>{candidates.filter(item=>!selected.includes(item.key)).map(item=><option value={item.key} key={item.key}>{item.name}</option>)}</select></label>
+     </fieldset>
+     {error&&<p role="alert">{error}</p>}
+     <div className="form-actions"><button className="chart-save" type="submit" disabled={busy||!slot.title.trim()}>{busy?'در حال ثبت…':'ثبت تغییرات جایگاه'}</button>
+       <button type="button" disabled={busy} onClick={()=>{setError('');setSlot(null);}}>انصراف</button></div>
+   </form>}
+ </div>;
 }
 
 export function OrgChartPublication({published,canPublish,canEdit,candidates,onPublished}:{published:ApprovedChart|null;canPublish:boolean;canEdit:boolean;candidates:Candidate[];onPublished:(chart:ApprovedChart)=>void}){
@@ -82,7 +113,7 @@ export function OrgChartPublication({published,canPublish,canEdit,candidates,onP
    <h2>{published?'چارت سازمانی مصوب': 'تطبیق چارت سازمانی مصوب'}</h2>
    {error&&<p role="alert">{error}</p>}
    {canPublish&&!published&&!preview&&<button type="button" disabled={busy} onClick={()=>void inspect(false)}>پیش‌نمایش چارت ۲۴ جایگاه</button>}
-   {(published||preview)&&<ChartTree chart={(published||preview)!}/>}
+   {(published&&!canEdit||!published&&preview)&&<ChartTree chart={(published||preview)!}/>}
    {published&&canEdit&&<ChartEditor chart={published} candidates={candidates} onPublished={onPublished}/>}
    {!published&&preview&&<><p>۲۴ جایگاه و متصدیان آن‌ها را بررسی کنید. ثبت چارت فقط نمایش سازمانی را به‌روز می‌کند.</p>
       <button type="button" disabled={busy} onClick={()=>void inspect(true)}>تأیید و ثبت چارت</button>{' '}
