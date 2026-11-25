@@ -81,3 +81,27 @@ test('explicit empty order remains addressable; invalid IDs never silently choos
 test('variance authorization precedes all reads and report requests never mutate SQLite',async()=>{
  const f=fixture();try{f.state(false,false);assert.equal((await f.get('')).status,401);assert.equal((await f.get('?ordersOnly=1')).status,401);f.state(true,false);assert.equal((await f.get('')).status,403);assert.equal((await f.get('?ordersOnly=1')).status,403);assert.equal(f.reads(),0);f.state(true,true);const before=f.db.prepare('SELECT total_changes() n').get().n;await f.get('');await f.get('?ordersOnly=1');assert.equal(f.db.prepare('SELECT total_changes() n').get().n,before);}finally{f.db.close();}
 });
+
+test('variance restricts BOM rows and accepted quantities to the selected order across a revision change',async t=>{
+ const f=fixture();t.after(()=>f.db.close());
+ f.db.exec(`CREATE TABLE bom_revisions(id TEXT PRIMARY KEY,revision_no INTEGER);
+   INSERT INTO bom_revisions VALUES('B',1),('B2',2),('OTHER',1);
+   ALTER TABLE workflow_records ADD COLUMN bom_revision_id TEXT DEFAULT '';
+   UPDATE workflow_records SET bom_revision_id='B';
+   INSERT INTO bom_lines(id,section,item_name,item_code,quantity,unit,bom_revision_id)
+     VALUES('L2','مونتاژ','قطعه جدید','NEW','3','عدد','B2'),('LX','مونتاژ','قطعه دیگر','OTHER','9','عدد','OTHER');`);
+ f.db.exec(readFileSync(new URL('../drizzle/0157_bom_plan_cutovers.sql',import.meta.url),'utf8'));
+ const read=async id=>{
+   const {status,data}=await f.get('?orderId='+id);
+   assert.equal(status,200,JSON.stringify(data));
+   return data.report.rows.map(row=>[row.bomLineId,row.standardQty]).sort();
+ };
+ assert.deepEqual(await read('accepted'),[['L',20]]);
+ f.db.exec(`INSERT INTO bom_plan_cutovers(scope,entity_id,source_revision_id,target_revision_id,prior_binding_id,target_count,remaining_count,module_watermark,actor_id,actor_name,reason)
+     VALUES('order','accepted','B','B2','B',100,88,0,'owner','owner','fixture');
+   UPDATE production_orders SET bom_revision_id='B2',bom_revision_no=2 WHERE id='accepted';
+   INSERT INTO workflow_records VALUES('W3','production','WO-ACCEPTED',4,4,0,0,'passed','B2'),
+     ('W4','production','WO-PACKED',5,5,0,0,'passed','B');`);
+ assert.deepEqual(await read('accepted'),[['L',20],['L2',12]]);
+ assert.deepEqual(await read('packed'),[['L',10]]);
+});

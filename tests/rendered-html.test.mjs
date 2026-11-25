@@ -373,7 +373,7 @@ test("compares actual assembly and packaging consumption with the selected BOM",
   assert.match(page, /انحراف مصرف از BOM/);
   assert.match(route, /assembly_consumptions/);
   assert.match(route, /packaging_consumptions/);
-  assert.match(route, /bom_revision_id = \?/);
+  // Order and revision isolation are exercised through the real variance API.
   assert.match(route, /accepted_count \+ repaired_count/);
   assert.match(route, /actualQty - standardQty/);
   assert.match(route, /no_basis/);
