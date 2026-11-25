@@ -1,7 +1,7 @@
 import {isAssemblyStatisticsObservation} from './assembly-statistics-observations.mjs';
 import {isReadyProduct,readyProductCodes} from './ready-product-identity.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyPackagingStatisticsManager} from './ready-packaging-statistics.mjs';
-import {assemblyConversionStatements,AssemblyInputAuthorityError} from './assembly-flow.mjs';
+import {assemblyConversionStatements,AssemblyInputAuthorityError,assemblyRawStockSql} from './assembly-flow.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {reservationStock} from './production-supply.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
@@ -87,6 +87,10 @@ export async function optionalConsumptionStatements(db,user,p){
  for(const f of fences){terms.push('('+f.q+')=?');args.push(...f.args,f.value);}
  const grouped=new Map();for(const a of allocations)grouped.set(a.itemId,(grouped.get(a.itemId)||0)+a.quantity);
  for(const a of allocations){terms.push('EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND item_name=? AND unit=? AND lot_number=? AND catalog_item_id=? AND current_qty>=?-0.0000001)');args.push(a.itemId,a.warehouseId,a.itemName,a.unit,a.lot,a.catalogItemId,grouped.get(a.itemId));}
+ for(const a of allocations.filter(a=>a.rawInput)){
+  terms.push(`EXISTS(SELECT 1 FROM inventory_items i WHERE i.id=? AND ${assemblyRawStockSql})`);
+  args.push(a.itemId);
+ }
  for(const a of allocations.filter(a=>a.entityKey)){terms.push('EXISTS(SELECT 1 FROM assembly_flow_stock_entities WHERE item_id=? AND version_id=? AND entity_key=?)');args.push(a.itemId,authorityVersion,a.entityKey);}
  const condition=status==='applied'?terms.join(' AND '):'1',decisionStatus=status==='applied'?"CASE WHEN "+condition+" THEN 'applied' ELSE 'skipped' END":"'"+status+"'";
  const ss=[db.prepare(`INSERT INTO production_consumption_receipts(id,record_id,source_type,revision,policy,status,reason,message,source_kind,source_id,authority_version,actor_id,actor_name) SELECT ?,?,?,?,'if_available',decision,CASE WHEN decision='skipped' AND ?='applied' THEN 'concurrent_state_changed' ELSE ? END,CASE WHEN decision='skipped' AND ?='applied' THEN 'فقط آمار ثبت شد؛ موجودی، رزرو یا مرجع مصرف هم‌زمان تغییر کرده است' ELSE ? END,?,?,?,?,? FROM (SELECT ${decisionStatus} decision)`).bind(id,p.recordId,p.sourceType,revision,status,reason,status,message,sourceKind,sourceId,authorityVersion,user.id,user.displayName,...(status==='applied'?args:[]))];

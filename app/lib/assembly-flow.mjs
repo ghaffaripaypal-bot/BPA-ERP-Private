@@ -16,6 +16,13 @@ const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
 const familyOf=name=>/استپلر/.test(name)?'stapler':/کلیپس/.test(name)?'clips':/تروکار/.test(name)?'trocar':'';
 const stockGuard=(db)=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END");
+// The same catalog item can label a transferred raw part and an assembled output.
+export const assemblyRawStockSql = `COALESCE((
+  SELECT COALESCE(entity.kind,'')='raw' FROM assembly_flow_stock_entities link
+  LEFT JOIN assembly_flow_entities entity ON entity.version_id=link.version_id AND entity.entity_key=link.entity_key
+  WHERE link.item_id=i.id
+), i.id NOT LIKE 'ASMOUT-%' AND i.item_category NOT IN ('assembly_module','WIP استپلر 60P'))`;
+
 export async function importAssemblyFlow(db,input,user){
  if(user?.id!=='usr-milad-zamani')error('دسترسی تغییر مسیر مونتاژ ندارید.');
  if(input?.cutoff!=='1405/07/29'||!Array.isArray(input.rows)||!Array.isArray(input.recipes)||!input.rows.length||!input.recipes.length||typeof input.reason!=='string'||input.reason.trim().length<5)error('مرجع یا علت مسیر مونتاژ معتبر نیست.');
@@ -194,7 +201,7 @@ export async function assemblyConversionStatements(db,p){
  const washes=(await db.prepare('SELECT item_id,source_product,source_module FROM assembly_module_washes').all()).results;
  const washed=new Map(washes.map(r=>[r.item_id,r]));
  const stock=(await db.prepare(`
-  SELECT i.*,s.entity_key,s.version_id AS stock_version,e.family counted_family,e.name counted_stage
+  SELECT i.*,(${assemblyRawStockSql}) AS raw_eligible,s.entity_key,s.version_id AS stock_version,e.family counted_family,e.name counted_stage
   FROM inventory_items i
   LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id
   LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
@@ -240,7 +247,7 @@ export async function assemblyConversionStatements(db,p){
     return Boolean(source&&s.id.startsWith('ASMOUT-')&&s.stock_version===options.versionId&&receipt?.source_product===p.productName&&receipt.source_module===source.name);
    }
    if(pressInput)return s.entity_key===e.entity_key&&s.stock_version===options.versionId&&!washed.has(s.id);
-   const sameIdentity=e.kind==='raw'?s.catalog_item_id===e.catalog_id:s.entity_key===e.entity_key;
+   const sameIdentity=e.kind==='raw'?(s.raw_eligible===1&&s.catalog_item_id===e.catalog_id):s.entity_key===e.entity_key;
    const countedWip=!needsWash&&e.kind==='module'&&s.counted_family===e.family&&s.counted_stage===e.name&&s.unit===e.unit;
    return (sameIdentity||countedWip)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id));
   });
@@ -251,9 +258,13 @@ export async function assemblyConversionStatements(db,p){
    if(p.preview){p.preview.issues.push(`موجودی ${e.name}${reference} کافی نیست؛ قابل مصرف ${available} ${e.unit}، نیاز ${e.need} ${e.unit}.`);continue;}if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');const warehouseName=packIndicator&&e.catalog_code==='EO864'?'بسته‌بندی':'مونتاژ';throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${e.name}»${reference} در ${warehouseName} ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
   for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
    const stockEntityKey=e.kind==='raw'?'':s.entity_key;
-   if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey});if(left<=1e-7)break;continue;}
+   if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey,rawInput:e.kind==='raw'});if(left<=1e-7)break;continue;}
    if(pressInput)statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id));
    if(historicalWash)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=? AND source_product=? AND source_module=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id,p.productName,washed.get(s.id).source_module));
+   if(e.kind==='raw'){
+    statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i WHERE i.id=? AND ${assemblyRawStockSql})
+      THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END`).bind(s.id));
+   }
    if(!historicalWash&&stockEntityKey&&stockEntityKey!==e.entity_key){
     statements.push(db.prepare(`
      SELECT CASE WHEN EXISTS(
