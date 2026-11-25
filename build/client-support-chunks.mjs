@@ -9,6 +9,7 @@ export const initialSupportModules=Object.freeze([
  'app/components/DetailDrawer.tsx',
  'app/components/FormDraft.tsx',
  'app/components/LoginMethods.tsx',
+ 'app/components/NativePushPreferences.tsx',
  'app/components/NewPasswordConditions.tsx',
  'app/components/NotificationCenter.tsx',
  'app/components/NotificationsInbox.tsx',
