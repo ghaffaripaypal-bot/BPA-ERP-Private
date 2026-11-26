@@ -4,8 +4,8 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
-let db,actor,beforeDeliveryCommit,writes=0;
-const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDeliveryCommit&&items.some(item=>item.sql.includes('i.warehouse_id=? AND i.catalog_item_id=?'))){const hook=beforeDeliveryCommit;beforeDeliveryCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+let db,actor,beforeDeliveryCommit,beforeCreateCommit,writes=0;
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDeliveryCommit&&items.some(item=>item.sql.includes('i.warehouse_id=? AND i.catalog_item_id=?'))){const hook=beforeDeliveryCommit;beforeDeliveryCommit=null;await hook();}if(beforeCreateCommit&&items.some(item=>item.sql.includes('INSERT INTO cleanroom_material_requests (id,'))){const hook=beforeCreateCommit;beforeCreateCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={adapter,get user(){return actor;}};
 let source=readFileSync(new URL('app/api/cleanroom-material-requests/route.ts',root),'utf8').replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__crCustody.adapter;'))).replace('"../../../db/warehouse-access"',JSON.stringify(data('export const warehouseActionScope=async()=>true;'))).replace('"../../../db/auth"',JSON.stringify(data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async()=>{};export const isProductionManager=u=>u.id==="manager";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('app/api/cleanroom-material-requests/route.ts',root)).href));
 const api=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
@@ -30,6 +30,34 @@ test('delivered rows cannot be omitted or delivered again',async()=>{fixture();a
 test('custody migration is repeatable, audited, scoped and preserves historical records and grants',()=>{fixture();db.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh',keeper_name='قوام' WHERE code='WH-CLEAN'");const inventory=JSON.stringify(db.prepare('SELECT * FROM inventory_items').all());const lines=JSON.stringify(db.prepare('SELECT * FROM cleanroom_material_request_lines').all());const migration=readFileSync(new URL('drizzle/0087_cleanroom_vahedi_custody.sql',root),'utf8');db.exec(migration);db.exec(migration);assert.equal(db.prepare("SELECT keeper_user_id id FROM warehouses WHERE code='WH-CLEAN'").get().id,'usr-vahedi');assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE id='migration-0087-cleanroom-custody'").get().n,1);assert.equal(JSON.stringify(db.prepare('SELECT * FROM inventory_items').all()),inventory);assert.equal(JSON.stringify(db.prepare('SELECT * FROM cleanroom_material_request_lines').all()),lines);assert.equal(db.prepare('SELECT count(*) n FROM warehouse_user_access').get().n,0);});
 test('custody migration does not overwrite an unexpected keeper or inactive target',()=>{fixture();const migration=readFileSync(new URL('drizzle/0087_cleanroom_vahedi_custody.sql',root),'utf8');db.exec("UPDATE warehouses SET keeper_user_id='different' WHERE code='WH-CLEAN'");db.exec(migration);assert.equal(db.prepare("SELECT keeper_user_id id FROM warehouses WHERE code='WH-CLEAN'").get().id,'different');db.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE code='WH-CLEAN';UPDATE factory_users SET is_active=0 WHERE id='usr-vahedi'");db.exec(migration);assert.equal(db.prepare("SELECT keeper_user_id id FROM warehouses WHERE code='WH-CLEAN'").get().id,'usr-ghavamzadeh');assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE id='migration-0087-cleanroom-custody'").get().n,0);});
 test('new material request action notification targets only active Vahedi custody',async()=>{fixture();actor={id:'supervisor',displayName:'سرپرست',roleTitle:'سرپرست تولید'};const response=await post({action:'create',neededDate:'1405/08/01',lines:[{inventoryItemId:'stock'}]});assert.equal(response.status,200,await response.text());const notifications=db.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'cleanroom-request:%'").all();assert.deepEqual(notifications.map(row=>row.user_id),['usr-vahedi']);});
+
+test('an independent request cannot pin a BOM replaced before commit',async()=>{
+ fixture();actor={id:'supervisor',displayName:'سرپرست',roleTitle:'سرپرست تولید'};
+ db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PART-C','PART','قطعه','عدد');
+   UPDATE inventory_items SET catalog_item_id='PART-C' WHERE id='stock';
+   INSERT INTO products(id,code,name) VALUES('PART-P','PART','محصول آزمایشی');
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('PREVIOUS-BOM','PART-P',1,'active'),('CURRENT-BOM','PART-P',2,'available');
+   INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,quantity,unit) VALUES
+    ('PREVIOUS-LINE','PREVIOUS-BOM','قطعه','PART','PART-C','1','عدد'),('CURRENT-LINE','CURRENT-BOM','قطعه','PART','PART-C','1','عدد');`);
+ beforeCreateCommit=async()=>db.exec("UPDATE bom_revisions SET status='archived' WHERE id='PREVIOUS-BOM';UPDATE bom_revisions SET status='active' WHERE id='CURRENT-BOM'");
+ const body={action:'create',productId:'PART-P',neededDate:'1405/08/01',lines:[{inventoryItemId:'stock',bomLineId:'PREVIOUS-LINE'}]};
+ const stale=await post(body);
+ assert.equal(stale.status,409,await stale.text());
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM cleanroom_material_requests WHERE bom_revision_id='PREVIOUS-BOM'").get().n,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'cleanroom-request:%'").get().n,0);
+ const current=await post({...body,lines:[{inventoryItemId:'stock',bomLineId:'CURRENT-LINE'}]});
+ assert.equal(current.status,200,await current.text());
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM cleanroom_material_requests WHERE bom_revision_id='CURRENT-BOM'").get().n,1);
+});
+
+test('a general cleanroom request cannot select stock zeroed before commit',async()=>{
+ fixture();actor={id:'supervisor',displayName:'سرپرست',roleTitle:'سرپرست تولید'};
+ beforeCreateCommit=async()=>db.exec("UPDATE inventory_items SET current_qty=0 WHERE id='stock'");
+ const stale=await post({action:'create',neededDate:'1405/08/01',lines:[{inventoryItemId:'stock'}]});
+ assert.equal(stale.status,409,await stale.text());
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM cleanroom_material_requests').get().n,1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'cleanroom-request:%'").get().n,0);
+});
 test('new cleanroom request converts one EL009 label to roll and records the stock unit',async()=>{
  fixture();actor={id:'supervisor',displayName:'سرپرست',roleTitle:'سرپرست تولید'};
  db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('LABEL-C','EL009','لیبل 8*10','رول');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('LABEL','clean','LABEL-C','لیبل 8*10','رول',10,'LABEL-LOT');INSERT INTO products(id,code,name) VALUES('LABEL-P','LABEL-P','محصول لیبل');INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('LABEL-B','LABEL-P',1,'active');INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,quantity,unit) VALUES('LABEL-L','LABEL-B','لیبل 8*10','EL009','LABEL-C','1','عدد')");
