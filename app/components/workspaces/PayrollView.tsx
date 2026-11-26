@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import {DraftForm,useDraftState} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {formatBusinessTime,latinDigits} from '../../lib/locale-format.mjs';
@@ -1283,7 +1282,10 @@ export function PayrollView({
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
-          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش <Link href="/?view=org-chart">چارت سازمانی و سرپرستان</Link> ویرایش می‌شود. درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.</p>}
+          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- plain Vite fixtures resolve this screen without the Next link shim */}
+            <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a>
+            ویرایش می‌شود. درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.</p>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
