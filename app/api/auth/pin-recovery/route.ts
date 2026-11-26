@@ -10,8 +10,14 @@ export async function POST(request: Request) {
   const payload = await request.json() as Record<string, unknown>;
   const action = String(payload.action || "request");
   if (action === "request") {
-    try { const result = await requestPinRecovery(String(payload.identity || ""), String(payload.contact || "")); if (!result.accepted || !result.mobile || !result.code) return Response.json({ error: "نام کاربری و شماره موبایل با اطلاعات حساب مطابقت ندارد." }, { status: 400 }); await sendLoginCodeSms(result.mobile, result.code); return Response.json({ accepted: true, message: "کد بازیابی با موفقیت به شماره موبایل ثبت‌شده پیامک شد." }); }
-    catch (error) { console.error("PIN_RECOVERY_REQUEST_FAILED", error); const message = error instanceof Error && error.message === "SMS_NOT_CONFIGURED" ? "سرویس پیامک هنوز تنظیم نشده است." : error instanceof Error && error.message === "RESET_RATE_LIMITED" ? "لطفاً یک دقیقه دیگر دوباره تلاش کنید." : "ارسال کد بازیابی انجام نشد."; return Response.json({ error: message }, { status: 400 }); }
+    const message = "اگر اطلاعات با حساب فعال یکی باشد، کد بازیابی به شماره ثبت‌شده پیامک می‌شود.";
+    try {
+      const result = await requestPinRecovery(String(payload.identity || ""), String(payload.contact || ""));
+      if (result.accepted && result.mobile && result.code) await sendLoginCodeSms(result.mobile, result.code);
+    } catch (error) {
+      console.error("PIN_RECOVERY_REQUEST_FAILED", error);
+    }
+    return Response.json({ accepted: true, message });
   }
   try {
     if (action !== "reset") return Response.json({ error: "عملیات معتبر نیست." }, { status: 400 });
