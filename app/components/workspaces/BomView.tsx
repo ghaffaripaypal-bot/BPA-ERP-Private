@@ -123,6 +123,7 @@ export function BomView({
   const canEditRevision = isManager && activeRevision?.canEdit === true;
   const canEditRevisionMetadata=isManager&&(activeRevision?.canEditMetadata===true||canEditRevision);
   const canCreateRevision = isManager && selectedProduct?.canCreateRevision === true;
+  const canOpenEditableCopy=ownerCanCopyArchive&&canCreateRevision&&activeRevision&&!activeRevision.amendmentSourceId&&(archiveSource||inactiveProduct||activeRevision.isUsed);
   const rows = lines.filter(
     (line) =>
       line.bomRevisionId === activeRevision?.id &&
@@ -707,7 +708,7 @@ export function BomView({
                   <th>کد یکتای کالا / گرید</th>
                   <th>کالای مرکزی انبار</th>
                   <th>مقدار مصرف</th>
-                  {canEditRevision && <th>عملیات</th>}
+                  {(canEditRevision||canOpenEditableCopy) && <th>عملیات</th>}
                 </tr>
               </thead>
               <tbody>
@@ -809,6 +810,7 @@ export function BomView({
                         <td data-label="مقدار مصرف">
                           {displayDigits(row.quantity)} {row.unit || linked?.baseUnit}
                         </td>
+                        {canOpenEditableCopy && <td data-label="عملیات"><button type="button" className="row-edit" onClick={()=>void addRevision(true)}>باز کردن پیش‌نویس برای ویرایش</button></td>}
                         {canEditRevision && (
                           <td data-label="عملیات">
                             <button
@@ -834,7 +836,7 @@ export function BomView({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={canEditRevision ? 6 : 5} className="empty-cell">
+                    <td colSpan={canEditRevision||canOpenEditableCopy ? 6 : 5} className="empty-cell">
                       برای این محصول BOM آماده نیست.
                     </td>
                   </tr>

@@ -194,3 +194,22 @@ test('inactive product permits a private editable owner draft with no publicatio
  assert.equal(sql.prepare('SELECT is_active FROM products WHERE id=?').get('P').is_active,0);
  assert.equal(sql.prepare('SELECT status FROM bom_revisions WHERE id=?').get(id).status,'draft');
 });
+
+for (const archived of [true,false]) test(`owner can repair uncertain EL009 in an isolated amendment, archived=${archived}`,async()=>{
+ labelSetup({used:!archived,notes:{quantityBasis:'pieceCount',sourceQuantity:'1',sourceUnit:'عدد'},id:'UNCERTAIN'});
+ if(archived)sql.prepare("UPDATE bom_revisions SET status='archived' WHERE id=?").run(labelRevision);
+ const source=sql.prepare("SELECT * FROM bom_lines WHERE id='UNCERTAIN'").get();
+ const create={action:'create-revision',productId:'P',sourceRevisionId:labelRevision,plannedAmendment:true,bomName:'بازبینی',changeReason:'بازبینی مستند لیبل'};
+ const response=await post(create);assert.equal(response.status,201,await response.clone().text());
+ const data=await response.json(),id=data.createdRevisionId,line=data.lines.find(r=>r.bomRevisionId===id);
+ assert.equal(line.quantity,'');assert.match(line.notes,/UNCERTAIN/);
+ assert.equal(data.revisions.find(r=>r.id===id).status,'draft');
+ const publish={action:'publish-planned-bom-edit',revisionId:id,expectedVersion:0,...(archived?{archiveStatus:'active'}:{})};
+ assert.equal((await post(publish)).status,422);
+ const correction=await post({action:'update-line',lineId:line.id,section:'بسته‌بندی',itemName:'لیبل 8*10',itemCode:'EL009',catalogItemId:'C',quantity:'1',unit:'عدد',explicitConsumptionUnit:true,notes:'مقدار تأیید شده'});
+ assert.equal(correction.status,201,await correction.clone().text());
+ const version=(await correction.json()).revisions.find(r=>r.id===id).amendmentVersion;
+ const issued=await post({...publish,expectedVersion:version});
+ assert.equal(issued.status,201,await issued.clone().text());
+ assert.deepEqual(sql.prepare("SELECT * FROM bom_lines WHERE id='UNCERTAIN'").get(),source);
+});

@@ -40,19 +40,19 @@ export async function publishBomAmendment(db,actor,{revisionId,expectedVersion,a
   const {productId,sourceRevisionId,sourceStatus,reason}=draft;
   const archived=sourceStatus==='archived';
   const publishedStatus=archived?(draft.activeCount?'available':'active'):sourceStatus;
-  const guards=[];
-  if(archived){
-    if(archiveStatus!==publishedStatus||draft.activeCount>1)throw Error('BOM_AMENDMENT_STALE');
-    const {snapshot}=await db.prepare(archiveInputsSql).bind(revisionId).first();
-    const lines=JSON.parse(snapshot);
-    const catalog=lines.filter(row=>row.activeCatalogId).map(row=>({id:row.activeCatalogId,code:row.code,baseUnit:row.baseUnit}));
-    const issues=bomReadiness(lines,catalog,{productCode:draft.productCode});
-    if(!lines.length)throw Error('BOM_ARCHIVE_NOT_READY:حداقل یک قلم برای انتشار وارد کنید.');
-    if(issues.length)throw Error('BOM_ARCHIVE_NOT_READY:'+issues[0].itemName+' — '+issues[0].reasons.join(' '));
-    const invalid=lines.find(row=>!(safeBomAmount({...row,productCode:draft.productCode},catalog).amount>0));
-    if(invalid)throw Error('BOM_ARCHIVE_NOT_READY:'+invalid.itemName+' — مقدار مصرف باید بزرگ‌تر از صفر باشد.');
-    guards.push(db.prepare(`SELECT CASE WHEN (${archiveInputsSql})=? AND EXISTS(SELECT 1 FROM products WHERE id=? AND code=?) THEN 1 ELSE json('BOM_REVISION_CONFLICT') END`).bind(revisionId,snapshot,productId,draft.productCode));
-  }
+  if(archived&&(archiveStatus!==publishedStatus||draft.activeCount>1))throw Error('BOM_AMENDMENT_STALE');
+  const {snapshot}=await db.prepare(archiveInputsSql).bind(revisionId).first();
+  const allLines=JSON.parse(snapshot);
+  // Archived copies need a full readiness review. A planned edit must also
+  // resolve uncertain label quantities before it becomes an operational BOM.
+  const lines=archived?allLines:allLines.filter(row=>[row.itemCode,row.code].some(code=>String(code).toUpperCase()==='EL009'));
+  const catalog=lines.filter(row=>row.activeCatalogId).map(row=>({id:row.activeCatalogId,code:row.code,baseUnit:row.baseUnit}));
+  if(!allLines.length)throw Error('BOM_ARCHIVE_NOT_READY:حداقل یک قلم برای انتشار وارد کنید.');
+  const issues=bomReadiness(lines,catalog,{productCode:draft.productCode});
+  if(issues.length)throw Error('BOM_ARCHIVE_NOT_READY:'+issues[0].itemName+' — '+issues[0].reasons.join(' '));
+  const invalid=lines.find(row=>!(safeBomAmount({...row,productCode:draft.productCode},catalog).amount>0));
+  if(invalid)throw Error('BOM_ARCHIVE_NOT_READY:'+invalid.itemName+' — مقدار مصرف باید بزرگ‌تر از صفر باشد.');
+  const catalogGuard=db.prepare(`SELECT CASE WHEN (${archiveInputsSql})=? AND EXISTS(SELECT 1 FROM products WHERE id=? AND code=?) THEN 1 ELSE json('BOM_REVISION_CONFLICT') END`).bind(revisionId,snapshot,productId,draft.productCode);
   const {prepareBomPlanRemainder}=await import('../../db/bom-plan-remainder.mjs');
   const remainder=await prepareBomPlanRemainder(db,{productId,sourceRevisionId,targetRevisionId:revisionId,reason,actorId:actor.id,actorName:actor.displayName});
   // The edit version includes line additions, deletions, changes and updates of
@@ -67,7 +67,7 @@ export async function publishBomAmendment(db,actor,{revisionId,expectedVersion,a
         AND EXISTS(SELECT 1 FROM bom_lines WHERE bom_revision_id=t.id)
         AND NOT EXISTS(SELECT 1 FROM bom_revision_usage WHERE bom_revision_id=t.id)
     ) THEN 1 ELSE json('BOM_REVISION_CONFLICT') END`).bind(revisionId,sourceRevisionId,productId,sourceStatus,expectedVersion,archived?draft.activeCount:1),
-    ...guards,
+    catalogGuard,
     ...(!archived?[db.prepare("UPDATE bom_revisions SET status='archived' WHERE id=?").bind(sourceRevisionId)]:[]),
     db.prepare('UPDATE bom_revisions SET status=? WHERE id=?').bind(publishedStatus,revisionId),
     ...(archived&&publishedStatus==='active'?[db.prepare("UPDATE products SET bom_status='ready' WHERE id=?").bind(productId)]:[]),

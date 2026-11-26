@@ -1,3 +1,4 @@
+import {steelMandrelContents,steelMandrelFlow} from './steel-mandrel-pin.mjs';
 import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 import {traceableLot} from './factory-integrity.mjs';
@@ -161,8 +162,15 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    if(clipPress&&s.entity_key===clipPress.assembly.entity_key)return !washed.has(s.id);
    return !(entity.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id);
   });
+  const pinOrders=options.versionId===steelMandrelFlow&&eligibleModules.some(s=>s.id.startsWith('ASMOUT-')&&s.entity_key?.startsWith('trocar:ماندرن استیل سایز '))
+   ?await all(db,`SELECT 'ASMOUT-'||d.record_id AS item_id,d.details_json FROM record_operation_details d
+      JOIN assembly_record_routes r ON r.record_id=d.record_id AND r.version_id=?
+      JOIN inventory_items i ON i.id='ASMOUT-'||d.record_id AND i.current_qty>0
+      WHERE d.record_type='module' AND r.entity_key LIKE 'trocar:ماندرن استیل سایز %'
+       AND json_valid(d.details_json) AND json_type(d.details_json,'$.steelMandrelPin')='object'`,options.versionId):[];
+  const pinMarkers=new Map(pinOrders.map(r=>[r.item_id,JSON.parse(r.details_json).steelMandrelPin]));
   const documentedModules=eligibleModules.filter(s=>s.available>0||(stockScope==='all-active'&&Number(s.current_qty)>0))
-   .map(s=>({...s,contents:contents(clipPress&&byKey.get(s.entity_key)?.name===clipPress.press.name?clipPress.press.entity_key:s.entity_key)}));
+   .map(s=>({...s,contents:steelMandrelContents(contents(clipPress&&byKey.get(s.entity_key)?.name===clipPress.press.name?clipPress.press.entity_key:s.entity_key),s.entity_key,pinMarkers.get(s.id))}));
   const moduleCandidates=documentedModules.filter(s=>s.available>0);
   if(stockScope==='all-active')for(const s of documentedModules){
    if(s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))&&s.unit===byKey.get(s.entity_key)?.unit){

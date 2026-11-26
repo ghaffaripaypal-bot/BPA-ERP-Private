@@ -63,7 +63,8 @@ test('archived-only product lets owner create and explicitly publish a reviewed 
   await r.fulfill({json:{...fixture,createdRevisionId:'D'}});
  });
  await page.goto(server.url+'/tests/fixtures/bom-unit-editor.html',{waitUntil:'networkidle'});await selectProduct(page);
- await page.getByRole('button',{name:'ساخت نسخهٔ قابل ویرایش از بایگانی'}).click();
+ assert.equal(await page.getByRole('button',{name:'ساخت نسخهٔ قابل ویرایش از بایگانی'}).count(),1);
+ await page.locator('.bom-lines-table').getByRole('button',{name:'باز کردن پیش‌نویس برای ویرایش',exact:true}).first().click();
  const dialog=page.getByRole('dialog');await dialog.getByLabel('علت ساخت نسخه از بایگانی').fill('بازبینی مرجع');
  await dialog.getByRole('button',{name:'باز کردن پیش‌نویس'}).click();
  await page.getByRole('button',{name:'انتشار نسخهٔ بازبینی‌شده'}).click();
