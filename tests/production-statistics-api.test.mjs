@@ -114,6 +114,77 @@ test('Forceps QC defective products are included in total and deducted once from
  f.race(()=>f.sql.prepare("UPDATE warehouses SET keeper_user_id='' WHERE id='LOCAL-ASM'").run());
  const scopeRevoked=await f.post('module',operationalPayload);assert.ok(!scopeRevoked.ok);assert.equal(f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='LOCAL-STOCK23'").get().q,1);
 });
+test('Forceps 23 QC uses existing global assembly scope with exact source and transaction guards',async t=>{
+ const f=await fixture(t);
+ const owner='usr-milad-zamani',role='ممیز جامع سامانه',azizi=structuredClone(f.state.user);
+ const grants=[
+  {viewId:'admin',canView:1,canRecord:0},
+  {viewId:'admin:system-owner',canView:1,canRecord:0},
+  {viewId:'factory-manager',canView:1,canRecord:0},
+  {viewId:'module',canView:1,canRecord:1},
+  {viewId:'warehouse',canView:1,canRecord:1},
+  {viewId:'warehouse:out',canView:1,canRecord:1},
+ ];
+ f.sql.prepare('INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)').run(owner,'local-qc-owner','آزمون مالک',role);
+ for(const g of grants)f.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record) VALUES(?,?,?,?,?) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=excluded.can_view,can_record=excluded.can_record').run('LOCAL-OWNER-'+g.viewId,role,g.viewId,g.canView,g.canRecord);
+ f.state.user={id:owner,roleTitle:role,displayName:'آزمون مالک',permissions:grants,accessResolved:true};
+ const actor=f.state.user;
+ f.sql.exec(`INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('LOCAL-ASM','WH-ASSEMBLY','انبار مونتاژ','OTHER'),('LOCAL-CLEAN','WH-CLEAN','کلین‌روم','OTHER');
+ INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('LOCAL-AZIZI-ASM','LOCAL-ASM','usr-azizi',1,0);
+ INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('LOCAL-F23','PA-BF-23','فورسپس سایز 23','عدد'),('LOCAL-F18','PA-BF-18','فورسپس سایز 18','عدد');
+ INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name)
+  VALUES('LOCAL-REQ','LOCAL-RECEIPT-231','','','فورسپس سایز 23','',0,'LOCAL-CLEAN','1405/08/04','OTHER','آزمون');
+ INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,item_name,item_code,unit,requested_qty,delivered_qty)
+  VALUES('LOCAL-LINE','LOCAL-REQ','','فورسپس سایز 23','PA-BF-23','عدد',4,4);
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES
+ ('CRASM-LOCAL-LINE','LOCAL-ASM','LOCAL-F23','فورسپس سایز 23','عدد',4,''),
+ ('LOCAL-ANOTHER23','LOCAL-ASM','LOCAL-F23','فورسپس سایز 23','عدد',4,''),
+ ('LOCAL-WRONG-WAREHOUSE','LOCAL-CLEAN','LOCAL-F23','فورسپس سایز 23','عدد',50,''),
+ ('LOCAL-WRONG-CODE','LOCAL-ASM','LOCAL-F18','فورسپس سایز 23','عدد',50,''),
+ ('LOCAL-WRONG-UNIT','LOCAL-ASM','LOCAL-F23','فورسپس سایز 23','رول',50,'');`);
+ const payload={...modulePayload(),recordMode:'operational',productName:'فورسپس سایز 23',moduleName:'کنترل کیفیت',needleType:'',totalCount:10,healthyCount:9,defectiveCount:1,defectiveSourceId:'CRASM-LOCAL-LINE'};
+ const get=()=>f.apis.module.GET(new Request('http://local.invalid/api/module-records?'+new URLSearchParams({forcepsDefectiveSources:payload.productName})));
+ const qty=id=>f.sql.prepare('SELECT current_qty q FROM inventory_items WHERE id=?').get(id).q;
+ const movementCount=()=>f.sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='production_consume'").get().n;
+ const initialMovements=movementCount();
+ const found=await get();
+ assert.equal(found.status,200,await found.clone().text());
+ assert.deepEqual((await found.json()).sources.map(({id,sourceReference,availableQty,lotNumber})=>({id,sourceReference,availableQty,lotNumber})).sort((a,b)=>a.id.localeCompare(b.id)),[
+  {id:'CRASM-LOCAL-LINE',sourceReference:'LOCAL-RECEIPT-231',availableQty:4,lotNumber:''},
+  {id:'LOCAL-ANOTHER23',sourceReference:'',availableQty:4,lotNumber:''},
+ ]);
+ f.state.user=azizi;
+ assert.equal((await get()).status,403);
+ assert.equal((await f.post('module',payload)).status,403);
+ f.state.user=actor;
+ f.race(()=>f.sql.prepare("UPDATE role_permissions SET can_view=0 WHERE role_title=? AND view_id='admin:system-owner'").run(role));
+ assert.ok(!(await f.post('module',payload)).ok);
+ assert.equal(qty(payload.defectiveSourceId),4);
+ assert.equal(movementCount(),initialMovements);
+ assert.deepEqual((await (await get()).json()).sources,[]);
+ f.sql.prepare("UPDATE role_permissions SET can_view=1 WHERE role_title=? AND view_id='admin:system-owner'").run(role);
+ f.race(()=>f.sql.prepare('UPDATE inventory_items SET current_qty=0 WHERE id=?').run(payload.defectiveSourceId));
+ assert.ok(!(await f.post('module',payload)).ok);
+ assert.equal(qty(payload.defectiveSourceId),0);
+ assert.equal(movementCount(),initialMovements);
+ f.sql.prepare('UPDATE inventory_items SET current_qty=4 WHERE id=?').run(payload.defectiveSourceId);
+ const idempotencyKey=crypto.randomUUID();
+ const saved=await f.post('module',payload,idempotencyKey);
+ assert.equal(saved.status,201,await saved.clone().text());
+ const {record}=await saved.json();
+ assert.equal(qty(payload.defectiveSourceId),3);
+ assert.equal(qty('LOCAL-ANOTHER23'),4);
+ assert.equal(movementCount(),initialMovements+1);
+ const receipt=JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(record.id).details_json).forcepsDefect;
+ assert.equal(receipt.itemId,payload.defectiveSourceId);
+ assert.equal(receipt.lot,'');
+ assert.equal(receipt.count,1);
+ const replay=await f.post('module',payload,idempotencyKey);
+ assert.equal(replay.status,200);
+ assert.equal((await replay.json()).record.id,record.id);
+ assert.equal(qty(payload.defectiveSourceId),3);
+ assert.equal(movementCount(),initialMovements+1);
+});
 test('Forceps label and QC are separate statistics-only activities with no inventory movements',async t=>{
  const f=await fixture(t);
  f.sql.exec(readFileSync(new URL('drizzle/0098_optional_production_consumption.sql',root),'utf8'));

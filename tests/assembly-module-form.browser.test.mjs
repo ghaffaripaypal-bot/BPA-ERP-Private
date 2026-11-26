@@ -164,9 +164,14 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    assert.equal(await source.isDisabled(),true);
    assert.equal(posts.length,0);
 
-   stockResponse={status:200,json:{sources:[{...stockRow,availableQty:4}]}};
+   stockResponse={status:200,json:{sources:[
+    {...stockRow,lotNumber:'',sourceReference:'LOCAL-DELIVERY23',availableQty:4},
+    {...stockRow,id:'LOCAL-STOCK23-SECOND',lotNumber:'',availableQty:4},
+   ]}};
    await reload.click();
    await source.locator('option[value="LOCAL-STOCK23"]').waitFor({state:'attached'});
+   assert.match(await source.locator('option[value="LOCAL-STOCK23"]').innerText(),/بدون لات.*حواله LOCAL-DELIVERY23/);
+   assert.match(await source.locator('option[value="LOCAL-STOCK23-SECOND"]').innerText(),/بدون لات.*ردیف LOCAL-STOCK23-SECOND/);
    await form.getByLabel('تعداد سالم',{exact:true}).fill('۷');
    assert.equal(await save.isDisabled(),true);
    assert.match(await form.locator('.balance-check.bad').innerText(),/جمع.*۹/);

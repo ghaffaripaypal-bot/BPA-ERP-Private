@@ -55,7 +55,7 @@ import type {ModuleRecord,FactoryUser,PersonnelRecord,WorkShift,CatalogProduct,B
 import {useActionDialog,IntegerInput,userCan,formatNumber,toJalaliString,JalaliDatePicker} from "./WorkspaceShared";
 import {AssemblyOpeningStock,ComponentProcessing,OperationFeedback,useMasterDefinitions,scrapReasonOptions,OperationDetails,effectiveWorkMinutes} from './WorkspacePrivate';
 
-type ForcepsStockRow = {id:string;itemName:string;lotNumber:string;availableQty:number;unit:string};
+type ForcepsStockRow = {id:string;itemName:string;lotNumber:string;sourceReference?:string;availableQty:number;unit:string};
 type ForcepsStockLookup = {productName:string;retry:number;sources:ForcepsStockRow[];error:string};
 
 export function ModuleForm({
@@ -837,7 +837,9 @@ export function ModuleForm({
             <label htmlFor="module-defective-source">ردیف موجودی انبار مونتاژ
               <select id="module-defective-source" value={defectiveSourceId} disabled={!hasSufficientStockRow} aria-describedby="module-defective-stock-status" onChange={event=>{setDefectiveSourceId(event.target.value);setError("");}}>
                 <option value="">انتخاب ردیف موجودی</option>
-                {stockLookup?.sources.map(source=><option key={source.id} value={source.id} disabled={source.availableQty<defectiveCount}>{source.itemName} · {source.lotNumber||'بدون لات'} · موجودی آزاد {formatNumber(source.availableQty)} {source.unit}</option>)}
+                {stockLookup?.sources.map(source=><option key={source.id} value={source.id} disabled={source.availableQty<defectiveCount}>
+                  {source.itemName} · {source.lotNumber ? `لات ${source.lotNumber}` : 'بدون لات'} · {source.sourceReference ? `حواله ${source.sourceReference}` : `ردیف ${source.id}`} · موجودی آزاد {formatNumber(source.availableQty)} {source.unit}
+                </option>)}
               </select>
             </label>
             <p id="module-defective-stock-status" className="form-hint" role="status">{defectiveStockIssue}</p>
