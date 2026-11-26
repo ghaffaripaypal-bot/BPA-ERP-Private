@@ -38,13 +38,13 @@ test('real injection row arrays, QC visits/results, and daily-report hydration s
     await injection.getByLabel(`تاریخ پایان قطعهٔ ${n}`,{exact:true}).fill('1405/08/14');
    }
   };
-  await fillProgram();await injection.getByRole('button',{name:'ثبت و ارسال برای تأیید یزدان',exact:true}).click();
+  await fillProgram();await injection.getByRole('button',{name:'ثبت و ارسال برای تأیید',exact:true}).click();
   await injection.getByRole('alert').waitFor();
   assert.equal(await injection.getByLabel('تعداد هدف ردیف ۲',{exact:true}).inputValue(),'456');
   await page.reload();await page.getByText('＋ برنامهٔ جدید تزریق',{exact:true}).click();
   assert.equal(await injection.getByLabel('تعداد هدف ردیف ۲',{exact:true}).inputValue(),'456');
   await page.evaluate(()=>window.__allowProductionSave=true);
-  await injection.getByRole('button',{name:'ثبت و ارسال برای تأیید یزدان',exact:true}).click();
+  await injection.getByRole('button',{name:'ثبت و ارسال برای تأیید',exact:true}).click();
   await page.waitForFunction(()=>!Object.keys(localStorage).some(key=>key.endsWith(':injection-batch')));
   await page.reload();await page.getByText('＋ برنامهٔ جدید تزریق',{exact:true}).click();
   assert.equal(await injection.locator('.injection-batch-line').count(),1);

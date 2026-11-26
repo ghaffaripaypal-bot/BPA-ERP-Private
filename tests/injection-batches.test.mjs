@@ -7,6 +7,7 @@ import {normalizeInjectionInput,injectionPlanDate,injectionCapacity} from '../ap
 import {deadlineFetch} from '../app/lib/injection-plan-client.mjs';
 import {createOperationClient} from '../app/lib/operation-request.mjs';
 import {pendingAssignments} from '../app/lib/assigned-notifications.mjs';
+import {factoryManagerAccountId} from '../app/lib/factory-hr-approval.mjs';
 const root=new URL('../',import.meta.url),mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,user,denied,beforeBatch;
 const adapter={prepare(sql){let args=[];return{sql,bind(...a){args=a;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},run(){return /^(SELECT|PRAGMA)/.test(sql.trim())?{results:db.prepare(sql).all(...args),meta:{changes:0}}:{meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(statements){if(beforeBatch){const fn=beforeBatch;beforeBatch=null;fn();}db.exec('BEGIN');try{const r=statements.map(s=>s.run());db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
@@ -409,8 +410,8 @@ test('a lost response from date edit can recover the exact committed operation',
 test('only the first active reviewer receives the injection submission and its fallback approval rights',async()=>{
  const policy=await import('../app/lib/injection-workflow-policy.mjs');
  const {routePushNotice}=await import('../db/push-routing.mjs');
- for(const [active,expected] of [[[1,1,1],'usr-yazdan'],[[1,1,0],'usr-yazdan'],[[1,0,1],'usr-yazdan'],[[1,0,0],'usr-yazdan'],[[0,1,1],'usr-azizi'],[[0,1,0],'usr-azizi'],[[0,0,1],'usr-abdoli'],[[0,0,0],null]]){
-  setup();const users=['usr-yazdan','usr-azizi','usr-abdoli'];
+ for(const [active,expected] of [[[1,1],'usr-yazdan'],[[1,0],'usr-yazdan'],[[0,1],factoryManagerAccountId],[[0,0],null]]){
+  setup();const users=['usr-yazdan',factoryManagerAccountId];
   for(const [i,id] of users.entries()){
    db.prepare("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,'fixture')").run(id,id,id);
    db.prepare('UPDATE factory_users SET is_active=? WHERE id=?').run(active[i],id);
@@ -433,7 +434,7 @@ test('only the first active reviewer receives the injection submission and its f
   }
   assert.equal((await routePushNotice(adapter,user,notice,async()=>true)).category,'approval');
   assert.equal(await routePushNotice(adapter,{id:'unrelated'},notice,async()=>true),null);
-  if(expected==='usr-azizi'){
+  if(expected===factoryManagerAccountId){
    beforeBatch=()=>db.prepare("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'").run();
    assert.equal((await post(handler,{action:'approve',id:plan.id})).status,409);
    assert.equal(await routePushNotice(adapter,user,notice,async()=>true),null);

@@ -1053,7 +1053,7 @@ export const auditDailyFormTabs = [
 
 export const auditInjectionTabs = [
   ["schedule", "برنامه تزریق"],
-  ["approval", "منتظر تأیید یزدان"],
+  ["approval", "منتظر تأیید برنامه"],
   ["archive", "آرشیو برنامه‌های تزریق"],
   ["report", "گزارش تزریق"],
 ] as const;

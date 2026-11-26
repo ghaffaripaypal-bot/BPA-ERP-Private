@@ -1,5 +1,6 @@
 // Explicit account assignments requested for this workflow only. Do not grant
 // warehouse, planning, or production permissions through these overrides.
+import {factoryManagerAccountId} from './factory-hr-approval.mjs';
 export const normalizedAccountName=value=>String(value||'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]/g,'');
 // Owner confirmed arefnia; immutable ID verified against the production account.
 export const INJECTION_EXECUTOR_ID='usr-arefnia';
@@ -8,9 +9,9 @@ export async function injectionExecutorUserId(d1) {
   const user=await d1.prepare('SELECT id FROM factory_users WHERE id=? AND is_active=1').bind(INJECTION_EXECUTOR_ID).first();
   return user?.id||null;
 }
-const reviewOrder=['usr-yazdan','usr-azizi','usr-abdoli'];
-const reviewOrderSql=`SELECT id FROM factory_users WHERE is_active=1 AND id IN ('usr-yazdan','usr-azizi','usr-abdoli')
-  ORDER BY CASE id WHEN 'usr-yazdan' THEN 1 WHEN 'usr-azizi' THEN 2 ELSE 3 END LIMIT 1`;
+const reviewOrder=['usr-yazdan',factoryManagerAccountId];
+const reviewOrderSql=`SELECT id FROM factory_users WHERE is_active=1 AND id IN ('usr-yazdan','${factoryManagerAccountId}')
+  ORDER BY CASE id WHEN 'usr-yazdan' THEN 1 ELSE 2 END LIMIT 1`;
 export async function injectionReviewerUserId(d1) {
   return (await d1.prepare(reviewOrderSql).first())?.id||null;
 }

@@ -57,7 +57,7 @@ export function InjectionBatchForm({userId,machines,molds,materials,colors,DateP
    {error&&<div className="form-error" role="alert">{error}</div>}
    {message&&<p className="notice" role="status">{message}</p>}
    {refreshError&&<div className="form-error" role="alert">{refreshError}<button type="button" className="secondary" onClick={refresh}>تازه‌سازی فهرست</button></div>}
-   <div className="form-actions"><button className="primary" disabled={busy}>{busy?'در حال ذخیره…':retry?'تلاش مجدد همین ثبت':'ثبت و ارسال برای تأیید یزدان'}</button><p className="form-hint">هر قطعه بازهٔ مستقل دارد؛ ساعات ظرفیت مربوط به کل برنامه است. پس از ثبت، دستگاه و تاریخ قطعهٔ اول حفظ می‌شوند.</p></div>
+   <div className="form-actions"><button className="primary" disabled={busy}>{busy?'در حال ذخیره…':retry?'تلاش مجدد همین ثبت':'ثبت و ارسال برای تأیید'}</button><p className="form-hint">هر قطعه بازهٔ مستقل دارد؛ ساعات ظرفیت مربوط به کل برنامه است. پس از ثبت، دستگاه و تاریخ قطعهٔ اول حفظ می‌شوند.</p></div>
   </DraftForm>
   <OperationRecovery endpoint="/api/injection-weekly-plans" userId={userId} action="create-batch" client={injectionOperationFetch} title="نتیجهٔ ثبت قبلی برنامهٔ تزریق" onResolved={result=>{if(result.status==='committed'){setLines([empty(lines[0].startDate,lines[0].endDate)]);setMessage(`ثبت قبلی انجام شده است. شماره سند: ${result.documentId}`);setRetry(false);const form=document.querySelector<HTMLFormElement>('.injection-batch-form');if(form){markFormCommitted(form);markFormSaved(form);}}refresh();}}/>
  </details>;
