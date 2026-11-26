@@ -56,7 +56,7 @@ async function assertPrivateCiphertext(receipt, initial, error = 'FRESH_ENCRYPTE
 }
 
 function backupIntentFields(receipt, initial, today, extra = {}) {
-  return {sha256: receipt.sha256, manifestSha256: receipt.manifestSha256, capturedAt: receipt.createdAt, tables: receipt.tables, rows: receipt.rows, objects: receipt.objects, dayTehran: today, soleLiaraArchive: {id: initial.backup.id, key: initial.backup.archiveKey, sha256: initial.backup.sha256, bytes: initial.backup.bytes}, ...extra};
+  return {sha256: receipt.sha256, manifestSha256: receipt.manifestSha256, capturedAt: receipt.createdAt, tables: receipt.tables, rows: receipt.rows, objects: receipt.objects, dayTehran: today, soleLiaraArchive: {id: initial.backup.id, key: initial.backup.archiveKey, sha256: initial.backup.sha256, bytes: initial.backup.bytes, manualSetSha256: initial.backup.manualSetSha256}, ...extra};
 }
 
 async function independentlyRestored(candidate, initial) {
