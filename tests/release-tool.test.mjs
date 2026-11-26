@@ -379,3 +379,14 @@ test('terminal abandonment parks the original identical lock only before upload,
  await assert.rejects(fs.lstat(local),{code:'ENOENT'});
  await assert.rejects(abort());
 });
+
+test('scratch capture read retries transient disconnects with backoff and fails closed otherwise',async()=>{
+ const {retryScratchRead}=await import('../scripts/release/scratch-restore.mjs');
+ const pauses=[];let attempts=0;
+ const disconnect=Object.assign(Error('closed'),{reason:'missing-result'});
+ const result=await retryScratchRead(()=>{if(++attempts<=3)throw disconnect;return 'same chunk';},ms=>pauses.push(ms));
+ assert.equal(result,'same chunk');assert.deepEqual(pauses,[1000,2000,4000]);
+ const paused=[];await assert.rejects(retryScratchRead(()=>{throw disconnect},ms=>paused.push(ms)),e=>e===disconnect);
+ assert.deepEqual(paused,[1000,2000,4000,8000,16000]);
+ await assert.rejects(retryScratchRead(()=>{throw Object.assign(Error('bad'),{reason:'invalid-result'})},()=>assert.fail('invalid result was retried')),/bad/);
+});

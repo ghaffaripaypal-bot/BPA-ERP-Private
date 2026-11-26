@@ -100,36 +100,39 @@ function assertCaptureMetadata(capture) {
   assert(capture.ok === true && capture.proof?.stable === true && capture.remotePath === '/app/data/backup-work/predeploy-' + capture.id + '/full.bpaenc' && /^[a-f0-9-]{36}$/.test(capture.id) && Number.isSafeInteger(capture.bytes) && capture.bytes > 0 && capture.bytes < 512 * 1024 * 1024 && /^[a-f0-9]{64}$/.test(capture.sha256), 'SCRATCH_CAPTURE_METADATA_INVALID');
 }
 
+// Reads are idempotent and bound to the captured inode, size and timestamps.
+export async function retryScratchRead(read,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+  for(let attempt=0;;attempt++){
+    try{return await read();}
+    catch(error){
+      if(attempt>=5||!['transport','timeout','missing-result'].includes(error?.reason))throw error;
+      await pause(Math.min(16000,1000*2**attempt));
+    }
+  }
+}
+
 async function transferCiphertext(context, capture) {
   const {dir, sid} = await privateDirectory('scratch-');
   const ciphertext = path.join(dir, 'full.bpaenc');
   const handle = await fs.open(ciphertext, 'wx', 0o600);
-  let next = 0, failure;
-  async function worker() {
-    while (!failure) {
-      const offset = next; next += 524288;
-      if (offset >= capture.bytes) return;
-      const params = {file: capture.remotePath, bytes: capture.bytes, identity: capture.identity, offset, size: Math.min(524288, capture.bytes - offset)};
-      try {
-        let result;
-        try { result = await context.remote(remoteCall(readChunk, params)); }
-        catch (error) {
-          if (!['transport', 'timeout', 'missing-result'].includes(error.reason)) throw error;
-          result = await context.remote(remoteCall(readChunk, params));
-        }
-        assert(result.ok === true && result.offset === offset && typeof result.body === 'string', result.code || 'SCRATCH_CHUNK_RESPONSE_INVALID');
-        const data = Buffer.from(result.body, 'base64');
-        assert(data.length === params.size && data.toString('base64') === result.body, 'SCRATCH_CHUNK_DATA_INVALID');
-        let wrote = 0;
-        while (wrote < data.length) {
-          const written = await handle.write(data, wrote, data.length - wrote, offset + wrote);
-          assert(written.bytesWritten > 0, 'SCRATCH_WRITE_FAILED');
-          wrote += written.bytesWritten;
-        }
-      } catch (error) { failure ??= error; }
+  const chunkSize=256*1024;
+  try {
+    for(let offset=0;offset<capture.bytes;offset+=chunkSize){
+      const params={file:capture.remotePath,bytes:capture.bytes,identity:capture.identity,offset,size:Math.min(chunkSize,capture.bytes-offset)};
+      const script=remoteCall(readChunk,params);
+      const result=await retryScratchRead(()=>context.remote(script));
+      assert(result.ok === true && result.offset === offset && typeof result.body === 'string', result.code || 'SCRATCH_CHUNK_RESPONSE_INVALID');
+      const data = Buffer.from(result.body, 'base64');
+      assert(data.length === params.size && data.toString('base64') === result.body, 'SCRATCH_CHUNK_DATA_INVALID');
+      let wrote = 0;
+      while (wrote < data.length) {
+        const written = await handle.write(data, wrote, data.length - wrote, offset + wrote);
+        assert(written.bytesWritten > 0, 'SCRATCH_WRITE_FAILED');
+        wrote += written.bytesWritten;
+      }
     }
+    await handle.sync();
   }
-  try { await Promise.all(Array.from({length: 3}, worker)); if (failure) throw failure; await handle.sync(); }
   finally { await handle.close(); }
   const stat = await fs.lstat(ciphertext), buffer = await fs.readFile(ciphertext);
   assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === capture.bytes && buffer.subarray(0, 8).toString('ascii') === 'BPAFULL1' && digest(buffer) === capture.sha256, 'INDEPENDENT_CIPHERTEXT_DIGEST_MISMATCH');
