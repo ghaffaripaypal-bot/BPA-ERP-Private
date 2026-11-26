@@ -1,3 +1,4 @@
+import {applySteelPinPolicy,steelPinPartName} from './steel-mandrel-pin.mjs';
 import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {DANESH_LABEL_HANDOFF_RULE,DANESH_LABEL_HANDOFF_SOURCE,readLabelHandoff,moduleDeferredInputs} from './assembly-label-handoff.mjs';
 import {normalizeModuleText,moduleWasteParts,moduleOperationTitle,isRecordOnlyModule} from './module-context.mjs';
@@ -93,13 +94,13 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false}
  const version=await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first();if(!version)return {active:false,routes:[]};
  const family=familyOf(productName),size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(normalizeModuleText(productName))?.[1];
  const rows=(await db.prepare("SELECT e.* FROM assembly_flow_entities e WHERE e.version_id=? AND e.family=? AND e.kind IN ('module','ready') AND EXISTS(SELECT 1 FROM assembly_flow_inputs i WHERE i.version_id=e.version_id AND i.parent_key=e.entity_key)").bind(version.id,family).all()).results;
- const inputs=(await db.prepare('SELECT i.parent_key,i.component_key,i.quantity,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
+ const inputs=(await db.prepare('SELECT i.parent_key,i.component_key,i.quantity,i.source_row,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
  const routes=rows.filter(e=>{if(!includeRetired&&retiredNewRoute(e))return false;if(family==='clips'){const clipSize=n=>/ایکس|xlarge|(?:^|[^a-z])xl(?:[^a-z]|$)/i.test(n)?'xl':/لارج|large|(?:^|[^a-z])l(?:[^a-z]|$)/i.test(n)?'l':/مدیوم|medium|(?:^|[^a-z])m(?:[^a-z]|$)/i.test(n)?'m':'';const a=clipSize(productName),b=clipSize(e.name);return !a||!b||a===b;}if(family!=='trocar')return true;if(e.kind==='ready'){
  const dual=n=>/دوقلو|دابل|double/i.test(n),single=n=>/سینگل|single/i.test(n);
  if((single(productName)&&dual(e.name))||(dual(productName)&&single(e.name)))return false;
  if(/استیل/.test(productName)!==/استیل/.test(e.name))return false;
  const valve=n=>/ولو\s*(?:یک|1)\s*تکه/.test(n)?'one':/ولو\s*(?:4|چهار)\s*تکه/.test(n)?'four':'';const v=valve(productName);if(v&&valve(e.name)!==v)return false;
- }if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;if(/اپتیک/.test(e.name)!==/اپتیک/.test(productName)&&!(['10','12'].includes(size)&&e.kind==='module'&&['trocar:پیش تولید ولو یک تکه','trocar:پیش تولید ولو 4 تکه'].includes(e.entity_key)))return false;const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;}).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>i.name)}));
+ }if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;if(/اپتیک/.test(e.name)!==/اپتیک/.test(productName)&&!(['10','12'].includes(size)&&e.kind==='module'&&['trocar:پیش تولید ولو یک تکه','trocar:پیش تولید ولو 4 تکه'].includes(e.entity_key)))return false;const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;}).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>includeRetired?i.name:steelPinPartName(version.id,i))}));
  const clipPress=family==='clips'?clipPressContract(productName,rows,inputs):null;
  if(clipPress&&!routes.some(r=>r.entityKey===clipPress.press.entity_key)){
   const {press,assembly,glue}=clipPress;
@@ -175,6 +176,7 @@ export async function assemblyConversionStatements(db,p){
   if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
   return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity&&!frozenBlade&&!priorBladeIdentity)});
  }):[];
+ const steelPin=applySteelPinPolicy(options.versionId,route.entity_key,inputs,catalog,p,priorDetails.steelMandrelPin);
  if(indicator&&!inputs.some(e=>e.ownerStaplerIndicator))throw Object.assign(Error('ردیف مصوب اندیکاتور EO863 در مسیر بسته‌بندی استپلر تطابق ندارد.'),{status:priorIndicator?409:422});
  if(tyvek&&!inputs.some(e=>e.ownerTrocarTyvek))throw Object.assign(Error('ردیف مصوب تایوک '+tyvekPolicy.code+' در مسیر بسته‌بندی انتخاب‌شده تطابق ندارد.'),{status:priorTyvek?409:422});
  if(useClipGlue)inputs=inputs.map(input=>input.entity_key===clipPress.assembly.entity_key?{...clipPress.press,quantity:1}:input);
@@ -288,6 +290,7 @@ export async function assemblyConversionStatements(db,p){
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
  if(p.preview)return [];
+ if(steelPin&&!p.restored)statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.steelMandrelPin',json(?))").bind(p.recordId,JSON.stringify({steelMandrelPin:steelPin}),JSON.stringify(steelPin)));
  if(indicator&&!p.restored)statements.push(staplerIndicatorEvidence(db,p.recordId,assembly.id,indicator));
  if(tyvek&&!p.restored)statements.push(trocarTyvekEvidence(db,p.recordId,assembly.id,tyvek));
  if(useClipGlue&&!p.restored)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.clipGluePressVersion',?,'$.clipGlueInput','pressed-stock') WHERE record_id=? AND record_type='module'").bind(options.versionId,p.recordId));
