@@ -57,3 +57,60 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
   }
  };
 }
+
+
+// The HTTP request itself holds a shared barrier slot. Return a receipt first so
+// the snapshot can obtain its exclusive slot after the request finishes.
+export function manualArchiveJobs({db,bucket,barrier,data,store,encryptionKey,tracking,logger=console}){
+ let active=null;
+ const area='manual_encrypted_backup';
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ async function status(id){
+  if(id&&!uuid.test(id))throw Error('MANUAL_BACKUP_REQUEST_INVALID');
+  const row=await db.prepare("SELECT entity_id AS id,after_data AS details FROM audit_events WHERE action=? AND (?='' OR entity_id=?) ORDER BY rowid DESC LIMIT 1").bind(area,id||'',id||'').first();
+  if(!row)return null;
+  if(active===row.id)return {id:row.id,state:'running'};
+  const artifact=await db.prepare("SELECT id FROM full_backup_artifacts WHERE id=? AND kind='manual'").bind('MANUAL-'+row.id).first();
+  if(artifact)return {id:row.id,state:'verified',artifactId:artifact.id};
+  const {state,code}=JSON.parse(row.details);
+  if(state==='running'&&active!==row.id)return {id:row.id,state:'failed',code:'INTERRUPTED'};
+  return {id:row.id,state,...(code?{code}:{})};
+ }
+ async function perform(id){
+  const artifactId='MANUAL-'+id,key='full/production/manual-'+id+'.bpaenc';
+  let directory;
+  try{
+   const scratch=path.join(data,'manual-backup-work');
+   await fs.mkdir(scratch,{recursive:true,mode:0o700});
+   // Each job cleans exactly its own private scratch after success or failure.
+   // Other workers or earlier releases may have outstanding snapshots.
+   directory=await fs.mkdtemp(path.join(scratch,id+'-'));
+   const snapshot=path.join(directory,'snapshot'),archive=path.join(directory,'backup.bpaenc');
+   const summary=await createFullBackup({db,bucket,barrier,directory:snapshot});
+   const packed=await packEncryptedBackup(snapshot,archive,encryptionKey);
+   await store.assertUploadCapacity?.(packed.bytes);
+   const upload=await store.upload(archive,key);
+   const download=await store.download(key,path.join(directory,'download.bpaenc'));
+   if([upload,download].some(receipt=>receipt.bytes!==packed.bytes||receipt.sha256!==packed.sha256))throw Error('MANUAL_BACKUP_VERIFICATION_FAILED');
+   await barrier.run(()=>tracking.recordVerifiedBackupArtifact(db,{id:artifactId,kind:'manual',key,bytes:packed.bytes,sha256:packed.sha256,createdAt:new Date().toISOString(),tableCount:summary.tables,recordCount:summary.rows,objectCount:summary.objects}));
+   await barrier.run(()=>db.prepare('UPDATE audit_events SET after_data=? WHERE id=? AND action=?').bind(JSON.stringify({state:'verified',artifactId}),'REQ-'+id,area).run());
+  }catch(error){
+   const code=error?.code==='ENOSPC'||error?.code==='EDQUOT'?'NO_SPACE':/HASH_MISMATCH|VERIFICATION_FAILED/.test(error?.message||'')?'VERIFY_FAILED':'BACKUP_FAILED';
+   await barrier.run(()=>db.prepare('UPDATE audit_events SET after_data=? WHERE id=? AND action=?').bind(JSON.stringify({state:'failed',code}),'REQ-'+id,area).run());
+  }finally{
+   try{if(directory)await fs.rm(directory,{recursive:true,force:true});}finally{active=null;}
+  }
+ }
+ async function start(id,user){
+  if(!uuid.test(id))throw Error('MANUAL_BACKUP_REQUEST_INVALID');
+  const previous=await status(id);if(previous)return previous;
+  if(active)return {id:active,state:'running'};
+  active=id;
+  try{
+   await db.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'system',?,'backup',?,'درخواست پشتیبان کامل دستی',?,?,?)").bind('REQ-'+id,area,id,JSON.stringify({state:'running'}),user.id,user.displayName).run();
+  }catch(error){active=null;throw error;}
+  void perform(id).catch(()=>logger.error('MANUAL_BACKUP_JOB_FAILED'));
+  return {id,state:'running'};
+ }
+ return {start,status};
+}

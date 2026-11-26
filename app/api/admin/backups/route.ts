@@ -1,3 +1,5 @@
+import {isSystemOwner} from '../../../lib/system-access.mjs';
+import {ownerAccountId} from '../../../lib/factory-hr-approval.mjs';
 import {listFullBackupArtifacts,findFullBackupDownload} from '../../../lib/backup-artifact-catalog.mjs';
 import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import {ensureMaintenanceResetTokenSchema} from "../../../lib/maintenance-reset-snapshot.mjs";
@@ -144,6 +146,12 @@ async function releaseBackupReceipts() {
   }
 }
 
+type ManualArchiveStatus={id:string;state:'running'|'failed'|'verified';code?:string;artifactId?:string};
+type ManualArchiveBinding={start(id:string,user:{id:string;displayName:string}):Promise<ManualArchiveStatus>;status(id?:string):Promise<ManualArchiveStatus|null>};
+function manualArchive(){return (env as unknown as {BPA_MANUAL_ARCHIVE?:ManualArchiveBinding}).BPA_MANUAL_ARCHIVE;}
+async function manualArchiveAllowed(user:Awaited<ReturnType<typeof requireSessionUser>>){
+  return user.id===ownerAccountId&&isSystemOwner(user)&&await hasRolePermission(user,'backup','view')&&await hasRolePermission(user,'backup','record');
+}
 type ManualDriveBinding={copy:(item:{key:string;bytes:number;sha256:string})=>Promise<{verified:boolean;bytes:number;sha256:string}>};
 function manualDrive(){return (env as unknown as {BPA_BACKUP_DRIVE?:ManualDriveBinding}).BPA_BACKUP_DRIVE;}
 async function findDownloadableBackup(id:string){
@@ -161,6 +169,12 @@ export async function GET(request: Request) {
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی مشاهده پشتیبان فعال نیست." }, { status: 403 });
     const query = new URL(request.url).searchParams;
     if (query.has("action")) return Response.json({ error: "ساخت یا آماده‌سازی پشتیبان باید با عملیات POST انجام شود." }, { status: 405, headers: { Allow: "POST" } });
+    if(query.has('manual-status')){
+      if(!await manualArchiveAllowed(user))return Response.json({error:'دسترسی تهیهٔ پشتیبان کامل دستی فعال نیست.'},{status:403});
+      const binding=manualArchive();
+      if(!binding)return Response.json({error:'سرویس بکاپ دستی روی میزبان آماده نیست.'},{status:503});
+      return Response.json({job:await binding.status()},{headers:{'Cache-Control':'no-store'}});
+    }
     const downloadId=query.get('download');
     if(downloadId){
       if(!canManageMonthlyPlan(user))return Response.json({error:'دریافت پشتیبان کامل فقط برای مدیر مجاز است.'},{status:403});
@@ -186,6 +200,8 @@ export async function GET(request: Request) {
       return Response.json({
         health,
         fullHistory,
+        canRequestManual:await manualArchiveAllowed(user),
+        manualServiceReady:!!manualArchive(),
         catalogError: [catalogError, storageUnavailable ? 'دسترسی به بعضی فایل‌های پشتیبان تأیید نشد؛ دوباره تلاش کنید.' : ''].filter(Boolean).join(' '),
       }, {headers: {'Cache-Control': 'no-store'}});
     }
@@ -254,6 +270,17 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
+    if(payload.action==='manual-full'){
+      if(!await manualArchiveAllowed(user))return Response.json({error:'دسترسی تهیهٔ پشتیبان کامل دستی فعال نیست.'},{status:403});
+      const binding=manualArchive();
+      if(!binding)return Response.json({error:'سرویس بکاپ دستی روی میزبان آماده نیست.'},{status:503});
+      const id=String(payload.requestId||'');
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return Response.json({error:'شناسهٔ درخواست بکاپ معتبر نیست.'},{status:400});
+      try{
+        const job=await binding.start(id,{id:user.id,displayName:user.displayName});
+        return Response.json({job},{status:job.state==='running'?202:200,headers:{'Cache-Control':'no-store'}});
+      }catch{return Response.json({error:'وضعیت درخواست بکاپ مشخص نشد؛ وضعیت آخرین درخواست را بررسی کنید.'},{status:503});}
+    }
     if(payload.action==='copy-drive'){
       if(!canManageMonthlyPlan(user)||!await hasRolePermission(user,'backup','view')||!await hasRolePermission(user,'backup','record'))return Response.json({error:'کپی پشتیبان کامل فقط برای مدیر دارای مجوز پشتیبان‌گیری مجاز است.'},{status:403});
       const item=await findDownloadableBackup(String(payload.id||''));if(!item)return Response.json({error:'نسخهٔ تأییدشدهٔ انتخاب‌شده پیدا نشد.'},{status:404});

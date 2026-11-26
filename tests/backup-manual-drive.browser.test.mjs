@@ -9,10 +9,18 @@ test('backup UI shows recent Liara archives while keeping controlled local JSON 
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:950}}),writes=[],errors=[],metadata=[];
   page.on('pageerror',e=>errors.push(e.message));
+  let job=null,statusReads=0;
   await page.route('**/api/admin/backups**',route=>{
-   if(route.request().method()==='POST')writes.push(route.request().postDataJSON());
+   if(route.request().method()==='POST'){
+    const body=route.request().postDataJSON();writes.push(body);
+    job={id:body.requestId,state:'running'};return route.fulfill({status:202,json:{job}});
+   }
+   if(new URL(route.request().url()).searchParams.has('manual-status')){
+    if(job&&++statusReads>1)job={...job,...(width===1440?{state:'verified'}:{state:'failed',code:'NO_SPACE'})};
+    return route.fulfill({json:{job}});
+   }
    metadata.push(new URL(route.request().url()).searchParams.get('catalog'));
-   return route.fulfill({json:{manualDriveConfigured:true,history:[{id:'LEGACY',fileName:'backups/daily/legacy.json'}],fullHistory:[{id:'ARCHIVE',kind:'daily',fileName:'full/production/daily-fixture.bpaenc',bytes:1234,createdAt:'2026-11-19T00:00:00Z',downloadAvailable:true}],health:{status:'healthy',lastSuccess:'2026-11-19T00:00:00Z',lastFailure:'',message:'پشتیبان اصلی تأیید شده است.'}}});
+   return route.fulfill({json:{canRequestManual:true,manualServiceReady:true,manualDriveConfigured:true,history:[{id:'LEGACY',fileName:'backups/daily/legacy.json'}],fullHistory:[{id:'ARCHIVE',kind:'daily',fileName:'full/production/daily-fixture.bpaenc',bytes:1234,createdAt:'2026-11-19T00:00:00Z',downloadAvailable:true}],health:{status:'healthy',lastSuccess:'2026-11-19T00:00:00Z',lastFailure:'',message:'پشتیبان اصلی تأیید شده است.'}}});
   });
   let maintenanceCalls=0;
   await page.route('**/api/admin/system-maintenance**',r=>{maintenanceCalls++;return r.fulfill({status:403,json:{error:'دسترسی عملیات مدیریتی فعال نیست.'}});});
@@ -52,6 +60,12 @@ test('backup UI shows recent Liara archives while keeping controlled local JSON 
   assert.deepEqual(writes,[]);
   assert.deepEqual(errors,[]);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  const manual=page.getByRole('button',{name:'تهیهٔ پشتیبان کامل دستی'});
+  await manual.click();
+  await page.getByText('در حال تهیه و بررسی پشتیبان…',{exact:true}).waitFor();
+  assert.equal(await manual.isDisabled(),true);
+  await page.getByText(width===1440?'آخرین پشتیبان دستی بازخوانی و تأیید شد.':'فضای کافی برای تهیه یا ذخیرهٔ بکاپ وجود ندارد.',{exact:true}).waitFor();
+  assert.equal(writes.length,1);assert.equal(writes[0].action,'manual-full');assert.ok(writes[0].requestId);
   await page.close();
  }
 });

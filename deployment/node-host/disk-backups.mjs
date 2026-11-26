@@ -21,6 +21,11 @@ export class SeparateDiskBackupStore {
   }catch(error){if(error.code==='ENOENT')return null;throw error;}
  }
  target(key){if(!/^full\/(?:copy|production)\/[a-zA-Z0-9._-]+\.bpaenc$/.test(key))throw Error('BACKUP_OBJECT_KEY_INVALID');const file=path.resolve(this.directory,...key.split('/'));if(!file.startsWith(this.directory+path.sep))throw Error('BACKUP_OBJECT_KEY_INVALID');return file;}
+ async assertUploadCapacity(bytes){
+  await fs.mkdir(this.directory,{recursive:true,mode:0o700});
+  const info=await fs.statfs(this.directory,{bigint:true});
+  if(info.bavail*info.bsize<BigInt(bytes)+info.bsize)throw Object.assign(Error('BACKUP_VOLUME_FULL'),{code:'ENOSPC'});
+ }
  async upload(file,key){
   const target=this.target(key),sha256=await fileDigest(file),bytes=(await fs.stat(file)).size;
   await fs.mkdir(path.dirname(target),{recursive:true,mode:0o700});

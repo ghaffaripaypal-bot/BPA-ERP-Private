@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs';
-import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
+import {productionJobHandlers,manualArchiveJobs} from '../deployment/node-host/jobs.mjs';
 import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
 import {restoreEncryptedBackup} from '../deployment/node-host/cloud-backups.mjs';
-import {recordVerifiedBackupArtifact} from '../app/lib/backup-artifact-catalog.mjs';
+import {recordVerifiedBackupArtifact,BACKUP_ARTIFACT_SCHEMA} from '../app/lib/backup-artifact-catalog.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
 const esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
 async function fixture(t){
@@ -137,4 +137,45 @@ test('manual Drive endpoint requires owner and record permission; errors are exp
  state.drive=undefined;const unavailable=await post();assert.equal(unavailable.status,503);assert.match((await unavailable.json()).error,/تنظیم/);
  assert.equal(db.database.prepare('SELECT total_changes() n').get().n,before,'manual copy never changes daily receipts, history, or stock');
  const listing=await route.GET(new Request('https://copy/api/admin/backups'));assert.equal((await listing.json()).manualDriveConfigured,false);
+});
+
+for(const fault of ['none','capacity','verify'])test('manual archive returns before exclusive snapshot, deduplicates and verifies: '+fault,async t=>{
+ const {folder,db,bucket}=await fixture(t);
+ const barrier=new OperationBarrier(),store=new SeparateDiskBackupStore(path.join(folder,'volume'));
+ await db.exec(BACKUP_ARTIFACT_SCHEMA);
+ await db.exec("CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT)");
+ if(fault==='capacity')store.assertUploadCapacity=async()=>{throw Object.assign(Error('no space'),{code:'ENOSPC'});};
+ const original=store.download.bind(store);
+ if(fault==='verify')store.download=async(...args)=>({...await original(...args),sha256:'invalid'});
+ let uploads=0;
+ const upload=store.upload.bind(store);store.upload=(...args)=>{uploads++;return upload(...args);};
+ const key=randomBytes(32).toString('base64');
+ const scratch=path.join(folder,'manual-backup-work'),unrelated=randomUUID();
+ await fs.mkdir(path.join(scratch,unrelated),{recursive:true});
+ const jobs=manualArchiveJobs({db,bucket,barrier,data:folder,store,encryptionKey:key,tracking:{recordVerifiedBackupArtifact}});
+ const id=randomUUID(),user={id:'owner',displayName:'مالک'};
+ await barrier.run(async()=>{
+  const first=await jobs.start(id,user);assert.equal(first.state,'running');
+  assert.deepEqual(await jobs.start(id,user),first);
+  assert.deepEqual(await jobs.start(randomUUID(),user),first);
+ });
+ let result;
+ const deadline=Date.now()+30000;
+ do{
+  result=await jobs.status();
+  if(result?.state!=='running')break;
+  await new Promise(resolve=>setTimeout(resolve,25));
+ }while(Date.now()<deadline);
+ assert.equal(result.state,fault==='none'?'verified':'failed');
+ assert.equal(uploads,fault==='capacity'?0:1);
+ assert.equal(db.database.prepare('SELECT COUNT(*) n FROM full_backup_artifacts').get().n,fault==='none'?1:0);
+ assert.deepEqual(await jobs.start(id,user),result);
+ assert.equal(db.database.prepare('SELECT COUNT(*) n FROM audit_events WHERE created_by_user_id=?').get(user.id).n,1);
+ if(fault==='none'){
+  const target=await fs.mkdtemp(path.join(folder,'restore-'));
+  const row=db.database.prepare("SELECT * FROM full_backup_artifacts WHERE kind='manual'").get();
+  assert.equal(row.id,result.artifactId);
+  await restoreEncryptedBackup(store.target(row.object_key),path.join(target,'verified'),key,row.sha256);
+ }else assert.equal(result.code,fault==='capacity'?'NO_SPACE':'VERIFY_FAILED');
+ assert.deepEqual(await fs.readdir(scratch),[unrelated]);
 });

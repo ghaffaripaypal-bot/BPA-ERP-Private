@@ -11,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useState,
+  useRef,
 } from "react";
 
 
@@ -37,9 +38,63 @@ type RecoveryBackup = {
 };
 const backupKindLabels: Record<string, string> = {daily: 'کامل روزانه', predeployment: 'پیش از انتشار', manual: 'کامل دستی'};
 
+type ManualJob={id:string;state:'running'|'verified'|'failed';code?:string};
+function ManualBackupAction({ready,onVerified}:{ready:boolean;onVerified:()=>Promise<void>}){
+  const [job,setJob]=useState<ManualJob|null>(null);
+  const [problem,setProblem]=useState('');
+  const [checking,setChecking]=useState(true);
+  const [sending,setSending]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+  const request=useRef('');
+  const inFlight=useRef(false);
+  useEffect(()=>{
+    if(!ready)return;
+    let stopped=false;
+    let timer:ReturnType<typeof setTimeout>;
+    const controller=new AbortController();
+    const check=async()=>{
+      try{
+        const response=await deadlineFetch(fetch,10000,'دریافت وضعیت بکاپ بیش از حد طول کشید.')('/api/admin/backups?manual-status=1',{cache:'no-store',signal:controller.signal});
+        const result=await response.json();
+        if(!response.ok)throw Error(result.error||'دریافت وضعیت بکاپ انجام نشد.');
+        if(stopped)return;
+        setProblem('');setJob(result.job);
+        if(result.job?.state==='running'){
+          request.current=result.job.id;
+          timer=setTimeout(()=>void check(),3000);
+        }else if(result.job?.id===request.current){
+          request.current='';
+          if(result.job.state==='verified')await onVerified();
+        }
+      }catch(e){if(!stopped)setProblem(e instanceof Error?e.message:'ارتباط با میزبان برقرار نشد.');}
+      finally{if(!stopped)setChecking(false);}
+    };
+    void check();return ()=>{stopped=true;clearTimeout(timer);controller.abort();};
+  },[ready,refresh,onVerified]);
+  async function start(){
+    if(inFlight.current||!ready||checking||job?.state==='running')return;
+    inFlight.current=true;setSending(true);setProblem('');
+    if(!request.current)request.current=crypto.randomUUID();
+    try{
+      const response=await deadlineFetch(fetch,15000,'پاسخ میزبان دریافت نشد؛ وضعیت آخرین درخواست را بررسی کنید.')('/api/admin/backups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'manual-full',requestId:request.current})});
+      const result=await response.json();
+      if(!response.ok||!result.job)throw Error(result.error||'ثبت درخواست بکاپ انجام نشد.');
+      setJob(result.job);request.current=result.job.id;
+      setChecking(true);setRefresh(value=>value+1);
+    }catch(e){setProblem(e instanceof Error?e.message:'ارتباط با میزبان برقرار نشد.');}
+    finally{inFlight.current=false;setSending(false);}
+  }
+  const failure=job?.code==='NO_SPACE'?'فضای کافی برای تهیه یا ذخیرهٔ بکاپ وجود ندارد.':job?.code==='VERIFY_FAILED'?'بازخوانی و تطبیق نسخهٔ ذخیره‌شده ناموفق بود.':job?.code==='INTERRUPTED'?'اجرای درخواست قبلی قطع شد و تأیید نهایی ندارد.':'ساخت یا بررسی بکاپ کامل نشد.';
+  return <div className="backup-manual-action">
+    <button type="button" className="primary" disabled={!ready||checking||sending||job?.state==='running'||Boolean(problem)} onClick={()=>void start()}>تهیهٔ پشتیبان کامل دستی</button>
+    {(!ready||job||problem)&&<p role="status">{!ready?'سرویس بکاپ دستی روی میزبان آماده نیست.':problem|| (job?.state==='running'?'در حال تهیه و بررسی پشتیبان…':job?.state==='verified'?'آخرین پشتیبان دستی بازخوانی و تأیید شد.':failure)}</p>}
+    {problem&&<button className="secondary" type="button" onClick={()=>{setChecking(true);setRefresh(value=>value+1);}}>بررسی وضعیت درخواست</button>}
+  </div>;
+}
 export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [backupHealth,setBackupHealth]=useState<{status:string;lastSuccess:string;lastFailure:string;message:string}|null>(null);
+  const [manualAccess,setManualAccess]=useState({allowed:false,ready:false});
   const [catalogWarning, setCatalogWarning] = useState('');
   const [cleanupError, setCleanupError] = useState('');
   const [maintenanceScreen,setMaintenanceScreen]=useState(false);
@@ -70,12 +125,14 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
         health?: {status:string;lastSuccess:string;lastFailure:string;message:string};
         catalogError?: string;
         fullHistory?: RecoveryBackup[];
+        canRequestManual?:boolean; manualServiceReady?:boolean;
         error?: string;
       };
       if (!response.ok)
         throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
       const rows = data.fullHistory || [];
       setHistory(rows);
+      setManualAccess({allowed:data.canRequestManual===true,ready:data.manualServiceReady===true});
       setBackupHealth(data.health || null);
       setCatalogWarning(data.catalogError || '');
       if (announce && !data.catalogError)
@@ -385,6 +442,7 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
             {refreshing ? "در حال به‌روزرسانی…" : "↻ به‌روزرسانی"}
           </button>
         </div>
+        {manualAccess.allowed&&<ManualBackupAction ready={manualAccess.ready} onVerified={load}/>}
         <DataFeedback loading={refreshing} error={error} label="فهرست پشتیبان‌ها" onRetry={() => void load(true)}/>
         <div className="responsive-table">
           <CollectionTable label="نسخه‌های پشتیبان" loading={refreshing} error={error}>

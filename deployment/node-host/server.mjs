@@ -141,7 +141,8 @@ if(!production){
   env.BPA_BACKUP_DRIVE=createConfiguredManualBackupDrive({config:{clientId:process.env.BPA_GOOGLE_CLIENT_ID,clientSecret:process.env.BPA_GOOGLE_CLIENT_SECRET,refreshToken:process.env.BPA_GOOGLE_REFRESH_TOKEN,folderId:process.env.BPA_GOOGLE_BACKUP_FOLDER_ID},store,directory:data});
   if(!env.BPA_BACKUP_DRIVE)console.warn('MANUAL_DRIVE_CONFIGURATION_UNAVAILABLE');
  }
- const {productionJobHandlers}=await import('./jobs.mjs'),{applicationJobs}=await import('./application-jobs.mjs');
+ const {productionJobHandlers,manualArchiveJobs}=await import('./jobs.mjs'),{applicationJobs}=await import('./application-jobs.mjs');
+ env.BPA_MANUAL_ARCHIVE=manualArchiveJobs({db:DB,bucket:BPA_FILES,barrier,data,store,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,tracking:applicationJobs.fullBackupJobs});
  let pushHandler;
  if(process.env.BPA_PUSH_ENABLED==='1'){
   const {createPushHandler}=await import('./push.mjs');
