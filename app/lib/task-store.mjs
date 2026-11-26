@@ -4,6 +4,7 @@ import {unreadMessageSql} from './chat-read-cursor.mjs';
 import {TASK_SCHEMA_STATEMENTS,TASK_REPORT_SCHEMA_STATEMENTS} from './task-schema.mjs';
 import {all,first,descendants,supervisorUserIdsForPerson,resolvableFinalApproverUserIds,hasPositionTables} from './hr-position-tree.mjs';
 import {tehranDay} from './daily-work-report.mjs';
+import {publishedAccountTitles} from './org-chart-publication.mjs';
 
 export const TASK_STATUSES=Object.freeze(['todo','doing','waiting','done']);
 export const TASK_PRIORITIES=Object.freeze(['low','normal','high','urgent']);
@@ -768,7 +769,10 @@ export async function taskCounters(db,context){
  return Object.fromEntries(Object.entries(row||{}).map(([key,value])=>[key,Number(value||0)]));
 }
 export async function directory(db){
- const users=await all(db,`SELECT id,display_name AS name,role_title AS roleTitle,avatar_key AS avatarKey FROM factory_users WHERE is_active=1 ORDER BY display_name`);
+ const accounts=await all(db,`SELECT id,display_name AS name,role_title AS roleTitle,avatar_key AS avatarKey FROM factory_users WHERE is_active=1 ORDER BY display_name`);
+ const hasChart=await first(db,"SELECT 1 FROM sqlite_master WHERE type='table' AND name='org_chart_publications'");
+ const titles=hasChart?await publishedAccountTitles(db):{};
+ const users=accounts.map(row=>({...row,positionTitles:titles[row.id]??[]}));
  if(!await hasPositionTables(db))return {users,positions:[]};
  const positions=await all(db,`SELECT p.id,p.title,p.department,p.parent_id AS parentId FROM hr_positions p WHERE p.is_active=1 ORDER BY p.sort_order,p.title`);
  const holders=await all(db,`SELECT a.position_id AS positionId,l.user_id AS userId,u.display_name AS name FROM hr_position_assignments a

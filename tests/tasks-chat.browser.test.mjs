@@ -47,6 +47,10 @@ test('tasks in گفت‌وگو: task tab, pinned assistant cards, jump to an old
    assert.match(await picker.locator('li').first().innerText(),/جایگاه‌ها/);
    const lateOption=picker.getByRole('option').filter({has:page.locator('b',{hasText:/^میلاد نمونه$/})});
    assert.equal(await lateOption.count(),1,'a task can mention an active colleague beyond the first eight, even before they join');
+   await box.fill('برای @معاونت تولید');
+   assert.match(await lateOption.innerText(),/معاونت تولید/);
+   await box.fill('برای @نقش آزمایشی');
+   await picker.getByText('موردی پیدا نشد.').waitFor();
    await box.fill('برای @مِيلاد نمونه');
    if(width===390)await lateOption.tap();else await lateOption.click();
    assert.equal(await box.inputValue(),'برای @میلاد نمونه ');
@@ -74,6 +78,7 @@ test('tasks in گفت‌وگو: task tab, pinned assistant cards, jump to an old
    await page.locator('.chat-conversations>button',{hasText:'گروه آزمایشی'}).click();
    await box.fill('@');
    await lateOption.waitFor();
+   assert.doesNotMatch(await lateOption.innerText(),/نقش آزمایشی/,'fallback keeps active names without showing a legacy access label');
    assert.equal(await picker.getByRole('option',{name:/همکار ب/}).count(),0,'the chat directory fallback must not offer a non-member');
    await box.fill('@ميلاد نمونه');
    if(width===390)await lateOption.tap();else await lateOption.click();

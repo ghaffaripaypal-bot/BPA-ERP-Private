@@ -15,7 +15,7 @@ export type InboxMention = {
 export type InboxReminder = { id: string; taskId: string; kind: "due" | "overdue" | "escalation"; level: number; detail: string; status: string; createdAt: string; taskTitle: string; dueDate: string };
 export type TaskInbox = { mentions: InboxMention[]; reminders: InboxReminder[]; unseenMentions: number; openReminders: number };
 export type MentionToken = { kind: "user" | "position"; id: string; label: string };
-export type MentionDirectory = { users: { id: string; name: string; roleTitle: string }[]; positions: { id: string; title: string; holders: { userId: string; name: string }[] }[] };
+export type MentionDirectory = { users: { id: string; name: string; positionTitles?: string[] }[]; positions: { id: string; title: string; holders: { userId: string; name: string }[] }[] };
 
 const num = (value: number) => faDigits(Number(value || 0).toLocaleString("en-US"));
 
@@ -42,8 +42,8 @@ export function mentionOptions(directory: MentionDirectory, query: string, selfI
     const holders = row.holders.filter(holder => eligible(holder.userId));
     return holders.length ? [{ kind: "position" as const, id: row.id, label: row.title, hint: holders.map(holder => holder.name).join("، ") }] : [];
   });
-  const people = directory.users.filter(row => eligible(row.id) && normalizeSelectSearch(`${row.name} ${row.roleTitle}`).includes(q))
-    .map((row) => ({ kind: "user" as const, id: row.id, label: row.name, hint: row.roleTitle }));
+  const people = directory.users.filter(row => eligible(row.id) && (normalizeSelectSearch(row.name).includes(q) || row.positionTitles?.some(title => normalizeSelectSearch(title).includes(q))))
+    .map(row => ({ kind: "user" as const, id: row.id, label: row.name, hint: row.positionTitles?.join("، ") ?? "" }));
   return [...positions, ...people];
 }
 export type MentionOption = ReturnType<typeof mentionOptions>[number];
@@ -83,7 +83,7 @@ function MentionRow({ option, rowId, index, active, heading, onChoose }: { rowId
     {heading && <li className="h" role="presentation">{heading}</li>}
     <li id={rowId} role="option" aria-selected={index === active} className={`i${index === active ? " on" : ""}`} onMouseDown={event=>event.preventDefault()} onClick={()=>onChoose(option)} onKeyDown={event=>{if(event.key==="Enter" || event.key===" "){event.preventDefault();onChoose(option);}}}>
       <span className={option.kind === "position" ? "pb" : "avatar-dot"} aria-hidden="true">{option.kind === "position" ? "⌂" : option.label.slice(0, 1)}</span>
-      <span><b>{option.label}</b><small>{option.hint}</small></span>
+      <span><b>{option.label}</b>{option.hint && <small>{option.hint}</small>}</span>
     </li>
   </>;
 }

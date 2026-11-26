@@ -224,7 +224,7 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const selected = conversations.find((item) => item.id === selectedId);
   const roomOnly = selected?.type !== "task" && selected?.type !== "project";
   const options: MentionOption[] = mentionQuery && selected ? mentionOptions(
-    (tasksEnabled && mentionDirectory) || { users: availableUsers.map(user => ({id:user.id,name:user.displayName,roleTitle:user.roleTitle})), positions: [] },
+    (tasksEnabled && mentionDirectory) || { users: availableUsers.map(user => ({id:user.id,name:user.displayName})), positions: [] },
     mentionQuery.query, currentUser.id, roomOnly ? new Set(selected.members.map(member => member.userId)) : null,
   ) : [];
   const normalizedDirectSearch = directSearch.trim().replace(/\s+/g, " ").toLocaleLowerCase("fa-IR");

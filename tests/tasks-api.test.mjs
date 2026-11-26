@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {TASK_SCHEMA_STATEMENTS,taskMigrationSql,TASK_REPORT_SCHEMA_STATEMENTS,taskReportMigrationSql} from '../app/lib/task-schema.mjs';
 import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+import {chartSource} from '../app/lib/org-chart-publication.mjs';
 
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 let db,actor,denied,audits;
@@ -64,6 +65,27 @@ test('0143 is additive, registered for the host release, and matches the runtime
  const before=db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'task%' AND name NOT LIKE 'idx_task%' ORDER BY name").all();
  db.exec(sql);db.exec(sql);
  assert.deepEqual(db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT LIKE 'task%' AND name NOT LIKE 'idx_task%' ORDER BY name").all(),before);
+});
+
+test('the task picker resolves current published titles while retaining unassigned people and existing position IDs',async()=>{
+ setup();as('pm');
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES
+  ('u-unassigned','unassigned','همکار بی‌جایگاه','نقش قدیمی',1),('u-inactive','inactive','همکار غیرفعال','نقش قدیمی',0);
+  INSERT INTO hr_positions(id,title) VALUES('POS-VACANT','بدون متصدی');`);
+ const positions=[{id:10,title:'سرپرست نت',holders:[{type:'person',id:'P-SUP'}]},
+  {id:11,title:'مسئول نگهداری',holders:[{type:'account',id:'u-sup'}]}];
+ db.prepare('INSERT INTO org_chart_publications(source_hash,revision,holders_json,created_by_user_id) VALUES(?,?,?,?)')
+  .run(chartSource,'fixture-chart',JSON.stringify({positions}),'u-pm');
+ const response=await get({scope:'directory'});
+ assert.equal(response.status,200);
+ const {users,positions:assignable}=response.body;
+ assert.deepEqual(users.find(u=>u.id==='u-sup').positionTitles,['سرپرست نت','مسئول نگهداری']);
+ assert.deepEqual(users.find(u=>u.id==='u-unassigned').positionTitles,[]);
+ assert.equal(users.some(u=>u.id==='u-inactive'),false);
+ assert.deepEqual(assignable.find(p=>p.id==='POS-SUP').holders,[{userId:'u-sup',name:'سرپرست تولید'}]);
+ assert.deepEqual(assignable.find(p=>p.id==='POS-VACANT').holders,[],'already selected vacant IDs are still readable');
+ denied.add('dashboard:tasks:view');
+ assert.equal((await get({scope:'directory'})).status,403);
 });
 
 test('creating a task by position adds the org-chart supervisor as follower and opens one task conversation',async()=>{

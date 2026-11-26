@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { containDialogFocus } from "../lib/dialog-focus.mjs";
+import { normalizeSelectSearch } from "../lib/select-search.mjs";
 import { addIsoDays, displayTaskDate, dueLabel, faDigits, isoToJalali, jalaliToIso, reportStamp, timestampToTehran } from "../lib/task-dates.mjs";
 // The project room is the regular «گفت‌وگو» room, embedded (no second chat system).
 const ChatRoom = lazy(() => import("./chat-view"));
@@ -27,7 +28,7 @@ export type ProjectRow = {
 export type EscalationStep = { target: "supervisor" | "manager" | "factory-manager"; afterDays: number };
 export type TaskCounters = { open: number; overdue: number; dueToday: number; waiting: number; following: number; escalatedToMe: number; unseenMentions: number; openReminders: number; unreadTaskMessages: number };
 type Overview = { counters: TaskCounters; projects: ProjectRow[]; tasks: TaskRow[]; today: string; canOversee: boolean };
-type DirectoryUser = { id: string; name: string; roleTitle: string; avatarKey: string };
+type DirectoryUser = { id: string; name: string; roleTitle: string; positionTitles?: string[]; avatarKey: string };
 type DirectoryPosition = { id: string; title: string; department: string; parentId: string; holders: { userId: string; name: string }[] };
 type Directory = { users: DirectoryUser[]; positions: DirectoryPosition[] };
 const ReportDirectory = createContext<{directory: Directory | null; selfId: string; load: () => void} | null>(null);
@@ -129,11 +130,12 @@ export function AssigneePicker({ directory, value, onChange, label = "مسئول
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const q = query.trim();
-  const positions = (directory?.positions || []).filter((row) => !q || row.title.includes(q) || row.holders.some((holder) => holder.name.includes(q))).slice(0, 8);
-  const people = (directory?.users || []).filter((row) => !q || row.name.includes(q) || row.roleTitle.includes(q)).slice(0, 8);
-  const options = [...positions.map((row) => ({ kind: "position" as const, id: row.id, title: row.title, hint: row.holders.map((holder) => holder.name).join("، ") || "بدون دارنده" })),
-    ...people.map((row) => ({ kind: "user" as const, id: row.id, title: row.name, hint: row.roleTitle }))];
+  const q = normalizeSelectSearch(query);
+  const matches = (text: string) => normalizeSelectSearch(text).includes(q);
+  const positions = (directory?.positions || []).filter(row => row.holders.length > 0 && (matches(row.title) || row.holders.some(holder => matches(holder.name)))).slice(0, 8);
+  const people = (directory?.users || []).filter(row => matches(row.name) || row.positionTitles?.some(matches)).slice(0, 8);
+  const options = [...positions.map(row => ({ kind: "position" as const, id: row.id, title: row.title, hint: row.holders.map(holder => holder.name).join("، ") })),
+    ...people.map(row => ({ kind: "user" as const, id: row.id, title: row.name, hint: row.positionTitles?.join("، ") ?? "" }))];
   const selected = value.positionId ? directory?.positions.find((row) => row.id === value.positionId) : null;
   const person = value.userId ? directory?.users.find((row) => row.id === value.userId) : null;
   const choose = (option: (typeof options)[number]) => { onChange(option.kind === "position" ? { userId: "", positionId: option.id } : { userId: option.id, positionId: "" }); setOpen(false); setQuery(""); };
@@ -150,7 +152,7 @@ export function AssigneePicker({ directory, value, onChange, label = "مسئول
       onFocus={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(0); }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
-        if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); setActive((index) => Math.min(index + 1, options.length - 1)); }
+        if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); setActive((index) => Math.min(index + 1, Math.max(0, options.length - 1))); }
         else if (event.key === "ArrowUp") { event.preventDefault(); setActive((index) => Math.max(index - 1, 0)); }
         else if (event.key === "Enter" && open && options[active]) { event.preventDefault(); choose(options[active]); }
         else if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
@@ -169,7 +171,7 @@ function PickerOption({ option, index, active, heading, onChoose }: { option: Pi
     {heading && <li className="h" role="presentation">{heading}</li>}
     <li id={`assignee-${option.kind}-${option.id}`} role="option" aria-selected={index === active} className={`i${index === active ? " on" : ""}`} onMouseDown={(event) => { event.preventDefault(); onChoose(option); }}>
       {option.kind === "position" ? <span className="pb"><Icon name="position" /></span> : <span className="avatar-dot">{initial(option.title)}</span>}
-      <span><b>{option.title}</b><small>{option.hint}</small></span>
+      <span><b>{option.title}</b>{option.hint && <small>{option.hint}</small>}</span>
     </li>
   </>;
 }
