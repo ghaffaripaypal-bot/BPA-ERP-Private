@@ -87,7 +87,7 @@ import {ProductionSupplyPanel,loadXlsx,writeRtlWorkbook,useActionDialog,DataFeed
 export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/WorkspaceShared';
 
 
-const APP_VERSION = "0.65.8"
+const APP_VERSION = "0.65.9"
 const DailyWorkReports = lazy(() => import('./sections/DailyWorkReports').then(module => ({default: module.DailyWorkReports})));
 const MiladDashboard = lazy(() => import('./sections/MiladDashboard').then(module => ({default: module.MiladDashboard})));
 const LazyChatView = lazy(() => import("./sections/chat-view"));
