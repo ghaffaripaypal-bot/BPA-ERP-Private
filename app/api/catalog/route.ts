@@ -272,6 +272,7 @@ export async function POST(request: Request) {
       }
 
       let sourceStatus='',sourceSnapshot='',sourceSnapshotSql='';
+      const reviewLines:Array<{id:string;reason:string}>=[];
       const cloneCorrections:Array<{lineId:string;itemCode:string;fromQuantity:string;fromUnit:string;toQuantity:string;toUnit:string;reason:string}>=[];
       if (sourceRevisionId) {
         const source = await d1.prepare("SELECT product_id as productId,status FROM bom_revisions WHERE id = ?").bind(sourceRevisionId).first<{ productId: string;status:string }>();
@@ -291,10 +292,22 @@ export async function POST(request: Request) {
         const sourceLines=JSON.parse(sourceSnapshot) as Array<{id:string;bomRevisionId:string;itemCode:string;catalogItemId:string;quantity:string;unit:string;notes:string;el009LinePolicy:string;catalogCode:string;baseUnit:string;catalogActive:number}>;
         for(const line of sourceLines){
           if(String(line.itemCode||'').toUpperCase()!=='EL009'&&String(line.catalogCode||'').toUpperCase()!=='EL009')continue;
-          if(line.catalogCode?.toUpperCase()!=='EL009'||!line.catalogItemId||!line.catalogActive||!line.baseUnit)return Response.json({error:'هویت و واحد لیبل ۸×۱۰ در نسخهٔ مبدأ معتبر نیست.'},{status:409});
-          const checked=safeBomAmount({...line,productCode:product.code,productName:product.name},[{id:line.catalogItemId,code:line.catalogCode,baseUnit:line.baseUnit}]);
-          if(!checked.valid)return Response.json({error:'منشأ یا واحد لیبل ۸×۱۰ در نسخهٔ مبدأ نیازمند بررسی است؛ نسخه ساخته نشد.'},{status:409});
-          let origin:Record<string,unknown>|null=null;try{origin=JSON.parse(line.notes||'{}');}catch{const notes=(line.notes||'').trimStart();if(notes.startsWith('{')||notes.startsWith('['))return Response.json({error:'منشأ لیبل ۸×۱۰ در نسخهٔ مبدأ قابل خواندن نیست؛ نسخه ساخته نشد.'},{status:409});origin=null;}
+          let sourceIssue='';
+          let origin:Record<string,unknown>|null=null;
+          if(line.catalogCode?.toUpperCase()!=='EL009'||!line.catalogItemId||!line.catalogActive||!line.baseUnit){
+            sourceIssue='هویت و واحد لیبل ۸×۱۰ در نسخهٔ مبدأ معتبر نیست.';
+          }else{
+            const checked=safeBomAmount({...line,productCode:product.code,productName:product.name},[{id:line.catalogItemId,code:line.catalogCode,baseUnit:line.baseUnit}]);
+            if(!checked.valid)sourceIssue='منشأ یا واحد لیبل ۸×۱۰ در نسخهٔ مبدأ نیازمند بررسی است.';
+            try{origin=JSON.parse(line.notes||'{}');}catch{
+              if(['{','['].includes((line.notes||'').trimStart()[0]))sourceIssue='منشأ لیبل ۸×۱۰ در نسخهٔ مبدأ قابل خواندن نیست.';
+            }
+          }
+          if(sourceIssue){
+            if(!amendment)return Response.json({error:sourceIssue},{status:409});
+            reviewLines.push({id:line.id,reason:sourceIssue});
+            continue;
+          }
           const verified=verifiedEl009Source({...line,productCode:product.code,productName:product.name},origin);
           const exactPiece=verified==='pieceCount'&&line.quantity.trim()==='1'&&origin?.sourceQuantity==='1'&&origin?.sourceUnit==='عدد';
           const exactStapler=verified==='consumption'&&line.quantity.trim()==='1/1000'&&origin?.sourceQuantity==='1/1000'&&origin?.sourceUnit==='رول';
@@ -309,12 +322,16 @@ export async function POST(request: Request) {
       ];
       if (sourceRevisionId) {
         const correctionIds=cloneCorrections.map(row=>row.lineId),marks=correctionIds.map(()=>'?').join(',');
-        const quantity=correctionIds.length?`CASE WHEN id IN (${marks}) THEN '1' ELSE quantity END`:'quantity';
+        const reviewIds=reviewLines.map(row=>row.id);
+        const reviewMarks=reviewIds.map(()=>'?').join(',');
+        const checkedQuantity=correctionIds.length?`CASE WHEN id IN (${marks}) THEN '1' ELSE quantity END`:'quantity';
+        const quantity=reviewIds.length?`CASE WHEN id IN (${reviewMarks}) THEN '' ELSE ${checkedQuantity} END`:checkedQuantity;
+        const notes=reviewIds.length?`CASE WHEN id IN (${reviewMarks}) THEN 'نیازمند تأیید مقدار و واحد؛ ردیف مبدأ ' || id ELSE notes END`:'notes';
         const unit=correctionIds.length?`CASE WHEN id IN (${marks}) THEN 'عدد' ELSE unit END`:'unit';
         statements.push(d1.prepare(`INSERT INTO bom_lines
         (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes)
-        SELECT 'LINE-' || lower(hex(randomblob(4))), ?, section, item_name, item_code, catalog_item_id, ${quantity}, ${unit}, notes
-        FROM bom_lines WHERE bom_revision_id = ?`).bind(revisionId,...correctionIds,...correctionIds,sourceRevisionId));
+        SELECT 'LINE-' || lower(hex(randomblob(4))), ?, section, item_name, item_code, catalog_item_id, ${quantity}, ${unit}, ${notes}
+        FROM bom_lines WHERE bom_revision_id = ?`).bind(revisionId,...reviewIds,...correctionIds,...correctionIds,...reviewIds,sourceRevisionId));
         statements.unshift(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_revisions WHERE id=? AND product_id=? AND status=?) AND (${sourceSnapshotSql})=? THEN 1 ELSE json('BOM_REVISION_CONFLICT') END`).bind(sourceRevisionId,productId,sourceStatus,sourceRevisionId,sourceSnapshot));
       }
       statements.unshift(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE id=? AND is_active=? AND code=? AND name=?)
@@ -323,7 +340,7 @@ export async function POST(request: Request) {
         THEN 1 ELSE json('BOM_REVISION_CONFLICT') END`).bind(productId,product.is_active,product.code,product.name,productId,revisionNo-1,user.id===BOM_OWNER_ID&&Boolean(changeReason)?1:0,productId));
       if(amendment)statements.push(d1.prepare('INSERT INTO bom_revision_amendments(revision_id,source_revision_id,change_reason) VALUES(?,?,?)').bind(revisionId,sourceRevisionId,changeReason));
       statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
-        VALUES (?,'catalog','create-revision','bom_revision',?,'نسخه جدید BOM با حفظ سابقه ساخته شد',?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,revisionId,JSON.stringify(before.results),JSON.stringify({revisionId,productId,revisionNo,sourceRevisionId,changeReason,plannedAmendment:amendment,cloneCorrections}),user.id,user.displayName));
+        VALUES (?,'catalog','create-revision','bom_revision',?,'نسخه جدید BOM با حفظ سابقه ساخته شد',?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,revisionId,JSON.stringify(before.results),JSON.stringify({revisionId,productId,revisionNo,sourceRevisionId,changeReason,plannedAmendment:amendment,cloneCorrections,reviewLines}),user.id,user.displayName));
       await d1.batch(statements);
       createdRevisionId=revisionId;
       auditWritten=true;
