@@ -55,6 +55,8 @@ import type {ModuleRecord,FactoryUser,PersonnelRecord,WorkShift,CatalogProduct,B
 import {useActionDialog,IntegerInput,userCan,formatNumber,toJalaliString,JalaliDatePicker} from "./WorkspaceShared";
 import {AssemblyOpeningStock,ComponentProcessing,OperationFeedback,useMasterDefinitions,scrapReasonOptions,OperationDetails,effectiveWorkMinutes} from './WorkspacePrivate';
 
+type ForcepsStockRow = {id:string;itemName:string;lotNumber:string;availableQty:number;unit:string};
+type ForcepsStockLookup = {productName:string;retry:number;sources:ForcepsStockRow[];error:string};
 
 export function ModuleForm({
   historyLoading = false,
@@ -133,8 +135,8 @@ export function ModuleForm({
   const [healthy, setHealthy] = useDraftState(moduleDraftId, "healthy", 0);
   const [defectiveCount, setDefectiveCount] = useDraftState(moduleDraftId, "forcepsDefectiveCount", 0);
   const [defectiveSourceId, setDefectiveSourceId] = useDraftState(moduleDraftId, "forcepsDefectiveSourceId", "");
-  const [defectiveSources,setDefectiveSources]=useState<Array<{id:string;itemName:string;lotNumber:string;availableQty:number;unit:string}>>([]);
-  const [defectiveSourceError,setDefectiveSourceError]=useState("");
+  const [defectiveStock, setDefectiveStock] = useState<ForcepsStockLookup | null>(null);
+  const [defectiveStockRetry, setDefectiveStockRetry] = useState(0);
   const [repairRequired, setRepairRequired] = useDraftState(moduleDraftId, "repairRequired", 0);
   const [repairedCorrected, setRepairedCorrected] = useDraftState(moduleDraftId, "repairedCorrected", 0);
   const [washing, setWashing] = useDraftState(moduleDraftId, "washing", 0);
@@ -187,7 +189,40 @@ export function ModuleForm({
   const accountedTotal = healthy + repairRequired + (forcepsQC?defectiveCount:0);
   const countsBalanced = accountedTotal === total;
   const correctedCountValid = repairedCorrected <= healthy;
-  useEffect(()=>{let cancelled=false;setDefectiveSources([]);setDefectiveSourceError('');if(!forcepsQC||defectiveCount<=0)return;fetch('/api/module-records?forcepsDefectiveSources='+encodeURIComponent(productName),{cache:'no-store'}).then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'موجودی دریافت نشد.');if(!cancelled)setDefectiveSources(data.sources||[]);}).catch(e=>{if(!cancelled)setDefectiveSourceError(e.message);});return()=>{cancelled=true;};},[forcepsQC,defectiveCount,productName]);
+  const needsDefectiveStock = !isSupportActivity && forcepsQC && defectiveCount > 0;
+  useEffect(() => {
+    if (!needsDefectiveStock) return;
+    const request = new AbortController();
+    const load = async () => {
+      let sources: ForcepsStockRow[] = [];
+      let error = "";
+      try {
+        const response = await fetch('/api/module-records?forcepsDefectiveSources=' + encodeURIComponent(productName), {cache:'no-store', signal:request.signal});
+        if (response.status === 403) {
+          error = "برای ثبت فورسپس معیوب، مجوز خروج از انبار مونتاژ لازم است. مسئول مجاز انبار باید این ثبت را انجام دهد.";
+        } else {
+          const data = await response.json() as {sources?:ForcepsStockRow[];error?:string};
+          if (!response.ok) throw new Error(data.error || "موجودی فورسپس دریافت نشد.");
+          sources = data.sources || [];
+        }
+      } catch (reason) {
+        error = readableError(reason, "موجودی فورسپس دریافت نشد.");
+      }
+      if (!request.signal.aborted) setDefectiveStock({productName, retry:defectiveStockRetry, sources, error});
+    };
+    void load();
+    return () => request.abort();
+  }, [needsDefectiveStock, productName, defectiveStockRetry]);
+  const stockLookup = defectiveStock?.productName === productName && defectiveStock.retry === defectiveStockRetry ? defectiveStock : null;
+  const hasSufficientStockRow = Boolean(stockLookup?.sources.some(row => row.availableQty >= defectiveCount));
+  let defectiveStockIssue = "";
+  if (needsDefectiveStock) {
+    if (!stockLookup) defectiveStockIssue = "در حال بررسی موجودی فورسپس در انبار مونتاژ…";
+    else if (stockLookup.error) defectiveStockIssue = stockLookup.error;
+    else if (!stockLookup.sources.length) defectiveStockIssue = "ردیف قابل انتخابی در انبار مونتاژ نیست. موجودی آزاد و دسترسی به این انبار را بررسی کنید.";
+    else if (!hasSufficientStockRow) defectiveStockIssue = `موجودی آزاد هیچ ردیف انبار مونتاژ برای ${formatNumber(defectiveCount)} عدد معیوب کافی نیست.`;
+    else if (!stockLookup.sources.some(row => row.id === defectiveSourceId && row.availableQty >= defectiveCount)) defectiveStockIssue = "ردیف موجودی انبار مونتاژ را برای کسر تعداد معیوب انتخاب کنید.";
+  }
   const yieldRate = qualityYield(healthy, total);
   const previousModuleReturnDetailTotal = returnRows.reduce(
     (sum, row) => sum + Number(row.count || 0),
@@ -300,7 +335,7 @@ export function ModuleForm({
   if(!isSupportActivity&&module==='تست نشتی')for(const part of leakTestParts(productName))if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
   if(!isSupportActivity){
     if(!countsBalanced)reviewIssues.push({target:"module-counts",message:forcepsQC?"جمع سالم، تعمیری و معیوب باید برابر تعداد کل باشد.":"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
-    if(forcepsQC&&defectiveCount>0&&!defectiveSources.some(s=>s.id===defectiveSourceId&&s.availableQty>=defectiveCount))reviewIssues.push({target:'module-counts',message:defectiveSourceError||'ردیف موجودی آزاد کافی در انبار مونتاژ را انتخاب کنید.'});
+    if(defectiveStockIssue)reviewIssues.push({target:'module-defective-stock',message:defectiveStockIssue});
     if(!correctedCountValid)reviewIssues.push({target:"module-counts",message:"تعمیری اصلاح‌شده زیرمجموعه سالم است و نباید بیشتر از آن باشد."});
     if(previousModuleReturnDetailTotal!==previousModuleReturn||returnRows.some(row=>row.count>0&&!previousParts.includes(row.part)))reviewIssues.push({target:"module-returns",message:"جمع و قطعات مرجوعی را با تعداد مرجوعی و مرحله قبل تطبیق دهید."});
     if(wasteRows.some(row=>!ownParts.includes(row.part)||!Number.isSafeInteger(row.count)||row.count<=0))reviewIssues.push({target:"module-waste",message:"هر ردیف ضایعات باید قطعه همین ماژول و تعداد صحیح مثبت داشته باشد."});
@@ -447,7 +482,7 @@ export function ModuleForm({
   useEffect(()=>{const form=draftForm.current;if(!form)return;const clearLegacy=()=>{try{localStorage.removeItem(moduleDraftKey);setDraftAvailable(false);}catch{/* The automatic store still reports storage errors. */}};form.addEventListener('bpa:form-draft-cleared',clearLegacy);return()=>form.removeEventListener('bpa:form-draft-cleared',clearLegacy);},[moduleDraftKey,draftRevision]);
   const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
 
-  const clearModuleEntry=()=>{setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
+  const clearModuleEntry=()=>{setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setDefectiveCount(0);setDefectiveSourceId("");setDefectiveStock(null);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
@@ -616,7 +651,7 @@ export function ModuleForm({
             else await onSaved();
           }} />
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
-          {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
+          {error&&!forcepsQC&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
           {!statisticsOnly&&<p className="form-hint">{forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود.':isSupportActivity?'فعالیت جانبی و نفرـساعت ثبت می‌شود؛ گردش موجودی ندارد.':operationalObservation?'این فعالیت اطلاعاتی تعداد و کارکرد را ثبت می‌کند و گردش انبار ندارد.':selectedRoute?.operationalInformationOnly?'این عملیات اطلاعاتی خروجی انبار ندارد؛ کارکرد و نتیجه ثبت می‌شود.':'در مسیرهای دارای گردش انبار، مصرف، خروجی سالم و کارکرد ثبت می‌شود. کمبود موجودی ثبت را متوقف می‌کند.'}</p>}
           {statisticsOnly&&<p className="form-hint">{forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود و کمبود موجودی ثبت را متوقف می‌کند.':readyPackagingStatistics?readyStatisticsHint:assemblyObservation?'فقط آمار مرحله ثبت می‌شود و گردش انبار ندارد.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
@@ -798,7 +833,16 @@ export function ModuleForm({
               <IntegerInput id="module-washing-count" value={washing} onValueChange={setWashing} />
             </label>
           </div>
-          {forcepsQC&&defectiveCount>0&&<label>ردیف موجودی انبار مونتاژ<select value={defectiveSourceId} onChange={event=>setDefectiveSourceId(event.target.value)}><option value="">انتخاب ردیف موجودی</option>{defectiveSources.map(source=><option key={source.id} value={source.id}>{source.itemName} · {source.lotNumber||'بدون لات'} · موجودی آزاد {formatNumber(source.availableQty)} {source.unit}</option>)}</select>{defectiveSourceError&&<small>{defectiveSourceError}</small>}</label>}
+          {needsDefectiveStock&&<section data-review-target="module-defective-stock" tabIndex={-1} aria-label="منبع خروج فورسپس معیوب">
+            <label htmlFor="module-defective-source">ردیف موجودی انبار مونتاژ
+              <select id="module-defective-source" value={defectiveSourceId} disabled={!hasSufficientStockRow} aria-describedby="module-defective-stock-status" onChange={event=>{setDefectiveSourceId(event.target.value);setError("");}}>
+                <option value="">انتخاب ردیف موجودی</option>
+                {stockLookup?.sources.map(source=><option key={source.id} value={source.id} disabled={source.availableQty<defectiveCount}>{source.itemName} · {source.lotNumber||'بدون لات'} · موجودی آزاد {formatNumber(source.availableQty)} {source.unit}</option>)}
+              </select>
+            </label>
+            <p id="module-defective-stock-status" className="form-hint" role="status">{defectiveStockIssue}</p>
+            {stockLookup&&!hasSufficientStockRow&&<button type="button" className="secondary" onClick={()=>{setError("");setDefectiveStockRetry(value=>value+1);}}>بررسی دوبارهٔ موجودی</button>}
+          </section>}
           <div
             className={`balance-check ${countsBalanced && correctedCountValid ? "ok" : "bad"}`}
           >
@@ -812,6 +856,7 @@ export function ModuleForm({
                     : "تعمیری اصلاح‌شده نمی‌تواند از تعداد سالم بیشتر باشد"}
               </b>
               <small>
+                {forcepsQC&&!countsBalanced&&<>{`جمع سالم، تعمیری و معیوب ${formatNumber(accountedTotal)} و تعداد کل ${formatNumber(total)} است.`}<br/></>}
                 تعمیری اصلاح‌شده داخل تعداد سالم است و دوباره به تعداد کل اضافه
                 نمی‌شود. مرجوعی ماژول قبل نیز آمار مرحله قبلی است.
               </small>
@@ -1035,6 +1080,7 @@ export function ModuleForm({
           </label>
           </fieldset>
           <p className="form-hint">{reviewIssues.length?`${formatNumber(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ تاریخ و شیفت را بازبینی کنید."}</p>
+          {error&&forcepsQC&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <div className="form-actions">
             <button
               type="button"
