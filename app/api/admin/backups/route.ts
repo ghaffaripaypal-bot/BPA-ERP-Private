@@ -1,6 +1,6 @@
 import {isSystemOwner} from '../../../lib/system-access.mjs';
 import {ownerAccountId} from '../../../lib/factory-hr-approval.mjs';
-import {listFullBackupArtifacts,findFullBackupDownload} from '../../../lib/backup-artifact-catalog.mjs';
+import {listFullBackupArtifacts,findFullBackupDownload,listVerifiedLiaraDailyArchives} from '../../../lib/backup-artifact-catalog.mjs';
 import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import {ensureMaintenanceResetTokenSchema} from "../../../lib/maintenance-reset-snapshot.mjs";
 import {tehranDay} from "../../../lib/daily-work-report.mjs";
@@ -81,49 +81,54 @@ function backupReader() {
   return (env as unknown as {BPA_BACKUP_READER?: BackupReader}).BPA_BACKUP_READER;
 }
 
-async function recentLiaraBackups(rows: FullBackupRow[], canDownload: boolean, now = new Date()) {
+async function liaraRecoveryBackups(rows: FullBackupRow[], canDownload: boolean, now = new Date()) {
+  const nowIso = now.toISOString();
   const today = tehranDay(now);
   const thirdDay = new Date(today + 'T00:00:00Z');
   thirdDay.setUTCDate(thirdDay.getUTCDate() - 2);
   const firstDay = thirdDay.toISOString().slice(0, 10);
   const sorted = rows.flatMap(row => {
-    if (!/^full\/production\/(?:daily|predeploy|manual)-[a-zA-Z0-9._-]+\.bpaenc$/.test(row.fileName)) return [];
+    const key = /^full\/production\/(daily|predeploy|manual)-[a-zA-Z0-9._-]+\.bpaenc$/.exec(row.fileName);
+    if (!key || row.kind !== (key[1] === 'predeploy' ? 'predeployment' : key[1])) return [];
     const iso = reportInstantIso(row.createdAt);
     if (!iso) return [];
+    if (row.kind === 'daily') return iso <= nowIso ? [{...row, createdAt: iso}] : [];
     const day = tehranDay(new Date(iso));
     return day >= firstDay && day <= today ? [{...row, createdAt: iso}] : [];
   }).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
   const seenFiles = new Set<string>();
-  const recent = sorted.filter(({fileName}) => {
+  const candidates = sorted.filter(({fileName}) => {
     if (seenFiles.has(fileName)) return false;
     seenFiles.add(fileName);
     return true;
   });
 
   const size = backupReader()?.size;
-  let storageUnavailable = !size && recent.length > 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const sizes = recent.length && size ? await Promise.race([
-      Promise.allSettled(recent.map(row => size(row.fileName))),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('BACKUP_STORAGE_TIMEOUT')), 1400);
-      }),
-    ]) : [];
-    // A missing object is an archived audit record, not a recovery option.
-    const fullHistory = recent.flatMap((row, index) => {
-      const result = sizes[index];
-      if (result?.status === 'fulfilled' && result.value === null) return [];
-      const available = result?.status === 'fulfilled' && result.value === row.bytes && row.downloadAvailable;
-      if (!available) storageUnavailable = true;
-      return [{...row, downloadAvailable: available && canDownload}];
-    });
-    return {fullHistory, storageUnavailable};
-  } catch {
-    return {fullHistory: recent.map(row => ({...row, downloadAvailable: false})), storageUnavailable: true};
-  } finally {
+  const sizes = new Map<string, number | null>();
+  if (size && candidates.length) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all(candidates.map(async row => {
+        try { sizes.set(row.fileName, await size(row.fileName)); }
+        catch { /* Leave unverified; other candidates can still be shown. */ }
+      })),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, 1400); }),
+    ]);
     clearTimeout(timer);
   }
+  let dailyCount = 0;
+  let storageUnavailable = false;
+  const fullHistory = candidates.flatMap(row => {
+    const daily = row.kind === 'daily';
+    const storedBytes = sizes.get(row.fileName);
+    if (storedBytes === null || (daily && dailyCount === 3)) return [];
+    const available = typeof storedBytes === 'number' && storedBytes === row.bytes && row.downloadAvailable;
+    if (!available) storageUnavailable = true;
+    if (daily && !available) return [];
+    if (daily) dailyCount++;
+    return [{...row, downloadAvailable: available && canDownload}];
+  });
+  return {fullHistory, storageUnavailable};
 }
 
 async function releaseBackupReceipts() {
@@ -185,18 +190,19 @@ export async function GET(request: Request) {
     }
     const recentOnly = query.get('catalog') === 'liara-recent';
     const d1 = getD1();
-    const [listing, health, indexed, {receipts, catalogError}] = await Promise.all([
+    const [listing, health, indexed, dailyArchives, {receipts, catalogError}] = await Promise.all([
       recentOnly ? null : storedBackupHistory(d1).then(history => ({history, historyError: ''}), () => ({history: [], historyError: 'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),
-      readBackupHealth(d1), listFullBackupArtifacts(d1), releaseBackupReceipts(),
+      readBackupHealth(d1), listFullBackupArtifacts(d1), recentOnly ? listVerifiedLiaraDailyArchives(d1) : [], releaseBackupReceipts(),
     ]);
-    const indexedFiles = new Set(indexed.map((row: FullBackupRow) => row.fileName));
-    const catalog = [...indexed, ...receipts.filter(row => !indexedFiles.has(row.fileName)).map(receipt => {
+    const archiveMetadata = recentOnly ? [...dailyArchives, ...indexed.filter(row => row.kind !== 'daily')] : indexed;
+    const indexedFiles = new Set(archiveMetadata.map((row: FullBackupRow) => row.fileName));
+    const catalog = [...archiveMetadata, ...receipts.filter(row => !indexedFiles.has(row.fileName)).map(receipt => {
       const row = {...receipt};
       delete row.sha256;
       return row;
     })];
     if (recentOnly) {
-      const {fullHistory, storageUnavailable} = await recentLiaraBackups(catalog, canManageMonthlyPlan(user));
+      const {fullHistory, storageUnavailable} = await liaraRecoveryBackups(catalog, canManageMonthlyPlan(user));
       return Response.json({
         health,
         fullHistory,

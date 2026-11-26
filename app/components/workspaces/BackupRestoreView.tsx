@@ -435,8 +435,8 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>پشتیبان‌های لیارا · ۳ روز اخیر</h3>
-            <p>پشتیبان خودکار هر روز ساعت ۰۰:۳۰ به وقت تهران تهیه می‌شود.</p>
+            <h3>پشتیبان‌های لیارا</h3>
+            <p>سه پشتیبان موفق روزانهٔ آخر و نسخه‌های دستی و پیش از انتشارِ سه روز اخیر. زمان‌بندی پشتیبان روزانه ۰۰:۳۰ تهران است.</p>
           </div>
           <button type="button" className="secondary" disabled={refreshing} onClick={() => void load(true)}>
             {refreshing ? "در حال به‌روزرسانی…" : "↻ به‌روزرسانی"}
@@ -456,7 +456,7 @@ export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser })
                   <td><bdi dir="ltr">{row.fileName.split('/').pop()}</bdi></td>
                   <td>{row.downloadAvailable ? <a className="row-edit" href={`/api/admin/backups?download=${encodeURIComponent(row.id)}`}>دانلود رمزگذاری‌شده</a> : "دانلود در دسترس نیست"}</td>
                 </tr>
-              )) : <tr><td colSpan={5} className="empty-cell">در سه روز اخیر پشتیبان ثبت‌شده‌ای وجود ندارد.</td></tr>}
+              )) : <tr><td colSpan={5} className="empty-cell">{catalogWarning ? "دسترسی به فایل‌های پشتیبان تأیید نشد." : "پشتیبان قابل بازیابی برای نمایش پیدا نشد."}</td></tr>}
             </tbody>
           </CollectionTable>
         </div>

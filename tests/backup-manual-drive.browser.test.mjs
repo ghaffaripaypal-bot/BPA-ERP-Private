@@ -9,7 +9,7 @@ test('backup UI shows recent Liara archives while keeping controlled local JSON 
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:950}}),writes=[],errors=[],metadata=[];
   page.on('pageerror',e=>errors.push(e.message));
-  let job=null,statusReads=0;
+  let job=null,statusReads=0,availability='available';
   await page.route('**/api/admin/backups**',route=>{
    if(route.request().method()==='POST'){
     const body=route.request().postDataJSON();writes.push(body);
@@ -20,7 +20,7 @@ test('backup UI shows recent Liara archives while keeping controlled local JSON 
     return route.fulfill({json:{job}});
    }
    metadata.push(new URL(route.request().url()).searchParams.get('catalog'));
-   return route.fulfill({json:{canRequestManual:true,manualServiceReady:true,manualDriveConfigured:true,history:[{id:'LEGACY',fileName:'backups/daily/legacy.json'}],fullHistory:[{id:'ARCHIVE',kind:'daily',fileName:'full/production/daily-fixture.bpaenc',bytes:1234,createdAt:'2026-11-19T00:00:00Z',downloadAvailable:true}],health:{status:'healthy',lastSuccess:'2026-11-19T00:00:00Z',lastFailure:'',message:'پشتیبان اصلی تأیید شده است.'}}});
+   return route.fulfill({json:{canRequestManual:true,manualServiceReady:true,manualDriveConfigured:true,history:[{id:'LEGACY',fileName:'backups/daily/legacy.json'}],fullHistory:availability==='available'?[{id:'ARCHIVE',kind:'daily',fileName:'full/production/daily-fixture.bpaenc',bytes:1234,createdAt:'2026-11-19T00:00:00Z',downloadAvailable:true}]:[],catalogError:availability==='unavailable'?'بررسی فایل‌ها انجام نشد؛ دوباره تلاش کنید.':'',health:{status:'healthy',lastSuccess:'2026-11-19T00:00:00Z',lastFailure:'',message:'پشتیبان اصلی تأیید شده است.'}}});
   });
   let maintenanceCalls=0;
   await page.route('**/api/admin/system-maintenance**',r=>{maintenanceCalls++;return r.fulfill({status:403,json:{error:'دسترسی عملیات مدیریتی فعال نیست.'}});});
@@ -31,7 +31,7 @@ test('backup UI shows recent Liara archives while keeping controlled local JSON 
   assert.equal(maintenanceCalls,0);
   const body=await page.locator('body').innerText();
   assert.doesNotMatch(body,/Google Drive|legacy\.json/);
-  assert.match(body,/لیارا · ۳ روز اخیر/);
+  assert.match(body,/سه پشتیبان موفق روزانهٔ آخر/);
   assert.match(await page.getByRole('status').first().innerText(),/پشتیبان اصلی تأیید شده/);
   const restore=page.locator('details').filter({hasText:'بازیابی از فایل JSON'});
   assert.equal(await restore.getAttribute('open'),null);
@@ -66,6 +66,14 @@ test('backup UI shows recent Liara archives while keeping controlled local JSON 
   assert.equal(await manual.isDisabled(),true);
   await page.getByText(width===1440?'آخرین پشتیبان دستی بازخوانی و تأیید شد.':'فضای کافی برای تهیه یا ذخیرهٔ بکاپ وجود ندارد.',{exact:true}).waitFor();
   assert.equal(writes.length,1);assert.equal(writes[0].action,'manual-full');assert.ok(writes[0].requestId);
+  const refresh=page.getByRole('button',{name:/به‌روزرسانی/});
+  availability='empty';
+  await refresh.click();
+  await page.getByText('پشتیبان قابل بازیابی برای نمایش پیدا نشد.',{exact:true}).waitFor();
+  availability='unavailable';
+  await refresh.click();
+  await page.getByText('دسترسی به فایل‌های پشتیبان تأیید نشد.',{exact:true}).waitFor();
+  assert.equal(writes.length,1);
   await page.close();
  }
 });

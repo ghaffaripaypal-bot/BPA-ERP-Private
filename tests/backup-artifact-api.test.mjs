@@ -72,6 +72,50 @@ await t.test('recent Liara catalog uses three Tehran dates and checks storage be
  state.receipts=originalReceipts;
  delete state.reader.size;
 });
+await t.test('Liara shows the last three available daily archives even across gaps, with ancillary archives separate',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-19T21:00:00Z')});
+ const receipt=(id,kind,createdAt,prefix=kind==='predeployment'?'predeploy':kind)=>({id,kind,createdAt,
+  fileName:`full/production/${prefix}-${id}.bpaenc`,bytes:bytes.length,sha256,downloadAvailable:true});
+ state.receipts={list:async()=>[
+  receipt('gap-4','daily','2026-11-09T21:00:00Z'),
+  receipt('gap-2','daily','2026-11-14T21:00:00Z'),
+  receipt('future','daily','2026-11-20T21:00:00Z'),
+  receipt('bad-time','daily','2026-11-19'),
+  receipt('gap-1','daily','2026-11-15T21:00:00Z'),
+  receipt('gap-3','daily','2026-11-11T21:00:00Z'),
+  receipt('missing','daily','2026-11-18T21:00:00Z'),
+  receipt('wrong-size','daily','2026-11-17T21:00:00Z'),
+  receipt('manual-now','manual','2026-11-19T11:00:00Z'),
+  receipt('manual-old','manual','2026-11-15T21:00:00Z'),
+  receipt('release-now','predeployment','2026-11-18T10:00:00Z'),
+  receipt('release-old','predeployment','2026-11-15T21:00:00Z'),
+ ]};
+ state.reader.size=async key=>key.includes('missing')?null:key.includes('wrong-size')?bytes.length-1:bytes.length;
+ const url='http://copy/api/admin/backups?catalog=liara-recent';
+ const expected=['manual-now','release-now','gap-1','gap-2','gap-3'];
+ const readCount=reads;
+ let listing=await (await api.GET(new Request(url))).json();
+ assert.deepEqual(listing.fullHistory.map(row=>row.id),expected);
+ assert.ok(listing.fullHistory.every(row=>row.downloadAvailable));
+ assert.match(listing.catalogError,/تأیید نشد/);
+ assert.equal(reads,readCount);
+ const checks=state.reader.size;
+ state.reader.size=key=>key.includes('wrong-size')?new Promise(()=>{}):checks(key);
+ listing=await (await api.GET(new Request(url))).json();
+ assert.deepEqual(listing.fullHistory.map(row=>row.id),expected,'a stalled file check cannot hide independently verified backups');
+ assert.match(listing.catalogError,/تأیید نشد/);
+ state.reader.size=checks;
+ state.user={id:'usr-azizi'};
+ listing=await (await api.GET(new Request(url))).json();
+ assert.deepEqual(listing.fullHistory.map(row=>row.id),expected);
+ assert.ok(listing.fullHistory.every(row=>!row.downloadAvailable));
+ state.user=owner;
+ state.allow=false;
+ assert.equal((await api.GET(new Request(url))).status,403);
+ state.allow=true;
+ state.receipts=originalReceipts;
+ delete state.reader.size;
+});
 await t.test('actual catalog current semantic versions can be downloaded with unchanged access and integrity guards',async()=>{
  const {readBackupReceiptCatalog}=await import('../deployment/node-host/disk-backups.mjs');
  const version='0.40.15',id='RELEASE-0_40_15';
