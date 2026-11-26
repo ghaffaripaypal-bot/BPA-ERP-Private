@@ -4,7 +4,7 @@ import {createHash as sha} from 'node:crypto';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {git, hash, loadCandidate, manifest} from './lib/identity.mjs';
-import {candidateMigrationDelta, expectedRuntimeChanges, splitLineEndingOnlyMigrations} from './lib/migrations.mjs';
+import {candidateMigrationDelta, committedDiskBackupDigest, expectedRuntimeChanges, splitLineEndingOnlyMigrations} from './lib/migrations.mjs';
 import {readJson, writeExclusive, same} from './lib/io.mjs';
 
 export async function sealCandidate(repo) {
@@ -39,6 +39,9 @@ export async function sealCandidate(repo) {
   if (delta.publisher.length) throw Error('NEW_PUBLISHER_MIGRATION_NOT_REHEARSABLE');
   const pushChanged = changedRuntime.includes('push.mjs');
   const expected = expectedRuntimeChanges(delta, {
+    previousDiskBackupSha256: previous['disk-backups.mjs'],
+    stagedDiskBackupSha256: files['disk-backups.mjs'],
+    committedDiskBackupSha256: changedRuntime.includes('disk-backups.mjs') ? committedDiskBackupDigest(repo,candidate.commit) : undefined,
     stagedPushSha256: files['push.mjs'],
     sourcePushSha256: pushChanged ? hash(await fs.readFile(path.join(repo, 'deployment/node-host/push.mjs'))) : undefined,
   });

@@ -9,7 +9,7 @@ import {releaseCode, releaseMessage, parseReleaseMessage, findGitRoot} from '../
 import {receiptShapeValid, gatePathAllowed, treeDifferencesAllowed, findReusableGateReceipt, currentNodeMajor} from '../scripts/release/lib/gate-receipt.mjs';
 import {isNode24, resolveNode24} from '../scripts/release/lib/node24.mjs';
 import {classifyBackupNames, publicationLockConflict} from '../scripts/release/lib/archive-check.mjs';
-import {migrationDelta, expectedRuntimeChanges, splitLineEndingOnlyMigrations} from '../scripts/release/lib/migrations.mjs';
+import {migrationDelta, committedDiskBackupDigest, expectedRuntimeChanges, splitLineEndingOnlyMigrations} from '../scripts/release/lib/migrations.mjs';
 import {exactReadyMetadata} from '../scripts/release/lib/metadata-guard.mjs';
 import {classifyPackageAssets, checkAssetObservation, emptySha256} from '../scripts/release/lib/asset-exposure.mjs';
 import {safeProvider} from '../scripts/release/lib/io.mjs';
@@ -25,6 +25,23 @@ test('changed push adapter requires the exact source fingerprint in the release'
   const exact = expectedRuntimeChanges(delta, {stagedPushSha256: sha, sourcePushSha256: sha});
   assert.equal(exact.allowed.has('push.mjs'), true);
   assert.equal(exact.allowed.has('other.mjs'), false);
+});
+
+test('changed existing disk backup runtime must match the exact reviewed Git blob', async()=>{
+  const {execFileSync}=await import('node:child_process');
+  const {createHash}=await import('node:crypto');
+  const file='deployment/node-host/disk-backups.mjs';
+  const commit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const bytes=execFileSync('git',['show',commit+':'+file]);
+  const committed=committedDiskBackupDigest(process.cwd(),commit);
+  const base={previousDiskBackupSha256:'1'.repeat(64),stagedDiskBackupSha256:digest(bytes),committedDiskBackupSha256:committed};
+  const allowed=override=>expectedRuntimeChanges({files:[]},{...base,...override}).allowed;
+  assert.equal(allowed({}).has('disk-backups.mjs'),true);
+  assert.equal(allowed({}).has('unknown.mjs'),false);
+  assert.equal(allowed({stagedDiskBackupSha256:digest(Buffer.concat([bytes,Buffer.from(' ')]))}).has('disk-backups.mjs'),false);
+  for(const key of Object.keys(base))assert.equal(allowed({[key]:undefined}).has('disk-backups.mjs'),false);
+  assert.throws(()=>committedDiskBackupDigest(process.cwd(),'HEAD'),/RELEASE_COMMIT_INVALID/);
 });
 
 test('release message is version-agnostic and parses the live Liara format', () => {

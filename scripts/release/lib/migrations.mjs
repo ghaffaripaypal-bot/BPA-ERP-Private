@@ -1,3 +1,5 @@
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -27,11 +29,22 @@ export async function candidateMigrationDelta(repo, baselineStage, candidateRegi
   return {prior, next, ...migrationDelta(prior, next)};
 }
 
-export function expectedRuntimeChanges(delta, {stagedPushSha256, sourcePushSha256} = {}) {
+// Obtain the bytes from the reviewed commit, independently of the stage and working copy.
+export function committedDiskBackupDigest(repo,commit){
+  if(!/^[a-f0-9]{40}$/.test(commit))throw Error('RELEASE_COMMIT_INVALID');
+  const name='deployment/node-host/disk-backups.mjs';
+  const entry=execFileSync('git',['ls-tree',commit,'--',name],{cwd:repo,encoding:'utf8',windowsHide:true});
+  if(!/^100(?:644|755) blob [a-f0-9]{40}\tdeployment\/node-host\/disk-backups\.mjs\r?\n$/.test(entry))throw Error('DISK_BACKUP_SOURCE_NOT_TRACKED');
+  const bytes=execFileSync('git',['cat-file','blob',commit+':'+name],{cwd:repo,windowsHide:true});
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+export function expectedRuntimeChanges(delta, {stagedPushSha256, sourcePushSha256, previousDiskBackupSha256, stagedDiskBackupSha256, committedDiskBackupSha256} = {}) {
   const required = ['private-config.json', ...delta.files.map(name => 'release-migrations/' + name)];
   if (delta.files.length) required.push('release-migrations.mjs');
   const allowed = new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs', 'backup.mjs', 'files.mjs', 'sqlite.mjs']));
   if (/^[a-f0-9]{64}$/.test(stagedPushSha256) && stagedPushSha256 === sourcePushSha256) allowed.add('push.mjs');
+  if (/^[a-f0-9]{64}$/.test(previousDiskBackupSha256) && /^[a-f0-9]{64}$/.test(stagedDiskBackupSha256) && stagedDiskBackupSha256 === committedDiskBackupSha256) allowed.add('disk-backups.mjs');
   return {required, allowed};
 }
 
