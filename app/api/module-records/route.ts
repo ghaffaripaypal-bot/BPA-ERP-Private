@@ -392,7 +392,7 @@ export async function GET(request: Request) {
     const d1 = getRuntimeD1();
     const defectiveSourcesFor=new URL(request.url).searchParams.get('forcepsDefectiveSources');
     if(defectiveSourcesFor){
-      await requireRolePermission(user,'warehouse','view');await requireRolePermission(user,'warehouse','record');await requireRolePermission(user,'warehouse:out','record');
+      await requireRolePermission(user,'module','record');
       return Response.json({sources:await forcepsDefectiveSources(d1,user,defectiveSourcesFor)});
     }
     const optionsFor=new URL(request.url).searchParams.get('optionsFor');
@@ -749,7 +749,6 @@ export async function POST(request: Request) {
     let defectiveStatements:D1PreparedStatement[]=[];
     if(defectiveCount>0){
       const plan=await forcepsDefectivePlan(d1,user,{recordId:id,productName:text('productName'),sourceId:text('defectiveSourceId'),count:defectiveCount,workDate:text('workDate')});
-      await requireRolePermission(user,'warehouse','view');await requireRolePermission(user,'warehouse','record');await requireRolePermission(user,'warehouse:out','record');
       operationDetails.forcepsDefect=plan.receipt;defectiveStatements=plan.statements;
     }
     const moduleInsert = d1.prepare(`INSERT INTO module_records (

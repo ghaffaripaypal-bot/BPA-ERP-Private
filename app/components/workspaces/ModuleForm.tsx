@@ -55,7 +55,7 @@ import type {ModuleRecord,FactoryUser,PersonnelRecord,WorkShift,CatalogProduct,B
 import {useActionDialog,IntegerInput,userCan,formatNumber,toJalaliString,JalaliDatePicker} from "./WorkspaceShared";
 import {AssemblyOpeningStock,ComponentProcessing,OperationFeedback,useMasterDefinitions,scrapReasonOptions,OperationDetails,effectiveWorkMinutes} from './WorkspacePrivate';
 
-type ForcepsStockRow = {id:string;itemName:string;lotNumber:string;availableQty:number;unit:string};
+type ForcepsStockRow = {id:string;itemName:string;lotNumber:string;sourceReference?:string;availableQty:number;unit:string};
 type ForcepsStockLookup = {productName:string;retry:number;sources:ForcepsStockRow[];error:string};
 
 export function ModuleForm({
@@ -199,7 +199,7 @@ export function ModuleForm({
       try {
         const response = await fetch('/api/module-records?forcepsDefectiveSources=' + encodeURIComponent(productName), {cache:'no-store', signal:request.signal});
         if (response.status === 403) {
-          error = "برای ثبت فورسپس معیوب، مجوز خروج از انبار مونتاژ لازم است. مسئول مجاز انبار باید این ثبت را انجام دهد.";
+          error = "مجوز ثبت کنترل کیفیت ماژول فورسپس را ندارید.";
         } else {
           const data = await response.json() as {sources?:ForcepsStockRow[];error?:string};
           if (!response.ok) throw new Error(data.error || "موجودی فورسپس دریافت نشد.");
@@ -219,7 +219,7 @@ export function ModuleForm({
   if (needsDefectiveStock) {
     if (!stockLookup) defectiveStockIssue = "در حال بررسی موجودی فورسپس در انبار مونتاژ…";
     else if (stockLookup.error) defectiveStockIssue = stockLookup.error;
-    else if (!stockLookup.sources.length) defectiveStockIssue = "ردیف قابل انتخابی در انبار مونتاژ نیست. موجودی آزاد و دسترسی به این انبار را بررسی کنید.";
+    else if (!stockLookup.sources.length) defectiveStockIssue = "برای این سایز فورسپس، موجودی آزاد قابل انتخاب در انبار مونتاژ نیست.";
     else if (!hasSufficientStockRow) defectiveStockIssue = `موجودی آزاد هیچ ردیف انبار مونتاژ برای ${formatNumber(defectiveCount)} عدد معیوب کافی نیست.`;
     else if (!stockLookup.sources.some(row => row.id === defectiveSourceId && row.availableQty >= defectiveCount)) defectiveStockIssue = "ردیف موجودی انبار مونتاژ را برای کسر تعداد معیوب انتخاب کنید.";
   }
@@ -837,7 +837,9 @@ export function ModuleForm({
             <label htmlFor="module-defective-source">ردیف موجودی انبار مونتاژ
               <select id="module-defective-source" value={defectiveSourceId} disabled={!hasSufficientStockRow} aria-describedby="module-defective-stock-status" onChange={event=>{setDefectiveSourceId(event.target.value);setError("");}}>
                 <option value="">انتخاب ردیف موجودی</option>
-                {stockLookup?.sources.map(source=><option key={source.id} value={source.id} disabled={source.availableQty<defectiveCount}>{source.itemName} · {source.lotNumber||'بدون لات'} · موجودی آزاد {formatNumber(source.availableQty)} {source.unit}</option>)}
+                {stockLookup?.sources.map(source=><option key={source.id} value={source.id} disabled={source.availableQty<defectiveCount}>
+                  {source.itemName} · {source.lotNumber ? `لات ${source.lotNumber}` : 'بدون لات'} · {source.sourceReference ? `حواله ${source.sourceReference}` : `ردیف ${source.id}`} · موجودی آزاد {formatNumber(source.availableQty)} {source.unit}
+                </option>)}
               </select>
             </label>
             <p id="module-defective-stock-status" className="form-hint" role="status">{defectiveStockIssue}</p>

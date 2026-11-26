@@ -143,30 +143,35 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    await form.getByLabel('تعداد سالم',{exact:true}).fill('۸');
    await form.getByLabel('تعداد فورسپس معیوب',{exact:true}).fill('۲');
    const save=form.getByRole('button',{name:'ثبت نهایی فرم',exact:true});
-   await form.getByText(/دسترسی لازم|مجوز خروج از انبار مونتاژ/).last().waitFor();
+   await form.getByText('مجوز ثبت کنترل کیفیت ماژول فورسپس را ندارید.',{exact:true}).last().waitFor();
    await save.click();
    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-review-target')),'module-defective-stock');
    const stock=form.locator('[data-review-target="module-defective-stock"]');
    const source=stock.getByLabel('ردیف موجودی انبار مونتاژ');
    const reload=stock.getByRole('button',{name:'بررسی دوبارهٔ موجودی'});
    const reason=stock.getByRole('status');
-   assert.match(await reason.innerText(),/مجوز خروج از انبار مونتاژ/);
-   assert.match(await form.getByRole('alert').innerText(),/مجوز خروج از انبار مونتاژ/);
+   assert.match(await reason.innerText(),/مجوز ثبت کنترل کیفیت ماژول فورسپس/);
+   assert.match(await form.getByRole('alert').innerText(),/مجوز ثبت کنترل کیفیت ماژول فورسپس/);
    assert.equal(posts.length,0);
 
    stockResponse={status:200,json:{sources:[]}};
    await reload.click();
    await reason.filter({hasText:'قابل انتخاب'}).waitFor();
-   assert.match(await reason.innerText(),/موجودی آزاد.*دسترسی/);
+   assert.match(await reason.innerText(),/موجودی آزاد قابل انتخاب در انبار مونتاژ نیست/);
    stockResponse={status:200,json:{sources:[stockRow]}};
    await reload.click();
    await reason.filter({hasText:'کافی نیست'}).waitFor();
    assert.equal(await source.isDisabled(),true);
    assert.equal(posts.length,0);
 
-   stockResponse={status:200,json:{sources:[{...stockRow,availableQty:4}]}};
+   stockResponse={status:200,json:{sources:[
+    {...stockRow,lotNumber:'',sourceReference:'LOCAL-DELIVERY23',availableQty:4},
+    {...stockRow,id:'LOCAL-STOCK23-SECOND',lotNumber:'',availableQty:4},
+   ]}};
    await reload.click();
    await source.locator('option[value="LOCAL-STOCK23"]').waitFor({state:'attached'});
+   assert.match(await source.locator('option[value="LOCAL-STOCK23"]').innerText(),/بدون لات.*حواله LOCAL-DELIVERY23/);
+   assert.match(await source.locator('option[value="LOCAL-STOCK23-SECOND"]').innerText(),/بدون لات.*ردیف LOCAL-STOCK23-SECOND/);
    await form.getByLabel('تعداد سالم',{exact:true}).fill('۷');
    assert.equal(await save.isDisabled(),true);
    assert.match(await form.locator('.balance-check.bad').innerText(),/جمع.*۹/);
