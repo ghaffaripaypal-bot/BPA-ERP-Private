@@ -13,7 +13,7 @@ const liveConfigFn = async () => {
 };
 
 const manualIndexFn = async () => {
-  const fs = require('node:fs/promises'), Database = require('better-sqlite3'), crypto = require('node:crypto');
+  const fs = require('node:fs/promises'), Database = require('better-sqlite3');
   if (process.env.BPA_ENVIRONMENT !== 'liara-production' || process.env.BPA_PRODUCTION_ENABLED !== '1') throw Error('VERSION_ENV');
   try { await fs.lstat('/app/data/maintenance/code-only-publication.lock'); throw Error('EXISTING_REMOTE_LOCK'); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -21,8 +21,7 @@ const manualIndexFn = async () => {
   try {
     const entry = db.prepare("SELECT id,kind,object_key AS archiveKey,bytes,sha256 FROM full_backup_artifacts WHERE kind='manual' ORDER BY rowid DESC LIMIT 1").get();
     if (!entry) throw Error('MANUAL_ARCHIVE_MISSING');
-    const sidecar = await fs.readFile('/app/backup-volume/production-backups/' + entry.archiveKey + '.json');
-    return {verified: true, ...entry, sidecarSha256: crypto.createHash('sha256').update(sidecar).digest('hex')};
+    return {verified: true, ...entry};
   } finally { db.close(); }
 };
 
@@ -77,7 +76,7 @@ export async function preflight(repo) {
     envFingerprint: context.provider.envFingerprint,
     quota: context.provider.quota,
     germanyBuilderIncluded: context.provider.germanyBuilderIncluded,
-    backup: {id: index.id, archiveKey: index.archiveKey, sha256: index.sha256, bytes: index.bytes, sidecarSha256: index.sidecarSha256},
+    backup: {id: index.id, archiveKey: index.archiveKey, sha256: index.sha256, bytes: index.bytes, sidecarSha256: backup.sidecarSha256, manualSetSha256: backup.manualSetSha256},
     proof: backup,
     health: health.status,
     zeroDowntime: false,

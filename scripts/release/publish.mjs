@@ -124,7 +124,7 @@ async function noLocks(repo, context) {
 
 async function stillProtected(context, initial, expectedLock) {
   const result = await context.remote(archiveCheckCommand({...initial.backup, expectedLock}));
-  assert(result.verified === true && result.pairs === 1 && result.archiveSha256 === initial.backup.sha256 && result.mountsSeparate === true, 'SOLE_LIARA_BACKUP_CHANGED');
+  assert(result.verified === true && result.pairs === 1 && /^[a-f0-9]{64}$/.test(initial.backup.manualSetSha256) && result.manualSetSha256 === initial.backup.manualSetSha256 && result.archiveSha256 === initial.backup.sha256 && result.mountsSeparate === true, 'SOLE_LIARA_BACKUP_CHANGED');
   return result;
 }
 
