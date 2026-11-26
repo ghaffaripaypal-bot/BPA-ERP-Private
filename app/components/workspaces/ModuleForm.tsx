@@ -199,7 +199,7 @@ export function ModuleForm({
       try {
         const response = await fetch('/api/module-records?forcepsDefectiveSources=' + encodeURIComponent(productName), {cache:'no-store', signal:request.signal});
         if (response.status === 403) {
-          error = "برای ثبت فورسپس معیوب، مجوز خروج از انبار مونتاژ لازم است. مسئول مجاز انبار باید این ثبت را انجام دهد.";
+          error = "مجوز ثبت کنترل کیفیت ماژول فورسپس را ندارید.";
         } else {
           const data = await response.json() as {sources?:ForcepsStockRow[];error?:string};
           if (!response.ok) throw new Error(data.error || "موجودی فورسپس دریافت نشد.");
@@ -219,7 +219,7 @@ export function ModuleForm({
   if (needsDefectiveStock) {
     if (!stockLookup) defectiveStockIssue = "در حال بررسی موجودی فورسپس در انبار مونتاژ…";
     else if (stockLookup.error) defectiveStockIssue = stockLookup.error;
-    else if (!stockLookup.sources.length) defectiveStockIssue = "ردیف قابل انتخابی در انبار مونتاژ نیست. موجودی آزاد و دسترسی به این انبار را بررسی کنید.";
+    else if (!stockLookup.sources.length) defectiveStockIssue = "برای این سایز فورسپس، موجودی آزاد قابل انتخاب در انبار مونتاژ نیست.";
     else if (!hasSufficientStockRow) defectiveStockIssue = `موجودی آزاد هیچ ردیف انبار مونتاژ برای ${formatNumber(defectiveCount)} عدد معیوب کافی نیست.`;
     else if (!stockLookup.sources.some(row => row.id === defectiveSourceId && row.availableQty >= defectiveCount)) defectiveStockIssue = "ردیف موجودی انبار مونتاژ را برای کسر تعداد معیوب انتخاب کنید.";
   }

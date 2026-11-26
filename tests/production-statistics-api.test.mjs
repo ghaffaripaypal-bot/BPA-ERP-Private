@@ -39,7 +39,7 @@ async function fixture(t){
  const d1={prepare(query){let args=[];return{query,bind(...v){args=v;return this;},async all(){return{results:sql.prepare(query).all(...args)};},async first(){return sql.prepare(query).get(...args)||null;},async run(){const st=sql.prepare(query);return st.columns().length?{results:st.all(...args)}:{meta:{changes:st.run(...args).changes}};}};},async batch(ss){if(commitHook&&ss.some(s=>s.query.includes('INSERT INTO operation_requests'))){const hook=commitHook;commitHook=null;hook();}sql.exec('SAVEPOINT statistics_test');try{const r=[];for(const s of ss)r.push(await s.run());sql.exec('RELEASE statistics_test');return r;}catch(e){sql.exec('ROLLBACK TO statistics_test; RELEASE statistics_test');throw e;}}};
  const user=sql.prepare("SELECT id,display_name AS displayName,role_title AS roleTitle FROM factory_users WHERE id='usr-azizi' AND is_active=1").get();user.permissions=sql.prepare('SELECT view_id AS viewId,can_view AS canView,can_record AS canRecord,can_edit AS canEdit,can_approve AS canApprove FROM role_permissions WHERE role_title=?').all(user.roleTitle);
  const state={d1,user};globalThis.__statisticsApiTest=state;
- const auth=data(`import {permissionAllows} from ${JSON.stringify(new URL('app/lib/access-policy.mjs',root).href)};export const requireSessionUser=async()=>globalThis.__statisticsApiTest.user;export const hasRolePermission=async(u,v,a='view')=>permissionAllows(u,v,a);export const requireRolePermission=async(u,v,a='view')=>{if(!u.permissions.some(p=>p.viewId===v&&p['can'+a[0].toUpperCase()+a.slice(1)]))throw Error('ROLE_PERMISSION_DENIED');};export const isProductionManager=u=>u.id==='usr-milad-zamani';export const roleAllowsWorkflow=(u,f)=>f==='production';`);
+ const auth=data(`import {permissionAllows} from ${JSON.stringify(new URL('app/lib/access-policy.mjs',root).href)};export const requireSessionUser=async()=>{const user=globalThis.__statisticsApiTest.user;if(!user)throw Error('AUTH_REQUIRED');return user;};export const hasRolePermission=async(u,v,a='view')=>permissionAllows(u,v,a);export const requireRolePermission=async(u,v,a='view')=>{if(!u.permissions.some(p=>p.viewId===v&&p['can'+a[0].toUpperCase()+a.slice(1)]))throw Error('ROLE_PERMISSION_DENIED');};export const isProductionManager=u=>u.id==='usr-milad-zamani';export const roleAllowsWorkflow=(u,f)=>f==='production';`);
  const apis={};for(const kind of ['module','workflow']){const file=new URL('app/api/'+kind+'-records/route.ts',root);let code=readFileSync(file,'utf8').replaceAll('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__statisticsApiTest.d1;'))).replaceAll('"../../../db/runtime-schema"',JSON.stringify(data('export {RUNTIME_SCHEMA_MISSING,runtimeSchemaErrorMessage} from '+JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)+';export const getRuntimeD1=()=>globalThis.__statisticsApiTest.d1;'))).replaceAll('"../../../db/auth"',JSON.stringify(auth)).replaceAll('"cloudflare:workers"',JSON.stringify(data('export const env={};'))).replaceAll('"../../data/factory-source-data"',JSON.stringify(data(compile(readFileSync(new URL('app/data/factory-source-data.ts',root),'utf8'))))).replace(/["'](\.\.\/\.\.\/lib\/[^"']+\.mjs)["']/g,(_,p)=>JSON.stringify(new URL(p,file).href));apis[kind]=await import(data(compile(code)));}
  const post=(kind,payload,key=crypto.randomUUID())=>apis[kind].POST(new Request('http://local.invalid/api/'+kind+'-records',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(payload)}));
  const products=sql.prepare('SELECT id,code,name,variant FROM products WHERE is_active=1 ORDER BY code').all();
@@ -91,12 +91,13 @@ test('Forceps QC defective products are included in total and deducted once from
  const wrongActivity=await f.post('module',{...payload,moduleName:'چسباندن لیبل'});assert.equal(wrongActivity.status,400);
  const wrongProduct=await f.post('module',{...payload,productName:'فورسپس سایز 23'});assert.ok(!wrongProduct.ok);
  f.sql.exec("UPDATE role_permissions SET can_record=0 WHERE id='LOCAL-WH'");
- const denied=await f.post('module',payload);assert.ok(!denied.ok);
  const replayAfterRevocation=await f.post('module',payload,key);assert.ok(replayAfterRevocation.ok);const replayData=await replayAfterRevocation.json();assert.equal(replayData.record.consumption.sourceId,undefined);assert.deepEqual(replayData.record.consumption.allocations,[]);
+ f.sql.exec("UPDATE role_permissions SET can_record=0 WHERE id='STAT-MODULE'");
+ const denied=await f.post('module',payload);assert.equal(denied.status,403);
  const forbiddenSources=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?forcepsDefectiveSources='+encodeURIComponent('فورسپس سایز 18')));assert.equal(forbiddenSources.status,403);
- f.sql.exec("UPDATE role_permissions SET can_record=1 WHERE id='LOCAL-WH'");
- f.sql.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('usr-yazdan','warehouse:out',1,0,0,0,'LOCAL')");
- const outDenied=await f.post('module',payload);assert.ok(!outDenied.ok);f.sql.exec("DELETE FROM user_permission_overrides WHERE user_id='usr-yazdan' AND view_id='warehouse:out'");
+ f.sql.exec("UPDATE role_permissions SET can_record=1 WHERE id='STAT-MODULE'");
+ f.sql.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('usr-yazdan','module',1,0,0,0,'LOCAL')");
+ const overrideDenied=await f.post('module',payload);assert.equal(overrideDenied.status,403);f.sql.exec("DELETE FROM user_permission_overrides WHERE user_id='usr-yazdan' AND view_id='module'");
  const missing=await f.post('module',{...payload,totalCount:30,healthyCount:10,defectiveCount:20});assert.ok(!missing.ok);
  assert.equal(f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='LOCAL-STOCK'").get().q,10);
  f.race(()=>f.sql.prepare("UPDATE inventory_items SET current_qty=1 WHERE id='LOCAL-STOCK'").run());
@@ -109,14 +110,15 @@ test('Forceps QC defective products are included in total and deducted once from
  const visible=await f.apis.module.GET(new Request('http://local.invalid/api/module-records'));assert.equal(visible.status,200);const visibleJson=await visible.json();const visibleDefect=visibleJson.records.find(r=>r.id===saved.record.id);assert.deepEqual(JSON.parse(visibleDefect.operationDetails).forcepsDefect,{count:2});assert.deepEqual(visibleDefect.consumption.allocations,[]);
  const prepare=f.d1.prepare;let revokeModule=true;f.d1.prepare=query=>{if(revokeModule&&query.includes("SELECT json_object('user'")){revokeModule=false;f.sql.exec("UPDATE role_permissions SET can_record=0 WHERE id='STAT-MODULE'");}return prepare(query);};
  const moduleRevoked=await f.post('module',operationalPayload);assert.ok(!moduleRevoked.ok);assert.equal(f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='LOCAL-STOCK23'").get().q,1);f.d1.prepare=prepare;f.sql.exec("UPDATE role_permissions SET can_record=1 WHERE id='STAT-MODULE'");
- f.race(()=>f.sql.prepare("UPDATE role_permissions SET can_record=0 WHERE id='LOCAL-WH'").run());
- const revoked=await f.post('module',operationalPayload);assert.ok(!revoked.ok);assert.equal(f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='LOCAL-STOCK23'").get().q,1);f.sql.exec("UPDATE role_permissions SET can_record=1 WHERE id='LOCAL-WH'");
- f.race(()=>f.sql.prepare("UPDATE warehouses SET keeper_user_id='' WHERE id='LOCAL-ASM'").run());
+ f.race(()=>f.sql.prepare("UPDATE role_permissions SET can_record=0 WHERE id='STAT-MODULE'").run());
+ const revoked=await f.post('module',operationalPayload);assert.ok(!revoked.ok);assert.equal(f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='LOCAL-STOCK23'").get().q,1);f.sql.exec("UPDATE role_permissions SET can_record=1 WHERE id='STAT-MODULE'");
+ f.race(()=>f.sql.prepare("UPDATE warehouses SET is_active=0 WHERE id='LOCAL-ASM'").run());
  const scopeRevoked=await f.post('module',operationalPayload);assert.ok(!scopeRevoked.ok);assert.equal(f.sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='LOCAL-STOCK23'").get().q,1);
 });
-test('Forceps 23 QC uses existing global assembly scope with exact source and transaction guards',async t=>{
+test('Forceps 23 QC authorizes module recorders only and deducts once from the selected exact stock row',async t=>{
  const f=await fixture(t);
- const owner='usr-milad-zamani',role='ممیز جامع سامانه',azizi=structuredClone(f.state.user);
+ const owner='usr-milad-zamani',role='ممیز جامع سامانه';
+ const azizi={...f.state.user,permissions:[...f.state.user.permissions,{viewId:'warehouse',canView:1,canRecord:0},{viewId:'warehouse:out',canView:0,canRecord:0}]};
  const grants=[
   {viewId:'admin',canView:1,canRecord:0},
   {viewId:'admin:system-owner',canView:1,canRecord:0},
@@ -154,20 +156,35 @@ test('Forceps 23 QC uses existing global assembly scope with exact source and tr
   {id:'LOCAL-ANOTHER23',sourceReference:'',availableQty:4,lotNumber:''},
  ]);
  f.state.user=azizi;
+ const qcSources=await get();
+ assert.equal(qcSources.status,200,await qcSources.clone().text());
+ const {sources:aziziSources}=await qcSources.json();
+ assert.deepEqual(aziziSources.map(x=>x.id).sort(),['CRASM-LOCAL-LINE','LOCAL-ANOTHER23']);
+ assert.deepEqual(Object.keys(aziziSources[0]).sort(),['availableQty','id','itemName','lotNumber','sourceReference','unit']);
+ assert.equal(azizi.permissions.find(x=>x.viewId==='warehouse:out').canRecord,0);
+ f.state.user=null;
+ assert.equal((await get()).status,401);
+ assert.equal((await f.post('module',payload)).status,401);
+ f.state.user={...azizi,permissions:azizi.permissions.map(p=>p.viewId==='module'?{...p,canRecord:0}:p)};
  assert.equal((await get()).status,403);
  assert.equal((await f.post('module',payload)).status,403);
  f.state.user=actor;
- f.race(()=>f.sql.prepare("UPDATE role_permissions SET can_view=0 WHERE role_title=? AND view_id='admin:system-owner'").run(role));
+ f.race(()=>f.sql.prepare("UPDATE role_permissions SET can_record=0 WHERE role_title=? AND view_id='module'").run(role));
  assert.ok(!(await f.post('module',payload)).ok);
  assert.equal(qty(payload.defectiveSourceId),4);
  assert.equal(movementCount(),initialMovements);
- assert.deepEqual((await (await get()).json()).sources,[]);
- f.sql.prepare("UPDATE role_permissions SET can_view=1 WHERE role_title=? AND view_id='admin:system-owner'").run(role);
+ assert.equal((await get()).status,403);
+ f.sql.prepare("UPDATE role_permissions SET can_record=1 WHERE role_title=? AND view_id='module'").run(role);
  f.race(()=>f.sql.prepare('UPDATE inventory_items SET current_qty=0 WHERE id=?').run(payload.defectiveSourceId));
  assert.ok(!(await f.post('module',payload)).ok);
  assert.equal(qty(payload.defectiveSourceId),0);
  assert.equal(movementCount(),initialMovements);
  f.sql.prepare('UPDATE inventory_items SET current_qty=4 WHERE id=?').run(payload.defectiveSourceId);
+ f.state.user=azizi;
+ const wrongSource=await f.post('module',{...payload,defectiveSourceId:'LOCAL-WRONG-WAREHOUSE'});
+ assert.ok(!wrongSource.ok);
+ assert.equal(qty('LOCAL-WRONG-WAREHOUSE'),50);
+ assert.equal(movementCount(),initialMovements);
  const idempotencyKey=crypto.randomUUID();
  const saved=await f.post('module',payload,idempotencyKey);
  assert.equal(saved.status,201,await saved.clone().text());
@@ -184,6 +201,7 @@ test('Forceps 23 QC uses existing global assembly scope with exact source and tr
  assert.equal((await replay.json()).record.id,record.id);
  assert.equal(qty(payload.defectiveSourceId),3);
  assert.equal(movementCount(),initialMovements+1);
+ assert.equal(f.sql.prepare("SELECT can_record FROM warehouse_user_access WHERE id='LOCAL-AZIZI-ASM'").get().can_record,0);
 });
 test('Forceps label and QC are separate statistics-only activities with no inventory movements',async t=>{
  const f=await fixture(t);

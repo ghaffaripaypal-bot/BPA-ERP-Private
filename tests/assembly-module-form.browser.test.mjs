@@ -143,21 +143,21 @@ test('actual ModuleForm keeps shortage/conflict drafts and restores every select
    await form.getByLabel('تعداد سالم',{exact:true}).fill('۸');
    await form.getByLabel('تعداد فورسپس معیوب',{exact:true}).fill('۲');
    const save=form.getByRole('button',{name:'ثبت نهایی فرم',exact:true});
-   await form.getByText(/دسترسی لازم|مجوز خروج از انبار مونتاژ/).last().waitFor();
+   await form.getByText('مجوز ثبت کنترل کیفیت ماژول فورسپس را ندارید.',{exact:true}).last().waitFor();
    await save.click();
    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-review-target')),'module-defective-stock');
    const stock=form.locator('[data-review-target="module-defective-stock"]');
    const source=stock.getByLabel('ردیف موجودی انبار مونتاژ');
    const reload=stock.getByRole('button',{name:'بررسی دوبارهٔ موجودی'});
    const reason=stock.getByRole('status');
-   assert.match(await reason.innerText(),/مجوز خروج از انبار مونتاژ/);
-   assert.match(await form.getByRole('alert').innerText(),/مجوز خروج از انبار مونتاژ/);
+   assert.match(await reason.innerText(),/مجوز ثبت کنترل کیفیت ماژول فورسپس/);
+   assert.match(await form.getByRole('alert').innerText(),/مجوز ثبت کنترل کیفیت ماژول فورسپس/);
    assert.equal(posts.length,0);
 
    stockResponse={status:200,json:{sources:[]}};
    await reload.click();
    await reason.filter({hasText:'قابل انتخاب'}).waitFor();
-   assert.match(await reason.innerText(),/موجودی آزاد.*دسترسی/);
+   assert.match(await reason.innerText(),/موجودی آزاد قابل انتخاب در انبار مونتاژ نیست/);
    stockResponse={status:200,json:{sources:[stockRow]}};
    await reload.click();
    await reason.filter({hasText:'کافی نیست'}).waitFor();
