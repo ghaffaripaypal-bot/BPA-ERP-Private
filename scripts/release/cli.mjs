@@ -6,7 +6,7 @@ import {buildCandidate} from './build.mjs';
 import {sealCandidate} from './seal.mjs';
 import {encryptedBackup, scratchRestore} from './scratch-restore.mjs';
 import {rehearseMigrations} from './rehearse.mjs';
-import {prepare, dispatch, status, verify} from './publish.mjs';
+import {abandonBeforeUpload, prepare, dispatch, status, verify} from './publish.mjs';
 
 const help = `BPA ERP production release tool (scripts/release)
 
@@ -27,6 +27,7 @@ Commands:
   dispatch <id>     Upload once and create the Liara release for a prepared intent id
   status <id>       Read-only status of a dispatched release
   verify <id>       Confirm the live release, then release the publication locks
+  abandon-before-upload <id>  Permanently retire a stopped local-only intent; no upload or dispatch
   all               Same as deploy --stop-after-prepare (preflight through prepare; does not dispatch)
 
 Flags:
@@ -46,7 +47,7 @@ Safety:
   Tokens and backup keys are never written to receipts.
 `;
 
-const PHASE_COMMANDS = new Set(['help', '--help', '-h', 'deploy', 'preflight', 'build', 'seal', 'backup', 'scratch-restore', 'rehearse', 'prepare', 'dispatch', 'status', 'verify', 'all']);
+const PHASE_COMMANDS = new Set(['help', '--help', '-h', 'deploy', 'preflight', 'build', 'seal', 'backup', 'scratch-restore', 'rehearse', 'prepare', 'dispatch', 'abandon-before-upload', 'status', 'verify', 'all']);
 
 export function parseArgs(argv) {
   const flags = new Set();
@@ -130,7 +131,7 @@ export async function runProductionRelease(repo, {
 
 export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), stdout = console.log, stderr = console.error, steps} = {}) {
   const {command, id, extra, flags} = parseArgs(argv);
-  const needsId = ['dispatch', 'status', 'verify'].includes(command);
+  const needsId = ['dispatch', 'abandon-before-upload', 'status', 'verify'].includes(command);
   if (extra.length || (id && !needsId) || (needsId && !/^[a-f0-9]{64}$/.test(id || ''))) throw Error('EXACT_ARGUMENTS_REQUIRED');
   if (command === 'help' || command === '--help' || command === '-h') {
     stdout(help);
@@ -148,6 +149,7 @@ export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), s
   if (command === 'scratch-restore') return scratchRestore(repo, {resume});
   if (command === 'rehearse') return rehearseMigrations(repo);
   if (command === 'prepare') return prepare(repo);
+  if (command === 'abandon-before-upload') return abandonBeforeUpload(repo,id);
   if (command === 'dispatch' && /^[a-f0-9]{64}$/.test(id || '')) return dispatch(repo, id);
   if (command === 'status' && /^[a-f0-9]{64}$/.test(id || '')) return status(repo, id);
   if (command === 'verify' && /^[a-f0-9]{64}$/.test(id || '')) return verify(repo, id);

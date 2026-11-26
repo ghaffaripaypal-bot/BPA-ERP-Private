@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
@@ -167,6 +168,62 @@ async function getIntent(repo, candidate, id) {
     assert(hasNewMigrations(seal.proof), 'REHEARSAL_PRESENT_WITHOUT_NEW_MIGRATIONS');
   }
   return {intent: prepared.intent, proof: seal.proof, sealId: seal.id};
+}
+
+// This operation only retires local evidence. It has no upload or provider write path.
+function assertDispatcherExited(){
+  assert(process.platform==='win32','DISPATCH_PROCESS_CHECK_UNAVAILABLE');
+  const script=`$ErrorActionPreference='Stop'; $p=Get-CimInstance Win32_Process -Filter "Name='node.exe'"; $other=@($p | Where-Object { $_.ProcessId -ne [int]$env:BPA_ABORT_PID -and (!$_.CommandLine -or $_.CommandLine -match 'release[/\\\\]cli\\.mjs|deploy:production') }); Write-Output $other.Count`;
+  const n=execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8',env:{...process.env,BPA_ABORT_PID:String(process.pid)}}).trim();
+  assert(n==='0','ANOTHER_PUBLICATION_PROCESS_MAY_BE_ACTIVE');
+}
+
+export async function abandonLocalDispatch(repo,candidate,id,intent,probe){
+  const started=path.join(candidate.out,'dispatch-started.json');
+  const stat=await fs.lstat(started);
+  assert(stat.isFile()&&!stat.isSymbolicLink(),'INVALID_DISPATCH_START');
+  const start=await readJson(started);
+  const lock={id,version:candidate.version,commit:candidate.commit,at:start.at};
+  assert(same(start,{...lock,retry:false})&&Date.parse(start.at)>=Date.parse(intent.at)&&Date.parse(start.at)<=Date.now(),'INVALID_DISPATCH_START');
+  const check=async()=>{
+    for(const name of ['source-upload','immediate-pre-dispatch','dispatch-attempt','dispatch-result','dispatch-continuation-started']){
+      try{await fs.lstat(path.join(candidate.out,name+'.json'));}
+      catch(error){if(error.code==='ENOENT')continue;throw error;}
+      throw Error('DISPATCH_ALREADY_ADVANCED');
+    }
+    const state=await localLockState(repo,lock,candidate);
+    assert(state.sha256===hash(JSON.stringify(lock)),'LOCAL_LOCK_LINEAGE_CHANGED');
+    return state;
+  };
+  const before=await check();
+  const evidence=await probe();
+  assert(evidence.absent===true,'REMOTE_LOCK_NOT_ABSENT');
+  assert(same(before,await check()),'LOCAL_LOCK_CHANGED_BEFORE_ABANDON');
+  const archive=path.join(candidate.out,'terminal-abandon-before-upload');
+  await fs.mkdir(archive,{mode:0o700});
+  await writeExclusive(path.join(archive,'verified.json'),{id,lock:before,evidence,at:new Date().toISOString()});
+  assert(same(before,await check()),'LOCAL_LOCK_CHANGED_BEFORE_ABANDON');
+  const retired=path.join(archive,'original-publication.lock');
+  await fs.rename(path.join(repo,localLockName),retired);
+  const parked=await fs.lstat(retired);
+  assert(parked.isFile()&&!parked.isSymbolicLink()&&parked.dev===before.dev&&parked.ino===before.ino&&hash(await fs.readFile(retired))===before.sha256,'PARKED_LOCK_CHANGED');
+  const receipt={id,version:candidate.version,commit:candidate.commit,state:'ABANDONED_BEFORE_UPLOAD',originalLockSha256:before.sha256,at:new Date().toISOString()};
+  await writeExclusive(path.join(archive,'terminal.json'),receipt);
+  return receipt;
+}
+
+export async function abandonBeforeUpload(repo,id){
+  const candidate=await loadCandidate(repo);
+  const {intent}=await getIntent(repo,candidate,id);
+  const initial=await readJson(path.join(candidate.out,'initial-readonly-preflight.json'));
+  return abandonLocalDispatch(repo,candidate,id,intent,async()=>{
+    assertDispatcherExited();
+    const context=await createContext(repo);
+    exactBaseline(context,initial,candidate);
+    const absent=await remoteGuard(context,'absent');
+    assertDispatcherExited();
+    return {absent:absent.ok===true,provider:safeProvider(context),baseline:initial.baseline.release};
+  });
 }
 
 export async function dispatch(repo, id) {

@@ -352,3 +352,30 @@ test('seal treats a registered migration that differs only by CRLF as unchanged 
   const clean = result.runtime.filter(name => name !== 'release-migrations/b.sql' && name !== 'release-migrations/u.sql');
   assert.ok(clean.every(name => expected.allowed.has(name)));
 });
+
+test('terminal abandonment parks the original identical lock only before upload, once',async t=>{
+ const {abandonLocalDispatch}=await import('../scripts/release/publish.mjs');
+ const repo=await fs.mkdtemp(path.join(os.tmpdir(),'dispatch-abort-'));
+ t.after(()=>fs.rm(repo,{recursive:true,force:true}));
+ const out=path.join(repo,'output','release');await fs.mkdir(out,{recursive:true});
+ const id='a'.repeat(64),commit='b'.repeat(40),version='0.65.7',at=new Date().toISOString();
+ const lock={id,version,commit,at},start={...lock,retry:false};
+ const started=path.join(out,'dispatch-started.json'),local=path.join(repo,'output','production-publication.lock');
+ const abort=(probe=async()=>({absent:true}))=>abandonLocalDispatch(repo,{out,version,commit},id,{at},probe);
+ await fs.writeFile(started,JSON.stringify(start));await fs.writeFile(local,JSON.stringify({...lock,at:'changed'}));
+ await assert.rejects(abort(),/LINEAGE_CHANGED/);
+ await fs.writeFile(local,JSON.stringify(lock));
+ await assert.rejects(abort(async()=>({absent:false})),/REMOTE_LOCK_NOT_ABSENT/);
+ for(const name of ['source-upload','immediate-pre-dispatch','dispatch-attempt','dispatch-result','dispatch-continuation-started']){
+  const file=path.join(out,name+'.json');await fs.writeFile(file,'{}');
+  await assert.rejects(abort(),/ALREADY_ADVANCED/);await fs.unlink(file);
+ }
+ const raced=await Promise.allSettled([abort(),abort()]);
+ assert.equal(raced.filter(r=>r.status==='fulfilled').length,1);
+ const archive=path.join(out,'terminal-abandon-before-upload');
+ assert.deepEqual(await fs.readFile(path.join(archive,'original-publication.lock'),'utf8'),JSON.stringify(lock));
+ assert.deepEqual(JSON.parse(await fs.readFile(started,'utf8')),start);
+ assert.equal(JSON.parse(await fs.readFile(path.join(archive,'terminal.json'),'utf8')).state,'ABANDONED_BEFORE_UPLOAD');
+ await assert.rejects(fs.lstat(local),{code:'ENOENT'});
+ await assert.rejects(abort());
+});
