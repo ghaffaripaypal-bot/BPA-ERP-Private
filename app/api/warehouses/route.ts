@@ -1,3 +1,4 @@
+import {sideRivetStockStageSql} from '../../lib/assembly-stock-stage.mjs';
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInjectionReturnStock, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
 import {readWarehouseAlerts} from '../../lib/system-alerts-read.mjs';
@@ -343,7 +344,7 @@ async function assignCatalogItem(d1: D1Database, user: AuthUser, payload: Record
 async function readData(d1: D1Database, user?: AuthUser) {
   const [warehouses, items, movements, allAccesses, catalog, assignments, reservations, availabilitySnapshot, lotState] = await Promise.all([
     d1.prepare(`${selectWarehouses} ORDER BY is_active DESC, name`).all(),
-    d1.prepare(`SELECT ${itemColumns}, ${stockLocation} AS storageLocation, (${isUnlinkedAssemblyOutput('inventory_items')}) AS outputCardex FROM inventory_items ORDER BY item_name, lot_number, id`).all(),
+    d1.prepare(`SELECT ${itemColumns}, ${stockLocation} AS storageLocation, (${isUnlinkedAssemblyOutput('inventory_items')}) AS outputCardex, ${sideRivetStockStageSql} AS rivetStockStage FROM inventory_items ORDER BY item_name, lot_number, id`).all(),
     d1.prepare(`${selectMovements} ORDER BY m.created_at DESC LIMIT 250`).all(),
     d1.prepare("SELECT warehouse_id as warehouseId, user_id as userId, can_view as canView, can_record as canRecord, can_edit as canEdit, can_approve as canApprove, updated_at as updatedAt FROM warehouse_user_access").all(),
     d1.prepare(`SELECT id, code, name, category, base_unit as baseUnit, barcode, description, is_active as isActive,
@@ -362,7 +363,7 @@ async function readData(d1: D1Database, user?: AuthUser) {
     const projected={...item,...(raw ? {currentQty:raw.current_qty,unit:raw.unit,itemName:raw.item_name,catalogItemId:raw.catalog_item_id,warehouseId:raw.warehouse_id}:{})};
     const identity=lotIdentities.get(item.id),sameIdentity=identity&&identity.warehouse_id===projected.warehouseId&&identity.catalog_item_id===projected.catalogItemId&&identity.item_name===projected.itemName&&identity.unit===projected.unit&&identity.lot_number===item.lotNumber;
     const sameLocationKey=!raw || (item.warehouseId===raw.warehouse_id && item.catalogItemId===raw.catalog_item_id);
-    return {...projected,storageLocation:sameLocationKey?item.storageLocation:'',
+    return {...projected,rivetStockStage:sameLocationKey&&(!raw||raw.unit===item.unit)?item.rivetStockStage:undefined,storageLocation:sameLocationKey?item.storageLocation:'',
       outboundAvailability:warehouseOutboundAvailability({...snapshot,itemId:item.id,complete:Boolean(availabilitySnapshot)}),outboundLot:sameIdentity?lotState.metadata.get(String(item.id)):undefined};
   });
   const assignmentsByCatalog = new Map<string,string[]>();

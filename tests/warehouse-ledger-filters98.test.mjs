@@ -102,3 +102,24 @@ test('scope and explicit view permission stay fail closed in both count and rows
 test('ledger mixed Gregorian and Jalali dates sort by actual day without changing saved dates',async()=>{const f=await warehouseLedgerFixture();try{f.movement('GREG',{date:'2026-10-22',notes:'mixed-calendar'});f.movement('JALALI',{date:'۱۴۰۵/۰۸/۰۲',notes:'mixed-calendar'});for(const direction of['asc','desc']){const r=await(await f.get('q=mixed-calendar&sort=date&direction='+direction)).json();assert.deepEqual(r.movements.map(x=>x.id),direction==='asc'?['GREG','JALALI']:['JALALI','GREG']);}assert.equal(f.db.prepare("SELECT movement_date FROM inventory_movements WHERE id='JALALI'").get().movement_date,'۱۴۰۵/۰۸/۰۲');}finally{f.close()}});
 
 test('ledger order follows official Persian new year rather than text year',async()=>{const f=await warehouseLedgerFixture();try{for(const[id,date]of[['BEFORE','2025-03-19'],['LEAP','1403/12/30'],['AFTER','۱۴۰۴/۰۱/۰۱']])f.movement(id,{date,notes:'nowruz-edge'});const r=await(await f.get('q=nowruz-edge&sort=date&direction=asc')).json();assert.deepEqual(r.movements.map(x=>x.id),['BEFORE','LEAP','AFTER']);}finally{f.close()}});
+
+test('assembly ES018 stock classifies physical raw and side-stage rows without expanding warehouse scope',async()=>{
+ const f=await warehouseLedgerFixture();
+ try {
+  f.db.exec(`UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='W1';
+    UPDATE inventory_catalog SET code='ES018',base_unit='عدد' WHERE id='CA';
+    UPDATE inventory_items SET current_qty=5962 WHERE id='A1';
+    UPDATE inventory_items SET current_qty=52 WHERE id='A2';
+    INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','T','1405/01/01','آزمون','test','test');
+    INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES('V','stapler:پرچ بغل','stapler','پرچ بغل','module','عدد','linked');
+    INSERT INTO assembly_flow_stock_entities VALUES('A2','V','stapler:پرچ بغل');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,item_category,unit,current_qty) VALUES('ASMOUT-UNKNOWN','W1','CA','پرچ بغل','assembly_module','عدد',3);`);
+  f.state.manager=false;
+  const response=await f.raw('section=stock');
+  assert.equal(response.status,200,await response.clone().text());
+  const {items}=await response.json();
+  const rows=items.filter(i=>i.catalogItemId==='CA');
+  assert.deepEqual(rows.map(i=>[i.id,i.rivetStockStage,i.currentQty]).sort(),[['A1','raw',5962],['A2','side',52],['ASMOUT-UNKNOWN','other',3]]);
+  assert.equal(items.find(i=>i.id==='B1').rivetStockStage,null);
+ }finally{f.close();}
+});

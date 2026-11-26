@@ -1025,10 +1025,12 @@ export function WarehouseView({
         const current = groups.get(key) || {
           ...item,
           currentQty: 0,
+          stageQty: { raw: 0, side: 0, other: 0 },
           suppliers: new Map<string, number>(),
           lots: new Set<string>(),
         };
         current.currentQty += Number(item.currentQty || 0);
+        current.stageQty[item.rivetStockStage || "other"] += Number(item.currentQty || 0);
         current.minQty = Math.max(
           Number(current.minQty || 0),
           Number(item.minQty || 0),
@@ -1051,7 +1053,7 @@ export function WarehouseView({
           current.lastMovementAt = item.lastMovementAt;
         groups.set(key, current);
         return groups;
-      }, new Map<string, InventoryItem & { suppliers: Map<string, number>; lots: Set<string> }>())
+      }, new Map<string, InventoryItem & { stageQty: Record<"raw" | "side" | "other", number>; suppliers: Map<string, number>; lots: Set<string> }>())
       .values(),
   );
   const toggleStockSort = (key: typeof stockSort) => {
@@ -2493,6 +2495,12 @@ export function WarehouseView({
                       >
                         {formatNumber(item.currentQty)}
                         {low && " ⚠"}
+                        {catalog?.code === "ES018" && item.unit === "عدد" && warehouses.some(w => w.id === item.warehouseId && w.code === "WH-ASSEMBLY") && (
+                          <small className="table-subline">
+                            پین خام {formatNumber(item.stageQty.raw)} · خروجی پرچ بغل {formatNumber(item.stageQty.side)}
+                            {item.stageQty.other !== 0 && <> · سایر یا تعیین‌نشده {formatNumber(item.stageQty.other)}</>}
+                          </small>
+                        )}
                       </td>
                       <td>{item.unit}</td>
                       <td>

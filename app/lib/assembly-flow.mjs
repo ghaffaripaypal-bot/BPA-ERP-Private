@@ -16,12 +16,8 @@ const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
 const familyOf=name=>/استپلر/.test(name)?'stapler':/کلیپس/.test(name)?'clips':/تروکار/.test(name)?'trocar':'';
 const stockGuard=(db)=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END");
-// The same catalog item can label a transferred raw part and an assembled output.
-export const assemblyRawStockSql = `COALESCE((
-  SELECT COALESCE(entity.kind,'')='raw' FROM assembly_flow_stock_entities link
-  LEFT JOIN assembly_flow_entities entity ON entity.version_id=link.version_id AND entity.entity_key=link.entity_key
-  WHERE link.item_id=i.id
-), i.id NOT LIKE 'ASMOUT-%' AND i.item_category NOT IN ('assembly_module','WIP استپلر 60P'))`;
+import {assemblyRawStockSql} from './assembly-stock-stage.mjs';
+export {assemblyRawStockSql} from './assembly-stock-stage.mjs';
 
 export async function importAssemblyFlow(db,input,user){
  if(user?.id!=='usr-milad-zamani')error('دسترسی تغییر مسیر مونتاژ ندارید.');
