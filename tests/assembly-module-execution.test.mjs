@@ -108,6 +108,21 @@ test('approved ES018 supplies the final rivet pin without substituting for the s
  assert.equal((await readModuleReceipt(db,p.recordId)).receipt.allocations.find(a=>a.name==='پین پرچ کارتریج').itemId,raw.itemId);
  assert.equal(qty('پین بغل'),1178);
 });
+test('final stapler rivet shortage explains the raw and processed balances even under one catalog id',async()=>{
+ fixture();
+ const raw=catalogStock('ES018','پرچ بغل','پین بغل',5962);
+ const side=stock('پرچ بغل',52,{wip:true});
+ sql.prepare('UPDATE inventory_items SET catalog_item_id=? WHERE id=?').run(raw.id,side);
+ stock('مونتاژ هولدر فلزی محصول نهایی',245,{wip:true});
+ const p=await params('پرچ نهایی هولدر و فک فلزی',245);
+ await assert.rejects(planModuleExecution(db,user,p),error=>{
+  assert.equal(error.code,'INSUFFICIENT_STOCK');
+  assert.deepEqual(error.details.shortages.map(s=>[s.name,s.required,s.available,s.shortage]),[['پرچ بغل',245,52,193]]);
+  assert.match(error.message,/پین خام ES018 مصرف جداگانه دارد/);
+  return true;
+ });
+ assert.equal(sql.prepare('SELECT SUM(current_qty) AS n FROM inventory_items WHERE catalog_item_id=?').get(raw.id).n,6014);
+});
 test('approved identity does not override explicit catalog choice or widen a contextual approval to another parent',async()=>{
  fixture();
  const approved=catalogStock('ES018','پرچ بغل','پین بغل',1180);

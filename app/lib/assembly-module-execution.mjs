@@ -7,7 +7,7 @@ import {reservationStock} from './production-supply.mjs';
 import {stockTransactionGuard,stockResultGuard} from './stock-transaction-guard.mjs';
 import {planAssemblyTraceUse,reverseAssemblyTraceUse} from './assembly-module-trace.mjs';
 import {countedHolderSources,countedBaselineIdentities} from './assembly-count-custody.mjs';
-import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
+import {resolveApprovedAssemblyIdentity,sideRivetShortageNote} from './assembly-source-approvals.mjs';
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const normal=value=>String(value||'').trim().replace(/[\s‌]+/g,' ').replace(/[يى]/g,'ی').replace(/ك/g,'ک');
 const guard=db=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END");
@@ -144,7 +144,7 @@ export async function planModuleExecution(db,user,p,internal={}){
     if(!left)break;
    }
   }
-  if(shortages.length)fail(shortages.map(s=>`کسری «${s.name}»${s.catalogCode?' (کد '+s.catalogCode+')':s.sourceStage?' (مرحلهٔ تأمین «'+s.sourceStage+'»)':''}: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.`).join(' '),422,'INSUFFICIENT_STOCK',{shortages});
+  if(shortages.length)fail(shortages.map(s=>`کسری «${s.name}»${s.catalogCode?' (کد '+s.catalogCode+')':s.sourceStage?' (مرحلهٔ تأمین «'+s.sourceStage+'»)':''}: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.${sideRivetShortageNote(definition.family,s.sourceStage)}`).join(' '),422,'INSUFFICIENT_STOCK',{shortages});
   const plannedOutputs=definition.kind==='disassembly'?[...definition.outputs]:[{name:definition.name,quantity:1,unit:'عدد',disposition:'wip'}];
   if(p.totalCount>p.healthyCount)plannedOutputs.push({name:definition.name,quantity:1,unit:'عدد',disposition:'repair'});
   for(const out of plannedOutputs){

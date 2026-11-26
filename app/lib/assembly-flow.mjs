@@ -7,7 +7,7 @@ import {readNailExtension,nailInputs,nailExtensionStatements} from './assembly-n
 import {STAPLER_WIP_ITEMS,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
 import {reservationStock} from './production-supply.mjs';
-import {longBottomSpringParents,resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
+import {sideRivetShortageNote,longBottomSpringParents,resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 import {staplerIndicatorCatalog,staplerIndicatorEvidence,staplerIndicatorFence,staplerIndicatorInput,staplerIndicatorProduct} from './stapler-indicator-policy.mjs';
 import {trocarTyvekCatalog,trocarTyvekEvidence,trocarTyvekFence,trocarTyvekRoute,trocarTyvekProduct} from './trocar-tyvek-policy.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
@@ -256,7 +256,11 @@ export async function assemblyConversionStatements(db,p){
   const displayName=e.ownerTrocarTyvek&&tyvekPolicy.code==='ET054'?tyvekPolicy.catalogName:e.name;
   p.preview?.inputs.push({name:displayName,unit:e.unit,requiredQty:e.need,availableQty:available,shortage:Math.max(0,e.need-available),reusable:false,...identity});
   if(available+1e-7<e.need){const reference=identity.catalogCode?' (کد '+identity.catalogCode+')':identity.sourceStage?' (مرحلهٔ تأمین «'+identity.sourceStage+'»)':'';
-   if(p.preview){p.preview.issues.push(`موجودی ${displayName}${reference} کافی نیست؛ قابل مصرف ${available} ${e.unit}، نیاز ${e.need} ${e.unit}.`);continue;}if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');const warehouseName=packIndicator&&e.catalog_code==='EO864'?'بسته‌بندی':'مونتاژ';throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${displayName}»${reference} در ${warehouseName} ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
+   const stageDetail=sideRivetShortageNote(e.family,identity.sourceStage);
+   if(p.preview){p.preview.issues.push(`موجودی ${displayName}${reference} کافی نیست؛ قابل مصرف ${available} ${e.unit}، نیاز ${e.need} ${e.unit}.${stageDetail}`);continue;}
+   if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');
+   const warehouseName=packIndicator&&e.catalog_code==='EO864'?'بسته‌بندی':'مونتاژ';
+   throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${displayName}»${reference} در ${warehouseName} ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.${stageDetail}`);}
   for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
    const stockEntityKey=e.kind==='raw'?'':s.entity_key;
    if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey,rawInput:e.kind==='raw'});if(left<=1e-7)break;continue;}

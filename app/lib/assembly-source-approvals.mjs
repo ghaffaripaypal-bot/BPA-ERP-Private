@@ -8,6 +8,10 @@ export const assemblySourceApprovals=Object.freeze([
  Object.freeze({key:'clips:چسب',family:'clips',name:'چسب',code:'EC013',source:'تطبیق چسب کلیپس با کد موجود ec013؛ فایل مرجع و تأیید مدیر ۱۴۰۵/۰۸/۰۱'}),
  Object.freeze({key:'stapler:پین پرچ کارتریج',family:'stapler',name:'پین پرچ کارتریج',code:'ES018',source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پین پرچ کارتریج همان پرچ بغل است؛ مصرف مستقل دو عدد در مرحلهٔ نهایی'}),
 ]);
+export function sideRivetShortageNote(family, sourceStage) {
+ if (family !== 'stapler' || sourceStage !== 'پرچ بغل') return '';
+ return ' برای این ردیف، خروجی ثبت‌شدهٔ مرحلهٔ «پرچ بغل» لازم است. پین خام ES018 مصرف جداگانه دارد. ماندهٔ خام و نیمه‌ساخته را در ریز گردش انبار بررسی کنید.';
+}
 // Owner answers identify these two otherwise unlinked legacy inputs only in
 // the named operations. They do not override a future explicit recipe link.
 export const longBottomSpringParents=Object.freeze(['trocar:ماندرن پلی کربنات سایز 5','trocar:ماندرن استیل سایز 5']);
