@@ -106,7 +106,16 @@ const clickTextExpression = (text) => `(() => {
 })()`;
 
 async function pointerClick(client, selector) {
-  const point = await evaluate(client, `(() => { const el=document.querySelector(${JSON.stringify(selector)}); if(!el) throw new Error('Missing click target'); el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+  const point = await evaluate(client, `(async () => {
+    const el=document.querySelector(${JSON.stringify(selector)});
+    if(!el) throw new Error('Missing click target');
+    el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+    await new Promise(requestAnimationFrame);
+    const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+    const hit=document.elementFromPoint(x,y);
+    if(!el.contains(hit)) throw new Error('Pointer did not reach '+el.textContent.trim()+' / '+hit?.tagName+' '+hit?.className);
+    return {x,y};
+  })()`);
   await client.send("Input.dispatchMouseEvent", {type:"mousePressed",button:"left",clickCount:1,...point});
   await client.send("Input.dispatchMouseEvent", {type:"mouseReleased",button:"left",clickCount:1,...point});
 }
@@ -160,6 +169,15 @@ test("cleanroom preparation removes and restores draft quantities then sends onl
   await client.send("Runtime.enable");
   await client.send("Page.enable");
 
+  const quantity='input[aria-label="تعداد واقعی تحویل چسب"]';
+  const deliveryCell='[data-review-target="delivery-CRL-TEST"]';
+  const omittedState=(label,value,disabled)=>evaluate(client,`(() => {
+    const cell=document.querySelector(${JSON.stringify(deliveryCell)});
+    const button=cell?.querySelector('button');
+    return Boolean(button?.getClientRects().length && button.textContent.trim()===${JSON.stringify(label)}
+      && cell.querySelector('input[name="omitted-CRL-TEST"]')?.value===${JSON.stringify(value)}
+      && cell.querySelector(${JSON.stringify(quantity)})?.disabled===${disabled});
+  })()`);
 
   for (const width of [1440,390]) {
     await client.send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width<600});
@@ -167,15 +185,17 @@ test("cleanroom preparation removes and restores draft quantities then sends onl
     await evaluate(client,clickTextExpression('تست درخواست کلین‌روم'));
     await evaluate(client,clickTextExpression('نقش انبار'));
     await pointerClick(client,'.cleanroom-request-card summary');
-    await evaluate(client,setValueExpression('input[aria-label="تعداد واقعی تحویل چسب"]','12'));
-    await evaluate(client,clickTextExpression('حذف ردیف از تحویل'));
-    assert.equal(await evaluate(client,`document.querySelector('input[aria-label="تعداد واقعی تحویل چسب"]').disabled`),true);
-    await evaluate(client,clickTextExpression('بازگرداندن ردیف'));
-    assert.equal(await evaluate(client,`document.querySelector('input[aria-label="تعداد واقعی تحویل چسب"]').value`),'12');
-    await evaluate(client,setValueExpression('input[aria-label="تعداد واقعی تحویل چسب"]','7'));
-    await evaluate(client,clickTextExpression('حذف ردیف از تحویل'));
+    await evaluate(client,setValueExpression(quantity,'12'));
+    await pointerClick(client,deliveryCell+' button');
+    await eventually(()=>omittedState('بازگرداندن ردیف','1',true),'first omission rendered');
+    await pointerClick(client,deliveryCell+' button');
+    await eventually(()=>omittedState('حذف ردیف از تحویل','0',false),'restored row rendered');
+    assert.equal(await evaluate(client,`document.querySelector(${JSON.stringify(quantity)}).value`),'12');
+    await evaluate(client,setValueExpression(quantity,'7'));
+    await pointerClick(client,deliveryCell+' button');
+    await eventually(()=>omittedState('بازگرداندن ردیف','1',true),'second omission rendered');
     await screenshot(client,`cleanroom-preparation-removed-${width}.png`);
-    await evaluate(client,clickTextExpression('ثبت تحویل به مونتاژ'));
+    await pointerClick(client,'.cleanroom-request-card button[type="submit"]');
     const sent=await eventually(()=>evaluate(client,`document.querySelector('[data-testid="cleanroom-sent-payload"]')?.textContent`),'rendered local payload');
     const payload=JSON.parse(sent);
     assert.deepEqual(payload.fulfillments,[]);

@@ -51,12 +51,11 @@ import {formatJalaliDateTime} from './WorkspacePrivate';
 
 type DeliveryValues=Record<string,{inventoryItemId:string;quantity:string;removed?:boolean}>;
 type CancellationValues=Record<string,{reason:string;confirmation:string}>;
-function RequestDraftValues({request,onDelivery,onReasons,onCancellation,children}:{request:CleanroomMaterialRequest;onDelivery:React.Dispatch<React.SetStateAction<DeliveryValues>>;onReasons:React.Dispatch<React.SetStateAction<Record<string,string>>>;onCancellation:React.Dispatch<React.SetStateAction<CancellationValues>>;children:(values:{deliveryDraft:DeliveryValues;setDeliveryDraft:React.Dispatch<React.SetStateAction<DeliveryValues>>;closedOrderReasons:Record<string,string>;setClosedOrderReasons:React.Dispatch<React.SetStateAction<Record<string,string>>>;cancelDrafts:CancellationValues;setCancelDrafts:React.Dispatch<React.SetStateAction<CancellationValues>>})=>React.ReactNode}){
+function RequestDraftValues({request,onDelivery,onCancellation,children}:{request:CleanroomMaterialRequest;onDelivery:React.Dispatch<React.SetStateAction<DeliveryValues>>;onCancellation:React.Dispatch<React.SetStateAction<CancellationValues>>;children:(values:{deliveryDraft:DeliveryValues;setDeliveryDraft:React.Dispatch<React.SetStateAction<DeliveryValues>>;closedOrderReasons:Record<string,string>;setClosedOrderReasons:React.Dispatch<React.SetStateAction<Record<string,string>>>;cancelDrafts:CancellationValues;setCancelDrafts:React.Dispatch<React.SetStateAction<CancellationValues>>})=>React.ReactNode}){
  const [deliveryDraft,setDeliveryDraft]=useDraftState<DeliveryValues>(`cleanroom:delivery:${request.id}`,"lines",{});
  const [closedOrderReasons,setClosedOrderReasons]=useDraftState<Record<string,string>>(`cleanroom:delivery:${request.id}`,"closedOrderReasons",{});
  const [cancelDrafts,setCancelDrafts]=useDraftState<CancellationValues>(`cleanroom:cancel:${request.id}`,"values",{});
  useEffect(()=>{onDelivery(all=>{const next={...all};for(const line of request.lines)delete next[line.id];return {...next,...deliveryDraft};});},[deliveryDraft,request.id,onDelivery]);
- useEffect(()=>{onReasons(all=>({...all,[request.id]:closedOrderReasons[request.id]||""}));},[closedOrderReasons,request.id,onReasons]);
  useEffect(()=>{onCancellation(all=>({...all,[request.id]:cancelDrafts[request.id]||{reason:"",confirmation:""}}));},[cancelDrafts,request.id,onCancellation]);
  return children({deliveryDraft,setDeliveryDraft,closedOrderReasons,setClosedOrderReasons,cancelDrafts,setCancelDrafts});
 }
@@ -99,7 +98,6 @@ export function CleanroomRequestsView({
   const [deliveryDraft, setDeliveryDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string; removed?: boolean }>
   >({});
-  const [closedOrderReasons,setClosedOrderReasons]=useState<Record<string,string>>({});
   const [cancelDrafts,setCancelDrafts]=useState<Record<string,{reason:string;confirmation:string}>>({});
   const [requestSearch, setRequestSearch] = useState("");
   const [requestStatus, setRequestStatus] = useState("all");
@@ -232,18 +230,18 @@ export function CleanroomRequestsView({
     }
   };
 
-  const deliver = async (request: CleanroomMaterialRequest) => {
+  const deliver = async (request: CleanroomMaterialRequest, draft: DeliveryValues, closedOrderReason: string) => {
     if(operationBusy.current)return;
-    if (!validDelivery(request, cleanroomItems, deliveryDraft)) { setError("قلم موجودی و تعداد مثبت در محدوده موجودی را مشخص کنید."); return; }
+    if (!validDelivery(request, cleanroomItems, draft)) { setError("قلم موجودی و تعداد مثبت در محدوده موجودی را مشخص کنید."); return; }
     operationBusy.current=true;
     setSaving(true);
     setError("");
     setMessage("");
     try {
-      const fulfillments = request.lines.filter(line=>!deliveryDraft[line.id]?.removed && !line.omitted && Number(line.deliveredQty)===0).map((line) => ({
+      const fulfillments = request.lines.filter(line=>!draft[line.id]?.removed && !line.omitted && Number(line.deliveredQty)===0).map((line) => ({
         lineId: line.id,
-        inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || cleanroomItems.find(item => cleanroomMatches(line,item))?.id || "",
-        quantity: deliveryDraft[line.id]?.quantity?.trim() ? warehouseQuantity(deliveryDraft[line.id].quantity) : "",
+        inventoryItemId: draft[line.id]?.inventoryItemId || cleanroomItems.find(item => cleanroomMatches(line,item))?.id || "",
+        quantity: draft[line.id]?.quantity?.trim() ? warehouseQuantity(draft[line.id].quantity) : "",
       }));
       const response = await operationFetch("/api/cleanroom-material-requests", {
         method: "POST",
@@ -253,9 +251,9 @@ export function CleanroomRequestsView({
           requestId: request.id,
           deliveryDate: toJalaliString(new Date()),
           fulfillments,
-          omittedLineIds: request.lines.filter(line=>deliveryDraft[line.id]?.removed).map(line=>line.id),
+          omittedLineIds: request.lines.filter(line=>draft[line.id]?.removed).map(line=>line.id),
           comment: "تحویل دستی قطعات به مونتاژ",
-          closedOrderReason:closedOrderReasons[request.id]||'',
+          closedOrderReason,
         }),
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
@@ -434,7 +432,7 @@ export function CleanroomRequestsView({
       {requests.some(hasDeliveryDraft) && <p className="form-hint" role="status">درخواست‌های دارای مقدارِ تحویل ثبت‌نشده هنگام جست‌وجو و تغییر فیلتر هم دیده می‌شوند تا پیش‌نویس از دست نرود.</p>}
       <div className="request-board">
         {filteredRequests.filter((request,index)=>index<visibleRequestCount || hasDeliveryDraft(request)).map((request) => (
-          <RequestDraftValues key={request.id} request={request} onDelivery={setDeliveryDraft} onReasons={setClosedOrderReasons} onCancellation={setCancelDrafts}>{({deliveryDraft,setDeliveryDraft,closedOrderReasons,setClosedOrderReasons,cancelDrafts,setCancelDrafts})=>(<details className={`panel table-panel cleanroom-request-card${request.id===focusRequestId?" notification-target-row":""}`} key={request.id} id={`cleanroom-request-${request.id}`}>
+          <RequestDraftValues key={request.id} request={request} onDelivery={setDeliveryDraft} onCancellation={setCancelDrafts}>{({deliveryDraft,setDeliveryDraft,closedOrderReasons,setClosedOrderReasons,cancelDrafts,setCancelDrafts})=>(<details className={`panel table-panel cleanroom-request-card${request.id===focusRequestId?" notification-target-row":""}`} key={request.id} id={`cleanroom-request-${request.id}`}>
             <summary className="panel-head" tabIndex={0}>
               <div>
                 <h3>
@@ -456,7 +454,7 @@ export function CleanroomRequestsView({
             <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
             {userCan(currentUser,'cleanroom-requests','edit')&&request.status!=='cancelled'&&(request.requestedByUserId===currentUser.id||isQaOwner(currentUser)||/مدیر تولید|مدیر کل|ادمین سیستم/.test(currentUser.roleTitle))&&<CleanroomRequestEditor request={request} userId={currentUser.id} stock={cleanroomStock} bomLines={bomLines} onSaved={onChanged} DatePicker={JalaliDatePicker}/>}
             {['closed','cancelled'].includes(request.productionOrderStatus||'')&&['requested','partially_delivered'].includes(request.status)&&<p className="notice" role="status">دستور مرتبط <bdi dir="ltr">{request.orderCode}</bdi> بسته یا لغو شده، اما این درخواست باز است. واقعیت تحویل باید بررسی شود؛ بدون تحویل واقعی آن را تحویل‌شده نکنید. مدیر مجاز می‌تواند فقط مانده را با ثبت علت لغو کند.</p>}
-            <DraftForm draftId={`cleanroom:delivery:${request.id}`} ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request);}} aria-label={`تحویل ${request.requestNo}`}>
+            <DraftForm draftId={`cleanroom:delivery:${request.id}`} ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request,deliveryDraft,closedOrderReasons[request.id]||'');}} aria-label={`تحویل ${request.requestNo}`}>
             <div className="responsive-table" data-review-target="delivery-start">
               <SortableTable>
                 <thead>
