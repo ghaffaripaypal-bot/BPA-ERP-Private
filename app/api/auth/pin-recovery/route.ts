@@ -3,6 +3,10 @@ import { requestPinRecovery, resetPinWithSmsCode, passwordPolicyErrorPayload } f
 import {sendLoginCodeSms} from "../../../../db/login-sms";
 
 export async function POST(request: Request) {
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) {
+    return Response.json({ error: "مبدأ درخواست معتبر نیست." }, { status: 403 });
+  }
   const payload = await request.json() as Record<string, unknown>;
   const action = String(payload.action || "request");
   if (action === "request") {

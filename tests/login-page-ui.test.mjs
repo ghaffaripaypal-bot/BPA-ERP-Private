@@ -18,6 +18,9 @@ test('login welcome title uses the self-hosted full Vazirmatn Regular face, scop
 
 test('login password field keeps LTR value but uses RTL placement for the reveal icon',()=>{
  assert.match(page,/id="login-password"[\s\S]*?dir="ltr"/);
+ assert.doesNotMatch(page,/id="login-password"[^>]*?(?:inputMode="numeric"|maxLength=\{12\})/);
+ assert.match(page,/setRecoveryError\(/);
+ assert.match(page,/className="lg-form-error" role="alert">\{readableError\(recoveryError\)\}/);
  assert.match(css,/\.lg \.lg-control input\[dir="ltr"\][\s\S]*text-align:\s*right/);
  assert.match(css,/\.lg \.lg-control input\[dir="ltr"\][\s\S]*padding-left:\s*52px/);
  assert.match(css,/\.lg \.lg-reveal\{[^}]*inset-inline-end:4px/);

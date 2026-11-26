@@ -566,6 +566,7 @@ export function Login({
     "request",
   );
   const [recoveryMessage, setRecoveryMessage] = useState("");
+  const [recoveryError, setRecoveryError] = useState("");
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!identity.trim()) return;
@@ -580,6 +581,7 @@ export function Login({
     event.preventDefault();
     setSubmitting(true);
     setRecoveryMessage("");
+    setRecoveryError("");
     try {
       const response = await fetch("/api/auth/pin-recovery", {
         method: "POST",
@@ -597,10 +599,10 @@ export function Login({
       if (!response.ok) throw new Error(data.error || "ارسال کد انجام نشد.");
       setRecoveryStep("reset");
       setRecoveryMessage(data.message || "کد بازیابی ارسال شد.");
-    } catch (recoveryError) {
-      setRecoveryMessage(
-        recoveryError instanceof Error
-          ? recoveryError.message
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error
+          ? err.message
           : "ارتباط با سامانه برقرار نشد.",
       );
     } finally {
@@ -616,6 +618,7 @@ export function Login({
         setRecoveryOpen((open) => !open);
         setRecoveryStep("request");
         setRecoveryMessage("");
+        setRecoveryError("");
       }}
     >
       رمز ورود را فراموش کرده‌ام
@@ -663,12 +666,10 @@ export function Login({
                     name="password"
                     type={showPin ? "text" : "password"}
                     dir="ltr"
-                    inputMode="numeric"
                     autoComplete="current-password"
                     value={pin}
                     onChange={(event) => setPin(event.target.value)}
                     minLength={6}
-                    maxLength={12}
                     required
                   />
                   <button
@@ -697,7 +698,7 @@ export function Login({
             {secondFactor&&onSmsLogin&&<SecondFactorPrompt method={secondFactor.method} message={secondFactor.message} onAuthenticated={onSmsLogin} onBack={()=>{setSecondFactor(null);setPin('');setError('');}}/>}
             {!passwordLoginVisible&&forgotButton}
           {!recoveryOpen && recoveryMessage && (
-            <div className="profile-success">{recoveryMessage}</div>
+            <div className="profile-success" role="status">{recoveryMessage}</div>
           )}
           {recoveryOpen &&
             (recoveryStep === "request" ? (
@@ -739,7 +740,10 @@ export function Login({
                   {submitting ? "در حال ارسال…" : "ارسال کد پیامکی"}
                 </button>
                 {recoveryMessage && (
-                  <div className="profile-success">{recoveryMessage}</div>
+                  <div className="profile-success" role="status">{recoveryMessage}</div>
+                )}
+                {recoveryError && (
+                  <div className="lg-form-error" role="alert">{readableError(recoveryError)}</div>
                 )}
               </form>
             ) : (
@@ -747,8 +751,10 @@ export function Login({
                 className="login-recovery lg-recovery"
                 onSubmit={async (event) => {
                   event.preventDefault();
+                  setRecoveryMessage("");
+                  setRecoveryError("");
                   if (recoveryNewPin !== recoveryConfirmPin) {
-                    setRecoveryMessage("تکرار رمز ورود یکسان نیست.");
+                    setRecoveryError("تکرار رمز ورود یکسان نیست.");
                     return;
                   }
                   setSubmitting(true);
@@ -773,11 +779,12 @@ export function Login({
                       data.message ||
                         "رمز با موفقیت تغییر کرد؛ اکنون با رمز جدید وارد شوید.",
                     );
+                    setRecoveryError("");
                     setRecoveryOpen(false);
                     setRecoveryStep("request");
                     setPin("");
                   } catch (resetError) {
-                    setRecoveryMessage(
+                    setRecoveryError(
                       resetError instanceof Error
                         ? resetError.message
                         : "بازنشانی انجام نشد.",
@@ -838,12 +845,19 @@ export function Login({
                 <button
                   type="button"
                   className="wide-link"
-                  onClick={() => setRecoveryStep("request")}
+                  onClick={() => {
+                    setRecoveryStep("request");
+                    setRecoveryMessage("");
+                    setRecoveryError("");
+                  }}
                 >
                   ارسال دوباره کد
                 </button>
                 {recoveryMessage && (
-                  <div className="profile-success">{recoveryMessage}</div>
+                  <div className="profile-success" role="status">{recoveryMessage}</div>
+                )}
+                {recoveryError && (
+                  <div className="lg-form-error" role="alert">{readableError(recoveryError)}</div>
                 )}
               </form>
             ))}
