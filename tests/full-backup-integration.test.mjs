@@ -72,9 +72,18 @@ test('prepared applicationJobs bundle imports standalone with canonical helpers 
 test('actual handler retry after reopened persisted failure succeeds and its encrypted copy restores real synthetic rows',async t=>{
  const {folder,db,bucket}=await fixture(t),store=new SeparateDiskBackupStore(path.join(folder,'primary')),replica=new SeparateDiskBackupStore(path.join(folder,'drive')),encryptionKey=randomBytes(32).toString('base64');
  const options={db,bucket,barrier:new OperationBarrier(),data:folder,store,replica,encryptionKey,logger:{info(){},error(){}}};
+ const sample=path.join(folder,'prior-archive.bin');
+ await fs.writeFile(sample,'synthetic fixture');
+ const priorKeys=['01','02','03'].map(day=>'full/production/daily-2025-01-'+day+'T21-00-00.000Z.bpaenc');
+ const manualKey='full/production/manual-2025-01-01T21-00-00.000Z.bpaenc';
+ for(const key of [...priorKeys,manualKey])await store.upload(sample,key);
  await assert.rejects(productionJobHandlers({...options,encryptionKey:'invalid',applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})}})['daily-backup']());
+ assert.notEqual(await store.size(priorKeys[0]),null);
  // New handler instance models restarted in-process state; evidence lives in SQLite.
  await productionJobHandlers({...options,applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})}})['daily-backup']();
+ assert.equal(await store.size(priorKeys[0]),null);
+ await assert.rejects(fs.stat(store.target(priorKeys[0])+'.json'),{code:'ENOENT'});
+ for(const key of [...priorKeys.slice(1),manualKey])assert.notEqual(await store.size(key),null);
  const statuses=(await db.prepare('SELECT status FROM full_backup_runs ORDER BY rowid').all()).results;
  assert.deepEqual(statuses.map(row=>row.status),['failed','succeeded']);
  assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);

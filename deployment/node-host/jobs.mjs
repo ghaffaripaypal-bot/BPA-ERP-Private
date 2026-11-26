@@ -42,7 +42,7 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
     // Read it back before declaring this daily backup complete or applying retention.
     stage='PRIMARY_DOWNLOAD';const primaryDownload=await store.download(key,path.join(directory,'verified-download.bpaenc'));
     stage='PRIMARY_VERIFY';await barrier.run(()=>tracking.verifyFullBackupDestination(db,id,'primary',packed,receipt,primaryDownload));
-    stage='PRIMARY_RETENTION';await store.retain('full/production/',7);
+    stage='PRIMARY_RETENTION';await store.retain('full/production/',3);
     const status={...summary,...receipt,runId:id,primaryVerified:true,googleDriveMode:'manual-only',googleDriveVerified:false,at:new Date().toISOString()};
     stage='RECEIPT';
     await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify(status),{mode:0o600});
