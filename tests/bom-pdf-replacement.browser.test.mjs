@@ -12,7 +12,7 @@ for(const width of [1440,390])test(`PDF count-only recipes, independent choices 
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width,height:1000}}),errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{}});await page.addInitScript(data=>window.__bomQuantityData=data,data);
+ await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{/* storage may be blocked */}});await page.addInitScript(data=>window.__bomQuantityData=data,data);
  await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
  await page.route('**/api/catalog',r=>{if(r.request().method()==='POST')writes.push(r.request().postDataJSON());return r.fulfill({json:data})});
  await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});

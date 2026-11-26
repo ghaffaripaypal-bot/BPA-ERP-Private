@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- these functions are serialized and run inside the live host, where require is the available loader */
 import {manifest} from './identity.mjs';
 
 const filesFn=async({version,entries})=>{

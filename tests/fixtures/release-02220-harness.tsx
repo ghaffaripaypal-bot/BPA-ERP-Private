@@ -2,7 +2,6 @@ import {useState} from 'react';import {createRoot} from 'react-dom/client';
 import {CleanroomRequestsView} from '../../app/components/workspaces/CleanroomRequestsView';
 import {MonthlyClosingView} from '../../app/components/workspaces/MonthlyClosingView';
 import {CatalogIdentityPanel} from '../../app/sections/CatalogIdentityPanel';
-import {QA_ROLE_TITLE} from '../../app/lib/qa-role.mjs';
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
 const mode=new URLSearchParams(location.search).get('mode')||'monthly';

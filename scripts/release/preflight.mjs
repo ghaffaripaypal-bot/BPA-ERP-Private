@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- these functions are serialized and run inside the live host, where require is the available loader */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {loadCandidate, parseReleaseMessage, releaseCode, git} from './lib/identity.mjs';

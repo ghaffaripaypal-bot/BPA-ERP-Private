@@ -268,8 +268,8 @@ test('online snapshot stays valid when Live changes after a consistent capture',
   const live = new SqliteBinding(dbFile);
   let snapshot;
   t.after(async () => {
-    try { snapshot?.close(); } catch {}
-    try { live.close(); } catch {}
+    try { snapshot?.close(); } catch { /* already closed */ }
+    try { live.close(); } catch { /* already closed */ }
     await fs.rm(dir, {recursive: true, force: true});
   });
   await live.exec("CREATE TABLE items(id TEXT PRIMARY KEY, n INTEGER); INSERT INTO items VALUES ('a', 1);");

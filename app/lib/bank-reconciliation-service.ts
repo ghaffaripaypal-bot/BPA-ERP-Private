@@ -65,7 +65,7 @@ export async function mutateBankReconciliation(db:D1Database,user:Actor,p:Row){
   const reads=await db.batch<Row>([db.prepare(ledgerPool).bind(accountId),db.prepare(bankPool).bind(accountId)]);
   const ledgerToken=reads[0].results[0].revision,bankToken=reads[1].results[0].revision;
   const ledger:Row[]=(JSON.parse(ledgerToken) as unknown[][]).map(values=>({...Object.fromEntries(ledgerColumns.map((key,i)=>[key,values[i]])),revision:JSON.stringify(values)}));
-  const bank=(JSON.parse(bankToken) as unknown[][]).map(values=>Object.fromEntries(bankColumns.map((key,i)=>[key,values[i]])));
+  void JSON.parse(bankToken);
   const exactSettings={dateToleranceDays:0,amountTolerance:0};
   const allExisting=await db.prepare('SELECT canonical_date,amount,description,reference_no FROM bank_statement_rows WHERE account_id=?').bind(accountId).all<Row>();
   const locked=new Set((await db.prepare(`SELECT b.canonical_date,b.amount,b.description,b.reference_no FROM bank_statement_rows b JOIN bank_reconciliation_matches m ON m.bank_row_id=b.id AND m.revoked_at IS NULL WHERE b.account_id=?`).bind(accountId).all<Row>()).results.map(row=>`${row.canonical_date}|${row.amount}|${row.description}|${row.reference_no}`));

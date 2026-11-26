@@ -19,7 +19,6 @@ const state={held:new Set<string>(),pending:[] as Pending[],requests:[] as strin
   release(product:string){const waiting=this.pending.filter(p=>p.product===product);this.pending=this.pending.filter(p=>p.product!==product);this.held.delete(product);waiting.forEach(p=>p.resolve())}};
 (window as any).__moduleTransition=state;
 window.addEventListener('bpa:confirm-form-context',(event:any)=>{event.detail.handled=true;event.detail.complete(true)});
-const nativeFetch=window.fetch.bind(window);
 window.fetch=async(input,init)=>{
   const url=new URL(String(input),location.origin),path=url.pathname;
   if(path==='/api/module-records'&&url.searchParams.has('optionsFor')){

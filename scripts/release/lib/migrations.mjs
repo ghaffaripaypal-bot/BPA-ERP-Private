@@ -1,12 +1,11 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function loadRegistry(file) {
-  const module = await import(pathToFileURL(file).href + '?t=' + Date.now());
-  return module.releaseMigrations;
+  const loaded = await import(pathToFileURL(file).href + '?t=' + Date.now());
+  return loaded.releaseMigrations;
 }
 
 export function migrationDelta(prior, next) {

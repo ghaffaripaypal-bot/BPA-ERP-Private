@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {DraftForm,useDraftState} from '../FormDraft';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import {formatBusinessTime,latinDigits} from '../../lib/locale-format.mjs';
@@ -159,10 +160,6 @@ export function PayrollView({
   }, []);
   useEffect(() => { setAttendanceVisibleCount(attendancePageSize); }, [attendanceQuery, attendancePageSize]);
   const [leaves, setLeaves] = useState<WorkflowLeave[]>([]);
-  const [supervisors,setSupervisors]=useState<LeaveSupervisors>();
-  const [supervisorPersonnel,setSupervisorPersonnel]=useState<PersonnelRecord[]>([]);
-  const [supervisorPerson,setSupervisorPerson]=useDraftState('payroll-leave-supervisor','personnelId','');
-  const [supervisorAccount,setSupervisorAccount]=useDraftState('payroll-leave-supervisor','supervisorUserId','');
   const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
   const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
   const [selectedLeave,setSelectedLeave]=useState<WorkflowLeave|null>(null);
@@ -296,8 +293,6 @@ export function PayrollView({
       setAttendance(previous=>page>1&&!complete?mergeOperationalRows(previous,data.attendance||[]):data.attendance||[]);
       setPayrollPage(page);setPayrollHasMore(Boolean(data.pagination?.hasMore));setPayrollComplete(complete?Boolean(data.snapshotComplete):page===1&&!data.pagination?.hasMore);
       setLeaves(data.leaves || []);
-      setSupervisors(data.supervisors);
-      setSupervisorPersonnel(data.supervisorPersonnel??[]);
       setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
@@ -376,8 +371,6 @@ export function PayrollView({
       setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
-      setSupervisors(data.supervisors);
-      setSupervisorPersonnel(data.supervisorPersonnel??[]);
       setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
@@ -548,15 +541,6 @@ export function PayrollView({
       markFormCommitted(answer);
       setMessage(result?.warning||(reject?"درخواست رد شد.":result?.status==="registered"?"مرخصی تأیید نهایی شد.":"درخواست برای تأیید نهایی ارسال شد."));
     }catch(e){setError(e instanceof Error?e.message:"ثبت نتیجهٔ بررسی انجام نشد.");}
-  };
-  const saveSupervisor=async(event:FormEvent<HTMLFormElement>)=>{
-    event.preventDefault();const formElement=event.currentTarget;
-    if(!supervisors||!supervisorPerson)return;
-    const expected=supervisors.assigned.find(row=>row.personnelId===supervisorPerson)?.supervisorUserId||"";
-    try{
-      await mutate({action:"set-leave-supervisor",personnelId:supervisorPerson,supervisorUserId:supervisorAccount,expectedSupervisorUserId:expected});
-      markFormCommitted(formElement);setMessage("سرپرست مستقیم مرخصی به‌روز شد.");
-    }catch(e){setError(e instanceof Error?e.message:"ذخیرهٔ سرپرست انجام نشد.");}
   };
   const savePayroll = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1299,7 +1283,7 @@ export function PayrollView({
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
-          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a> ویرایش می‌شود. درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.</p>}
+          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش <Link href="/?view=org-chart">چارت سازمانی و سرپرستان</Link> ویرایش می‌شود. درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.</p>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>

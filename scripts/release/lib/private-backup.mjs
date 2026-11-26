@@ -5,8 +5,6 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 
-const hash = value => createHash('sha256').update(value).digest('hex');
-
 export async function downloadEncrypted({target, bytes, sha256, read}) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0 || !/^[a-f0-9]{64}$/.test(sha256)) throw Error('BACKUP_INPUT_INVALID');
   const file = await fs.open(target, 'wx', 0o600);

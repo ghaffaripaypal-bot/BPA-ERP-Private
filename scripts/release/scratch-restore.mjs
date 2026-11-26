@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- backup capture functions are serialized and run inside the live host, where require is the available loader */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';

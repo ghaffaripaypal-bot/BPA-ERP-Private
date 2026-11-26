@@ -129,7 +129,7 @@ export async function runProductionRelease(repo, {
   return summary;
 }
 
-export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), stdout = console.log, stderr = console.error, steps} = {}) {
+export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), stdout = console.log, steps} = {}) {
   const {command, id, extra, flags} = parseArgs(argv);
   const needsId = ['dispatch', 'abandon-before-upload', 'status', 'verify'].includes(command);
   if (extra.length || (id && !needsId) || (needsId && !/^[a-f0-9]{64}$/.test(id || ''))) throw Error('EXACT_ARGUMENTS_REQUIRED');

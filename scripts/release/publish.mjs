@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- the remote guard is serialized and run inside the live host, where require is the available loader */
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';

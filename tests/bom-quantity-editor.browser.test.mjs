@@ -46,7 +46,7 @@ for(const width of [1440,390])for(const linked of [false,true])test(`BOM add/edi
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width,height:1000}}),writes=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
  const fixture=structuredClone(data);if(linked)Object.assign(fixture.lines[0],{catalogItemId:'C',unit:'رول'});
- await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{}});await page.addInitScript(data=>window.__bomQuantityData=data,fixture);
+ await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{/* storage may be blocked */}});await page.addInitScript(data=>window.__bomQuantityData=data,fixture);
  await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
  await page.route('**/api/catalog',async r=>{if(r.request().method()==='POST')writes.push(r.request().postDataJSON());await r.fulfill({json:{...data}})});
  await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await selectFixtureProduct(page);
@@ -70,7 +70,7 @@ test('BOM shows exact workbook detail only on demand and keeps quantity and revi
  const fixture=structuredClone(data);
  fixture.catalogItems=[{id:'C',code:'ET014',name:'قطعه مرجع آزمون',baseUnit:'عدد',isActive:1},{id:'D',code:'ET050',name:'قطعه دوم آزمون',baseUnit:'عدد',isActive:1}];
  Object.assign(fixture.lines[0],{catalogItemId:'C',itemName:fixture.catalogItems[0].name,itemCode:'ET014'});
- await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{}});await page.addInitScript(value=>window.__bomQuantityData=value,fixture);
+ await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{/* storage may be blocked */}});await page.addInitScript(value=>window.__bomQuantityData=value,fixture);
  await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
  await page.route('**/api/catalog**',route=>{
   if(route.request().method()!=='GET'){writes.push(route.request().postDataJSON());return route.fulfill({status:500,json:{error:'Unexpected write'}});}
@@ -112,7 +112,7 @@ test('BOM quantity draft clears when changing the selected revision',{timeout:90
  const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
  const page=await browser.newPage(),fixture=structuredClone(data);fixture.revisions.push({...fixture.revisions[0],id:'R2',revisionNo:2,status:'available'});
- await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{}});await page.addInitScript(value=>window.__bomQuantityData=value,fixture);await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
+ await page.addInitScript(()=>{try{localStorage.clear();sessionStorage.clear();}catch{/* storage may be blocked */}});await page.addInitScript(value=>window.__bomQuantityData=value,fixture);await page.route('**/api/master-definitions**',r=>r.fulfill({json:{definitions:[]}}));
  await page.goto(server.url+'/tests/fixtures/bom-quantity-editor.html',{waitUntil:'networkidle'});await selectFixtureProduct(page);
  await page.locator('#bom-add-line [name=quantity]').fill('9');const revision=page.getByRole('combobox',{name:'انتخاب BOM',exact:true});await revision.selectOption('R2');await page.waitForFunction(sel=>document.querySelector(sel)?.value==='R2','[aria-label="انتخاب BOM"]');
  assert.equal(await page.locator('#bom-add-line [name=quantity]').inputValue(),'');assert.equal(await page.locator('#bom-add-line button[type=submit]').isDisabled(),true);
