@@ -8,14 +8,30 @@ export const trocarTyvekFive=Object.freeze({
  conflictMessage:'هویت یا سند برداشت تایوک ET058 با ثبت اولیه تطابق ندارد؛ برگشت موجودی انجام نشد.',
 });
 
-const opticalPolicies=['4 تکه','یک تکه'].map((valve,i)=>Object.freeze({
- productCode:'BPO-12',parentKey:'trocar:بسته بندی تروکار اپتیکال - ولو '+valve,sourceRow:[346,358][i],
- componentKey:'trocar:تایوک رولی سایز 5',componentName:'تایوک رولی سایز 5',sourceQuantity:0.004,
- catalogId:'CAT-CA5D08DE-E',catalogName:'تایوک تروکار سایز 10-12',code:'ET054',unit:'رول',quantity:0.004,
- source:'تأیید مالک: ۰٫۰۰۴ رول ET054 برای بسته‌بندی هر تروکار اپتیکال',
- conflictMessage:'مشخصات برداشت تایوک ET054 با سند اولیه مطابقت ندارد.',
-}));
-const policies=[trocarTyvekFive,...opticalPolicies];
+const rollCatalogName='تایوک تروکار عرض ۱۵';
+const priorRollCatalogName='تایوک تروکار سایز 10-12';
+const rollRoutes=[
+ ['BPS-5','بسته بندی سایز 5 سینگل',42],
+ ['BPS-10','بسته بندی 10 سینگل - ولو یک تکه',135],
+ ['BPS-10','بسته بندی 10 سینگل - ولو 4 تکه',145],
+ ['BPS-12','بسته بندی 12 سینگل - ولو یک تکه',257],
+ ['BPS-12','بسته بندی 12 سینگل - ولو 4 تکه',267],
+ ['BPO-12','بسته بندی تروکار اپتیکال - ولو 4 تکه',346],
+ ['BPO-12','بسته بندی تروکار اپتیکال - ولو یک تکه',358],
+];
+const rollPolicies=rollRoutes.map(([productCode,parent,sourceRow])=>{
+ const optical=productCode==='BPO-12';
+ const componentName=optical?'تایوک رولی سایز 5':'تایوک رولی';
+ return Object.freeze({
+  productCode,parentKey:'trocar:'+parent,sourceRow,
+  componentKey:'trocar:'+componentName,componentName,sourceQuantity:0.004,
+  catalogId:'CAT-CA5D08DE-E',catalogName:rollCatalogName,code:'ET054',unit:'رول',quantity:0.004,
+  // The optical wording is part of the original debit evidence.
+  source:optical?'تأیید مالک: ۰٫۰۰۴ رول ET054 برای بسته‌بندی هر تروکار اپتیکال':'تأیید مالک: ۰٫۰۰۴ رول ET054 عرض ۱۵ برای بسته‌بندی هر تروکار سینگل',
+  conflictMessage:'مشخصات برداشت تایوک ET054 با سند اولیه مطابقت ندارد.',
+ });
+});
+const policies=[trocarTyvekFive,...rollPolicies];
 export const trocarTyvekRoute=parentKey=>policies.find(p=>p.parentKey===parentKey);
 export async function trocarTyvekProduct(db,productName,policy){
  return db.prepare('SELECT id,name FROM products WHERE code=? AND name=? AND is_active=1')
@@ -26,7 +42,8 @@ export function trocarTyvekCatalog(catalog,warehouseId,prior,policy){
  const {catalogId,code,catalogName,unit}=policy;
  const matches=catalog.filter(row=>row.is_active&&String(row.code).toUpperCase()===code);
  const item=matches[0];
- if(matches.length!==1||item.id!==catalogId||item.code!==code||item.name!==catalogName||item.base_unit!==unit||
+ const matchesName=item?.name===catalogName||(code==='ET054'&&item?.name===priorRollCatalogName);
+ if(matches.length!==1||item.id!==catalogId||item.code!==code||!matchesName||item.base_unit!==unit||
     (prior&&(prior.catalogId!==catalogId||prior.warehouseId!==warehouseId||prior.code!==code||prior.unit!==unit))){
   throw Object.assign(Error('هویت یا واحد تایوک، کد '+code+'، برای انبار مونتاژ تأیید نشده است.'),{status:prior?409:422});
  }
