@@ -105,6 +105,17 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   assert.equal((await assigned.locator('td').nth(4).innerText()).trim(),'۰');
   assert.equal(await assigned.getByRole('button',{name:/ویرایش محل/}).count(),0);
   assert.ok(await assigned.getByRole('button',{name:'تنظیم'}).isDisabled());
+  await p.goto(base+'?rivetFixture&stockWarehouse=A&stockQuery='+encodeURIComponent('پرچ بغل'));
+  const rawRivet=body.getByRole('row').filter({hasText:'ES018'});
+  const readyRivet=body.getByRole('row').filter({hasText:'WIP-STP-SIDE-RIVET'});
+  await readyRivet.getByRole('button',{name:'پرچ بغل آماده',exact:true}).waitFor();
+  assert.match(await rawRivet.innerText(),/پین پرچ بغل/);
+  assert.match(await rawRivet.locator('td').nth(4).innerText(),/۵[٬,]?۹۴۲/);
+  assert.equal((await readyRivet.locator('td').nth(4).innerText()).trim(),'۴۷');
+  await p.getByLabel('جست‌وجوی موجودی',{exact:true}).fill('OLD-LOT');
+  await readyRivet.waitFor();
+  assert.equal((await readyRivet.locator('td').nth(4).innerText()).trim(),'۴۲');
+  assert.equal(await rawRivet.count(),0);
   await p.close();
  }
  await writeFile(out+'/checks.json',JSON.stringify({widths:[1440,390],synthetic:true,liveWrites:false,sameAccountScopeShrink:true,unrelatedUrlParameterPreserved:true,printCancelEventLifecycle:true,nativeOsPrintDialogTested:false},null,2));

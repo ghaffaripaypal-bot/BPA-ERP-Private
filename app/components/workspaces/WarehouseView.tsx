@@ -992,9 +992,14 @@ export function WarehouseView({
       return row;
     });
   const normalizedStockQuery = normalizeSelectSearch(stockQuery);
+  const stockGroupCatalogId = (item: InventoryItem) => item.rivetDisplayCatalogItemId || item.catalogItemId;
+  const stockGroupItemName = (item: InventoryItem) => {
+    const catalog = catalogById.get(stockGroupCatalogId(item));
+    return catalog?.code === "ES018" || catalog?.code === "WIP-STP-SIDE-RIVET" ? catalog.name : item.itemName;
+  };
   const stockGroupKey = (item: InventoryItem) => JSON.stringify([
     item.warehouseId,
-    item.catalogItemId || null,
+    stockGroupCatalogId(item) || null,
     item.catalogItemId ? '' : item.itemName,
     item.unit,
   ]);
@@ -1007,8 +1012,8 @@ export function WarehouseView({
   const matchingStockGroups = new Set<string>();
   if (normalizedStockQuery) {
     for (const item of scopedStockItems) {
-      const catalog = catalogById.get(item.catalogItemId);
-      if ([item.itemName, catalog?.name, catalog?.code, item.storageLocation].some(matchesStockQuery)) {
+      const catalog = catalogById.get(stockGroupCatalogId(item));
+      if ([item.itemName, stockGroupItemName(item), catalog?.name, catalog?.code, item.storageLocation].some(matchesStockQuery)) {
         matchingStockGroups.add(stockGroupKey(item));
       }
     }
@@ -1070,8 +1075,8 @@ export function WarehouseView({
     updateHistoryFilters({sort:key,direction:movementSort===key?(movementSortDirection==='asc'?'desc':'asc'):key==='date'?'desc':'asc'});
   };
   const sortedStockItems = [...stockSummaryRows].sort((left, right) => {
-    const leftCatalog = catalogById.get(left.catalogItemId);
-    const rightCatalog = catalogById.get(right.catalogItemId);
+    const leftCatalog = catalogById.get(stockGroupCatalogId(left));
+    const rightCatalog = catalogById.get(stockGroupCatalogId(right));
     const value = (
       item: InventoryItem & {
         suppliers: Map<string, number>;
@@ -1083,7 +1088,7 @@ export function WarehouseView({
         ? warehouses.find((warehouse) => warehouse.id === item.warehouseId)
             ?.name || ""
         : stockSort === "item"
-          ? `${catalog?.code || ""} ${item.itemName}`
+          ? `${catalog?.code || ""} ${stockGroupItemName(item)}`
           : stockSort === "lot"
             ? Array.from(item.lots).join(" ")
             : stockSort === "quantity"
@@ -1149,7 +1154,7 @@ export function WarehouseView({
       انبار:
         warehouses.find((warehouse) => warehouse.id === item.warehouseId)
           ?.name || "—",
-      کالا: item.itemName,
+      کالا: stockGroupItemName(item),
       "محل قرارگیری": item.storageLocation || "",
       بارکد: item.barcode,
       Lot: item.lotNumber,
@@ -1175,8 +1180,9 @@ export function WarehouseView({
     setCardexLoading(true);
     setMovementError("");
     try {
+      const groupCatalogId = stockGroupCatalogId(item);
       const response = await fetch(
-        `/api/warehouses?${item.catalogItemId?'catalogItemId':'stockItemId'}=${encodeURIComponent(item.catalogItemId || item.id)}&warehouseId=${encodeURIComponent(item.warehouseId)}`,
+        `/api/warehouses?${groupCatalogId?'catalogItemId':'stockItemId'}=${encodeURIComponent(groupCatalogId || item.id)}&warehouseId=${encodeURIComponent(item.warehouseId)}`,
         { cache: "no-store" },
       );
       const data = (await response.json()) as {
@@ -2451,7 +2457,7 @@ export function WarehouseView({
                     Number(item.minQty) > 0 &&
                     Number(item.currentQty) <= Number(item.minQty);
                   const catalog = catalogItems.find(
-                    (row) => row.id === item.catalogItemId,
+                    (row) => row.id === stockGroupCatalogId(item),
                   );
                   const suppliers = Array.from(item.suppliers.entries());
                   const warehouseName = warehouses.find(warehouse => warehouse.id === item.warehouseId)?.name || "—";
@@ -2468,7 +2474,7 @@ export function WarehouseView({
                         <b>{catalog?.code || "بدون کد مرکزی"}</b>
                       </td>
                       <td>
-                        <button type="button" className="row-edit" disabled={cardexLoading||!hasCardex(item)} onClick={()=>void openCardex(item)}>{item.itemName}</button>
+                        <button type="button" className="row-edit" disabled={cardexLoading||!hasCardex(item)} onClick={()=>void openCardex(item)}>{stockGroupItemName(item)}</button>
                         <small className="table-subline">
                           {item.lots.size
                             ? `${formatNumber(item.lots.size)} Lot`
@@ -2477,7 +2483,7 @@ export function WarehouseView({
                       </td>
                       <td style={{ maxWidth:"12rem", overflowWrap:"anywhere" }}>
                         <bdi>{item.storageLocation || "—"}</bdi>
-                        {item.id && item.catalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
+                        {item.id && item.catalogItemId && !item.rivetDisplayCatalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
                           <small className="table-subline">
                             <button type="button" className="row-edit" style={{ whiteSpace: "nowrap" }}
                               aria-label={`ویرایش محل ${item.itemName} در ${warehouseName}`}
@@ -2497,7 +2503,8 @@ export function WarehouseView({
                         {low && " ⚠"}
                         {catalog?.code === "ES018" && item.unit === "عدد" && warehouses.some(w => w.id === item.warehouseId && w.code === "WH-ASSEMBLY") && (
                           <small className="table-subline">
-                            پین خام {formatNumber(item.stageQty.raw)} · خروجی پرچ بغل {formatNumber(item.stageQty.side)}
+                            پین خام {formatNumber(item.stageQty.raw)}
+                            {item.stageQty.side !== 0 && <> · خروجی پرچ بغل {formatNumber(item.stageQty.side)}</>}
                             {item.stageQty.other !== 0 && <> · سایر یا تعیین‌نشده {formatNumber(item.stageQty.other)}</>}
                           </small>
                         )}
@@ -2536,7 +2543,7 @@ export function WarehouseView({
                           <button
                             type="button"
                             className="row-edit"
-                            disabled={!item.id || (!canManageWarehouse(item.warehouseId)&&!permissions.reorderIds?.includes(item.warehouseId))}
+                            disabled={!item.id || Boolean(item.rivetDisplayCatalogItemId) || (!canManageWarehouse(item.warehouseId)&&!permissions.reorderIds?.includes(item.warehouseId))}
                             onClick={() => void setReorder(item)}
                           >
                             تنظیم

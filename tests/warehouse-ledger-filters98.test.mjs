@@ -123,3 +123,45 @@ test('assembly ES018 stock classifies physical raw and side-stage rows without e
   assert.equal(items.find(i=>i.id==='B1').rivetStockStage,null);
  }finally{f.close();}
 });
+
+test('split rivet inventory and cardex project only traced legacy rows into the new ready group',async()=>{
+ const f=await warehouseLedgerFixture();
+ try{
+  f.db.exec(`DELETE FROM inventory_movements;
+    UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='W1';
+    UPDATE inventory_catalog SET code='ES018',name='پین پرچ بغل',base_unit='عدد' WHERE id='CA';
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CW','WIP-STP-SIDE-RIVET','پرچ بغل آماده','عدد');
+    UPDATE inventory_items SET current_qty=5942,item_name='پرچ بغل' WHERE id='A1';
+    UPDATE inventory_items SET current_qty=42,item_name='پرچ بغل',item_category='assembly_module' WHERE id='A2';
+    INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','T','1405/01/01','آزمون','test','test');
+    INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES('V','stapler:پرچ بغل','stapler','پرچ بغل','module','عدد','linked');
+    INSERT INTO assembly_flow_stock_entities VALUES('A2','V','stapler:پرچ بغل'),('B1','V','stapler:پرچ بغل');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,item_category,unit,current_qty) VALUES
+      ('ASMOUT-UNKNOWN','W1','CA','پرچ بغل','assembly_module','عدد',3),
+      ('WIP-CANONICAL','W1','CW','پرچ بغل آماده','assembly_module','عدد',5);`);
+  for(const [id,item,type,quantity] of [
+    ['RIVET-RAW','A1','in',5942],['RIVET-LEGACY-OUT','A2','production_output',100],
+    ['RIVET-LEGACY-USE','A2','production_consume',-58],['RIVET-CANONICAL-OUT','WIP-CANONICAL','production_output',5],
+    ['RIVET-UNPROVEN','ASMOUT-UNKNOWN','in',3],
+  ])f.movement(id,{item,type,quantity,reference:id});
+  f.state.manager=false;
+  const stock=await f.raw('section=stock');
+  assert.equal(stock.status,200,await stock.clone().text());
+  const items=(await stock.json()).items;
+  assert.deepEqual(items.find(i=>i.id==='A2')?.rivetDisplayCatalogItemId,'CW');
+  assert.equal(items.find(i=>i.id==='A2')?.catalogItemId,'CA');
+  assert.equal(items.find(i=>i.id==='A2')?.itemName,'پرچ بغل');
+  assert.equal(items.find(i=>i.id==='A1')?.rivetDisplayCatalogItemId,undefined);
+  assert.equal(items.find(i=>i.id==='ASMOUT-UNKNOWN')?.rivetDisplayCatalogItemId,undefined);
+  const raw=(await(await f.raw('catalogItemId=CA&warehouseId=W1')).json()).cardex;
+  const wip=(await(await f.raw('catalogItemId=CW&warehouseId=W1')).json()).cardex;
+  assert.deepEqual(raw.entries.map(x=>x.id).sort(),['RIVET-RAW','RIVET-UNPROVEN']);
+  assert.deepEqual(wip.entries.map(x=>x.id).sort(),['RIVET-CANONICAL-OUT','RIVET-LEGACY-OUT','RIVET-LEGACY-USE']);
+  assert.equal(wip.balance,47);
+  assert.equal(wip.ledgerBalance,47);
+  assert.equal((await f.raw('catalogItemId=CW&warehouseId=W2')).status,403);
+  f.db.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='CW'");
+  const retained=(await(await f.raw('section=stock')).json()).items;
+  assert.equal(retained.find(i=>i.id==='A2').rivetDisplayCatalogItemId,undefined);
+ }finally{f.close();}
+});

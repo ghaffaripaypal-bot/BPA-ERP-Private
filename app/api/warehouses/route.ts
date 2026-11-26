@@ -1,4 +1,4 @@
-import {sideRivetStockStageSql} from '../../lib/assembly-stock-stage.mjs';
+import {isSideRivetDisplayCatalog,sideRivetStockStageSql,sideRivetStockStageSqlFor} from '../../lib/assembly-stock-stage.mjs';
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInjectionReturnStock, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
 import {readWarehouseAlerts} from '../../lib/system-alerts-read.mjs';
@@ -357,13 +357,15 @@ async function readData(d1: D1Database, user?: AuthUser) {
     readOutboundLotState(d1),
   ]);
   const snapshot=availabilitySnapshot ? JSON.parse(availabilitySnapshot.snapshot) : {};
+  const sideRivetCatalog=(catalog.results as Array<Record<string,unknown>>).find(isSideRivetDisplayCatalog);
   const lotIdentities=new Map(lotState.snapshot.items.map(item=>[item.id,item]));
   const projectedItems=(items.results as Array<Record<string,unknown>>).map(item=>{
     const raw=snapshot.inventoryItems?.find((r:Record<string,unknown>)=>r.id===item.id);
     const projected={...item,...(raw ? {currentQty:raw.current_qty,unit:raw.unit,itemName:raw.item_name,catalogItemId:raw.catalog_item_id,warehouseId:raw.warehouse_id}:{})};
     const identity=lotIdentities.get(item.id),sameIdentity=identity&&identity.warehouse_id===projected.warehouseId&&identity.catalog_item_id===projected.catalogItemId&&identity.item_name===projected.itemName&&identity.unit===projected.unit&&identity.lot_number===item.lotNumber;
     const sameLocationKey=!raw || (item.warehouseId===raw.warehouse_id && item.catalogItemId===raw.catalog_item_id);
-    return {...projected,rivetStockStage:sameLocationKey&&(!raw||raw.unit===item.unit)?item.rivetStockStage:undefined,storageLocation:sameLocationKey?item.storageLocation:'',
+    const rivetStockStage=sameLocationKey&&(!raw||raw.unit===item.unit)?item.rivetStockStage:undefined;
+    return {...projected,rivetStockStage,rivetDisplayCatalogItemId:rivetStockStage==='side'?sideRivetCatalog?.id:undefined,storageLocation:sameLocationKey?item.storageLocation:'',
       outboundAvailability:warehouseOutboundAvailability({...snapshot,itemId:item.id,complete:Boolean(availabilitySnapshot)}),outboundLot:sameIdentity?lotState.metadata.get(String(item.id)):undefined};
   });
   const assignmentsByCatalog = new Map<string,string[]>();
@@ -432,12 +434,18 @@ export async function GET(request: Request) {
       const warehouse = warehouseId ? await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; code:string; keeperUserId: string }>() : null;
       const permitted = isWarehouseManager(user) || isFactoryManager(user) || Boolean(warehouse && (warehouse.keeperUserId === user.id || existingWarehouseReadIds(user).includes(warehouse.id) || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView))));
       if (!permitted) return Response.json({ error: "برای مشاهده کاردکس این انبار دسترسی ندارید." }, { status: 403 });
-      const identity = stockItemId ? `i.id=? AND i.warehouse_id=? AND ${isUnlinkedAssemblyOutput('i')}` : "i.catalog_item_id=?";
+      let identity = stockItemId ? `i.id=? AND i.warehouse_id=? AND ${isUnlinkedAssemblyOutput('i')}` : "i.catalog_item_id=?";
       const identityArgs = stockItemId ? [stockItemId,warehouseId] : [catalogItemId];
       const subject = stockItemId
         ? await d1.prepare(`SELECT i.id,i.item_name AS name,i.unit AS baseUnit FROM inventory_items i WHERE ${identity}`).bind(...identityArgs).first()
-        : await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
+        : await d1.prepare("SELECT id, code, name, base_unit as baseUnit, is_active as isActive FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
       if (!subject) return Response.json({ error:stockItemId?"خروجی ثبت‌شدهٔ این انبار پیدا نشد.":"کالای مرکزی پیدا نشد." }, { status: 404 });
+      const legacySideStage = `COALESCE(${sideRivetStockStageSqlFor('i')},'')='side'`;
+      if(!stockItemId && isSideRivetDisplayCatalog(subject))identity=`(i.catalog_item_id=? OR ${legacySideStage})`;
+      if(!stockItemId && subject.code==='ES018'){
+        const split=await d1.prepare("SELECT code,name,base_unit as baseUnit,is_active as isActive FROM inventory_catalog WHERE code='WIP-STP-SIDE-RIVET'").first();
+        if(isSideRivetDisplayCatalog(split))identity=`i.catalog_item_id=? AND NOT (${legacySideStage})`;
+      }
       const rows = await d1.prepare(`${groupedMovements} JOIN inventory_items i ON i.id = m.item_id
         WHERE ${identity} AND (? = '' OR m.warehouse_id = ?)
         GROUP BY ${moduleDocumentKey} ORDER BY ${warehouseLedgerSortDateSql} ASC, MIN(m.created_at) ASC, MIN(m.id) ASC`).bind(...identityArgs, warehouseId, warehouseId).all<Record<string, unknown>>();
@@ -452,7 +460,9 @@ export async function GET(request: Request) {
       const reconciliation=await d1.prepare(`SELECT i.id,i.item_name AS itemName,i.lot_number AS lotNumber,i.unit,i.current_qty AS currentQty,
         COALESCE(SUM(${ledgerSignedSql('m.')}),0) AS ledgerBalance FROM inventory_items i LEFT JOIN inventory_movements m ON m.item_id=i.id ${stockItemId?'AND m.warehouse_id=i.warehouse_id':''}
         WHERE ${identity} AND (?='' OR i.warehouse_id=?) GROUP BY i.id`).bind(...identityArgs,warehouseId,warehouseId).all<Record<string,unknown>>();
-      return Response.json({ cardex: { ...(stockItemId?{stockItem:subject}:{catalogItem:subject}), warehouseId, totalIn, totalOut, balance: Number(balance?.balance || 0), ledgerBalance:runningBalance, reconciliationDifference:Math.round((Number(balance?.balance||0)-runningBalance)*1000)/1000,
+      const {isActive: subjectActive,...cardexIdentity}=subject;
+      void subjectActive;
+      return Response.json({ cardex: { ...(stockItemId?{stockItem:cardexIdentity}:{catalogItem:cardexIdentity}), warehouseId, totalIn, totalOut, balance: Number(balance?.balance || 0), ledgerBalance:runningBalance, reconciliationDifference:Math.round((Number(balance?.balance||0)-runningBalance)*1000)/1000,
         reconciliation:reconciliation.results.map(r=>({...r,difference:Math.round((Number(r.currentQty)-Number(r.ledgerBalance))*1000)/1000})).filter(r=>r.difference!==0),entries } });
     }
     const data = await readData(d1, user);

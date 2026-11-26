@@ -414,6 +414,7 @@ export type Warehouse = {
 export type InventoryItem = {
   outputCardex?: number;
   rivetStockStage?: 'raw' | 'side' | 'other' | null;
+  rivetDisplayCatalogItemId?: string;
   createdAt?: string;
   storageLocation?: string;
   outboundLot?: OutboundLotMetadata;

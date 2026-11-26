@@ -17,6 +17,13 @@ if(new URLSearchParams(location.search).has('aliasFixture')){
  items.push({...connector,id:'OTHER-WAREHOUSE',warehouseId:'B',itemName:'رابط کوچک',currentQty:900});
  items.push({...connector,id:'OTHER-UNIT',itemName:'بسته آزمایشی',unit:'بسته',currentQty:7});
 }
+if(new URLSearchParams(location.search).has('rivetFixture')){
+ catalogItems.push({...catalogItems[0],id:'RIVET-RAW',code:'ES018',name:'پین پرچ بغل'},
+  {...catalogItems[0],id:'RIVET-READY',code:'WIP-STP-SIDE-RIVET',name:'پرچ بغل آماده'});
+ items.push({...items[0],id:'RAW-PIN',catalogItemId:'RIVET-RAW',itemName:'پرچ بغل',currentQty:5942,rivetStockStage:'raw'},
+  {...items[0],id:'OLD-RIVET',catalogItemId:'RIVET-RAW',itemName:'پرچ بغل',currentQty:42,lotNumber:'OLD-LOT',rivetStockStage:'side',rivetDisplayCatalogItemId:'RIVET-READY'},
+  {...items[0],id:'NEW-RIVET',catalogItemId:'RIVET-READY',itemName:'پرچ بغل آماده',currentQty:5,lotNumber:'NEW-LOT'});
+}
 window.fetch=async(input,init)=>{
  if(input==='/api/warehouses'&&init?.method==='POST'){
   const payload=JSON.parse(init.body);
