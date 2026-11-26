@@ -118,6 +118,9 @@ test('final stapler rivet shortage explains the raw and processed balances even 
  await assert.rejects(planModuleExecution(db,user,p),error=>{
   assert.equal(error.code,'INSUFFICIENT_STOCK');
   assert.deepEqual(error.details.shortages.map(s=>[s.name,s.required,s.available,s.shortage]),[['پرچ بغل',245,52,193]]);
+  assert.deepEqual(error.details.previewInputs.map(i=>[i.name,i.requiredQty,i.availableQty]).sort(),[
+   ['مونتاژ هولدر فلزی محصول نهایی',245,245],['پرچ بغل',245,52],['پین پرچ کارتریج',490,5962],
+  ].sort());
   assert.match(error.message,/پین خام ES018 مصرف جداگانه دارد/);
   return true;
  });

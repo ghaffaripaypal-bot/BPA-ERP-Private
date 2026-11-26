@@ -144,7 +144,7 @@ export async function planModuleExecution(db,user,p,internal={}){
     if(!left)break;
    }
   }
-  if(shortages.length)fail(shortages.map(s=>`کسری «${s.name}»${s.catalogCode?' (کد '+s.catalogCode+')':s.sourceStage?' (مرحلهٔ تأمین «'+s.sourceStage+'»)':''}: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.${sideRivetShortageNote(definition.family,s.sourceStage)}`).join(' '),422,'INSUFFICIENT_STOCK',{shortages});
+  if(shortages.length)fail(shortages.map(s=>`کسری «${s.name}»${s.catalogCode?' (کد '+s.catalogCode+')':s.sourceStage?' (مرحلهٔ تأمین «'+s.sourceStage+'»)':''}: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.${sideRivetShortageNote(definition.family,s.sourceStage)}`).join(' '),422,'INSUFFICIENT_STOCK',{shortages,previewInputs});
   const plannedOutputs=definition.kind==='disassembly'?[...definition.outputs]:[{name:definition.name,quantity:1,unit:'عدد',disposition:'wip'}];
   if(p.totalCount>p.healthyCount)plannedOutputs.push({name:definition.name,quantity:1,unit:'عدد',disposition:'repair'});
   for(const out of plannedOutputs){
