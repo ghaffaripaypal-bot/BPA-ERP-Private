@@ -194,7 +194,7 @@ export async function GET(request: Request) {
       recentOnly ? null : storedBackupHistory(d1).then(history => ({history, historyError: ''}), () => ({history: [], historyError: 'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),
       readBackupHealth(d1), listFullBackupArtifacts(d1), recentOnly ? listVerifiedLiaraDailyArchives(d1) : [], releaseBackupReceipts(),
     ]);
-    const archiveMetadata = recentOnly ? [...dailyArchives, ...indexed.filter(row => row.kind !== 'daily')] : indexed;
+    const archiveMetadata = recentOnly ? [...dailyArchives, ...indexed.filter((row: FullBackupRow) => row.kind !== 'daily')] : indexed;
     const indexedFiles = new Set(archiveMetadata.map((row: FullBackupRow) => row.fileName));
     const catalog = [...archiveMetadata, ...receipts.filter(row => !indexedFiles.has(row.fileName)).map(receipt => {
       const row = {...receipt};
