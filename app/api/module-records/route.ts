@@ -1,3 +1,5 @@
+import {requireSideRivetCatalog,sideRivetCatalogFence,sideRivetCode} from '../../lib/stapler-side-rivet.mjs';
+import {assemblyRawStockSql} from '../../lib/assembly-stock-stage.mjs';
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {forcepsDefectiveSources,forcepsDefectivePlan} from '../../lib/forceps-defective-stock.mjs';
@@ -124,10 +126,12 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   const [catalogResult, stockResult, assembly, ] = await Promise.all([
     d1.prepare("SELECT id,code,name,base_unit,is_active FROM inventory_catalog WHERE is_active=1").all<{id:string;code:string;name:string;base_unit:string;is_active:number}>(),
     d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, i.item_name as itemName, i.unit,
-      i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode
+      i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode, (${assemblyRawStockSql}) as rawEligible,
+      EXISTS(SELECT 1 FROM assembly_flow_stock_entities l JOIN assembly_flow_entities e ON e.entity_key=l.entity_key AND e.version_id=l.version_id
+       WHERE l.item_id=i.id AND e.family='stapler' AND e.kind='module' AND e.name='پرچ بغل') as legacySide
       FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
       WHERE w.code = 'WH-ASSEMBLY' AND w.is_active = 1 ${repairExclusion} ORDER BY i.created_at, i.id`)
-      .all<{ id: string; catalogItemId: string; itemName: string; unit: string; lotNumber: string; currentQty: number; warehouseId: string; warehouseCode: string }>(),
+      .all<{ id: string; catalogItemId: string; itemName: string; unit: string; lotNumber: string; currentQty: number; warehouseId: string; warehouseCode: string; legacySide:number; rawEligible:number }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1").first<{ id: string }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FP' AND is_active = 1").first<{ id: string }>(),
   ]);
@@ -142,6 +146,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   
   const statements: D1PreparedStatement[] = [];
   if(indicator&&!params.preview)statements.push(staplerIndicatorFence(d1,indicatorProduct,assembly.id,indicator));
+  if(stage.id==='side-rivet'&&params.healthyCount>0)requireSideRivetCatalog(catalogResult.results);
   const traceLots: string[] = [];
 
   const inputs = [
@@ -152,17 +157,22 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     const wipCode = input.kind === "wip" ? STAPLER_WIP_ITEMS.find(([, name]) => normalizeFa(name) === normalizeFa(input.name))?.[0] : "";
     const acceptedNames = [input.name, ...(input.aliases || [])].map(normalizeFa);
     const isIndicator=Boolean(indicator&&input.name==='اندیکاتور');
-    const matches = isIndicator?[]:catalogResult.results.filter(item => acceptedNames.includes(normalizeFa(item.name)));
+    const isRawPin=input.kind==='raw'&&['پین پرچ کارتریج','پین پرچ بغل'].includes(input.name);
+    const matches = isRawPin?catalogResult.results.filter(item=>item.code==='ES018'&&item.base_unit==='عدد'):isIndicator?[]:catalogResult.results.filter(item => acceptedNames.includes(normalizeFa(item.name)));
     if (!wipCode && matches.length > 1) throw new Error(`نگاشت «${input.name}» چند گزینه دارد؛ نوع واقعی کالا/برچسب باید پیش از مصرف مشخص شود.`);
     let catalog:{id:string;code:string;name:string}|undefined=isIndicator?indicator:wipCode?byCode.get(wipCode):matches[0];
-    if (!catalog && wipCode) {
+    if(wipCode===sideRivetCode){
+      catalog=byCode.get(sideRivetCode)||{id:'',code:sideRivetCode,name:'پرچ بغل آماده'};
+    }else if (!catalog && wipCode) {
       const approved=STAPLER_WIP_ITEMS.find(([code])=>code===wipCode)!;
       catalog={id:`CAT-${wipCode}`,code:wipCode,name:approved[1]};
       statements.push(d1.prepare("INSERT OR IGNORE INTO inventory_catalog(id,code,name,category,base_unit,description,created_by_user_id,created_by_name) VALUES(?,?,?,'میان‌ساخت استپلر 60P','عدد','مسیر مصوب ماژول',?,?)").bind(catalog.id,catalog.code,catalog.name,params.userId,params.userName));
     }
     if (!catalog) throw new Error(`نگاشت کالای «${input.name}» در کاتالوگ مرکزی کامل نیست.`);
     let remaining = Math.round(input.requiredQty * 1000) / 1000;
-    const matchingStock=stockResult.results.filter(stock=>isIndicator
+    const matchingStock=stockResult.results.filter(stock=>wipCode===sideRivetCode
+      ?stock.unit==='عدد'&&((catalog.id&&stock.catalogItemId===catalog.id)||stock.legacySide===1)
+      :isRawPin?stock.unit==='عدد'&&stock.rawEligible===1&&stock.catalogItemId===catalog.id:isIndicator
       ?stock.catalogItemId===catalog.id&&stock.unit===staplerIndicatorInput.unit
       :stock.catalogItemId===catalog.id||(!stock.catalogItemId&&acceptedNames.includes(normalizeFa(stock.itemName))));
     const candidates = matchingStock.filter(stock=>stock.warehouseCode==='WH-ASSEMBLY');
@@ -177,6 +187,11 @@ async function staplerInventoryStatements(d1: D1Database, params: {
       remaining = Math.round((remaining - used) * 1000) / 1000;
       stock.currentQty -= used;
       traceLots.push(`${input.name}:${stock.lotNumber || "بدون Lot"}:${used}`);
+      if(isRawPin||wipCode===sideRivetCode){
+        const stageProof=isRawPin?assemblyRawStockSql:
+          "((?<>'' AND i.catalog_item_id=?) OR EXISTS(SELECT 1 FROM assembly_flow_stock_entities l JOIN assembly_flow_entities e ON e.entity_key=l.entity_key AND e.version_id=l.version_id WHERE l.item_id=i.id AND e.family='stapler' AND e.kind='module' AND e.name='پرچ بغل'))";
+        statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i WHERE i.id=? AND i.warehouse_id=? AND i.catalog_item_id=? AND i.unit='عدد' AND i.lot_number=? AND ${stageProof}) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END`).bind(stock.id,assembly.id,stock.catalogItemId,stock.lotNumber,...(isRawPin?[]:[catalog.id,catalog.id])));
+      }
       statements.push(
         isIndicator?d1.prepare(`UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=?
           WHERE id=? AND current_qty>=? AND warehouse_id=? AND catalog_item_id=? AND unit=? AND lot_number=?`)
@@ -211,7 +226,11 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   const approved = STAPLER_WIP_ITEMS.find(([code]) => code === outputCode);
   if (!approved) throw new Error("کد میان‌ساخت خروجی در Routing تأیید نشده است.");
   let outputCatalog:{id:string;code:string;name:string}|undefined = byCode.get(outputCode);
-  if (!outputCatalog) {
+  if(outputCode===sideRivetCode){
+    outputCatalog=requireSideRivetCatalog(catalogResult.results);
+    if (!outputCatalog) throw Error('WIP-STP-SIDE-RIVET');
+    statements.push(sideRivetCatalogFence(d1,outputCatalog.id));
+  }else if (!outputCatalog) {
     outputCatalog = { id: `CAT-${outputCode}`, code: outputCode, name: approved[1] };
     statements.push(d1.prepare(`INSERT OR IGNORE INTO inventory_catalog (id, code, name, category, base_unit, description, created_by_user_id, created_by_name)
       VALUES (?, ?, ?, 'میان‌ساخت استپلر 60P', 'عدد', 'خروجی خودکار ثبت آمار ماژول', ?, ?)`)

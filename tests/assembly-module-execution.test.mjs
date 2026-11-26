@@ -228,3 +228,26 @@ test('generic out then adjust back does not revive the original dismantle entitl
 test('QC fire referenced by lock cannot reduce its healthy result or be cancelled despite having no output rows',async()=>{fixture();const holder=stock('مونتاژ هولدر فلزی فایر',10,{wip:true}),jaw=stock('مونتاژ فک فلزی',10,{wip:true});const p=await params('QC فایر',10,{healthyCount:8,repairPendingCount:2,referenceSources:[{name:'مونتاژ هولدر فلزی فایر',itemId:holder},{name:'مونتاژ فک فلزی',itemId:jaw}]});await db.batch((await planModuleExecution(db,user,p)).statements);await db.batch((await planModuleExecution(db,user,await params('QC قفل',8,{referenceSources:[{name:'ماژول فایر',recordId:p.recordId}]}))).statements);
  const before={id:p.recordId,module_name:p.moduleName,product_name:p.productName,activity_type:'production',record_mode:'statistics_only',total_count:10,healthy_count:8,work_date:p.workDate};for(const cancel of [false,true])await assert.rejects(()=>reviseModuleExecution(db,user,before,{...before,total_count:10,healthy_count:1},[],{cancel}),e=>e.status===409);assert.equal((await readModuleReceipt(db,p.recordId)).revision_no,1);
 });
+test('side rivet stocks the approved WIP separately and final riveting can allocate proven old and new outputs together',async()=>{
+ fixture();
+ const pin=catalogStock('ES018','پین پرچ بغل','پین پرچ بغل',30);
+ stock('مونتاژ فک فلزی',2,{wip:true});
+ stock('مونتاژ هولدر فلزی محصول نهایی',3,{wip:true});
+ const legacy=stock('پرچ بغل',1,{wip:true});
+ sql.prepare('UPDATE inventory_items SET catalog_item_id=? WHERE id=?').run(pin.id,legacy);
+ const side=await params('پرچ بغل',2);
+ await assert.rejects(planModuleExecution(db,user,side),/WIP-STP-SIDE-RIVET/);
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('NEW-SIDE','WIP-STP-SIDE-RIVET','پرچ بغل آماده','عدد')");
+ const produce=await planModuleExecution(db,user,side);await db.batch(produce.statements);
+ const row=sql.prepare("SELECT id,item_name,current_qty FROM inventory_items WHERE catalog_item_id='NEW-SIDE'").get();
+ assert.equal(row.item_name,'پرچ بغل آماده');assert.equal(row.current_qty,2);
+ const final=await params('پرچ نهایی هولدر و فک فلزی',3);
+ const consume=await planModuleExecution(db,user,final);await db.batch(consume.statements);
+ assert.equal(sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(legacy).current_qty,0);
+ assert.equal(sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(row.id).current_qty,0);
+ assert.equal(sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(pin.itemId).current_qty,20);
+ const posted={id:final.recordId,module_name:final.moduleName,product_name:final.productName,activity_type:'production',record_mode:'statistics_only',total_count:3,healthy_count:3,work_date:final.workDate};
+ await db.batch(await reviseModuleExecution(db,user,posted,posted,[],{cancel:true}));
+ const physicalQty=id=>sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get(id).current_qty;
+ assert.equal(physicalQty(legacy),1);assert.equal(physicalQty(row.id),2);assert.equal(physicalQty(pin.itemId),26);
+});

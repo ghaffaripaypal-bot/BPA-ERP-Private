@@ -1,3 +1,4 @@
+import {requireSideRivetCatalog,sideRivetCatalogFence,sideRivetCode,sideRivetStage} from './stapler-side-rivet.mjs';
 import {externalReuseSql} from './holder-custody-ledger.mjs';
 import {dependentLockQcSql} from './stapler-lock-qc.mjs';
 import {readModuleDefinitions,moduleSchemaReady,definitionRevisionGuard,AssemblyModuleError} from './assembly-module-store.mjs';
@@ -125,7 +126,8 @@ export async function planModuleExecution(db,user,p,internal={}){
    });
    for(const item of candidates){const link=links.find(l=>l.item_id===item.id);if(link?.disposition!=='reusable')continue;const row=await db.prepare('SELECT * FROM assembly_module_receipts WHERE id=?').bind(link.receipt_id).first(),latest=await readModuleReceipt(db,row.record_id),source=JSON.parse(row.receipt_json),out=source.outputs.find(o=>o.itemId===item.id);if(!out||latest.id!==row.id||source.status==='cancelled'){item.available=0;continue;}const used=Number((await db.prepare('SELECT COALESCE(SUM(quantity),0) n FROM assembly_module_reuse_claims WHERE item_id=?').bind(item.id).first()).n),restoredClaim=internal.previous?.receipt.allocations.filter(a=>a.itemId===item.id&&a.kind==='reuse_custody').reduce((n,a)=>n+a.quantity,0)||0;const external=Number((await db.prepare(externalReuseSql).bind(item.id).first()).n);item.reuse={receiptId:row.id,capacity:out.quantity-external,used:used-restoredClaim,external};item.available=Math.min(item.available,out.quantity-used-external+restoredClaim);}
    for(const item of candidates){const count=countCustody.find(c=>c.itemId===item.id);if(!count)continue;item.reuse={sourceKind:'count_baseline',sourceCountId:count.sourceCountId,sourceRow:count.sourceRow,capacity:count.capacity,used:count.used,external:count.external,guards:count.guards};item.available=Math.min(item.available,Math.max(0,count.capacity-count.used));}
-   const identities=new Set(candidates.map(s=>s.catalog_item_id).filter(Boolean));if(identities.size>1)fail('نام جزء «'+line.name+'» به چند کالای پایه متصل است؛ ابتدا هویت را بررسی کنید.');
+   const identities=new Set(candidates.map(s=>s.catalog_item_id).filter(Boolean));const mixedRivet=isWip&&definition.family==='stapler'&&line.name===sideRivetStage&&[...identities].every(id=>catalog.some(c=>c.id===id&&['ES018',sideRivetCode].includes(c.code)&&c.base_unit===line.unit));
+   if(identities.size>1&&!mixedRivet)fail('نام جزء «'+line.name+'» به چند کالای پایه متصل است؛ ابتدا هویت را بررسی کنید.');
    if(candidates.some(s=>s.unit!==line.unit||!Number.isSafeInteger(s.current_qty)||s.current_qty<0))fail('مانده یا واحد موجودی «'+line.name+'» معتبر نیست؛ موجودی قبلی تغییر نکرد.');
    const available=candidates.reduce((n,s)=>n+s.available,0);
    const catalogCode=line.catalogItemId?catalog.find(item=>item.id===line.catalogItemId)?.code:approvedCatalog?.code;
@@ -149,9 +151,12 @@ export async function planModuleExecution(db,user,p,internal={}){
   if(p.totalCount>p.healthyCount)plannedOutputs.push({name:definition.name,quantity:1,unit:'عدد',disposition:'repair'});
   for(const out of plannedOutputs){
    const quantity=out.quantity*(out.disposition==='repair'?p.totalCount-p.healthyCount:p.healthyCount);if(!Number.isSafeInteger(quantity))fail('تعداد خروجی قابل ثبت نیست.');if(!quantity)continue;
-   const item={id:'AMDOUT-'+crypto.randomUUID(),warehouse_id:assembly.id,item_name:out.name,unit:out.unit,lot_number:''};
-   outputs.push({itemId:item.id,name:out.name,quantity,disposition:out.disposition,warehouseId:assembly.id,unit:out.unit});
-   statements.push(db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,lot_number,current_qty,last_movement_at) VALUES(?,?,?,'assembly_module',?,'',?,?)").bind(item.id,assembly.id,item.item_name,item.unit,quantity,p.workDate),movement(db,user,p,item,quantity,'production_output',definition.kind==='disassembly'?'بازگشت هولدر قابل استفاده از دمونتاژ':'خروجی نیمه‌ساخته ماژول'));
+   const side=definition.family==='stapler'&&definition.name===sideRivetStage&&out.name===sideRivetStage&&out.disposition==='wip';
+   const approved=side?requireSideRivetCatalog(catalog):null;
+   if(approved)statements.push(sideRivetCatalogFence(db,approved.id));
+   const item={id:'AMDOUT-'+crypto.randomUUID(),warehouse_id:assembly.id,item_name:approved?.name||out.name,unit:out.unit,lot_number:''};
+   outputs.push({itemId:item.id,name:out.name,...(approved?{catalogItemId:approved.id,itemName:item.item_name}:{}),quantity,disposition:out.disposition,warehouseId:assembly.id,unit:out.unit});
+   statements.push(db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,lot_number,current_qty,last_movement_at,catalog_item_id) VALUES(?,?,?,'assembly_module',?,'',?,?,?)").bind(item.id,assembly.id,item.item_name,item.unit,quantity,p.workDate,approved?.id||''),movement(db,user,p,item,quantity,'production_output',definition.kind==='disassembly'?'بازگشت هولدر قابل استفاده از دمونتاژ':'خروجی نیمه‌ساخته ماژول'));
    // Existing operational consumers can reuse an exactly matching WIP identity.
    // This links actual output only; it never constructs definitions from ERP data.
    const old=await db.prepare("SELECT version_id,entity_key FROM assembly_flow_entities WHERE family=? AND name=? AND kind=? ORDER BY version_id LIMIT 2").bind(definition.family,out.name,out.disposition==='reusable'?'raw':'module').all();

@@ -319,3 +319,20 @@ test('raw consumption cannot debit a prior production stage that shares its cata
  assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='WIP-ROW'").get().q,50);
  assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='RAW-VALID'").get().q,0);
 });
+test('operational side-rivet output uses a distinct catalog while leaving original stage identity intact',async()=>{
+ const manifest=fixture();
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PIN','ES018','پین پرچ بغل','عدد')");
+ manifest.rows.push({family:'stapler',name:'پین پرچ بغل',quantity:12},{family:'stapler',name:'مونتاژ فک فلزی',quantity:3},{family:'stapler',name:'پرچ بغل',quantity:0});
+ manifest.codeMap['stapler:پین پرچ بغل']='ES018';
+ manifest.recipes.push({family:'stapler',parent:'مونتاژ فک فلزی',component:'پین پرچ بغل',quantity:1,sourceRow:1},{family:'stapler',parent:'پرچ بغل',component:'مونتاژ فک فلزی',quantity:1,sourceRow:34},{family:'stapler',parent:'پرچ بغل',component:'پین پرچ بغل',quantity:2,sourceRow:35});
+ await importAssemblyFlow(db,manifest,owner);
+ const p={...params,productName:'استپلر 60P',moduleName:'پرچ بغل',totalCount:2,healthyCount:2};
+ await assert.rejects(assemblyConversionStatements(db,p),/WIP-STP-SIDE-RIVET/);
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('SIDE','WIP-STP-SIDE-RIVET','پرچ بغل آماده','عدد')");
+ const stale=await assemblyConversionStatements(db,p);
+ sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE id='SIDE'");
+ await assert.rejects(db.batch(stale));sql.exec("UPDATE inventory_catalog SET is_active=1 WHERE id='SIDE'");
+ await db.batch(await assemblyConversionStatements(db,p));
+ const item=sql.prepare("SELECT i.catalog_item_id,i.item_name,i.current_qty,s.entity_key FROM inventory_items i JOIN assembly_flow_stock_entities s ON i.id=s.item_id WHERE i.id=?").get('ASMOUT-'+p.recordId);
+ assert.deepEqual({...item},{catalog_item_id:'SIDE',item_name:'پرچ بغل آماده',current_qty:2,entity_key:'stapler:پرچ بغل'});
+});

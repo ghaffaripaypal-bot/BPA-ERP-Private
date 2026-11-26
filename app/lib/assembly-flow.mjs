@@ -1,3 +1,4 @@
+import {requireSideRivetCatalog,sideRivetCatalogFence} from './stapler-side-rivet.mjs';
 import {applySteelPinPolicy,steelPinPartName} from './steel-mandrel-pin.mjs';
 import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {DANESH_LABEL_HANDOFF_RULE,DANESH_LABEL_HANDOFF_SOURCE,readLabelHandoff,moduleDeferredInputs} from './assembly-label-handoff.mjs';
@@ -289,7 +290,10 @@ export async function assemblyConversionStatements(db,p){
   }
  }
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
- if(p.preview)return [];
+ if(p.preview){
+  if(route.entity_key==='stapler:پرچ بغل'&&!recordOnly&&!p.suppressOutput&&p.healthyCount>0&&!p.restored)requireSideRivetCatalog(catalog);
+  return [];
+ }
  if(steelPin&&!p.restored)statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.steelMandrelPin',json(?))").bind(p.recordId,JSON.stringify({steelMandrelPin:steelPin}),JSON.stringify(steelPin)));
  if(indicator&&!p.restored)statements.push(staplerIndicatorEvidence(db,p.recordId,assembly.id,indicator));
  if(tyvek&&!p.restored)statements.push(trocarTyvekEvidence(db,p.recordId,assembly.id,tyvek));
@@ -301,9 +305,14 @@ export async function assemblyConversionStatements(db,p){
  }
  if(!recordOnly&&!p.suppressOutput&&p.healthyCount>0){const item='ASMOUT-'+p.recordId,lot='ASM-'+p.recordId;
   const existing=stock.find(s=>s.id===item);
-  if(existing){statements.push(db.prepare("UPDATE inventory_items SET item_name=?,current_qty=?,catalog_item_id=?,last_movement_at=? WHERE id=? AND current_qty=0").bind(route.name,p.healthyCount,route.catalog_id||'',p.workDate,item),stockGuard(db),db.prepare('UPDATE assembly_flow_stock_entities SET version_id=?,entity_key=? WHERE item_id=?').bind(options.versionId,route.entity_key,item));}
-  else statements.push(db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,lot_number,current_qty,catalog_item_id,last_movement_at) VALUES(?,?,?,'assembly_module','عدد',?,?,?,?)").bind(item,assembly.id,route.name,lot,p.healthyCount,route.catalog_id||'',p.workDate),db.prepare('INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES(?,?,?)').bind(item,options.versionId,route.entity_key));
-  statements.push(db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_output',?,?,?,'عدد',?,?,?,?,?,?,?)").bind('ASMO-'+crypto.randomUUID(),assembly.id,item,route.name,p.healthyCount,lot,p.workDate,p.recordId,'خروجی کامل مسیر مصوب '+route.name,p.userId,p.userName));
+  const sideOutput=route.entity_key==='stapler:پرچ بغل';
+  const newCatalog=sideOutput&&!existing?requireSideRivetCatalog(catalog):null;
+  if(newCatalog)statements.push(sideRivetCatalogFence(db,newCatalog.id));
+  const outputName=newCatalog?.name||(sideOutput&&existing?existing.item_name:route.name);
+  const outputCatalogId=newCatalog?.id||(sideOutput&&existing?existing.catalog_item_id:route.catalog_id)||'';
+  if(existing){statements.push(db.prepare("UPDATE inventory_items SET item_name=?,current_qty=?,catalog_item_id=?,last_movement_at=? WHERE id=? AND current_qty=0").bind(outputName,p.healthyCount,outputCatalogId,p.workDate,item),stockGuard(db),db.prepare('UPDATE assembly_flow_stock_entities SET version_id=?,entity_key=? WHERE item_id=?').bind(options.versionId,route.entity_key,item));}
+  else statements.push(db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,lot_number,current_qty,catalog_item_id,last_movement_at) VALUES(?,?,?,'assembly_module','عدد',?,?,?,?)").bind(item,assembly.id,outputName,lot,p.healthyCount,outputCatalogId,p.workDate),db.prepare('INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES(?,?,?)').bind(item,options.versionId,route.entity_key));
+  statements.push(db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_output',?,?,?,'عدد',?,?,?,?,?,?,?)").bind('ASMO-'+crypto.randomUUID(),assembly.id,item,outputName,p.healthyCount,lot,p.workDate,p.recordId,'خروجی کامل مسیر مصوب '+route.name,p.userId,p.userName));
  }
  if(recordOnly)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.assemblyFlowWasteVersion',?) WHERE record_id=?").bind(options.versionId,p.recordId));
  else statements.push(db.prepare('INSERT INTO assembly_record_routes(record_id,version_id,entity_key) VALUES(?,?,?) ON CONFLICT(record_id) DO UPDATE SET version_id=excluded.version_id,entity_key=excluded.entity_key').bind(p.recordId,options.versionId,route.entity_key));return statements;
