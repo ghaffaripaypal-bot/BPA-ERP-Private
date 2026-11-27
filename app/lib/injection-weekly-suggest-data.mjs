@@ -139,8 +139,8 @@ async function readObservations(db, resolveMachine, normalizeDate, today) {
     .sort((a,b) => b.date.localeCompare(a.date) || b.endTime.localeCompare(a.endTime) || b.createdAt.localeCompare(a.createdAt));
 }
 
-/** @param {{date:string,month?:string,product?:string,today?:string}} scope */
-export async function readWeeklyInjectionContext(db, {date,month='',product='',today=todayInTehran()}) {
+/** @param {{date:string,month?:string,product?:string,today?:string,parentPlanVisible?:boolean}} scope */
+export async function readWeeklyInjectionContext(db, {date,month='',product='',today=todayInTehran(),parentPlanVisible=false}) {
   let week;
   try { week = weeklyInjectionDays(date,today); } catch (error) { throw new InjectionSupplyError(error.message,400); }
   const snapshot = await db.prepare(revisionQuery).first();
@@ -155,7 +155,7 @@ export async function readWeeklyInjectionContext(db, {date,month='',product='',t
   const [projection, eligibility, standards, commitments, history, planMonths] = await Promise.all([
     productionSupplyProjection(db,{stockScope:'all-active',explainCoverage:true}),
     readInjectionEligibility(db), readInjectionChangeovers(db), readCommitments(db,week,resolveMachine,normalizeDate,today), readObservations(db,resolveMachine,normalizeDate,today),
-    db.prepare("SELECT id,plan_month month FROM production_plans").all(),
+    parentPlanVisible ? db.prepare("SELECT id,plan_month month FROM production_plans").all() : Promise.resolve({results:[]}),
   ]);
   const historyByPart = new Map();
   for (const row of history) {

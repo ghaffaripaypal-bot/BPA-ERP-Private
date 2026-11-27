@@ -256,6 +256,11 @@ test('weekly suggestion uses exact warehouse stock and measured injection, then 
   ctx.user={...originalUser,accessResolved:true,permissions:[{viewId:'injection-plan',canView:1,canRecord:1},{viewId:'injection-plan:shortage',canView:1}]};
   assert.equal((await get()).status,403,'planner also needs material-needs view');
   ctx.user=originalUser;
+  const aggregate=(await(await get()).json()).rows.find(row=>row.sourceOrderId==='O1');
+  assert.deepEqual(aggregate.coverage,[{warehouseCode:'',kind:'raw',quantity:30}],
+    'shortage planning without warehouse scope does not expose individual warehouses');
+  ctx.sql.exec(`INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view)
+    VALUES('SUG-ACL-1','assembly','usr-abdoli',1),('SUG-ACL-2','clean','usr-abdoli',1),('SUG-ACL-3','INJ','usr-abdoli',1);`);
   const beforeRead=ctx.sql.prepare('SELECT total_changes() n').get().n;
   const preview=await get();
   assert.equal(preview.status,200,await preview.clone().text());

@@ -11,6 +11,9 @@ import {productionSupplyProjection} from '../../lib/production-supply.mjs';
 import {buildWeeklyInjectionSuggestion, validateWeeklyInjectionSelection} from '../../lib/injection-weekly-suggest.mjs';
 import {readWeeklyInjectionContext, weeklyInjectionRevisionFence} from '../../lib/injection-weekly-suggest-data.mjs';
 import {planningScopeFromUrl} from '../../lib/planning-workspace.mjs';
+import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
+import {isFactoryManager} from '../../lib/system-access.mjs';
+import {warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
 
 const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, product_name as productName,
   target_count as targetCount, machine_code as machineCode, replacement_mold_code as replacementMoldCode, replacement_target_count as replacementTargetCount, replacement_material_name as replacementMaterialName, replacement_color_name as replacementColorName, mold_code as moldCode, part_name as partName,
@@ -44,6 +47,28 @@ function suggestionSource(value: unknown) {
   return {date:weekStart,revision,...planningScopeFromUrl(new URLSearchParams({planningMonth:month,planningProduct:product}).toString())};
 }
 
+type Coverage = {warehouseCode:string;kind:string;quantity:number};
+
+function presentCoverage(coverage: Coverage[], visible: Set<string>) {
+  const grouped = new Map<string,Coverage>();
+  for (const entry of coverage) {
+    const warehouseCode = visible.has(entry.warehouseCode) ? entry.warehouseCode : '';
+    const key = JSON.stringify([warehouseCode,entry.kind]);
+    const quantity = (grouped.get(key)?.quantity??0) + entry.quantity;
+    grouped.set(key,{warehouseCode,kind:entry.kind,quantity});
+  }
+  return [...grouped.values()];
+}
+
+async function visibleSuggestionWarehouses(d1:D1Database,user:SessionUser) {
+  if (!await hasRolePermission(user,'warehouse','view')) return new Set<string>();
+  const all = isProductionManager(user) || isFactoryManager(user) || user.roleTitle.includes('سرپرست انبارها');
+  const scope = warehouseStockViewScope(user,all);
+  const {results} = await d1.prepare('SELECT w.code FROM warehouses w WHERE w.is_active=1 AND '+scope.sql)
+    .bind(...scope.args).all<{code:string}>();
+  return new Set(results.map(row=>row.code));
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -56,8 +81,20 @@ export async function GET(request: Request) {
       await requireRolePermission(user,'material-needs','view');
       const date = url.searchParams.get('suggestion') || '';
       if (date.length > 20) return Response.json({error:'تاریخ هفتهٔ پیشنهادی معتبر نیست.'},{status:400});
-      const context = await readWeeklyInjectionContext(d1,{date,...planningScopeFromUrl(url.search)});
-      return Response.json({...buildWeeklyInjectionSuggestion(context),revision:context.revision},{headers:{'Cache-Control':'private, no-store'}});
+      const parentPlanVisible = canReadMonthlyPlan(user);
+      const context = await readWeeklyInjectionContext(d1,{date,...planningScopeFromUrl(url.search),parentPlanVisible});
+      const current = await requireSessionUser(request);
+      if (current.id!==user.id || canReadMonthlyPlan(current)!==parentPlanVisible) return noStageAccess();
+      await requireRolePermission(current,'injection-plan','view');
+      await requireRolePermission(current,'material-needs','view');
+      if (!(await workflowCapabilities(d1,current)).canShortage) return noStageAccess();
+      const visible = await visibleSuggestionWarehouses(d1,current);
+      const {rows,held,...week} = buildWeeklyInjectionSuggestion(context);
+      await weeklyInjectionRevisionFence(d1,context.snapshot).first();
+      return Response.json({...week,revision:context.revision,
+        rows:rows.map(row=>({...row,coverage:presentCoverage(row.coverage,visible)})),
+        held:held.map(row=>({...row,coverage:presentCoverage(row.coverage,visible)})),
+      },{headers:{'Cache-Control':'private, no-store'}});
     }
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string, string] | null = null;
@@ -90,7 +127,7 @@ export async function GET(request: Request) {
   }
   catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof InjectionSupplyError) return error.status===409 ? staleSuggestion(error.message) : Response.json({error:error.message},{status:error.status});
-    if (error instanceof Error && /PRODUCTION_RESERVATION_CONFLICT/.test(error.message)) return staleSuggestion();
+    if (error instanceof Error && /PRODUCTION_RESERVATION_CONFLICT|INJECTION_PLAN_CONFLICT|malformed JSON/.test(error.message)) return staleSuggestion();
     const status=error instanceof Error&&error.message==='AUTH_REQUIRED'?401:error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED'?403:500;
     console.error('INJECTION_PLAN_READ_FAILED',{status,kind:error instanceof Error?error.name:'unknown'});
     return Response.json({error:status===401?'ابتدا وارد حساب خود شوید.':status===403?'مجوز مشاهدهٔ برنامه تزریق ندارید.':'دریافت برنامه‌های تزریق انجام نشد؛ دوباره تلاش کنید.'},{status});
@@ -274,7 +311,7 @@ export async function POST(request: Request) {
       if (suggestion) {
         if (input.some(row=>!row.sourceOrderId || !row.sourceCatalogItemId || row.replacementMoldCode || row.planId))
           return Response.json({error:'پیشنهاد فقط برای ردیف مستقیم کسری و بدون قالب جایگزین ذخیره می‌شود.'},{status:400});
-        const context = await readWeeklyInjectionContext(d1,suggestion);
+        const context = await readWeeklyInjectionContext(d1,{...suggestion,parentPlanVisible:canReadMonthlyPlan(user)});
         if (context.revision !== suggestion.revision) return staleSuggestion();
         try {
           const validated = validateWeeklyInjectionSelection(context,input.map(row=>({
