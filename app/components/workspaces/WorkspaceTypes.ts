@@ -1336,6 +1336,7 @@ export type LotTrace = {
 
 export type WorkflowRecord = {
   productionOrderId?: string;
+  injectionOutputPart?: string | null;
   consumption?:ProductionConsumption|null;
   recordMode?:string;
   revision?:number;editHistory?:string;

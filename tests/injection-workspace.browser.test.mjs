@@ -1,6 +1,47 @@
 import test from 'node:test';import assert from 'node:assert/strict';import path from 'node:path';import {pathToFileURL} from 'node:url';
 const fixtureBase=process.env.BPA_INJECTION_FIXTURE_URL||'http://127.0.0.1:4185';
 const pw=pathToFileURL(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href;
+
+test('filtered injection part shows all matching machines with the same dates and totals',{timeout:60000},async()=>{
+ const {chromium}=await import(pw);
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  for(const width of [1440,390]){
+   const page=await browser.newPage({viewport:{width,height:980}});
+   await page.clock.setFixedTime(new Date('2026-11-26T08:00:00Z'));
+   await page.goto(fixtureBase+'/tests/fixtures/injection-workspace.html?tab=report&role=arefnia');
+   await page.getByRole('combobox',{name:'دستگاه',exact:true}).selectOption('M1');
+   for(const [field,day] of [['گزارش از تاریخ','۲'],['گزارش تا تاریخ','۳']]){
+    await page.getByRole('button',{name:'باز کردن تقویم '+field,exact:true}).click();
+    await page.getByRole('dialog',{name:'تقویم '+field,exact:true}).getByRole('button',{name:day,exact:true}).click();
+   }
+   const dates=async()=>Promise.all(['گزارش از تاریخ','گزارش تا تاریخ'].map(field=>page.getByRole('textbox',{name:field+' شمسی'}).inputValue()));
+   const selectedDates=await dates();
+   assert.deepEqual(selectedDates,['۱۴۰۵/۰۹/۰۲','۱۴۰۵/۰۹/۰۳']);
+   const reportRows=page.locator('.injection-plan-page table tbody tr');
+   assert.equal(await reportRows.count(),1);
+   await page.getByRole('button',{name:'بر اساس قطعه',exact:true}).click();
+   await page.getByRole('combobox',{name:'قطعهٔ تزریقی',exact:true}).selectOption('catalog:A');
+   assert.equal(await reportRows.count(),2);
+   assert.deepEqual(await dates(),selectedDates);
+   assert.deepEqual((await reportRows.locator('td:nth-child(3)').allTextContents()).sort(),['M۱','M۲']);
+   const totals=page.getByRole('region',{name:'جمع گزارش تزریق'});
+   assert.deepEqual(await totals.locator('strong').allTextContents(),['۱۵۰','۱۳۷','۱۳','۱۲۰']);
+   const machines=page.getByRole('region',{name:'آمار به تفکیک دستگاه'});
+   assert.deepEqual(await machines.locator('strong').allTextContents(),['۹۲ سالم','۴۵ سالم']);
+   await page.getByRole('combobox',{name:'قطعهٔ تزریقی',exact:true}).selectOption('catalog:B');
+   await page.getByText('در فیلتر و بازهٔ انتخابی سابقهٔ تزریقی پیدا نشد.',{exact:true}).waitFor();
+   assert.equal(await totals.count(),0);
+   await page.getByRole('button',{name:'بر اساس دستگاه',exact:true}).click();
+   assert.equal(await page.getByRole('combobox',{name:'دستگاه',exact:true}).inputValue(),'M1');
+   assert.deepEqual(await dates(),selectedDates);
+   assert.equal(await reportRows.count(),1);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await page.close();
+  }
+ }finally{await browser.close();}
+});
+
 test('injection programs preserve part dates, page complete batches and retain fixed role actions',{timeout:60000},async()=>{
  const {chromium}=await import(pw),b=await chromium.launch({channel:'chrome',headless:true});try{const p=await b.newPage();
  for(const width of [1440,390]){await p.setViewportSize({width,height:1000});await p.goto(fixtureBase+'/tests/fixtures/injection-workspace.html?role=yazdan');await p.getByRole('heading',{name:'برنامه تزریق',exact:true}).waitFor();

@@ -238,6 +238,10 @@ test('new daily report credits canonical injection stock once, leaves cleanroom 
  assert.equal(good(record.id).target_warehouse_id,'CLEAN');assert.equal(good(record.id).status,'pending_qc');
  const receipt=f.sql.prepare('SELECT * FROM injection_output_receipts WHERE workflow_record_id=?').get(record.id);
  assert.equal(receipt.catalog_item_id,'PART');assert.equal(receipt.quantity,8);assert.equal(f.sql.prepare('SELECT consumed_kg FROM injection_material_requests').get().consumed_kg,2);
+ const report=await f.workflow.GET(new Request('http://local.test/api/workflow-records'));
+ assert.equal(report.status,200,await report.clone().text());
+ const reportRecord=(await report.json()).records.find(row=>row.id===record.id);
+ assert.deepEqual(JSON.parse(reportRecord.injectionOutputPart),{id:'PART',code:'ET053'});
  const before=f.sql.prepare('SELECT * FROM inventory_movements').all();await create(f,payload(),key);assert.deepEqual(f.sql.prepare('SELECT * FROM inventory_movements').all(),before);
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM injection_output_receipts').get().n,1);
 });

@@ -5,6 +5,7 @@ import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {InjectionPlanCards} from "../../components/InjectionPlanCards";
 import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
+import {injectionReport} from "../../lib/injection-report.mjs";
 import "../../injection-workspace.css";
 import {WorkspaceHeading,WorkspaceSubnav,ActionButton} from "../../components/Workspace";
 import "../../design-system.css";
@@ -130,6 +131,8 @@ export function InjectionWeeklyView({
   const noticesForTab=injectionPlansForTab(notices,injectionTab,today,focusRecordId) as InjectionWeeklyPlan[];
   const pendingCount=new Set(notices.filter(p=>canReviewNotice(p)&&['pending_approval','announced'].includes(p.status)).map(p=>p.batchId||p.id)).size;
   const [reportMachine,setReportMachine]=useState('');
+  const [reportMode, setReportMode] = useState<"machine" | "part">("machine");
+  const [reportPart, setReportPart] = useState("");
   const [reportFrom,setReportFrom]=useState('');
   const [reportTo,setReportTo]=useState('');
   const needle = normalizeSelectSearch(search);
@@ -149,9 +152,15 @@ export function InjectionWeeklyView({
   };
   const programWindow=injectionProgramWindow(visibleNotices,visibleCount,focusRecordId,comparePrograms);
   const shownNotices=programWindow.groups.flat();
-  const injectionRecords = records.filter(
-    (record) => record.formType === "injection" && (!reportMachine||record.machineCode===reportMachine) && (!reportFrom||normalizeJalaliDate(record.workDate)>=reportFrom) && (!reportTo||normalizeJalaliDate(record.workDate)<=reportTo),
-  );
+  const report = injectionTab === "report" && canViewRecords
+    ? injectionReport(records, {
+        mode: reportMode,
+        machine: reportMachine,
+        part: reportPart,
+        from: reportFrom,
+        to: reportTo,
+      }, activeDefinitions("machine").length ? activeDefinitions("machine") : machines.map(name => ({ code: name, name })))
+    : null;
   const injectionDetail = (record: WorkflowRecord) => {
     try {
       return (
@@ -165,22 +174,13 @@ export function InjectionWeeklyView({
       return {};
     }
   };
-  const machineReports = machines.map((machine) => {
-    const rows = injectionRecords.filter(
-      (record) => record.machineCode === machine,
-    );
-    return {
-      machine,
-      rows,
-      total: rows.reduce((sum, row) => sum + Number(row.totalCount), 0),
-      accepted: rows.reduce((sum, row) => sum + Number(row.acceptedCount), 0),
-      scrap: rows.reduce((sum, row) => sum + Number(row.scrapCount), 0),
-      minutes: rows.reduce(
-        (sum, row) => sum + effectiveWorkMinutes(row.startTime, row.endTime, 0),
-        0,
-      ),
-    };
+  const summarize = (rows: WorkflowRecord[]) => ({
+    total: rows.reduce((sum, row) => sum + Number(row.totalCount), 0),
+    accepted: rows.reduce((sum, row) => sum + Number(row.acceptedCount), 0),
+    scrap: rows.reduce((sum, row) => sum + Number(row.scrapCount), 0),
+    minutes: rows.reduce((sum, row) => sum + effectiveWorkMinutes(row.startTime, row.endTime, 0), 0),
   });
+  const totals = report ? summarize(report.rows.map(row => row.record)) : null;
   const injectionTabs = [
     { id: "schedule", label: "برنامه تزریق" },
     ...(canApprove?[{id:"approval",label:`منتظر تأیید (${formatNumber(pendingCount)})`}]:[]),
@@ -585,23 +585,50 @@ export function InjectionWeeklyView({
           </div>
         </DraftForm></details>
       )}
-      {injectionTab === "report" && (
+      {report && (
         <>
-          <div className="panel fields three"><label>دستگاه<select value={reportMachine} onChange={e=>setReportMachine(e.target.value)}><option value="">همه دستگاه‌ها</option>{machines.map(m=><option key={m}>{m}</option>)}</select></label><JalaliDatePicker label="گزارش از تاریخ" value={reportFrom} onChange={setReportFrom}/><JalaliDatePicker label="گزارش تا تاریخ" value={reportTo} onChange={setReportTo}/></div>
-          <section className="warehouse-kpis">
-            {machineReports.map((report) => (
-              <article className="panel" key={report.machine}>
-                <span>{report.machine}</span>
-                <strong>{formatNumber(report.accepted)}</strong>
-                <small>
-                  {formatNumber(report.rows.length)} ثبت ·{" "}
-                  {formatNumber(report.minutes)} دقیقه · ضایعات{" "}
-                  {formatNumber(report.scrap)}
-                </small>
-              </article>
-            ))}
+          <section className="panel" aria-label="فیلتر گزارش تزریق">
+            <div className="row-actions" role="group" aria-label="مبنای گزارش تزریق">
+              <ActionButton tone={reportMode === "machine" ? "primary" : "secondary"} aria-pressed={reportMode === "machine"} onClick={() => setReportMode("machine")}>بر اساس دستگاه</ActionButton>
+              <ActionButton tone={reportMode === "part" ? "primary" : "secondary"} aria-pressed={reportMode === "part"} onClick={() => setReportMode("part")}>بر اساس قطعه</ActionButton>
+            </div>
+            <div className="fields three">
+              {reportMode === "machine" ? <label>دستگاه
+                <select value={reportMachine} onChange={event => setReportMachine(event.target.value)}>
+                  <option value="">همهٔ دستگاه‌ها</option>
+                  {report.machineOptions.map(machine => <option key={machine.id} value={machine.id}>{displayDigits(machine.name)}</option>)}
+                </select>
+              </label> : <label>قطعهٔ تزریقی
+                <select value={reportPart} onChange={event => setReportPart(event.target.value)}>
+                  <option value="">همهٔ قطعه‌ها</option>
+                  {report.partOptions.map(part => <option key={part.id} value={part.id}>{displayDigits(part.name)}</option>)}
+                </select>
+              </label>}
+              <JalaliDatePicker label="گزارش از تاریخ" value={reportFrom} onChange={setReportFrom}/>
+              <JalaliDatePicker label="گزارش تا تاریخ" value={reportTo} onChange={setReportTo}/>
+            </div>
+            {reportMode === "part" && <p className="form-hint">آمار قطعه در این بازه از همهٔ دستگاه‌ها خوانده می‌شود.</p>}
+            {(reportFrom || reportTo) && <ActionButton tone="secondary" onClick={() => {setReportFrom("");setReportTo("");}}>پاک‌کردن بازه</ActionButton>}
+            {report.rangeError && <p className="form-error" role="alert">{report.rangeError}</p>}
           </section>
-          <article className="panel table-panel">
+          {!recordsLoading && !recordsError && !report.rangeError && <>
+            {totals && report.rows.length > 0 && <section className="warehouse-kpis" aria-label="جمع گزارش تزریق">
+              <article className="panel"><span>تولید کل</span><strong>{formatNumber(totals.total)}</strong></article>
+              <article className="panel"><span>تعداد سالم</span><strong>{formatNumber(totals.accepted)}</strong></article>
+              <article className="panel"><span>ضایعات</span><strong>{formatNumber(totals.scrap)}</strong></article>
+              <article className="panel"><span>زمان کار به دقیقه</span><strong>{formatNumber(totals.minutes)}</strong></article>
+            </section>}
+            {report.machines.length > 0 && <section className="warehouse-kpis" aria-label="آمار به تفکیک دستگاه">
+              {report.machines.map(machine => {
+                const counts = summarize(machine.rows);
+                return <article className="panel" key={machine.id}>
+                  <span>{displayDigits(machine.name)}</span>
+                  <strong>{formatNumber(counts.accepted)} سالم</strong>
+                  <small>{formatNumber(machine.rows.length)} ثبت · {formatNumber(counts.total)} کل · {formatNumber(counts.scrap)} ضایعات · {formatNumber(counts.minutes)} دقیقه</small>
+                </article>;
+              })}
+            </section>}
+            <article className="panel table-panel">
             <div className="panel-head">
               <div>
                 <h3>پایش تولید و ضایعات سالن تزریق</h3>
@@ -611,7 +638,7 @@ export function InjectionWeeklyView({
                 </p>
               </div>
               <span className="badge blue">
-                {formatNumber(injectionRecords.length)} ردیف واقعی
+                {formatNumber(report.rows.length)} ردیف واقعی
               </span>
             </div>
             <div className="responsive-table">
@@ -633,19 +660,19 @@ export function InjectionWeeklyView({
                   </tr>
                 </thead>
                 <tbody>
-                  {injectionRecords.length ? (
-                    injectionRecords.map((record,index) => {
+                  {report.rows.length ? (
+                    report.rows.map(({record, date, machineName, partName}, index) => {
                       const detail = injectionDetail(record);
                       return (
                         <tr key={record.id}><td>{formatNumber(index+1)}</td>
-                          <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
+                          <td>{displayDigits(date) || "—"}</td>
                           <td>
-                            <b>{record.machineCode || "—"}</b>
+                            <b>{displayDigits(machineName)}</b>
                           </td>
                           <td>
                             {record.moldCode || "—"}
                             <small className="table-subline">
-                              {record.moduleName || record.productName}
+                              {partName}
                             </small>
                           </td>
                           <td>
@@ -703,14 +730,15 @@ export function InjectionWeeklyView({
                   ) : (
                     <tr>
                       <td colSpan={13} className="empty-cell">
-                        هنوز فرم روزانه تزریق ثبت نشده است.
+                        در فیلتر و بازهٔ انتخابی سابقهٔ تزریقی پیدا نشد.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </SortableTable>
             </div>
-          </article>
+            </article>
+          </>}
         </>
       )}
       {injectionTab === "approval" && <article className="panel approval-queue">

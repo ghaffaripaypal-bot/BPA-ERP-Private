@@ -161,7 +161,7 @@ const createProductionChildTablesSql = [
   "CREATE INDEX IF NOT EXISTS idx_production_parameter_inspection_order ON production_inspection_parameter_results(inspection_id, sort_order, created_at)",
 ];
 
-const selectFields = `SELECT record_mode as recordMode, (SELECT status FROM quality_releases q WHERE q.source_record_id=workflow_records.id AND q.source_type IN ('production','packaging_stapler') LIMIT 1) as releaseStatus, ${revisionFields('workflow_records','workflow')}, id, form_type as formType, plan_id as planId,
+const workflowFields = `record_mode as recordMode, (SELECT status FROM quality_releases q WHERE q.source_record_id=workflow_records.id AND q.source_type IN ('production','packaging_stapler') LIMIT 1) as releaseStatus, ${revisionFields('workflow_records','workflow')}, id, form_type as formType, plan_id as planId,
   plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId,
   injection_material_request_id as injectionMaterialRequestId, product_name as productName,
   bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
@@ -176,7 +176,15 @@ const selectFields = `SELECT record_mode as recordMode, (SELECT status FROM qual
   operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
   notes, created_by_user_id as createdByUserId,
   created_by_name as createdByName, created_at as createdAt,
-  (SELECT details_json FROM record_operation_details WHERE record_id = workflow_records.id) as operationDetails FROM workflow_records`;
+  (SELECT details_json FROM record_operation_details WHERE record_id = workflow_records.id) as operationDetails`;
+const selectFields = `SELECT ${workflowFields} FROM workflow_records`;
+
+const injectionReportFields = `CASE WHEN form_type='injection' THEN (
+  SELECT json_object('id', receipt.catalog_item_id, 'code', COALESCE(catalog.code, ''))
+  FROM injection_output_receipts receipt
+  LEFT JOIN inventory_catalog catalog ON catalog.id=receipt.catalog_item_id
+  WHERE receipt.workflow_record_id=workflow_records.id
+) END AS injectionOutputPart`;
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -313,7 +321,7 @@ export async function GET(request: Request) {
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
     const fields=dashboard
       ? 'SELECT id,form_type AS formType,product_name AS productName,work_date AS workDate,created_at AS createdAt,machine_code AS machineCode,total_count AS totalCount,accepted_count AS acceptedCount,repaired_count AS repairedCount,scrap_count AS scrapCount,result FROM workflow_records'
-      : selectFields;
+      : `SELECT ${workflowFields}, ${injectionReportFields} FROM workflow_records`;
     const records = await d1.prepare(`${fields} ${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values, pageSize + 1).all<Record<string, unknown>>();
     const visibleParents = records.results.slice(0, pageSize);
     const last = visibleParents.at(-1);

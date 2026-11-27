@@ -35,7 +35,7 @@ function injectionCounts(rows){
  };
 }
 
-function injectionMachineOptions(rows,definitions){
+export function injectionMachineOptions(rows,definitions){
  const configured=new Map(definitions.map(row=>[row.code,{id:row.code,name:row.name}]));
  const nameCounts=new Map();
  for(const row of configured.values())nameCounts.set(row.name,(nameCounts.get(row.name)||0)+1);
