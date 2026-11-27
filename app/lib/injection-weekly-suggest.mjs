@@ -124,8 +124,8 @@ const reasons = {
   'material-unknown': 'مرجع مصرف یا موجودی آزاد مادهٔ اصلی قطعی نیست.',
   'material-shortage': 'موجودی تخصیص‌یافتهٔ مادهٔ اصلی برای کل کسری کافی نیست.',
   'rate-unknown': 'برای ترکیب قطعه، قالب و دستگاه سابقهٔ معتبر سیکل، حفره و مصرف یا زمان تعویض وجود ندارد.',
-  'initial-mold-unknown': 'آخرین قالب نصب‌شدهٔ دستگاه قطعی نیست؛ آخرین ثبت تزریق یا برنامهٔ قطعی دستگاه را بررسی کنید.',
-  'mold-on-other-device': 'قالب روی دستگاه دیگری است؛ جابه‌جایی آن باید در برنامهٔ دستگاه‌ها تعیین تکلیف شود.',
+  'initial-mold-unknown': 'آخرین قالب نصب‌شدهٔ دستگاه قطعی نیست. آخرین ثبت تزریق یا برنامهٔ قطعی دستگاه را بررسی کنید.',
+  'mold-on-other-device': 'قالب روی دستگاه دیگری است. جابه‌جایی آن باید در برنامهٔ دستگاه‌ها تعیین تکلیف شود.',
   'changeover-unknown': 'زمان بازکردن قالب قبلی برای دستگاه ثبت نشده است.',
   capacity: 'در این هفته وقت آزاد دستگاه یا قالب قابل‌استفاده کافی نیست.',
 };
@@ -172,7 +172,7 @@ export function buildWeeklyInjectionSuggestion(context) {
       const reasonCode = holdReason(demand);
       return {
         orderCode: demand.orderCode, partName: demand.partName, quantity: demand.left,
-        coverage: demand.coverage, requiredCount: demand.requiredCount, coveredByPlans: demand.coveredByPlans,
+        coverage: reasonCode==='stock-unknown'?[]:demand.coverage, requiredCount: demand.requiredCount, coveredByPlans: demand.coveredByPlans,
         reasonCode, reason: reasons[reasonCode],
       };
     }),
@@ -192,7 +192,7 @@ export function validateWeeklyInjectionSelection(context, selections) {
       const demand = demands.get(injectionDemandKey(row));
       if (!demand || demand.reasonCode || demand.materialLeft == null || !Number.isSafeInteger(row.targetCount)
         || row.targetCount <= 0 || row.targetCount > demand.left) throw new Error('تعداد انتخاب‌شده از کسری قطعیِ باقیمانده بیشتر است یا دادهٔ آن تغییر کرده است.');
-      if (demand.expectedBomRevisionId !== row.expectedBomRevisionId || demand.expectedShortage !== row.expectedShortage) throw new Error('کسری یا نسخهٔ BOM تغییر کرده است؛ پیشنهاد را تازه کنید.');
+      if (demand.expectedBomRevisionId !== row.expectedBomRevisionId || demand.expectedShortage !== row.expectedShortage) throw new Error('کسری یا نسخهٔ BOM تغییر کرده است. پیشنهاد را تازه کنید.');
       const rate = demand.rates.find(rate => rate.machineCode === row.machineCode && rate.moldCode === row.moldCode);
       if (!rate) throw new Error('ترکیب دستگاه و قالب برای این قطعه مبنای معتبر ندارد.');
       const position = slot(schedule, day, demand, rate);
