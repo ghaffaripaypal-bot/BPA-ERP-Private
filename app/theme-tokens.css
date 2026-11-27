@@ -8,6 +8,8 @@
   --accent-hover:#8a2f0e;
   --bg:#eef0f3;
   --surface:#fff;
+  /* A nested row inside a surface. Same family as --surface, so theme ink stays readable. */
+  --surface-soft:#f4f7fb;
   --ink:#19283e;
   --muted:#505e70;
   --line:#cbd1da;
@@ -44,6 +46,7 @@ html[data-bpa-theme=dark]{
   color-scheme:dark;
   --bg:#161f2c;
   --surface:#202c3e;
+  --surface-soft:#2a3850;
   --ink:#f5f7fb;
   --muted:#cad2df;
   --line:#536178;

@@ -8,7 +8,7 @@ html[data-bpa-theme=dark] body{background:var(--canvas);color:var(--ink)}
 html[data-bpa-theme=dark][data-bpa-background=true] body{background:transparent}
 html[data-bpa-theme=dark][data-bpa-background=true] body::before{background-image:linear-gradient(rgb(15 21 31 / 78%),rgb(15 21 31 / 78%)),var(--bpa-background-image)}
 html[data-bpa-theme=dark] :is(.app-shell,.main-area,.content){background:transparent;color:var(--ink)}
-html[data-bpa-theme=dark] :is(.panel,.topbar,.mobile-nav,.notification-popover,.action-dialog,.select-search-menu,.date-popover,.calendar-popover,.section-tabs,.table-wrap,.report-card,.module-work-card,.work-card,.qc-section,.form-section,.profile-photo-panel,.profile-form){background:var(--paper);color:var(--ink);border-color:var(--line)}
+html[data-bpa-theme=dark] :is(.panel,.topbar,.mobile-nav,.notification-popover,.notification-head,.action-dialog,.action-dialog-head,.action-dialog-actions,.select-search-menu,.select-search-dialog,.select-search-dialog>header,.date-popover,.calendar-popover,.section-tabs,.table-wrap,.report-card,.module-work-card,.work-card,.qc-section,.form-section,.profile-photo-panel,.profile-form){background:var(--paper);color:var(--ink);border-color:var(--line)}
 html[data-bpa-theme=dark] :is(h1,h2,h3,h4,h5,label,td,th,.welcome-row,.panel-head,.profile-photo-panel,.user-card,.top-date,.breadcrumb){color:var(--ink)}
 html[data-bpa-theme=dark] :is(.muted,.eyebrow,.panel-head p,.welcome-row p,.profile-photo-panel small,.user-card small,.top-date span){color:var(--muted)}
 html[data-bpa-theme=dark] :is(input,select,textarea){background:#18212e;color:var(--ink);border-color:#46536a}
