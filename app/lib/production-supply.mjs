@@ -52,9 +52,9 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
  }
  return applyReservationStock(raw,excludeOrderId);
 }
-/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
+/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
 export async function supplyForOrder(db,value,supplyOptions={}){
- const {virtualUsed=new Map(),warehouseIds=null,stockScope='operational',monthlyDemand=false,cache}=supplyOptions;
+ const {virtualUsed=new Map(),warehouseIds=null,stockScope='operational',monthlyDemand=false,explainCoverage=false,cache}=supplyOptions;
  const revisionRow=await cachedInstalled(db,cache)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null,readRevision=revisionRow?.revision??0;
  const order=await supplyOrder(db,value);
  const catalog=cache?(cache.catalog??=await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1')):await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1');
@@ -126,7 +126,13 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    }
   }
  }
- const preproductionCeilings=new Map();
+ const preproductionCeilings=new Map(),coverageByCatalog=new Map();
+ function explain(catalogItemId,warehouseCode,kind,quantity){
+  if(!explainCoverage||quantity<=0)return;
+  const coverage=coverageByCatalog.get(catalogItemId)||new Map(),key=JSON.stringify([warehouseCode,kind]);
+  const row=coverage.get(key)||{warehouseCode,kind,quantity:0};row.quantity+=quantity;
+  coverage.set(key,row);coverageByCatalog.set(catalogItemId,coverage);
+ }
  function recordPreproduction(catalogItemId,itemId,quantity){
   if(stockScope!=='all-active'||quantity<=0)return;
   const ceiling=preproductionCeilings.get(catalogItemId)||new Map();
@@ -139,6 +145,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    recordPreproduction(line.catalogItemId,s.id,line.required*Math.min(1,Math.floor(Number(s.current_qty))/remainingTarget));
   }
   const q=Math.min(Math.floor(s.available),remainingTarget-readyCount);if(q<=0)continue;readyCount+=q;allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:q,kind:'ready',entityKey:s.entity_key,available:s.available});
+  if(explainCoverage)for(const line of grouped.values())explain(line.catalogItemId,s.warehouse_code,'ready',line.required*q/remainingTarget);
  }
  if(readyCount)for(const line of grouped.values())line.moduleOffset=line.required*readyCount/remainingTarget;
  const allowed=new Set(options.routes.map(r=>r.entityKey));
@@ -185,16 +192,17 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   for(const s of modules){
    if(stockScope==='all-active'&&s.unit!==byKey.get(s.entity_key)?.unit){unresolvedPreproduction=true;issues.push({lineId:'',itemName:'پیش‌تولید',reason:'واحد موجودی پیش‌تولید با مرجع ساخت تطبیق ندارد؛ پوشش کامل نامشخص است.'});continue;}
    const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;
-   allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents)grouped.get(c).moduleOffset+=q*qty;
+   allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents){grouped.get(c).moduleOffset+=q*qty;explain(c,s.warehouse_code,'module',q*qty);}
   }
  }
  for(const line of grouped.values()){
   line.rawRequired=Math.max(0,line.required-line.moduleOffset);
   let left=line.rawRequired,physicalStockCeiling=0;
   for(const s of stocks.filter(s=>!s.supplyIneligible&&s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(!s.flow_kind||s.flow_kind==='raw'))){
-   line.stock+=Number(s.current_qty);physicalStockCeiling+=Math.max(0,Number(s.current_qty));line.reserved+=s.reserved;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;}
+   line.stock+=Number(s.current_qty);physicalStockCeiling+=Math.max(0,Number(s.current_qty));line.reserved+=s.reserved;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;explain(line.catalogItemId,s.warehouse_code,'raw',q);}
   }
   line.shortage=Math.max(0,left);
+  if(explainCoverage)line.coverage=[...(coverageByCatalog.get(line.catalogItemId)?.values()||[])];
   if(stockScope==='all-active'){
    line.physicalStockCeiling=physicalStockCeiling;
    line.preproductionCeiling=preproductionCeilings.get(line.catalogItemId);
@@ -204,12 +212,12 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const ownReservedByItemId=new Map(stocks.map(s=>[s.id,s.ownReserved]));
  return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,...(stockScope==='all-active'?{unresolvedPreproduction}:{}),complete:issues.length===0,ownReservedByItemId};
 }
-/** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active'}} options */
+/** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} options */
 export async function productionSupplyProjection(db,options={}){
- const {orderId='',planId='',warehouseIds=null,stockScope='operational',cache=createSupplyReadCache()}=options;
+ const {orderId='',planId='',warehouseIds=null,stockScope='operational',explainCoverage=false,cache=createSupplyReadCache()}=options;
  const revision=await cachedInstalled(db,cache)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null;
  const queue=await productionSupplyQueue(db),virtualUsed=new Map(),result=[];
- for(const row of queue){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds,stockScope,cache});
+ for(const row of queue){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds,stockScope,explainCoverage,cache});
   for(const a of p.allocations){const own=Number(p.ownReservedByItemId?.get(a.itemId)||0),free=Math.max(0,a.quantity-own);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+free);}result.push({...p,dueDate:row.dueDate,manualPriority:row.manualPriority,priorityRevision:row.priorityRevision});
  }
  if(revision&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==revision.revision)throw Error('PRODUCTION_RESERVATION_CONFLICT');

@@ -8,6 +8,9 @@ import {canSeeInjectionPlanningQueue,injectionReviewerGuard,injectionReviewerUse
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 import {injectionSupplyStatements,injectionSourceOrderGuards,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {productionSupplyProjection} from '../../lib/production-supply.mjs';
+import {buildWeeklyInjectionSuggestion, validateWeeklyInjectionSelection} from '../../lib/injection-weekly-suggest.mjs';
+import {readWeeklyInjectionContext, weeklyInjectionRevisionFence} from '../../lib/injection-weekly-suggest-data.mjs';
+import {planningScopeFromUrl} from '../../lib/planning-workspace.mjs';
 
 const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, product_name as productName,
   target_count as targetCount, machine_code as machineCode, replacement_mold_code as replacementMoldCode, replacement_target_count as replacementTargetCount, replacement_material_name as replacementMaterialName, replacement_color_name as replacementColorName, mold_code as moldCode, part_name as partName,
@@ -30,6 +33,17 @@ async function workflowCapabilities(d1:D1Database,user:SessionUser){
 }
 const noStageAccess=()=>Response.json({error:'مجوز این مرحله از گردش برنامه تزریق فعال نیست.'},{status:403});
 
+const staleSuggestion = (error = 'اطلاعات هفته تغییر کرده است. پیشنهاد را تازه کنید.') =>
+  Response.json({error,code:'INJECTION_SUGGESTION_STALE'},{status:409});
+
+function suggestionSource(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const {weekStart,revision,month='',product=''} = value as Record<string, unknown>;
+  if (typeof weekStart!=='string' || weekStart.length>20 || typeof revision!=='string' || !/^[0-9a-f]{64}$/.test(revision)
+      || typeof month!=='string' || month.length>25 || typeof product!=='string' || product.length>240) return null;
+  return {date:weekStart,revision,...planningScopeFromUrl(new URLSearchParams({planningMonth:month,planningProduct:product}).toString())};
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -37,6 +51,14 @@ export async function GET(request: Request) {
     const d1=await ensureSchema();
     const capabilities=await workflowCapabilities(d1,user);
     const url = new URL(request.url);
+    if (url.searchParams.has('suggestion')) {
+      if (!capabilities.canShortage) return noStageAccess();
+      await requireRolePermission(user,'material-needs','view');
+      const date = url.searchParams.get('suggestion') || '';
+      if (date.length > 20) return Response.json({error:'تاریخ هفتهٔ پیشنهادی معتبر نیست.'},{status:400});
+      const context = await readWeeklyInjectionContext(d1,{date,...planningScopeFromUrl(url.search)});
+      return Response.json({...buildWeeklyInjectionSuggestion(context),revision:context.revision},{headers:{'Cache-Control':'private, no-store'}});
+    }
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string, string] | null = null;
     if (cursorText) {
@@ -67,6 +89,8 @@ export async function GET(request: Request) {
     return Response.json({plans:versions,nextCursor,capabilities},{headers:{'Cache-Control':'private, no-store'}});
   }
   catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if (error instanceof InjectionSupplyError) return error.status===409 ? staleSuggestion(error.message) : Response.json({error:error.message},{status:error.status});
+    if (error instanceof Error && /PRODUCTION_RESERVATION_CONFLICT/.test(error.message)) return staleSuggestion();
     const status=error instanceof Error&&error.message==='AUTH_REQUIRED'?401:error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED'?403:500;
     console.error('INJECTION_PLAN_READ_FAILED',{status,kind:error instanceof Error?error.name:'unknown'});
     return Response.json({error:status===401?'ابتدا وارد حساب خود شوید.':status===403?'مجوز مشاهدهٔ برنامه تزریق ندارید.':'دریافت برنامه‌های تزریق انجام نشد؛ دوباره تلاش کنید.'},{status});
@@ -88,6 +112,14 @@ export async function POST(request: Request) {
     const canEdit=(linked:boolean)=>linked?capabilities.canEditShortage:capabilities.canEditManual;
     const canReview=(linked:boolean)=>linked?capabilities.canReviewShortage:capabilities.canReview;
     if(creation&&!capabilities.canManual&&!capabilities.canShortage)return noStageAccess();
+    const suggestion = suggestionSource(payload.suggestion);
+    if (payload.suggestion !== undefined) {
+      if (!suggestion || action!=='create-batch' || payload.saveDraft!==true)
+        return Response.json({error:'پیشنهاد هفته فقط به‌صورت پیش‌نویس چندقطعه‌ای ذخیره می‌شود.'},{status:400});
+      if (!capabilities.canShortage) return noStageAccess();
+      await requireRolePermission(user,'injection-plan','view');
+      await requireRolePermission(user,'material-needs','view');
+    }
     if((action==='start'||action==='complete')&&!capabilities.canExecute)return noStageAccess();
     if(action==='update'||action==='update-dates'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
       const linked=Boolean(await d1.prepare('SELECT 1 FROM injection_supply_links WHERE program_row_id=?').bind(text('id')).first());
@@ -238,12 +270,34 @@ export async function POST(request: Request) {
       const linkedInput=input.some(p=>p.sourceOrderId);
       if(!canSubmit(linkedInput))return noStageAccess();
       if(linkedInput&&!saveDraft&&!capabilities.canManual)return Response.json({error:'برنامهٔ کسری را ابتدا به‌صورت پیش‌نویس ذخیره کنید.'},{status:400});
+      let suggestionFence: D1PreparedStatement | undefined;
+      if (suggestion) {
+        if (input.some(row=>!row.sourceOrderId || !row.sourceCatalogItemId || row.replacementMoldCode || row.planId))
+          return Response.json({error:'پیشنهاد فقط برای ردیف مستقیم کسری و بدون قالب جایگزین ذخیره می‌شود.'},{status:400});
+        const context = await readWeeklyInjectionContext(d1,suggestion);
+        if (context.revision !== suggestion.revision) return staleSuggestion();
+        try {
+          const validated = validateWeeklyInjectionSelection(context,input.map(row=>({
+            sourceOrderId:String(row.sourceOrderId),sourceCatalogItemId:String(row.sourceCatalogItemId),
+            expectedBomRevisionId:String(row.expectedBomRevisionId),expectedShortage:Number(row.expectedShortage),
+            startDate:String(row.startDate),endDate:String(row.endDate),machineCode:String(row.machineCode),
+            moldCode:String(row.moldCode),targetCount:Number(row.targetCount),
+          })));
+          const availableMinutes = context.week.days.filter(day=>!context.commitments.some(row=>row.machineCode===common.machineCode
+            && row.startDate<=day.date && row.endDate>=day.date)).reduce((total,day)=>total+day.availableMinutes,0);
+          input = validated.map(row=>({...row,weekLabel:common.weekLabel,partName:row.moldName,productName:row.moldName,availableMinutes}));
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          return Response.json({error:error.message,code:'INJECTION_SUGGESTION_INVALID'},{status:409});
+        }
+        suggestionFence = weeklyInjectionRevisionFence(d1,context.snapshot);
+      }
       const reviewerId=saveDraft?null:await injectionReviewerUserId(d1);
       if(!saveDraft&&!reviewerId)return Response.json({error:'هیچ حساب فعالی در فهرست تأییدکنندگان برنامه تزریق موجود نیست.'},{status:409});
       const batchId=action==='create-batch'?`IWB-${crypto.randomUUID()}`:'',ids=input.map((_,i)=>`IWP-${crypto.randomUUID()}-${String(i+1).padStart(3,'0')}`);
       const rangeStart=input.map(p=>String(p.startDate)).sort()[0],rangeEnd=input.map(p=>String(p.endDate)).sort().at(-1)!;
       const existing=(await d1.prepare(`${selectFields} WHERE machine_code=? AND start_date<=? AND end_date>=? AND status NOT IN ('draft','cancelled','superseded')`).bind(input[0].machineCode,rangeEnd,rangeStart).all<Record<string,unknown>>()).results;
-      const capacity=injectionCapacity(input,existing,Number(input[0].availableMinutes));
+      const capacity=injectionCapacity(input,suggestion?[]:existing,Number(input[0].availableMinutes));
       const statements=input.map((p,i)=>d1.prepare(`INSERT INTO injection_weekly_plans (id,week_label,plan_id,product_name,target_count,machine_code,replacement_mold_code,replacement_target_count,replacement_material_name,replacement_color_name,mold_code,part_name,start_date,end_date,material_name,color_name,protocol_notes,status,notes,announced_by_user_id,announced_by_name,batch_id,batch_row_no,estimated_minutes,available_minutes)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(ids[i],p.weekLabel,p.planId||'',p.productName,p.targetCount,p.machineCode,p.replacementMoldCode||'',p.replacementTargetCount||0,p.replacementMaterialName||'',p.replacementColorName||'',p.moldCode,p.partName,p.startDate,p.endDate,p.materialName||'',p.colorName||'',p.protocolNotes||'',saveDraft?'draft':'pending_approval',p.notes||'',user.id,user.displayName,batchId,i+1,p.estimatedMinutes||0,p.availableMinutes||0));
       if(!saveDraft)statements.unshift(...input.map(p=>allocationGuard(p)));
@@ -254,10 +308,13 @@ export async function POST(request: Request) {
       statements.push(audit(ids[0],null,{batchId,ids,capacity,reviewerId},saveDraft?'ثبت پیش‌نویس برنامهٔ تزریق':'ثبت برنامهٔ تزریق و ارسال برای تأیید'));
       statements.push(...assignmentStatements(d1,saveDraft?[]:injectionStageNotices({action:'submit',id:ids[0],reviewerId,partName:input.map(p=>String(p.partName)).join('، ')})));
       if(!saveDraft)statements.unshift(injectionReviewerGuard(d1,reviewerId));
+      if(suggestionFence)statements.unshift(suggestionFence);
       phase='commit-program-and-notification';await operation.commit(statements,{id:ids[0]});
       console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:input.length,elapsedMs:Date.now()-started});
       const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});
-      } catch(e) {if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'ممکن است دستگاه یا قالب در این بازه در برنامهٔ دیگری باشد یا اطلاعات هم‌زمان تغییر کرده باشد؛ برنامه‌ها را بررسی و فهرست را تازه کنید.'},{status:409});throw e;}
+      } catch(e) {
+      if(suggestion && ((e instanceof InjectionSupplyError && e.status===409) || (e instanceof Error && /INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message)))) return staleSuggestion(e instanceof InjectionSupplyError ? e.message : undefined);
+      if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'ممکن است دستگاه یا قالب در این بازه در برنامهٔ دیگری باشد یا اطلاعات هم‌زمان تغییر کرده باشد؛ برنامه‌ها را بررسی و فهرست را تازه کنید.'},{status:409});throw e;}
     },async result=>{
       if(creation||action==='update'||action==='update-dates'||action==='cancel-draft'||action.startsWith('submit')||action.startsWith('approve')){
         const first=await d1.prepare(`${selectFields} WHERE id=?`).bind(result.id).first<Record<string,unknown>>();
