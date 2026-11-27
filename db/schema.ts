@@ -1196,6 +1196,26 @@ export const masterDefinitions = sqliteTable("master_definitions", {
   createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),updatedAt:text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, table=>[uniqueIndex("idx_master_definitions_category_code").on(table.category,table.code)]);
 
+export const injectionChangeoverTimes = sqliteTable("injection_changeover_times", {
+  machineId: text("machine_id").notNull(),
+  machineDefinitionCode: text("machine_definition_code").notNull(),
+  machineName: text("machine_name").notNull(),
+  moldId: text("mold_id").notNull(),
+  moldCode: text("mold_code").notNull(),
+  moldName: text("mold_name").notNull(),
+  removeMinutes: integer("remove_minutes").notNull(),
+  setupMinutes: integer("setup_minutes").notNull(),
+  revision: integer("revision").notNull(),
+  actorUserId: text("actor_user_id").notNull(),
+  actorName: text("actor_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [
+  primaryKey({columns: [table.machineId,table.moldId,table.revision]}),
+  check("injection_changeover_remove_minutes",sql`typeof(${table.removeMinutes}) = 'integer' AND ${table.removeMinutes} >= 0`),
+  check("injection_changeover_setup_minutes",sql`typeof(${table.setupMinutes}) = 'integer' AND ${table.setupMinutes} >= 0`),
+  check("injection_changeover_revision",sql`typeof(${table.revision}) = 'integer' AND ${table.revision} > 0`),
+]);
+
 export const bomRevisionLocks = sqliteTable("bom_revision_locks", {
   bomRevisionId: text("bom_revision_id").primaryKey().notNull(),
   firstUsedAt: text("first_used_at").notNull().default(sql`CURRENT_TIMESTAMP`),

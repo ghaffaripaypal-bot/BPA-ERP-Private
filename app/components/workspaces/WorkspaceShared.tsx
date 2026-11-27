@@ -1056,6 +1056,7 @@ export const auditInjectionTabs = [
   ["approval", "منتظر تأیید برنامه"],
   ["archive", "آرشیو برنامه‌های تزریق"],
   ["report", "گزارش تزریق"],
+  ["changeover", "زمان تعویض قالب"],
 ] as const;
 
 export function AuditRouteDirectory({

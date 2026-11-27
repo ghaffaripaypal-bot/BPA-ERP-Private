@@ -75,6 +75,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0155-android-push-category-preferences',file:'0155_android_push_category_preferences.sql',mode:'additive'},
  {id:'0156-bom-revision-amendments',file:'0156_bom_revision_amendments.sql',mode:'additive',atomicGroup:'bom-plan-amendments'},
  {id:'0157-bom-plan-cutovers',file:'0157_bom_plan_cutovers.sql',mode:'additive',atomicGroup:'bom-plan-amendments'},
+ {id:'0158-injection-changeover-times',file:'0158_injection_changeover_times.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -165,6 +166,9 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const additive0420=Object.hasOwn(schema0420,migration.id)?additiveDefinitions(contents[index],schema0420[migration.id],'RELEASE_0420_SCHEMA_MISMATCH'):null;
     const bomRule=reviewedBomMigrations.get(migration.id);
     const bomDefinitions=bomRule?reviewedBomDefinitions(contents[index],bomRule):null;
+    const changeoverError='INJECTION_CHANGEOVER_SCHEMA_MISMATCH';
+    const changeoverDefinitions=migration.id==='0158-injection-changeover-times'
+     ?additiveDefinitions(contents[index],{injection_changeover_times:'table'},changeoverError):null;
     if(installed[index]){
      if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
@@ -268,6 +272,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     database.exec(executable);
     if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
     if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
+    if(changeoverDefinitions)verifyAdditiveSchema(database,changeoverDefinitions,changeoverError);
     if(migration.id==='0155-android-push-category-preferences'){
       const code='ANDROID_PUSH_CATEGORY_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{android_push_category_preferences:'table'},code),code);
