@@ -91,10 +91,9 @@ export async function GET(request: Request) {
       const visible = await visibleSuggestionWarehouses(d1,current);
       const {rows,held,...week} = buildWeeklyInjectionSuggestion(context);
       await weeklyInjectionRevisionFence(d1,context.snapshot).first();
-      return Response.json({...week,revision:context.revision,
-        rows:rows.map(row=>({...row,coverage:presentCoverage(row.coverage,visible)})),
-        held:held.map(row=>({...row,coverage:presentCoverage(row.coverage,visible)})),
-      },{headers:{'Cache-Control':'private, no-store'}});
+      const withVisibleCoverage = <T extends {coverage:Coverage[]}>(row:T) => ({...row,coverage:presentCoverage(row.coverage,visible)});
+      return Response.json({...week,revision:context.revision,rows:rows.map(withVisibleCoverage),held:held.map(withVisibleCoverage)},
+        {headers:{'Cache-Control':'private, no-store'}});
     }
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string, string] | null = null;
