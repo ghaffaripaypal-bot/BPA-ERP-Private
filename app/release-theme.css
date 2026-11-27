@@ -30,13 +30,13 @@ body { font-size: 16px; line-height: 1.8; }
   .logout { margin-top: 7px; min-height: 38px; padding: 7px 10px; }
   .sidebar-version { margin: 6px 0 0; font-size: 9px; }
 }
-.purchase-attachment-link { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 9px 12px; border: 1px solid #a6cbd4; border-radius: 10px; background: #eef7f9; color: #14556b; text-decoration: none; max-width: 100%; }
+.purchase-attachment-link { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--accent); text-decoration: none; max-width: 100%; }
 .purchase-attachment-link svg { flex: 0 0 20px; }
 .purchase-attachment-link > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .purchase-attachment-link b { font-weight: 700; unicode-bidi: plaintext; }
-.purchase-attachment-link small { color: #365b6d; text-decoration: underline; text-underline-offset: 3px; }
+.purchase-attachment-link small { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .purchase-attachment-missing { display: grid; gap: 4px; overflow-wrap: anywhere; }
-.purchase-attachments { margin-block: 16px; padding: 14px; border: 1px solid #c8dce4; border-radius: 12px; background: #f7fafb; }
+.purchase-attachments { margin-block: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
 .purchase-attachments h4 { margin: 0 0 10px; color: var(--ink); }
 .purchase-attachments > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
 .purchase-attachment-item { min-width: 0; display: grid; align-content: start; gap: 6px; }
@@ -66,7 +66,7 @@ input:read-only, textarea:read-only { background-color: var(--bg); }
 input[aria-invalid="true"] { border-color: var(--danger); background-color: var(--danger-bg); }
 .integer-field-error { color: var(--red); display: block; font-size: 12px; line-height: 1.7; }
 .table-wrap { overflow-x: auto; max-width: 100%; }
-.cleanroom-request-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 12px; border: 1px solid #d5e4eb; border-radius: 12px; background: #f8fbfc; }
+.cleanroom-request-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
 .cleanroom-request-row > label { min-width: 0; }
 .cleanroom-row-actions { border: 0; margin: 0; padding: 0; }
 @media (max-width: 760px) { .cleanroom-request-row { grid-template-columns: minmax(0, 1fr); } .cleanroom-row-actions { justify-content: flex-start; } }
@@ -87,15 +87,15 @@ tbody td { border-bottom-color: var(--line); }
 }
 .notice { border-radius: 12px; line-height: 1.9; }
 .form-error { border-radius: 10px; line-height: 1.9; }
-.workspace-shortcut { border-right: 3px solid #3a9a99; }
+.workspace-shortcut { border-inline-start: 3px solid var(--accent); }
 .workspace-shortcut p { color: var(--muted); }
 .table-subline { font-size: 12px; line-height: 1.8; }
-.chat-room { background: #f0f5f7; }
-.chat-bubble { box-shadow: 0 2px 7px rgb(23 56 77 / 5%); border-color: #dbe7ec; }
-.chat-bubble.mine { background: #dff2ed; border-color: #bfddd5; }
-.chat-compose { background: #fff; border-top-color: #d9e5eb; }
+.chat-room { background: var(--bg); }
+.chat-bubble { box-shadow: 0 2px 7px rgb(23 56 77 / 5%); border-color: var(--line); }
+.chat-bubble.mine { background: var(--accent-soft); border-color: var(--line); }
+.chat-compose { background: var(--surface); border-top-color: var(--line); }
 .chat-compose textarea { font-size: 15px; line-height: 1.8; }
-.chat-list > div > button.active { background: #e8f4f3; }
+.chat-list > div > button.active { background: var(--accent-soft); }
 .inline-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .inline-check:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 @media (min-width: 761px) {
@@ -148,7 +148,7 @@ tbody td { border-bottom-color: var(--line); }
 .lot-search-form > .lot-recent, .lot-search-form > .data-feedback, .lot-search-form > .lot-empty { grid-column: 1 / -1; }
 .lot-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .lot-recent button { font-size: 13px; min-height: 42px; }
-.lot-empty { padding: 16px; border: 1px solid #bfced7; background: #f1f6f8; border-radius: 10px; font-weight: 600; color: #294c60; line-height: 1.9; }
+.lot-empty { padding: 16px; border: 1px solid var(--line); background: var(--surface-soft); border-radius: 10px; font-weight: 600; color: var(--muted); line-height: 1.9; }
 .detail-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(850px, 94vw); max-width: 94vw; height: 100dvh; max-height: 100dvh; padding: 0; border: 0; background: var(--paper, #fff); color: var(--ink); box-shadow: -8px 0 36px #102d4b33; overflow-y: auto; }
 .detail-drawer-backdrop { position: fixed; inset: 0; z-index: 120; background: rgb(15 35 49 / 45%); }
 .detail-drawer-content { min-height: 100%; padding: 20px; }
@@ -193,7 +193,7 @@ tbody td { border-bottom-color: var(--line); }
 .dossier-stages { grid-template-columns: repeat(4,minmax(0,1fr)); }
 .dossier-stages > button { min-width: 0; }
 .catalog-create { padding-block: 16px; }
-.catalog-create > summary { cursor: pointer; color: #215971; font-weight: 700; padding: 10px; }
+.catalog-create > summary { cursor: pointer; color: var(--accent); font-weight: 700; padding: 10px; }
 .injection-create > summary { cursor: pointer; color: var(--ink); font-size: 16px; font-weight: 700; padding: 10px; }
 .injection-create .injection-plan-form { border: 0; box-shadow: none; margin-bottom: 0; padding-inline: 0; }
 .finance-amounts { display: grid; gap: 8px; grid-column: span 2; }
@@ -301,7 +301,7 @@ tbody td { border-bottom-color: var(--line); }
 
 /* Make the independent production window visible within every injection part. */
 .injection-part-dates{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--border,#cbdde2);border-radius:12px;background:var(--surface-soft,#f4f8fa)}
-.injection-part-dates legend{padding:0 6px;font-weight:700;color:var(--text,#183c4b)}
+.injection-part-dates legend{padding:0 6px;font-weight:700;color:var(--ink)}
 
 /* Injection approval and history: preserve readable columns and visible actions. */
 .approval-cta{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}

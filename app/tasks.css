@@ -10,7 +10,8 @@
 :where(.tasks-view,.task-drawer,.task-dialog,.role-home-tasks) button svg{width:16px;height:16px;vertical-align:-3px;margin-inline-end:4px}
 .tasks-tabs,.tasks-layout,.task-status-seg,.ct-seg,.task-date-quick{display:flex;gap:6px;flex-wrap:wrap}
 .tasks-tabs button,.tasks-layout button,.task-status-seg button,.ct-seg button,.task-date-quick button{min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
-.tasks-tabs button[aria-selected=true],.tasks-layout button[aria-pressed=true],.task-status-seg button.on,.ct-seg button.on,.task-date-quick button.on{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:800}
+.tasks-tabs button[aria-selected=true],.tasks-layout button[aria-pressed=true],.task-status-seg button.on,.ct-seg button.on,.task-date-quick button.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:800}
+html[data-bpa-theme=dark] :is(.tasks-tabs button[aria-selected=true],.tasks-layout button[aria-pressed=true],.task-status-seg button.on,.ct-seg button.on,.task-date-quick button.on){background:var(--navy);color:var(--on-navy);border-color:var(--navy)}
 .task-status-seg{border:0;padding:0;margin:0}.task-status-seg legend,.ct-seg-field legend{font-size:12px;color:var(--muted);margin-bottom:6px;padding:0}
 .ct-seg-field{border:0;padding:0;margin:0;min-width:0}
 .tasks-project-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}

@@ -1,20 +1,21 @@
 /* Approved navy / orange / soft gray language, scoped to the home/report suite. */
 .app-shell.manager-suite,.manager-overview{--manager-bg:var(--bg);--manager-surface:var(--surface);--manager-ink:var(--ink);--manager-muted:var(--muted);--manager-line:var(--line);--manager-brand:var(--accent);--manager-soft:var(--accent-soft);--manager-navy:var(--navy);--manager-selected:var(--selected);--manager-track:var(--track);--manager-control:var(--control);color:var(--manager-ink)}
-.app-shell.manager-suite{--ink:var(--manager-ink);--muted:var(--manager-muted);--paper:var(--manager-surface);--canvas:var(--manager-bg);--line:var(--manager-line);--green:var(--manager-brand);--mint:var(--manager-soft);background:var(--manager-bg)}
+/* The shell inherits the global tokens. Aliasing them back to manager tokens would form a cycle. */
+.app-shell.manager-suite{background:var(--manager-bg)}
 .app-shell.manager-suite .sidebar{background:var(--manager-navy)}
-.app-shell.manager-suite .sidebar :is(.sidebar-brand small,.sidebar-version){color:#cad2de}
-.app-shell.manager-suite .sidebar .nav-group-toggle{color:#e7ecf4;background:#20324d}
-.app-shell.manager-suite .sidebar .active-group>.nav-group-toggle{color:#fbb06b;background:#273b59}
-.app-shell.manager-suite .sidebar .nav-section-items>a{color:#f8fafc;min-height:44px;border-radius:9px}
-.app-shell.manager-suite .sidebar .nav-section-items>a:is(.active,[aria-current=page],.active:hover){background:var(--manager-selected)!important;color:#42200c!important;border-color:var(--manager-selected);box-shadow:inset -3px 0 #a83b13!important}
-.app-shell.manager-suite .sidebar .nav-section-items>a.active :is(span,i){background:#ffd0a5;color:#42200c}
-.app-shell.manager-suite .sidebar .nav-section-items>a:not(.active):hover{background:#273b59}
+.app-shell.manager-suite .sidebar :is(.sidebar-brand small,.sidebar-version){color:var(--on-navy-muted)}
+.app-shell.manager-suite .sidebar .nav-group-toggle{color:var(--on-navy-2);background:var(--navy-2)}
+.app-shell.manager-suite .sidebar .active-group>.nav-group-toggle{color:var(--selected);background:var(--navy-3)}
+.app-shell.manager-suite .sidebar .nav-section-items>a{color:var(--on-navy);min-height:44px;border-radius:9px}
+.app-shell.manager-suite .sidebar .nav-section-items>a:is(.active,[aria-current=page],.active:hover){background:var(--manager-selected)!important;color:var(--on-selected)!important;border-color:var(--manager-selected);box-shadow:inset -3px 0 var(--manager-brand)!important}
+.app-shell.manager-suite .sidebar .nav-section-items>a.active :is(span,i){background:var(--selected-soft);color:var(--on-selected)}
+.app-shell.manager-suite .sidebar .nav-section-items>a:not(.active):hover{background:var(--navy-3)}
 .app-shell.manager-suite .sidebar .brand-mark{padding:5px;background:white;border-radius:12px}
 .app-shell.manager-suite .sidebar-brand b{font-size:17px;line-height:1.7}
 .app-shell.manager-suite .topbar{border-color:var(--manager-line);box-shadow:none}
 .app-shell.manager-suite .content{background:transparent}
 .app-shell.manager-suite .page-context{display:none}
-.app-shell.manager-suite .primary{background:var(--manager-brand);color:#fff;box-shadow:none}
+.app-shell.manager-suite .primary{background:var(--manager-brand);color:var(--on-accent);box-shadow:none}
 .app-shell.manager-suite .secondary{color:var(--manager-brand);border-color:var(--manager-control)}
 .manager-overview{font-family:"BPA-Vazir","Vazir",Tahoma,sans-serif;max-width:1400px;margin:0 auto 32px;text-align:start}
 .manager-overview *{box-sizing:border-box}
@@ -30,7 +31,7 @@
 .manager-heading p:not(.manager-eyebrow){font-size:14px;color:var(--manager-muted);line-height:1.9}
 .manager-heading-actions{display:flex;gap:10px;flex-wrap:wrap}
 .manager-overview :is(.manager-secondary,.manager-row-button,.manager-primary){min-height:40px;padding:8px 14px;border:1px solid var(--manager-control);background:var(--manager-surface);color:var(--manager-brand);border-radius:8px;font-size:13px;font-weight:700;text-decoration:none}
-.manager-overview .manager-primary{background:var(--manager-brand);color:var(--manager-surface);border-color:var(--manager-brand);display:inline-block;margin-top:24px}
+.manager-overview .manager-primary{background:var(--manager-brand);color:var(--on-accent);border-color:var(--manager-brand);display:inline-block;margin-top:24px}
 .manager-overview :is(.manager-secondary,.manager-row-button):hover{border-color:var(--manager-brand);background:var(--manager-soft)}
 .manager-tabs{display:flex;gap:4px;border-bottom:1px solid var(--manager-line);margin-bottom:20px;flex-wrap:wrap}
 .manager-tabs button{background:none;border:0;border-bottom:3px solid transparent;color:var(--manager-muted);padding:12px 16px;font-size:14px;min-height:46px}
@@ -49,7 +50,7 @@
 .manager-kpi strong small{font-size:12px;font-weight:400}
 .manager-kpi>small{font-size:12px;color:var(--manager-muted);line-height:1.9}
 .manager-cta{font-size:12px;color:var(--manager-brand);display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-weight:700}
-.manager-cta-arrow{display:inline-flex;align-items:center;justify-content:center;inline-size:22px;block-size:22px;border-radius:999px;background:var(--manager-brand);color:#fff;font-size:13px;line-height:1;flex:none}
+.manager-cta-arrow{display:inline-flex;align-items:center;justify-content:center;inline-size:22px;block-size:22px;border-radius:999px;background:var(--manager-brand);color:var(--on-accent);font-size:13px;line-height:1;flex:none}
 .manager-kpi-achievement{display:flex;align-items:baseline;gap:6px;font-size:20px;font-weight:800;color:var(--manager-ink);line-height:1.4}
 .manager-kpi-achievement small{font-size:11px;font-weight:600;color:var(--manager-muted)}
 .manager-kpi .label-short{display:none}
@@ -131,14 +132,12 @@
 .manager-suite .role-home :is(.panel,.role-home-metrics article){box-shadow:0 5px 18px #17263f09;border-color:var(--manager-line);border-radius:12px}
 .manager-suite .role-home-metrics article strong{color:var(--manager-ink)}
 .manager-suite .role-home :is(.role-home-shortcuts button,.role-home-period button,.role-home-filters button){color:var(--manager-ink)}
-.manager-suite .role-home :is(.role-home-period button[aria-pressed=true],.role-home-filters button[aria-pressed=true]){background:var(--manager-brand);color:#fff}
+.manager-suite .role-home :is(.role-home-period button[aria-pressed=true],.role-home-filters button[aria-pressed=true]){background:var(--manager-brand);color:var(--on-accent)}
 .manager-suite .role-home :is(.role-home-panel-head a,.role-home-more,.text-button){color:var(--manager-brand)}
 .manager-suite .role-home-activity-disclosure{margin-bottom:20px;border:1px solid var(--manager-line);border-radius:10px;background:var(--manager-surface);color:var(--manager-muted);padding:14px 18px;font-size:13px}
 .manager-suite .role-home-activity-disclosure>summary{cursor:pointer;min-height:28px;line-height:2}
 .manager-suite .role-home-activity-disclosure .role-home-summary{border:0;box-shadow:none;margin:14px 0 0;padding:12px 0}
-html[data-bpa-theme=dark] :is(.app-shell.manager-suite,.manager-overview){--manager-bg:var(--bg);--manager-surface:var(--surface);--manager-ink:var(--ink);--manager-muted:var(--muted);--manager-line:var(--line);--manager-brand:var(--accent);--manager-soft:var(--accent-soft);--manager-track:var(--track);--manager-control:var(--control)}
 html[data-bpa-theme=dark] .app-shell.manager-suite .topbar{background:var(--manager-surface)}
-html[data-bpa-theme=dark] .app-shell.manager-suite .primary{color:#19283e}
 html[data-bpa-theme=dark] .manager-overview .manager-primary{color:#19283e}
 html[data-bpa-theme=dark] .manager-overview .manager-table :is(th,td){background:transparent;color:var(--manager-ink);border-color:var(--manager-line)}
 html[data-bpa-theme=dark] .manager-overview .manager-table th{background:var(--manager-bg);color:var(--manager-muted)}

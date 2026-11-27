@@ -1255,6 +1255,16 @@ textarea:focus {
 .notice b {
   color: var(--green);
 }
+.form-draft-notice[role="status"] {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.form-draft-notice[role="alert"] {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
 .module-draft-actions {
   flex-wrap: wrap;
 }
@@ -1664,8 +1674,8 @@ textarea:focus {
   width: 29px;
   height: 29px;
   border-radius: 9px;
-  background: var(--green);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   display: grid;
   place-items: center;
   font-weight: bold;
@@ -2428,7 +2438,7 @@ textarea:focus {
   background: #9f332e;
 }
 .action-dialog :focus-visible {
-  outline: 3px solid rgba(45, 125, 178, 0.26);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 .select-search-backdrop {
@@ -2480,8 +2490,8 @@ textarea:focus {
   height: 34px;
   border: 0;
   border-radius: 10px;
-  background: #edf2ef;
-  color: #53675f;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 21px;
   cursor: pointer;
 }
@@ -2495,15 +2505,15 @@ textarea:focus {
   top: 50%;
   transform: translateY(-50%);
   font-size: 18px;
-  color: #668079;
+  color: var(--muted);
 }
 .select-search-input-wrap input {
   width: 100%;
   box-sizing: border-box;
   padding: 12px 42px;
-  border: 1px solid #b9cbc4;
+  border: 1px solid var(--control);
   border-radius: 11px;
-  background: #fff;
+  background: var(--surface);
   font: inherit;
 }
 .select-search-input-wrap > button {
@@ -2515,8 +2525,8 @@ textarea:focus {
   height: 28px;
   border: 0;
   border-radius: 8px;
-  background: #edf2ef;
-  color: #61726c;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 17px;
 }
 .select-search-results {
@@ -2526,9 +2536,9 @@ textarea:focus {
 .select-search-results > button {
   width: 100%;
   border: 0;
-  border-bottom: 1px solid #edf1ef;
+  border-bottom: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface);
   padding: 11px 12px;
   display: flex;
   align-items: center;
@@ -2541,12 +2551,15 @@ textarea:focus {
 }
 .select-search-results > button:hover,
 .select-search-results > button:focus-visible {
-  background: #f1f7f4;
-  outline: none;
+  background: var(--surface-soft);
+}
+.select-search-results > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 .select-search-results > button.selected {
-  background: #eaf5f0;
-  color: #176a4a;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .select-search-results > button:disabled {
   opacity: 0.45;
@@ -2775,8 +2788,8 @@ textarea:focus {
   height: 44px;
   border: 0;
   border-radius: 7px;
-  background: #edf4fa;
-  color: var(--green);
+  background: var(--surface-soft);
+  color: var(--accent);
 }
 .calendar-popover {
   position: absolute;
@@ -2785,9 +2798,9 @@ textarea:focus {
   right: 0;
   width: 290px;
   padding: 12px;
-  border: 1px solid #cbd9e5;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
   box-shadow: 0 18px 45px rgba(23, 59, 93, 0.2);
   direction: rtl;
 }
@@ -2802,8 +2815,8 @@ textarea:focus {
   height: 32px;
   border: 0;
   border-radius: 8px;
-  background: #edf4fa;
-  color: var(--green);
+  background: var(--surface-soft);
+  color: var(--accent);
   font-size: 20px;
 }
 .calendar-head b {
@@ -2836,16 +2849,16 @@ textarea:focus {
   font-size: 10px;
 }
 .calendar-days button:hover {
-  background: #edf4fa;
-  color: var(--green);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .calendar-days button.today {
-  box-shadow: inset 0 0 0 1px #8db4d1;
-  color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--accent);
 }
 .calendar-days button.selected {
-  background: var(--green);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 900;
 }
 .calendar-today {
@@ -2853,8 +2866,8 @@ textarea:focus {
   margin-top: 9px;
   border: 0;
   border-radius: 8px;
-  background: #edf4fa;
-  color: var(--green);
+  background: var(--surface-soft);
+  color: var(--accent);
   padding: 8px;
   font-size: 9px;
   font-weight: 800;
@@ -3130,7 +3143,7 @@ tbody tr:hover {
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: #e2eaf0;
+  background: var(--surface-soft);
 }
 .workflow-tabs > button.active {
   background: #e9f2f8;
@@ -3138,8 +3151,8 @@ tbody tr:hover {
   box-shadow: inset 0 0 0 1px #a8c6dc;
 }
 .workflow-tabs > button.active b {
-  background: var(--green);
-  color: white;
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 .workflow-tabs > i {
   color: #91a2ad;
@@ -3162,13 +3175,13 @@ tbody tr:hover {
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-bottom: 18px;
-  background: #f0f5f9;
-  border: 1px solid #dae6ef;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px;
 }
 .workflow-link-strip div {
-  border-left: 1px solid #d5e1e9;
+  border-left: 1px solid var(--line);
   padding-left: 10px;
 }
 .workflow-link-strip div:last-child {
@@ -3184,7 +3197,7 @@ tbody tr:hover {
 }
 .workflow-link-strip b {
   margin-top: 5px;
-  color: #285f89;
+  color: var(--ink);
   font-size: 11px;
 }
 .inline-inputs {
@@ -3205,8 +3218,8 @@ tbody tr:hover {
   margin: 0;
   padding: 11px 12px;
   border-radius: 9px;
-  background: #f0f5f9;
-  color: #537088;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.8;
 }
@@ -3448,21 +3461,21 @@ tbody tr:hover {
   display: flex;
   gap: 5px;
   padding: 4px;
-  background: #eef3f8;
+  background: var(--surface-soft);
   border-radius: 9px;
 }
 .warehouse-switch button {
   border: 0;
   background: transparent;
-  color: #687c89;
+  color: var(--muted);
   border-radius: 7px;
   padding: 7px 10px;
   font-size: 10px;
   font-weight: 800;
 }
 .warehouse-switch button.active {
-  background: white;
-  color: var(--green);
+  background: var(--accent-soft);
+  color: var(--accent);
   box-shadow: 0 1px 4px rgba(15, 63, 48, 0.12);
 }
 .import-mapping {
@@ -7579,8 +7592,8 @@ body { background: var(--canvas); font-size: 15px; line-height: 1.7; }
 .content { padding-top: clamp(20px, 2.5vw, 34px); }
 .content > * { min-width: 0; }
 .welcome-row { margin-bottom: 24px; }
-.welcome-row h1 { color: #102e48; letter-spacing: -.02em; }
-.eyebrow { color: #287696; font-size: 12px; }
+.welcome-row h1 { color: var(--ink); letter-spacing: -.02em; }
+.eyebrow { color: var(--accent); font-size: 12px; }
 .muted, .form-hint, .panel-head p, .table-subline { color: var(--muted); }
 .panel,
 .kpi-card,
@@ -7590,9 +7603,9 @@ body { background: var(--canvas); font-size: 15px; line-height: 1.7; }
   box-shadow: var(--surface-shadow);
 }
 .panel-head { align-items: flex-start; gap: 16px; }
-.panel-head h3 { color: #153652; font-size: 18px; }
+.panel-head h3 { color: var(--ink); font-size: 18px; }
 .content .panel-head p, .content .panel small, .content .table-subline { font-size: 12px; line-height: 1.75; }
-.kpi-card strong { color: #143e5c; }
+.kpi-card strong { color: var(--ink); }
 .badge, .status { border-radius: 999px; font-size: 11px; padding: 5px 10px; }
 
 /* Primary, secondary and destructive controls are recognizable before hover. */
@@ -7653,75 +7666,73 @@ button:disabled, [aria-disabled="true"] { opacity: .55; cursor: not-allowed; box
     box-shadow: inset -2px 0 var(--selected);
   }
 }
-.topbar { background: rgba(255, 255, 255, .97); box-shadow: 0 2px 14px rgba(26, 55, 82, .05); }
+.topbar { background: var(--surface); box-shadow: 0 2px 14px rgba(26, 55, 82, .05); }
 .notification-button, .menu-button { border-color: var(--line); background: var(--surface); color: var(--accent); }
 .notification-item { min-height: 64px; }
 .notification-item b { font-size: 13px; }
 .notification-item small { font-size: 12px; }
 
 /* Forms, tabs and tables preserve dense business data without tiny controls. */
-.content label { color: #304d64; font-size: 13px; line-height: 1.6; }
+.content label { color: var(--ink); font-size: 13px; line-height: 1.6; }
 .content input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
 .content select, .content textarea {
   min-height: 44px;
-  border-color: #cbdbe6;
+  border-color: var(--control);
   border-radius: 10px;
-  background: #fff;
-  color: #18334a;
+  background: var(--surface);
+  color: var(--ink);
   font-size: 14px;
 }
 .content textarea { min-height: 82px; }
-.content input::placeholder, .content textarea::placeholder { color: #718698; opacity: 1; }
+.content input::placeholder, .content textarea::placeholder { color: var(--muted); opacity: 1; }
 .content input:focus, .content select:focus, .content textarea:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
 .section-tabs button, .report-workspace-tabs button, .workflow-tabs > button {
   min-height: 48px;
-  border-color: #cedee9;
-  background: #fff;
-  color: #35546b;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
   border-radius: 11px;
   box-shadow: 0 2px 6px rgba(24, 57, 85, .04);
   transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 .workspace-subnav { border-color: var(--line); border-radius: 13px; box-shadow: var(--surface-shadow); }
-.workspace-subnav button { min-height: 44px; border: 1px solid transparent; background: #eef4f8; color: #365a72; border-radius: 9px; font-size: 13px; padding: 9px 15px; }
-.workspace-subnav button.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: none; }
-.section-tabs button.active, .report-workspace-tabs button.active, .workflow-tabs > button.active {
-  background: #e8f3f8;
-  border-color: #4a9ac0;
-  color: #134d70;
-  box-shadow: inset 0 -3px #1f78a4;
+.workspace-subnav button { min-height: 44px; border: 1px solid transparent; background: var(--surface-soft); color: var(--ink); border-radius: 9px; font-size: 13px; padding: 9px 15px; }
+.workspace-subnav button.active, .section-tabs button.active, .report-workspace-tabs button.active, .workflow-tabs > button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .section-tabs button:not(.active):hover, .report-workspace-tabs button:not(.active):hover,
-  .workflow-tabs > button:not(.active):hover { background: #f0f8fb; border-color: #84b6cc; box-shadow: 0 5px 14px rgba(21, 91, 130, .1); }
-  .workspace-subnav button:not(.active):hover { background: #dcecf4; border-color: #98bfce; color: #154c70; }
+  .workflow-tabs > button:not(.active):hover, .workspace-subnav button:not(.active):hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 }
 .responsive-table { border-radius: 10px; }
-.content .responsive-table th { color: #35556a; background: #eff5f8; font-size: 12px; font-weight: 850; }
-.content .responsive-table td { color: #243b4e; font-size: 13px; line-height: 1.7; }
-tbody tr:hover { background: #f1f8fb; }
+.content .responsive-table th { color: var(--muted); background: var(--surface-soft); font-size: 12px; font-weight: 850; }
+.content .responsive-table td { color: var(--ink); font-size: 13px; line-height: 1.7; }
+tbody tr:hover { background: var(--surface-soft); }
 .form-actions, .page-actions, .row-actions { flex-wrap: wrap; }
 .form-actions { align-items: center; }
 .form-error, .form-success, .empty-state { border-radius: 11px; line-height: 1.8; }
-.empty-state { border: 1px dashed #b9cfde; background: #f8fbfd; }
+.empty-state { border: 1px dashed var(--line); background: var(--surface-soft); }
 
 /* Conversation and QC have their own dense layouts but share the new scale. */
-.chat-list { background: #f6fafd; }
-.chat-list > div > button { min-height: 68px; border-bottom-color: #dfe9f0; font-size: 14px; }
-.chat-list > div > button.active { background: #e6f3f9; box-shadow: inset -4px 0 #1f78a4; }
+.chat-list { background: var(--surface); }
+.chat-list > div > button { min-height: 68px; border-bottom-color: var(--line); font-size: 14px; }
+.chat-list > div > button.active { background: var(--accent-soft); box-shadow: inset -4px 0 var(--accent); }
 .chat-list > div > button small, .chat-room > header small { font-size: 12px; }
-.chat-room { background: #f0f6fa; }
+.chat-room { background: var(--bg); }
 .chat-bubble { border-radius: 15px; box-shadow: 0 3px 12px rgba(22, 56, 83, .07); }
-.chat-bubble.mine { background: #e2f3f5; border-color: #b9dce5; }
+.chat-bubble.mine { background: var(--accent-soft); border-color: var(--line); }
 .chat-bubble > div { font-size: 12px; }
 .chat-bubble time, .chat-bubble > small { font-size: 11px; }
-.chat-message-actions button { min-height: 44px; font-size: 13px; padding: 8px 12px; border-radius: 8px; background: #f2f8fb; color: #24536b; }
-.chat-message-actions button:hover { background: #dceef6; color: #123f58; box-shadow: inset 0 0 0 1px #97bed1; }
-.chat-message-actions button:focus-visible, .chat-mobile-back:focus-visible { outline: 2px solid #176f9a; outline-offset: 2px; }
-.chat-compose { border-top-color: #cfdfeb; box-shadow: 0 -5px 18px rgba(22, 56, 83, .05); }
-.qc-activity-card { border-color: #cbdce8; background: #f9fcfe; min-height: 86px; }
-.qc-activity-card.selected { border-color: #2a83ad; background: #eaf5fa; box-shadow: 0 0 0 2px rgba(42, 131, 173, .18); }
-.qc-report-status { background: #eaf5fa; border-color: #bad8e5; }
+.chat-message-actions button { min-height: 44px; font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--surface); color: var(--ink); }
+.chat-message-actions button:hover { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); }
+.chat-message-actions button:focus-visible, .chat-mobile-back:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.chat-compose { border-top-color: var(--line); box-shadow: 0 -5px 18px rgba(22, 56, 83, .05); }
+.qc-activity-card { border-color: var(--line); background: var(--surface); min-height: 86px; }
+.qc-activity-card.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: var(--focus-ring); }
+.qc-report-status { background: var(--surface-soft); border-color: var(--line); }
 
 /* Resolve older desktop specificity and the remaining undersized controls. */
 .content .primary, .content .secondary, .content .ghost,
@@ -7729,22 +7740,21 @@ tbody tr:hover { background: #f1f8fb; }
 .content .text-button { min-height: 44px; padding: 8px 12px; border-radius: 8px; }
 .content details > summary { min-width: 40px; min-height: 44px; }
 @media (hover: hover) and (pointer: fine) {
-  .calendar-trigger:hover { background: #d9eaf3; color: #155b82; box-shadow: 0 0 0 1px #91bfd3; }
-  .table-sort:hover { background: #e8f4fa; box-shadow: inset 0 -2px #2a83ad; }
-  .content details > summary:hover { background: #eff7fb; color: #155b82; }
-  .content .text-button:hover { background: #e8f4fa; color: #155b82; }
+  .calendar-trigger:hover { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .table-sort:hover { background: var(--accent-soft); box-shadow: inset 0 -2px var(--accent); }
+  .content details > summary:hover, .content .text-button:hover { background: var(--accent-soft); color: var(--accent); }
   .defect-row button:hover { background: #f6d9d6; color: #8b2929; }
 }
 .calendar-head button, .calendar-days button { min-height: 40px; }
 .calendar-days button { font-size: 13px; }
 .calendar-week { font-size: 11px; }
 .warehouse-switch button { min-height: 40px; font-size: 13px; padding-inline: 13px; }
-.warehouse-switch button.active { color: #154d70; box-shadow: inset 0 -2px #2a83ad, 0 2px 7px rgba(21, 91, 130, .1); }
+.warehouse-switch button.active { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
 .quick-routes { font-size: 12px; }
 .quick-routes button { min-height: 40px; font-size: 13px; padding-inline: 13px; }
-.admin-section-tabs button { min-height: 58px; color: #294a62; }
+.admin-section-tabs button { min-height: 58px; color: var(--ink); }
 .admin-section-tabs button small { font-size: 12px; }
-.admin-section-tabs button.active { background: #e8f3f8; border-color: #4a9ac0; box-shadow: inset 0 -3px #1f78a4; }
+.admin-section-tabs button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); box-shadow: inset 0 -3px var(--accent); }
 .chat-mode-tabs button { min-height: 44px; font-size: 13px; }
 .dossier-list > button { min-height: 60px; }
 .dossier-list > button span, .dossier-list > button small { font-size: 12px; }
@@ -7783,14 +7793,13 @@ tbody tr:hover { background: #f1f8fb; }
   .content .form-actions > button, .content .page-actions > button,
   .content .row-actions > button { min-height: 44px; }
   .form-actions > button { flex: 1 1 min(170px, 100%); }
-  .mobile-nav { background: rgba(255, 255, 255, .98); border-top-color: #cbdce8; box-shadow: 0 -8px 24px rgba(22, 52, 76, .12); }
-  .mobile-nav a { min-width: 60px; min-height: 48px; color: #546d7e; font-size: 11px; border-radius: 11px; padding: 4px 8px; }
-  .mobile-nav a.active { background: #e6f3f8; color: #155b82; }
+  .mobile-nav { background: var(--surface); border-top-color: var(--line); box-shadow: 0 -8px 24px rgba(22, 52, 76, .12); }
+  .mobile-nav a { min-width: 60px; min-height: 48px; color: var(--muted); font-size: 11px; border-radius: 11px; padding: 4px 8px; }
   /* Keep the horizontal tab affordance visible on narrow screens. */
-  .workspace-subnav { scrollbar-width: thin; scrollbar-color: #7aa8bf #e8f1f6; padding-bottom: 11px; }
+  .workspace-subnav { scrollbar-width: thin; scrollbar-color: var(--control) var(--surface-soft); padding-bottom: 11px; }
   .workspace-subnav::-webkit-scrollbar { display: block; height: 6px; }
-  .workspace-subnav::-webkit-scrollbar-track { background: #e8f1f6; border-radius: 999px; }
-  .workspace-subnav::-webkit-scrollbar-thumb { background: #7aa8bf; border-radius: 999px; }
+  .workspace-subnav::-webkit-scrollbar-track { background: var(--surface-soft); border-radius: 999px; }
+  .workspace-subnav::-webkit-scrollbar-thumb { background: var(--control); border-radius: 999px; }
 }
 @media (max-width: 760px) {
   .module-readonly-table .mobile-card-table tbody td[data-label="مرجوعی / ضایعات قطعات"] {
@@ -7946,9 +7955,9 @@ tbody tr:hover { background: #f1f8fb; }
   }
 
   .mobile-nav a.active {
-    color: #0f5672;
-    background: #e5f4fb;
-    box-shadow: inset 0 0 0 1px #bddbeb, 0 8px 18px rgba(15, 86, 114, 0.12);
+    color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--line);
     font-weight: 850;
   }
 }

@@ -35,7 +35,7 @@
 .chat-minimal .chat-welcome .chat-create-button {color:white;margin:10px 0 4px;}
 .chat-minimal .chat-mode-tabs {display:flex;width:100%;padding:3px;gap:3px;margin:0;border:0;background:var(--canvas);border-radius:10px;}
 .chat-minimal .chat-mode-tabs button {flex:1;min-width:0;min-height:44px;padding:6px 3px;display:flex;justify-content:center;align-items:center;gap:5px;color:var(--chat-muted);font-size:12px;font-weight:600;white-space:nowrap;box-shadow:none;border:0;border-radius:8px;background:transparent;}
-.chat-minimal .chat-mode-tabs button.active {background:var(--paper,#fff);color:var(--chat-ink);box-shadow:0 1px 4px rgb(0 0 0 / 10%);}
+.chat-minimal .chat-mode-tabs button.active {background:var(--chat-accent-soft);color:var(--chat-accent);box-shadow:0 1px 4px rgb(0 0 0 / 10%);}
 .chat-minimal .chat-mode-tabs button small {font-size:10px;font-weight:500;color:inherit;display:inline;}
 .chat-minimal .chat-search {position:relative;display:flex;align-items:center;padding:0;border:0;background:none;gap:0;}
 .chat-minimal .chat-search svg {position:absolute;inset-inline-start:12px;pointer-events:none;color:var(--muted);width:17px;height:17px;}
