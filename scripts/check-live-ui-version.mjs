@@ -2,7 +2,7 @@ import fs from "node:fs";
 
 const args = process.argv.slice(2);
 const baseArgs = args.filter((arg) => !arg.startsWith("--"));
-const baseUrls = (baseArgs.length ? baseArgs : ["https://kavkanabadi.site", "https://bpa-erp.ghaffaripaypal.workers.dev"]).map((base) => base.replace(/\/$/, ""));
+const baseUrls = (baseArgs.length ? baseArgs : ["https://erp.evotecmed.com"]).map((base) => base.replace(/\/$/, ""));
 const expectedArg = args.find((arg) => arg.startsWith("--expected-version="));
 const expectedVersion = expectedArg ? expectedArg.split("=").slice(1).join("=") : JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const skipUiContracts = args.includes("--skip-ui-contracts");
