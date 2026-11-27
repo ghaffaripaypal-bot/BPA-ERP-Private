@@ -1,8 +1,11 @@
+import {todayInTehran} from '../app/lib/factory-integrity.mjs';
+import {addIsoDays,isoToJalali,jalaliToIso} from '../app/lib/task-dates.mjs';
+import {weeklyInjectionDays} from '../app/lib/injection-weekly-suggest.mjs';
 import test from'node:test';import assert from'node:assert/strict';import{readFileSync}from'node:fs';import ts from'typescript';import{setup}from'./helpers/production-supply-db.mjs';
 import{injectionExecutionGuardStatements,injectionSupplyStatements}from'../app/lib/injection-supply.mjs';
 const root=new URL('../',import.meta.url),mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let ctx;
 globalThis.__supplyInjection={get db(){return ctx.db;},get user(){return ctx.user;}};
-async function api(path='app/api/injection-weekly-plans/route.ts'){let s=readFileSync(new URL(path,root),'utf8');s=s.replaceAll('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__supplyInjection.db;'))).replaceAll('"../../../db/runtime-schema"',JSON.stringify(mod('export const getRuntimeD1=()=>globalThis.__supplyInjection.db;'))).replaceAll('"../../../db/auth"',JSON.stringify(mod(`export const requireSessionUser=async()=>globalThis.__supplyInjection.user;export const requireRolePermission=async()=>{};export const hasRolePermission=async(u,v,a='view')=>!u.accessResolved||!!u.permissions?.find(row=>row.viewId===v)?.['can'+a[0].toUpperCase()+a.slice(1)];export const isProductionManager=u=>u.id==='usr-milad-zamani';`)));s=s.replaceAll('"../../../db/warehouse-access"',JSON.stringify(mod('export const warehouseActionScope=async()=>false;')));s=s.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL('app/api/injection-weekly-plans/route.ts',root)).href));return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
+async function api(path='app/api/injection-weekly-plans/route.ts'){let s=readFileSync(new URL(path,root),'utf8');s=s.replaceAll('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__supplyInjection.db;'))).replaceAll('"../../../db/runtime-schema"',JSON.stringify(mod('export const getRuntimeD1=()=>globalThis.__supplyInjection.db;'))).replaceAll('"../../../db/auth"',JSON.stringify(mod(`export const requireSessionUser=async()=>globalThis.__supplyInjection.user;export const requireRolePermission=async(u,v,a='view')=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};export const hasRolePermission=async(u,v,a='view')=>!u.accessResolved||!!u.permissions?.find(row=>row.viewId===v)?.['can'+a[0].toUpperCase()+a.slice(1)];export const isProductionManager=u=>u.id==='usr-milad-zamani';`)));s=s.replaceAll('"../../../db/warehouse-access"',JSON.stringify(mod('export const warehouseActionScope=async()=>false;')));s=s.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL('app/api/injection-weekly-plans/route.ts',root)).href));return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
 function fixture(itemCode='ET014'){ctx?.sql.close();ctx={...setup({itemCode}),user:{id:'usr-abdoli',displayName:'عبدلی',roleTitle:'برنامه‌ریزی PPC'}};ctx.sql.exec(`UPDATE inventory_items SET current_qty=0;INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-abdoli','supply-abdoli','عبدلی','برنامه‌ریزی PPC'),('usr-yazdan','supply-yazdan','یزدان','سرپرست تولید'),('usr-arefnia','arefnia','آقای عارف‌نیا','اپراتور تزریق');INSERT INTO master_definitions(id,category,code,name) VALUES('MD-M','machine','M','دستگاه آزمون'),('MD-MOLD','mold','TM01','آپرکپ'),('MD-MAT','material','MAT','ABS');`);}
 const body=()=>({action:'create-batch',saveDraft:true,weekLabel:'پیش‌نویس کسری',machineCode:'دستگاه آزمون',lines:[{sourceOrderId:'O1',sourceCatalogItemId:'C',expectedBomRevisionId:'R1',expectedShortage:80,startDate:'1405/08/01',endDate:'1405/08/03',moldCode:'TM01',targetCount:80,materialName:'ABS'}]});
 const post=(handler,p,key=crypto.randomUUID())=>handler.POST(new Request('http://test/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
@@ -215,4 +218,100 @@ test('material request binds the exact approved injection row and keeps draft re
  assert.equal((await post(materials,request)).status,409);
  ctx.user={id:'usr-abdoli',displayName:'عبدلی',roleTitle:'PPC'};assert.equal((await post(handler,{action:'submit-batch',id})).status,200);ctx.user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{action:'approve',id})).status,200);
  ctx.user={id:'usr-arefnia',displayName:'آقای عارف‌نیا',roleTitle:'اپراتور تزریق'};assert.equal((await post(materials,{...request,programRowId:''})).status,409);const r=await post(materials,request);assert.equal(r.status,201,await r.clone().text());assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_material_program_links WHERE program_row_id=?').get(id).n,1);
+});
+
+
+test('weekly suggestion uses exact warehouse stock and measured injection, then saves an atomic editable draft only',async()=>{
+  fixture();
+  const week=weeklyInjectionDays(isoToJalali(addIsoDays(jalaliToIso(todayInTehran()),7)),todayInTehran());
+  const [firstDay,secondDay]=week.days.map(row=>row.date);
+  ctx.sql.exec(`INSERT INTO warehouses(id,code,name) VALUES('INJ','WH-INJECTION','تزریق'),('RAW','WH-RAW','مواد اولیه');
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('MAT','MAT','ABS','کیلوگرم');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+      ('ASSEMBLY-STOCK','assembly','C','قطعه واقعی','عدد',5),('INJECTION-STOCK','INJ','C','قطعه واقعی','عدد',15),
+      ('RESIN-STOCK','RAW','MAT','ABS','کیلوگرم',1.5),('ASSEMBLY-RESIN','assembly','MAT','ABS','کیلوگرم',8);
+    UPDATE inventory_items SET current_qty=10 WHERE id='S';
+    INSERT INTO master_definitions(id,category,code,name) VALUES('OTHER-COLOR','color','RED','قرمز');
+    INSERT INTO injection_changeover_times(machine_id,machine_definition_code,machine_name,mold_id,mold_code,mold_name,remove_minutes,setup_minutes,revision,actor_user_id,actor_name)
+      VALUES('MD-M','M','دستگاه آزمون','MD-MOLD','TM01','آپرکپ',8,12,1,'usr-arefnia','عارف‌نیا');
+    INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,mold_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name)
+      VALUES('SUG-REQ','SUG-REQ','1405/08/01','M','TM01','RESIN-STOCK','ABS',1,'usr-arefnia','عارف‌نیا');
+    INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,machine_code,mold_code,material_name,
+      injection_material_request_id,total_count,accepted_count,cycle_seconds,material_kg,end_time,created_by_user_id,created_by_name)
+      VALUES('SUG-WF','injection','','','','1405/08/01','آپرکپ','M','TM01','ABS','SUG-REQ',20,20,30,.3,'15:00','usr-arefnia','عارف‌نیا');
+    INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name)
+      VALUES('SUG-WF','INJ','C','INJECTION-STOCK',20,'usr-arefnia','عارف‌نیا');
+    INSERT INTO record_operation_details(record_id,record_type,details_json)
+      VALUES('SUG-WF','production','{"injection":{"colorName":"","consumption":{"version":1,"cavities":4,"shots":5,"pieceWeightGrams":10,"materialUsedKg":0.3}}}');
+  `);
+  ctx.sql.prepare(`INSERT INTO injection_weekly_plans
+    (id,week_label,plan_id,product_name,target_count,machine_code,mold_code,start_date,end_date,status,announced_by_user_id,announced_by_name)
+    VALUES('SUG-BUSY','تعهد قبلی','','آپرکپ',10,'M','TM01',?,?,'approved','usr-abdoli','عبدلی')`).run(firstDay,firstDay);
+
+  const handler=await api();
+  const query=new URLSearchParams({suggestion:secondDay,planningMonth:'1405/08',planningProduct:'تروکار 10 دوقلو'});
+  const get=()=>handler.GET(new Request('http://test/api/injection-weekly-plans?'+query));
+  const count=()=>ctx.sql.prepare("SELECT COUNT(*) n FROM injection_weekly_plans WHERE status='draft'").get().n;
+  const originalUser=ctx.user;
+  ctx.user={...originalUser,accessResolved:true,permissions:[{viewId:'injection-plan',canView:1,canRecord:1},{viewId:'injection-plan:shortage',canView:1}]};
+  assert.equal((await get()).status,403,'planner also needs material-needs view');
+  ctx.user=originalUser;
+  const beforeRead=ctx.sql.prepare('SELECT total_changes() n').get().n;
+  const preview=await get();
+  assert.equal(preview.status,200,await preview.clone().text());
+  const data=await preview.json();
+  assert.equal(data.weekStart,firstDay);
+  assert.equal(ctx.sql.prepare('SELECT total_changes() n').get().n,beforeRead,'preview is read-only');
+  const row=data.rows.find(row=>row.sourceOrderId==='O1');
+  assert.ok(row,JSON.stringify(data.held));
+  assert.equal(row.startDate,secondDay,'legacy machine code occupies the first day');
+  assert.equal(row.expectedShortage,50);
+  assert.equal(row.expectedBomRevisionId,'R1');
+  assert.deepEqual(row.coverage.sort((a,b)=>a.quantity-b.quantity),[
+    {warehouseCode:'WH-ASSEMBLY',kind:'raw',quantity:5},
+    {warehouseCode:'WH-CLEAN',kind:'raw',quantity:10},
+    {warehouseCode:'WH-INJECTION',kind:'raw',quantity:15},
+  ]);
+  assert.equal(row.setupMinutes,0);
+  assert.equal(row.cavities,4);
+  assert.deepEqual(data.rows.map(row=>[row.targetCount,row.materialKg]),[[50,.78],[48,.72]],
+    'shared resin is allocated in dispatch priority from measured total resin per shot, including runner and scrap');
+
+  const draft={...body(),suggestion:{weekStart:data.weekStart,revision:data.revision,month:'1405/08',product:'تروکار 10 دوقلو'},lines:[{...row,targetCount:8,colorName:'قرمز',estimatedHours:999}]};
+  const rejected=await post(handler,{...draft,lines:[{...draft.lines[0],startDate:firstDay,endDate:firstDay}]});
+  assert.equal(rejected.status,409,await rejected.clone().text());
+  assert.equal((await rejected.json()).code,'INJECTION_SUGGESTION_INVALID');
+  assert.equal(count(),0);
+
+  const batch=ctx.db.batch.bind(ctx.db);
+  ctx.db.batch=async statements=>{
+    ctx.sql.exec(`INSERT INTO injection_changeover_times(machine_id,machine_definition_code,machine_name,mold_id,mold_code,mold_name,remove_minutes,setup_minutes,revision,actor_user_id,actor_name)
+      VALUES('MD-M','M','دستگاه آزمون','MD-MOLD','TM01','آپرکپ',8,13,2,'usr-arefnia','عارف‌نیا');`);
+    return batch(statements);
+  };
+  const race=await post(handler,draft);
+  ctx.db.batch=batch;
+  assert.equal(race.status,409,await race.clone().text());
+  assert.equal((await race.json()).code,'INJECTION_SUGGESTION_STALE');
+  assert.equal(count(),0);
+  assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,0);
+
+  const updated=await(await get()).json();
+  assert.notEqual(updated.revision,data.revision,'a related changeover revision stales the proposal');
+  ctx.sql.exec('UPDATE operation_revision SET revision=revision+1 WHERE id=1');
+  const unrelated=await(await get()).json();
+  assert.equal(unrelated.revision,updated.revision,'unrelated ERP writes do not force a new preview');
+  draft.suggestion.revision=updated.revision;
+  const key=crypto.randomUUID(),saved=await post(handler,draft,key);
+  assert.equal(saved.status,201,await saved.clone().text());
+  const result=await saved.json();
+  assert.equal(result.status,'draft');
+  assert.equal(result.plans[0].targetCount,8);
+  assert.equal(result.plans[0].estimatedMinutes,1);
+  assert.equal(result.plans[0].colorName,'');
+  assert.equal(result.plans[0].sourceBomRevisionId,'R1');
+  assert.equal(count(),1);
+  assert.equal((await post(handler,draft,key)).headers.get('Idempotency-Status'),'replayed');
+  assert.equal((await post(handler,draft)).status,409,'a different operation cannot reuse a stale proposal');
+  assert.equal(count(),1);
 });
