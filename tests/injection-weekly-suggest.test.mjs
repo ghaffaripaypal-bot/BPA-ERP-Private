@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {buildWeeklyInjectionSuggestion, validateWeeklyInjectionSelection, weeklyInjectionDays} from '../app/lib/injection-weekly-suggest.mjs';
+import {buildWeeklyInjectionSuggestion, validateWeeklyInjectionSelection, weeklyInjectionDays, weeklyMountedInjectionPairs} from '../app/lib/injection-weekly-suggest.mjs';
 
 const week = weeklyInjectionDays('1405/09/07', '1405/09/06');
 const standard = (machineCode, moldCode, removeMinutes, setupMinutes) =>
@@ -92,6 +92,39 @@ test('skips committed device and same physical mold, and applies the allocated m
   }));
   assert.deepEqual(rows.map(r=>[r.startDate,r.targetCount,r.materialKg]),[['1405/09/08',200,1]]);
   assert.deepEqual(held.map(r=>[r.quantity,r.reasonCode]),[[4800,'material-shortage']]);
+});
+
+test('a competing announced or overlapping confirmed mold claim invalidates the old device for later days',()=>{
+  const day='1405/09/07',old='دستگاه ۱',alternate='دستگاه ۲',claimant='دستگاه ۳',other='دستگاه ۴';
+  const claim=(machineCode,status,endDate=day)=>({machineCode,status,moldCode:'A',startDate:day,endDate});
+  const measured=demand('قطعه','A',{rates:[rate(old,'A'),rate(alternate,'C')]});
+  for(const commitments of [
+    [claim(claimant,'announced')],
+    [claim(claimant,'approved'),claim(other,'in_progress')],
+    [claim(claimant,'approved'),claim(other,'in_progress','1405/09/08')],
+  ]) {
+    const context=input([measured],{standards:[],commitments});
+    const available=weeklyMountedInjectionPairs(context);
+    assert.equal(available.get(old)?.has('A'),undefined,'the old pair cannot enter gross material planning');
+    assert.equal(available.get(claimant)?.has('A'),undefined,'an ambiguous claimant cannot establish the mold');
+    assert.equal(available.get(other)?.has('A'),undefined,'overlap remains ambiguous if the other program ends later');
+    const {rows}=buildWeeklyInjectionSuggestion(context);
+    assert.equal(rows.length,2);
+    assert.ok(rows.every(row=>row.machineCode===alternate && row.options.every(option=>option.machineCode!==old)));
+    const earlier=buildWeeklyInjectionSuggestion(input([measured],{standards:[]})).rows[0];
+    assert.throws(()=>validateWeeklyInjectionSelection(context,[{...earlier,startDate:'1405/09/09',endDate:'1405/09/09'}]),/ظرفیت/);
+  }
+});
+
+test('a draft on another device keeps the prior mount and a unique confirmation moves it',()=>{
+  const day='1405/09/07',old='دستگاه ۱',next='دستگاه ۳',other='دستگاه ۴';
+  const claim=(machineCode,status)=>({machineCode,status,moldCode:'A',startDate:day,endDate:day});
+  const measured=demand('قطعه','A',{availableCount:400,rates:[rate(old,'A'),rate(next,'A')]});
+  const context=input([measured],{standards:[],commitments:[claim(next,'draft')]});
+  const same=buildWeeklyInjectionSuggestion(context).rows[0];
+  assert.deepEqual([same.machineCode,same.startDate,same.setupMinutes],[old,'1405/09/08',0]);
+  const moved=buildWeeklyInjectionSuggestion({...context,commitments:[claim(next,'approved'),claim(other,'draft')]}).rows[0];
+  assert.deepEqual([moved.machineCode,moved.startDate,moved.setupMinutes],[next,'1405/09/08',0]);
 });
 
 test('holds a mold mounted on another machine until a witnessed change frees it', () => {

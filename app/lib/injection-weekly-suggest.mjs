@@ -5,6 +5,16 @@ const maxRowsPerMachine = 50; // One device is saved through the existing batch 
 const pairKey = (left, right) => JSON.stringify([left, right]);
 export const injectionDemandKey = row => pairKey(row.sourceOrderId, row.sourceCatalogItemId);
 export const isConfirmedInjectionCommitment = status => status==='approved' || status==='in_progress';
+export const isInjectionMoldClaim = status => status==='announced' || isConfirmedInjectionCommitment(status);
+
+function claimsMold(row,mold) {
+  return isInjectionMoldClaim(row.status) && (row.moldCode===mold || row.replacementMoldCode===mold);
+}
+
+export function hasOverlappingMoldClaim(bookings,booking,mold=booking.moldCode) {
+  return Boolean(mold) && bookings.some(other=>other.machineCode!==booking.machineCode &&
+    other.startDate<=booking.endDate && other.endDate>=booking.startDate && claimsMold(other,mold));
+}
 const precision = value => Math.round(value * 1e9) / 1e9;
 const floor = value => Math.floor(value + 1e-8);
 
@@ -38,13 +48,15 @@ function startOfDay(schedule, day) {
 
 function endOfDay(schedule, day) {
   if (!day.availableMinutes) return;
+  for (const [machine,mold] of schedule.mounted) {
+    if (day.open.some(row=>row.machineCode!==machine && claimsMold(row,mold))) schedule.mounted.delete(machine);
+  }
   const ends = schedule.commitments.filter(row => row.endDate === day.date);
   for (const machine of day.busyMachines) {
     const finished = ends.filter(row => row.machineCode === machine);
     const molds = new Set(finished.flatMap(row => [row.moldCode, row.replacementMoldCode].filter(Boolean)));
     const [mold] = molds;
-    const shared = day.open.some(row => row.machineCode!==machine
-      && (row.moldCode===mold || row.replacementMoldCode===mold));
+    const shared = finished.some(row=>hasOverlappingMoldClaim(schedule.commitments,row,mold));
     if (molds.size===1 && !shared && finished.every(row=>row.moldCode && isConfirmedInjectionCommitment(row.status))) {
       setMounted(schedule,machine,mold);
     } else schedule.mounted.delete(machine);

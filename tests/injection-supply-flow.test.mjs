@@ -250,6 +250,21 @@ test('weekly suggestion uses exact warehouse stock and measured injection, then 
       VALUES('SUG-WF','production','{"injection":{"colorName":"","consumption":{"version":1,"cavities":4,"shots":5,"pieceWeightGrams":10,"materialUsedKg":0.3}}}'),
       ('SUG-OLD-WF','production','{"injection":{"colorName":"","consumption":{"version":1,"cavities":4,"shots":5,"pieceWeightGrams":10,"materialUsedKg":0.9}}}');
   `);
+  const upcoming=()=>readWeeklyInjectionContext(ctx.db,{date:'1405/09/14',today:'1405/09/06'});
+  const budget=context=>context.demands.find(row=>row.sourceOrderId==='O1')?.materialBudgetKg;
+  assert.equal(budget(await upcoming()),.78);
+  ctx.sql.exec('SAVEPOINT preweek_mold_claim');
+  try {
+    ctx.sql.exec(`INSERT INTO injection_weekly_plans
+      (id,week_label,plan_id,product_name,target_count,machine_code,mold_code,start_date,end_date,status,announced_by_user_id,announced_by_name)
+      VALUES('SUG-CLAIM','تعهد قبلی','','آپرکپ',10,'M2','TM01','1405/09/08','1405/09/08','announced','usr-abdoli','عبدلی')`);
+    const claimed=await upcoming();
+    assert.equal(claimed.mounted.some(row=>row.moldCode==='TM01'),false,'a pre-week announced move leaves either device unverified');
+    assert.equal(budget(claimed),.5,'the old unprofiled pair must not inflate its gross allocation');
+  } finally {
+    ctx.sql.exec('ROLLBACK TO preweek_mold_claim; RELEASE preweek_mold_claim');
+  }
+
   const handler=await api();
   const actual=await handler.GET(new Request('http://test/api/injection-weekly-plans?suggestion='+firstDay));
   assert.equal(actual.status,200,await actual.clone().text());
@@ -358,4 +373,14 @@ test('an intervening elapsed job cannot prove the last observed mold stayed moun
   ctx.sql.exec("UPDATE injection_weekly_plans SET start_date='1405/09/07',end_date='1405/09/07',status='in_progress' WHERE id='MOUNT-PROGRAM'");
   assert.equal(mounted(await latest()),undefined,'the unelapsed portion of today cannot prove which mold is mounted tomorrow');
   assert.equal(mounted(await read('1405/09/14','1405/09/06')),'TM02','a confirmed future slot predicts the mount for a later week');
+  const preweek=()=>read('1405/09/14','1405/09/06');
+  ctx.sql.exec("UPDATE injection_weekly_plans SET machine_code='M2',mold_code='TM01',status='draft' WHERE id='MOUNT-PROGRAM'");
+  assert.equal(mounted(await preweek()),'TM01','a draft on the other machine is not transfer evidence');
+  ctx.sql.exec("UPDATE injection_weekly_plans SET status='approved' WHERE id='MOUNT-PROGRAM'");
+  assert.deepEqual((await preweek()).mounted.map(row=>[row.machineCode,row.moldCode]),[['دستگاه دوم','TM01']],
+    'one unambiguous confirmed later slot can move the mold');
+  ctx.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MD-M3','machine','M3','دستگاه سوم');
+    INSERT INTO injection_weekly_plans(id,week_label,plan_id,product_name,target_count,machine_code,mold_code,start_date,end_date,status,announced_by_user_id,announced_by_name)
+      VALUES('MOUNT-OVERLAP','هفته نمونه','','آپرکپ',20,'M3','TM01','1405/09/07','1405/09/08','in_progress','usr-abdoli','عبدلی');`);
+  assert.deepEqual((await preweek()).mounted,[],'both overlapping confirmations are uncertain, even with different end dates');
 });

@@ -5,7 +5,7 @@ import {readInjectionMaterialEstimates} from './injection-material-estimate.mjs'
 import {readInjectionEligibility} from './injection-mold-catalog.mjs';
 import {injectionPlanDate} from './injection-plan-input.mjs';
 import {InjectionSupplyError, readInjectionSupplyCoverage} from './injection-supply.mjs';
-import {injectionDemandKey, isConfirmedInjectionCommitment, weeklyInjectionDays, weeklyMountedInjectionPairs} from './injection-weekly-suggest.mjs';
+import {hasOverlappingMoldClaim, injectionDemandKey, isConfirmedInjectionCommitment, isInjectionMoldClaim, weeklyInjectionDays, weeklyMountedInjectionPairs} from './injection-weekly-suggest.mjs';
 import {matchesPlanningScope} from './planning-workspace.mjs';
 import {latinDigits} from './production-period.mjs';
 import {productionSupplyProjection, reservationStock} from './production-supply.mjs';
@@ -77,14 +77,16 @@ function latestMolds(rows) {
 
 function openingMolds(history,bookings,week,today) {
   const firstAvailable=week.days.find(day=>day.availableMinutes>0)?.date || week.weekStart;
-  const forecasts=bookings.filter(row=>row.endDate>today && row.endDate<firstAvailable).map(row=>({
-    ...row,date:row.endDate,moldCode:isConfirmedInjectionCommitment(row.status)?row.moldCode:'',
-    replacementMoldCode:isConfirmedInjectionCommitment(row.status)?row.replacementMoldCode:'',
-  }));
-  const elapsed=bookings.filter(row=>row.endDate<=today && ['announced','approved','in_progress','completed'].includes(row.status));
-  // A dated booking without a later physical report can introduce uncertainty,
-  // but cannot establish the mold on the machine once its day has passed.
-  return latestMolds([...history,...forecasts]).filter(mount=>!elapsed.some(row=>{
+  const preceding=bookings.filter(row=>row.endDate>today && row.endDate<firstAvailable);
+  const forecasts=preceding.map(row=>{
+    const known=isConfirmedInjectionCommitment(row.status) && !hasOverlappingMoldClaim(bookings,row);
+    return {...row,date:row.endDate,moldCode:known?row.moldCode:'',replacementMoldCode:known?row.replacementMoldCode:''};
+  });
+  const elapsed=bookings.filter(row=>row.endDate<=today && (isInjectionMoldClaim(row.status)||row.status==='completed'));
+  // A meaningful claim can invalidate an older mount even when the booking
+  // cannot establish its own later mount.
+  const claims=elapsed.concat(preceding.filter(row=>isInjectionMoldClaim(row.status)));
+  return latestMolds([...history,...forecasts]).filter(mount=>!claims.some(row=>{
     if (row.endDate<mount.date) return false;
     if (row.machineCode!==mount.machineCode) return row.moldCode===mount.moldCode || row.replacementMoldCode===mount.moldCode;
     return row.moldCode!==mount.moldCode
