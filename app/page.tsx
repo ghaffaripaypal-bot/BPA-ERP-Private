@@ -81,6 +81,7 @@ import {
 
 import {PlanningWorkspace} from './components/PlanningWorkspace';
 import {planningEntry, planningScopeFromUrl, planningViews, withPlanningScope, type PlanningScope, type PlanningView} from './lib/planning-workspace.mjs';
+import {injectionWorkflowUiCapabilities} from './lib/injection-workflow-policy.mjs';
 import {canReadScopedKpis} from './lib/report-plan-scope-client.mjs';
 import type {View,ModuleRecord,FactoryUser,ChatMode,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,TransferPermissions,WarehousePermissions,WarehouseAccess,CatalogProduct,BomRevision,BomLine,PurchaseRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,ProductionCriteriaTemplate,UserNotification,InjectionWeeklyPlan,ProductionPlanRecord,ProductionOrder,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingBatch,SterileDispatch,WorkflowRecord,ProductionPersonnel,NavGroup,PayrollTab,DailyFormTab,InjectionTab,ActionAlert,ManagementReportTab} from './components/workspaces/WorkspaceTypes';
 import {ProductionSupplyPanel,loadXlsx,writeRtlWorkbook,useActionDialog,DataFeedback,readApiJson,navItems,userVisibleViews,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,normalizeJalaliDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./components/workspaces/WorkspaceShared";
@@ -1730,6 +1731,7 @@ export const UserAdminView = lazy(() => import('./components/workspaces/UserAdmi
 export const ProfileView = lazy(() => import('./components/workspaces/ProfileView').then(module => ({default: module.ProfileView})));
 
 export const InjectionWeeklyView = lazy(() => import('./components/workspaces/InjectionWeeklyView').then(module => ({default: module.InjectionWeeklyView})));
+const InjectionWeeklySuggestion = lazy(() => import('./components/InjectionWeeklySuggestion').then(module => ({default: module.InjectionWeeklySuggestion})));
 
 export const PpcView = lazy(() => import('./components/workspaces/PpcView').then(module => ({default: module.PpcView})));
 
@@ -1771,6 +1773,7 @@ export default function Home() {
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [view, setView] = useState<View>("dashboard");
   const [planningScope, setPlanningScope] = useState<PlanningScope>({product:"",month:""});
+  const [planningInjectionSuggestion, setPlanningInjectionSuggestion] = useState(false);
   const [workbenchFocus,setWorkbenchFocus]=useState<{view:string;id:string;token:number;digestDate?:string}>({view:"",id:"",token:0});
   const [workbenchFocusState,setWorkbenchFocusState]=useState<"waiting"|"found"|"missing">("waiting");
   const [warehouseSection, setWarehouseSection] = useState("stock");
@@ -1940,6 +1943,7 @@ export default function Home() {
       if(requested==='chat')setChatNotificationFocus(previous=>({id:params.get('conversationId')||'',messageId:params.get('messageId')||undefined,token:previous.token+1}));
       if(requested==='leave')setLeaveFocusSection(params.get('section')==='work'?'work':'leaves');
       if (planningViews.some(section=>section===requested)) setPlanningScope(planningScopeFromUrl(window.location.search));
+      setPlanningInjectionSuggestion(requested==='material-needs' && params.get('planning')==='suggestion');
       setQcTab(qcSection(params.get('qc')));
       setPurchaseSection(["requests","new","history"].includes(params.get("purchase")||"")?params.get("purchase")!:"requests");
       setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
@@ -3059,6 +3063,9 @@ export default function Home() {
       ? "dashboard"
       : view;
   const activePlanningView = planningViews.find(section => section === activeView);
+  const canSuggestInjection = allowedViews.has('material-needs') && allowedViews.has('injection-plan')
+    && injectionWorkflowUiCapabilities((scope:string,action:'view'|'record'|'edit'|'approve')=>permissionAllows(currentUser,scope,action)).canShortage;
+  const activeInjectionSuggestion = activePlanningView==='material-needs' && planningInjectionSuggestion && canSuggestInjection;
   const isActiveNavItem = (id:View, section?:string) =>
     (id === activeView || (Boolean(activePlanningView) && id === planningNavEntry)) && (!section || section === qcTab);
   const activeNavItem = visibleNavItems.find(item => isActiveNavItem(item.id, item.qcSection));
@@ -3091,6 +3098,7 @@ export default function Home() {
     replaceAppLocation({}, "", "/");
     setView("dashboard");
     setPlanningScope({product:"",month:""});
+    setPlanningInjectionSuggestion(false);
     setWarehouseSection("stock");
     setFinanceSection("ledger");
     setPayrollSection("reconciliation");
@@ -3112,12 +3120,12 @@ export default function Home() {
     setCurrentUser(null);
   };
   const navigateTo = async (target: View, announce = true, requestedSection?:string) => {
-    
+    const openingInjectionSuggestion = target==='material-needs' && requestedSection==='suggestion';
     if(target==='warehouse') {
       const requested=auditSection(target,requestedSection);
       requestedSection=permissionAllows(currentUser,'warehouse:'+requested)?requested:auditWarehouseTabs.find(([section])=>permissionAllows(currentUser,'warehouse:'+section))?.[0];
     }
-    if (!canOpenView(target)) {
+    if (!canOpenView(target) || openingInjectionSuggestion && !canSuggestInjection) {
       setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
       return false;
     }
@@ -3126,10 +3134,12 @@ export default function Home() {
       : target === "finance" ? auditSection(target, requestedSection) !== financeSection
       : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection
       : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection
-      : target === "injection-plan" ? auditSection(target, requestedSection) !== injectionSection : false;
+      : target === "injection-plan" ? auditSection(target, requestedSection) !== injectionSection
+      : target === "material-needs" ? openingInjectionSuggestion !== activeInjectionSuggestion : false;
     if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
     let nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
     if (planningViews.some(section=>section===target)) nextQuery=withPlanningScope(nextQuery, planningScope);
+    if (openingInjectionSuggestion) nextQuery+='&planning=suggestion';
     if (window.location.search !== nextQuery && !pushAppLocation({}, "", `/${nextQuery}`))return false;
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
@@ -3137,6 +3147,7 @@ export default function Home() {
     if(target==='payroll')setPayrollSection(auditSection(target, requestedSection) as PayrollTab);
     if(target==='forms')setDailyFormSection(auditSection(target, requestedSection) as DailyFormTab);
     if(target==='injection-plan')setInjectionSection(auditSection(target, requestedSection) as InjectionTab);
+    setPlanningInjectionSuggestion(openingInjectionSuggestion);
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     if(target!=='transfer'||announce){setTransferFocusId("");setReleaseFocusId("");}
     if(target!=='cleanroom-requests'||announce)setCleanroomFocusId("");
@@ -3982,7 +3993,13 @@ export default function Home() {
             ? <PlanningWorkspace key={currentUser.id} view={activePlanningView} available={availablePlanningViews}
                 plans={canOpenView("plan")?plans:[]} orders={canOpenView("work-orders")?productionOrders:[]}
                 scope={planningScope} select={next=>void selectPlanningScope(next)} navigate={(next:PlanningView)=>void navigateTo(next)}
-                notice={accessNotice} actions={isManualPlanningView?planningRefreshButton:undefined}>
+                notice={accessNotice} actions={isManualPlanningView?planningRefreshButton:undefined}
+                suggestion={canSuggestInjection ? {
+                  active:activeInjectionSuggestion,
+                  open:()=>void navigateTo('material-needs',true,'suggestion'),
+                  content:<Suspense fallback={sectionLoading}><InjectionWeeklySuggestion scope={planningScope}
+                    userId={currentUser.id} confirmDiscard={confirmDiscardUnsavedChanges}/></Suspense>,
+                } : undefined}>
                 <Suspense fallback={sectionLoading}>{content}</Suspense>
               </PlanningWorkspace>
             : <Suspense fallback={sectionLoading}>{content}</Suspense>}

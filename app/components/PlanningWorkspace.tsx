@@ -25,7 +25,7 @@ type PlanningContextValue = {
 const PlanningContext = createContext<PlanningContextValue | null>(null);
 export const usePlanningWorkspace = () => useContext(PlanningContext);
 
-export function PlanningWorkspace({view, available, scope, plans, orders, navigate, select, notice, actions, children}: {
+export function PlanningWorkspace({view, available, scope, plans, orders, navigate, select, notice, actions, suggestion, children}: {
   view: PlanningView;
   available: readonly PlanningView[];
   scope: PlanningScope;
@@ -35,6 +35,7 @@ export function PlanningWorkspace({view, available, scope, plans, orders, naviga
   select: (scope:PlanningScope)=>void;
   notice?: string;
   actions?: ReactNode;
+  suggestion?: {active: boolean; open: () => void; content: ReactNode};
   children: ReactNode;
 }) {
   const [projectedOrders, setProjectedOrders] = useState<PlanningRow[]>([]);
@@ -68,11 +69,13 @@ export function PlanningWorkspace({view, available, scope, plans, orders, naviga
         {notice && <p className="notice" role="status">{notice}</p>}
         <nav className="planning-sections" aria-label="بخش‌های برنامه‌ریزی">
           {planningViews.filter(section => section !== 'ppc' && available.includes(section)).map(section =>
-            <button type="button" key={section} aria-current={section === view || (view === 'ppc' && section === 'plan') ? 'page' : undefined} onClick={() => {if (section !== view) navigate(section);}}>{sections[section]}</button>)}
+            <button type="button" key={section} aria-current={!suggestion?.active && (section === view || (view === 'ppc' && section === 'plan')) ? 'page' : undefined} onClick={() => {if (section !== view || suggestion?.active) navigate(section);}}>{sections[section]}</button>)}
+          {suggestion && <button type="button" aria-current={suggestion.active ? 'page' : undefined}
+            onClick={()=>{if (!suggestion.active) suggestion.open();}}>پیشنهاد هفتگی تزریق</button>}
           {available.includes('ppc') && <button type="button" className="planning-ppc-link" aria-current={view === 'ppc' ? 'location' : undefined} onClick={() => {if (view !== 'ppc') navigate('ppc');}}>{sections.ppc}</button>}
         </nav>
       </header>
-      <div className="planning-section-content">{children}</div>
+      <div className="planning-section-content">{suggestion?.active ? suggestion.content : children}</div>
     </div>
   </PlanningContext.Provider>;
 }
