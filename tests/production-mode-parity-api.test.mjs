@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {parityApi} from './fixtures/production-mode-parity-api.mjs';
+import {modulePayload,parityApi} from './fixtures/production-mode-parity-api.mjs';
+import {canRecordIndependentStatistics,productionRecordModeForUser} from '../app/lib/production-record-mode.mjs';
 const available=existsSync(new URL('../output/liara-migration/release-0.22.71-offinstance-1792990285238/restored/erp.sqlite',import.meta.url));
 test('real cookie authentication on SQLite copy allows both actors statistics and retains operational stock/order guards',{skip:!available?'Private restored DB unavailable':false},async t=>{
  const f=await parityApi(t);const evidence=[];
@@ -28,7 +29,7 @@ test('real cookie authentication on SQLite copy allows both actors statistics an
  assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
  const out=new URL('../output/production-package-20261027/mode-parity/',import.meta.url);mkdirSync(out,{recursive:true});writeFileSync(new URL('copy-api-report.json',out),JSON.stringify({sourceSha256:f.sourceSha256,sourceUnchanged:true,protectedTables:Object.keys(before).length,evidence},null,2)+'\n');
 });
-test('real permission overrides revoke statistics record from both authorized actors and third actor remains denied',{skip:!available?'Private restored DB unavailable':false},async t=>{
+if(available)test('real permission overrides revoke statistics record from both authorized actors and third actor remains denied',async t=>{
  const f=await parityApi(t),payload={formType:'production',recordMode:'statistics_only',inventoryPolicy:'if_available',productId:f.context.daily.products[0].id,workDate:'1405/08/04',totalCount:1,acceptedCount:1};
  for(const id of ['usr-azizi','usr-yazdan']){
   for(const view of ['forms','module'])f.sql.prepare("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES(?,?,1,0,0,0,'usr-milad-zamani') ON CONFLICT(user_id,view_id) DO UPDATE SET can_record=0").run(id,view);
@@ -38,7 +39,7 @@ test('real permission overrides revoke statistics record from both authorized ac
  for(const kind of ['module','workflow'])assert.equal((await f.post('usr-milad-zamani',kind,payload)).status,403);
  assert.equal(f.sourceHash(),f.sourceSha256);
 });
-test('both actors edit skipped statistics on real SQLite copy without retroactive consumption after stock arrives',{skip:!available?'Private restored DB unavailable':false},async t=>{
+if(available)test('both actors edit skipped statistics on real SQLite copy without retroactive consumption after stock arrives',async t=>{
  const f=await parityApi(t);f.sql.exec('UPDATE inventory_items SET current_qty=0');
  for(const id of ['usr-azizi','usr-yazdan']){
   const payload={formType:'production',recordMode:'statistics_only',inventoryPolicy:'if_available',productId:f.context.daily.products[0].id,workDate:'1405/08/04',totalCount:1,acceptedCount:1,repairedCount:0,scrapCount:0,rejectedCount:0,outputLotNumber:'LOCAL-SKIPPED'};
@@ -49,4 +50,159 @@ test('both actors edit skipped statistics on real SQLite copy without retroactiv
   assert.deepEqual(f.snapshot(),before);assert.deepEqual(f.sql.prepare('SELECT * FROM production_consumption_receipts WHERE record_id=?').all(saved.record.id),receipt);
  }
  assert.equal(f.sourceHash(),f.sourceSha256);
+});
+
+test('real cookie and effective grants enforce current production-statistics rules on both routes',async t=>{
+ const f=await parityApi(t,{synthetic:true});
+ f.sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title)
+  VALUES('LOCAL-OTHER','test-other','آزمون هم‌نقش','سرپرست تولید')`);
+ const moduleRequest=modulePayload(f);
+ const product=f.sql.prepare("SELECT id FROM products WHERE code='STP-60P'").get();
+ const daily={formType:'production',recordMode:'statistics_only',inventoryPolicy:'if_available',
+  productId:product.id,workDate:moduleRequest.workDate,totalCount:2,acceptedCount:2,repairedCount:0,scrapCount:0,rejectedCount:0,outputLotNumber:"LOCAL-PARITY"};
+ const businessCounts=()=>['module_records','workflow_records'].map(table=>f.sql.prepare('SELECT COUNT(*) AS n FROM '+table).get().n);
+ f.sql.prepare("INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('LOCAL-PARITY-BOM',?,1)").run(product.id);
+ const before=f.snapshot();
+ for(const id of ['usr-azizi','usr-yazdan']){
+  const actor=await f.actor(id);
+  assert.equal(actor.id,id);
+  for(const view of ['forms','module'])assert.ok(actor.permissions.find(p=>p.viewId===view)?.canRecord);
+  const key=randomUUID(), response=await f.post(id,'workflow',daily,key);
+  assert.equal(response.status,201,await response.clone().text());
+  const saved=(await response.json()).record;
+  assert.equal(saved.recordMode,'statistics_only');
+  assert.equal(saved.consumption.status,'skipped');
+  const replay=await f.post(id,'workflow',daily,key);
+  assert.equal(replay.status,201);
+  assert.equal((await replay.json()).record.id,saved.id);
+  const operational=await f.post(id,'workflow',{...daily,recordMode:'operational',inventoryPolicy:undefined,
+   productName:moduleRequest.productName,planId:'LOCAL-PLAN',bomRevisionId:'LOCAL-PARITY-BOM',bomRevisionNo:1});
+  assert.equal(operational.status,400);
+  assert.match((await operational.json()).error,/دستور تولید/);
+  const moduleResponse=await f.post(id,'module',moduleRequest);
+  assert.equal(moduleResponse.status,id==='usr-azizi'?403:201,await moduleResponse.clone().text());
+ }
+ assert.deepEqual(f.snapshot(),before);
+ const counts=businessCounts();
+ for(const id of ['usr-azizi','usr-yazdan']){
+  for(const view of ['forms','module'])f.sql.prepare(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+   VALUES(?,?,1,0,0,0,'usr-milad-zamani')`).run(id,view);
+  const actor=await f.actor(id);
+  for(const view of ['forms','module'])assert.equal(Number(actor.permissions.find(p=>p.viewId===view)?.canRecord),0);
+  assert.equal((await f.post(id,'module',moduleRequest)).status,403);
+  assert.equal((await f.post(id,'workflow',daily)).status,403);
+ }
+ assert.ok((await f.actor('LOCAL-OTHER')).permissions.find(p=>p.viewId==='module')?.canRecord);
+ for(const [kind,payload] of [['module',moduleRequest],['workflow',daily]]){
+  assert.equal((await f.post('LOCAL-OTHER',kind,payload)).status,403);
+  assert.equal((await f.post(null,kind,payload)).status,401);
+ }
+ assert.deepEqual(businessCounts(),counts);
+ assert.deepEqual(f.snapshot(),before);
+});
+
+test('real owner cookie limits statistics to authorized ready packing across create, replay, and edit',async t=>{
+ const f=await parityApi(t,{synthetic:true}), owner='usr-milad-zamani';
+ f.sql.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('LOCAL-OTHER-AUDITOR','test-auditor','ممیز آزمون','ممیز جامع سامانه')");
+ const actor=await f.actor(owner);
+ assert.ok(actor.permissions.find(p=>p.viewId==='module')?.canRecord);
+ assert.equal(canRecordIndependentStatistics(actor),false);
+ assert.equal(productionRecordModeForUser(actor),'operational');
+ const before=f.snapshot();
+ const response=await f.get(owner,'catalog');
+ assert.equal(response.status,200,await response.clone().text());
+ const catalog=await response.json();
+ const codes=['HPB-L','PA-BF-18','PA-BF-23'];
+ const ready=codes.map(code=>catalog.products.find(product=>product.code===code&&product.isActive));
+ assert.ok(ready.every(Boolean));
+ const ordinary=modulePayload(f);
+ const twin=await f.actor('LOCAL-OTHER-AUDITOR');
+ assert.ok(twin.permissions.find(p=>p.viewId==='module')?.canRecord);
+ for(const product of ready){
+  const payload=modulePayload(f,product.name,'بسته‌بندی');
+  assert.equal((await f.post(twin.id,'module',{...payload,managerReadyPackaging:true})).status,403);
+  assert.equal((await f.post(owner,'module',{...payload,moduleName:'چاپ قطعات'})).status,403);
+ }
+ const posted=[];
+ const revisionCounts={totalCount:3,healthyCount:3,repairedCount:0,repairPendingCount:0,washingCount:0,downtimeMinutes:0};
+ for(const product of ready){
+  const payload=modulePayload(f,product.name,'بسته‌بندی'), key=randomUUID();
+  const created=await f.post(owner,'module',payload,key);
+  assert.equal(created.status,201,await created.clone().text());
+  const record=(await created.json()).record;
+  posted.push(record.id);
+  assert.equal(record.consumption.status,'not_required');
+  const replay=await f.post(owner,'module',payload,key);
+  assert.equal(replay.status,200,await replay.clone().text());
+  assert.equal((await replay.json()).record.id,record.id);
+  const edit={action:'update',id:record.id,expectedRevision:0,reason:'اصلاح آمار آزمون',...revisionCounts};
+  const revised=await f.post(owner,'module',edit);
+  assert.equal(revised.status,200,await revised.clone().text());
+  const stored=f.sql.prepare('SELECT product_name,record_mode,total_count,healthy_count FROM module_records WHERE id=?').get(record.id);
+  assert.deepEqual({...stored},{product_name:product.name,record_mode:'statistics_only',total_count:3,healthy_count:3});
+  assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM production_record_revisions WHERE source_id=?').get(record.id).n,1);
+  assert.equal((await f.post(owner,'module',edit)).status,409);
+ }
+ assert.equal(new Set(posted).size,codes.length);
+ const old=await f.post('usr-yazdan','module',ordinary);
+ assert.equal(old.status,201,await old.clone().text());
+ const ordinaryId=(await old.json()).record.id;
+ const scopePatch={action:'update',expectedRevision:0,reason:'تلاش تغییر خارج از دامنه',...revisionCounts,managerReadyPackaging:true};
+ assert.equal((await f.post(owner,'module',{...ordinary,managerReadyPackaging:true})).status,403);
+ for(const patch of [
+  {...scopePatch,id:ordinaryId,productName:ready[0].name,moduleName:'بسته‌بندی'},
+  {...scopePatch,id:posted[0],expectedRevision:1,productName:ordinary.productName,moduleName:ordinary.moduleName},
+  {action:'cancel-duplicate',id:ordinaryId,duplicateOfId:ordinaryId,managerReadyPackaging:true},
+ ])assert.equal((await f.post(owner,'module',patch)).status,403);
+ f.sql.prepare(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+  VALUES(?,'module',1,0,0,0,?)`).run(owner,owner);
+ assert.equal((await f.post(owner,'module',modulePayload(f,ready[0].name,'بسته‌بندی'))).status,403);
+ assert.deepEqual(f.snapshot(),before);
+});
+
+test('both real-cookie actors can edit skipped daily statistics after its nominated stock becomes available',async t=>{
+ const f=await parityApi(t,{synthetic:true});
+ const p=f.sql.prepare("SELECT id,name FROM products WHERE code='STP-60P'").get();
+ const itemId='ASMOUT-LOCAL-ARRIVAL';
+ f.sql.exec(`
+  INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+    VALUES('LOCAL-ARRIVAL-FLOW','local-arrival-hash','1405/08/01','آزمون رسید','usr-azizi','آزمون محلی');
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind)
+    VALUES('LOCAL-ARRIVAL-FLOW','stapler:بسته بندی','stapler','بسته بندی','ready');
+  INSERT INTO assembly_record_routes(record_id,version_id,entity_key)
+    VALUES('LOCAL-ARRIVAL','LOCAL-ARRIVAL-FLOW','stapler:بسته بندی');
+ `);
+ f.sql.prepare(`INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,
+  work_order,total_count,healthy_count,start_time,end_time,actual_minutes,record_mode)
+  VALUES('LOCAL-ARRIVAL','1405/08/04','آزمون محلی','بسته بندی',?,'',10,10,'08:00','09:00',60,'operational')`).run(p.name);
+ f.sql.prepare(`INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty)
+  VALUES(?,'SYN-WH-ASSEMBLY','بسته بندی','عدد','LOCAL-LOT',0)`).run(itemId);
+ f.sql.prepare(`INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key)
+  VALUES(?,'LOCAL-ARRIVAL-FLOW','stapler:بسته بندی')`).run(itemId);
+ const payload={recordMode:'statistics_only',inventoryPolicy:'if_available',formType:'production',
+  productId:p.id,workDate:'1405/08/04',totalCount:1,acceptedCount:1,repairedCount:0,scrapCount:0,rejectedCount:0,
+  outputLotNumber:'LOCAL-STAT',actualConsumptionSource:'LOCAL-ARRIVAL'};
+ const receipts=f.sql.prepare('SELECT * FROM production_consumption_receipts WHERE record_id=?');
+ const records=[];
+ for(const actor of ['usr-azizi','usr-yazdan']){
+  const response=await f.post(actor,'workflow',payload);
+  assert.equal(response.status,201,await response.clone().text());
+  const {record}=await response.json();
+  assert.equal(record.consumption.status,'skipped');
+  assert.equal(record.consumption.reason,'source_unavailable');
+  records.push({actor,id:record.id,receipt:receipts.all(record.id)});
+ }
+ f.sql.prepare('UPDATE inventory_items SET current_qty=10 WHERE id=?').run(itemId);
+ const protectedBefore=f.snapshot();
+ for(const {actor,id,receipt} of records){
+  const sources=await f.get(actor,'workflow','?statisticsConsumptionProductId='+encodeURIComponent(p.id));
+  assert.equal(sources.status,200,await sources.clone().text());
+  assert.equal((await sources.json()).consumptionSources[0]?.id,'LOCAL-ARRIVAL');
+  const edited=await f.post(actor,'workflow',{action:'update',id,expectedRevision:0,reason:'اصلاح شمارش در آزمون محلی',
+   totalCount:2,acceptedCount:2,repairedCount:0,scrapCount:0,rejectedCount:0});
+  assert.equal(edited.status,200,await edited.clone().text());
+  assert.equal(f.sql.prepare('SELECT total_count FROM workflow_records WHERE id=?').get(id).total_count,2);
+  assert.deepEqual(receipts.all(id),receipt);
+ }
+ assert.deepEqual(f.snapshot(),protectedBefore);
 });
