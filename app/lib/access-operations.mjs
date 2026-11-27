@@ -19,7 +19,7 @@ export function approvalDescription(scope){return approvalDescriptions[scope]||'
 // Each destructive action is mapped to its actual owning scope; no role-name bypass.
 export const apiScopes={
  catalog:'bom','master-definitions':'master-definitions','injection-weight-standards':'master-definitions',chat:'chat','cleanroom-material-requests':'cleanroom-requests',
- 'injection-weekly-plans':'injection-plan','module-records':'module','workflow-records':'forms','production-plans':'plan','production-supply':'work-orders',
+ 'injection-weekly-plans':'injection-plan','injection-changeovers':'injection-plan','module-records':'module','workflow-records':'forms','production-plans':'plan','production-supply':'work-orders',
  finance:'finance','tehran-payments':tehranPaymentsExportScope,'finance-counterparties':'finance','bank-reconciliation':'finance',payroll:'payroll','payroll-attendance':'payroll','personnel-summary':'payroll',
  'leave-entitlement':'leave','manual-attendance':'leave','qc-inspections':'qc-inspections','qc-product-reports':'qc-inspections','qc-trace-forms':'qc-inspections',
  warehouses:'warehouse','inventory-counts':'inventory-counts','inventory-adjustments':'inventory-counts','assembly-count-baseline':'inventory-counts','assembly-stock-addendum':'inventory-counts','warehouse-transfers':'transfer','injection-material-requests':'warehouse:injection',

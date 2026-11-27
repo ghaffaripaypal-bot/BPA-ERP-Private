@@ -4,6 +4,7 @@ import {DraftForm,useDraftState} from "../FormDraft";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
 import {InjectionPlanCards} from "../../components/InjectionPlanCards";
+import {InjectionChangeoverView} from "../InjectionChangeoverView";
 import {injectionProgramWindow} from "../../lib/injection-program-window.mjs";
 import {injectionReport} from "../../lib/injection-report.mjs";
 import "../../injection-workspace.css";
@@ -74,6 +75,7 @@ export function InjectionWeeklyView({
   const notices=[...new Map([...suppliedNotices,...committedPlans].map(p=>[p.id,p])).values()];
   const { active: activeDefinitions } = useMasterDefinitions();
   const injectionTab = initialTab;
+  const showChangeover = injectionTab === 'changeover';
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(20);
   const [programOrder,setProgramOrder]=useState("date-desc");
@@ -186,6 +188,7 @@ export function InjectionWeeklyView({
     ...(canApprove?[{id:"approval",label:`منتظر تأیید (${formatNumber(pendingCount)})`}]:[]),
     { id: "archive", label: "آرشیو برنامه‌های قبلی" },
     { id: "report", label: "گزارش تزریق" },
+    { id: "changeover", label: "زمان تعویض قالب" },
   ];
   const selectedMoldName =
     activeMolds.find(([code]) => code === moldCode)?.[1] || "";
@@ -344,25 +347,28 @@ export function InjectionWeeklyView({
   </>;
   return (
     <section className="injection-plan-page">
-      <WorkspaceHeading title="برنامه تزریق" description="هر قالب تاریخ، هدف و تأیید مستقل دارد؛ تأیید یک قالب، وضعیت قالب‌های دیگر را تغییر نمی‌دهد." meta={canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
-        <ActionButton tone="secondary" onClick={exportInjection} disabled={!notices.length}>خروجی Excel</ActionButton>
-        <ActionButton tone="secondary" onClick={()=>void authorizedPrint()} disabled={!notices.length}>چاپ / ذخیره PDF</ActionButton>
+      <WorkspaceHeading title="برنامه تزریق" description={showChangeover ? undefined : "هر قالب تاریخ، هدف و تأیید مستقل دارد؛ تأیید یک قالب، وضعیت قالب‌های دیگر را تغییر نمی‌دهد."} meta={showChangeover ? undefined : canAnnounce?'ثبت برنامه':canApprove?'تأیید برنامه‌ها':canExecute?'اجرای برنامه‌های تأییدشده':'فقط مشاهده'}>
+        {!showChangeover && <>
+          <ActionButton tone="secondary" onClick={exportInjection} disabled={!notices.length}>خروجی Excel</ActionButton>
+          <ActionButton tone="secondary" onClick={()=>void authorizedPrint()} disabled={!notices.length}>چاپ / ذخیره PDF</ActionButton>
+        </>}
       </WorkspaceHeading>
-      {['update','update-dates','submit','submit-batch','approve','approve-batch','start','complete'].map(action=><OperationRecovery key={action} client={injectionOperationFetch} endpoint="/api/injection-weekly-plans" userId={currentUser.id} action={action} title="نتیجهٔ اقدام قبلی برنامهٔ تزریق" onResolved={()=>{void onChanged().catch(()=>setError('نتیجهٔ اقدام مشخص شد؛ فهرست دوباره دریافت نشد.'));}}/>)}
+      {!showChangeover && ['update','update-dates','submit','submit-batch','approve','approve-batch','start','complete'].map(action=><OperationRecovery key={action} client={injectionOperationFetch} endpoint="/api/injection-weekly-plans" userId={currentUser.id} action={action} title="نتیجهٔ اقدام قبلی برنامهٔ تزریق" onResolved={()=>{void onChanged().catch(()=>setError('نتیجهٔ اقدام مشخص شد؛ فهرست دوباره دریافت نشد.'));}}/>)}
       <WorkspaceSubnav
         label="کارپوشه تزریق"
         items={injectionTabs}
         active={injectionTab}
         onChange={(id) => onTabChange(id as InjectionTab)}
       />
-      {loadError && <div className="form-error" role="alert">{readableError(loadError)}<button type="button" onClick={() => void onChanged()}>تلاش دوباره</button></div>}
-      {loading && <p role="status">در حال دریافت همهٔ برنامه‌های تزریق…</p>}
+      {showChangeover && <InjectionChangeoverView />}
+      {!showChangeover && loadError && <div className="form-error" role="alert">{readableError(loadError)}<button type="button" onClick={() => void onChanged()}>تلاش دوباره</button></div>}
+      {!showChangeover && loading && <p role="status">در حال دریافت همهٔ برنامه‌های تزریق…</p>}
       {injectionTab === "report" && recordsLoading && <p role="status">در حال دریافت سوابق فرم‌های تزریق…</p>}
       {injectionTab === "report" && recordsError && <div className="form-error" role="alert">{readableError(recordsError)}</div>}
       {injectionTab === "report" && !canViewRecords && <div className="notice" role="status">برای دیدن آمار فرم‌های روزانهٔ تزریق، مجوز مشاهدهٔ فرم‌های روزانه لازم است.</div>}
-      {canApprove&&pendingCount>0&&injectionTab!=='approval'&&<div className="notice approval-cta"><b>{formatNumber(pendingCount)} برنامه منتظر تأیید شماست؛ برنامه‌های با تاریخ گذشته هم نیازمند تصمیم‌اند.</b><button className="primary" type="button" onClick={()=>onTabChange('approval')}>بررسی و تأیید برنامه‌های تزریق</button></div>}
-      {success&&<p className="notice" role="status">{success}</p>}
-      {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
+      {!showChangeover&&canApprove&&pendingCount>0&&injectionTab!=='approval'&&<div className="notice approval-cta"><b>{formatNumber(pendingCount)} برنامه منتظر تأیید شماست؛ برنامه‌های با تاریخ گذشته هم نیازمند تصمیم‌اند.</b><button className="primary" type="button" onClick={()=>onTabChange('approval')}>بررسی و تأیید برنامه‌های تزریق</button></div>}
+      {!showChangeover&&success&&<p className="notice" role="status">{success}</p>}
+      {!showChangeover&&error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
       {injectionTab==='schedule'&&dateEditing&&canEditDates(dateEditing)&&<section id="injection-date-edit" className="injection-create panel"><h3>ویرایش تاریخ {dateEditing.partName||dateEditing.productName}</h3><DraftForm key={dateEditing.id} draftId={`injection-plan-dates:${dateEditing.id}`} onSubmit={submitDates}>
         <div className="fields two"><JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={dateEditing.startDate}/><JalaliDatePicker label="تاریخ پایان" name="endDate" defaultValue={dateEditing.endDate}/></div>
         <label>علت تغییر تاریخ<textarea name="editComment" required /></label><div className="form-actions"><button className="primary" disabled={saving}>ذخیره تاریخ</button><button type="button" disabled={saving} onClick={()=>setDateEditing(null)}>انصراف</button></div>
@@ -753,7 +759,7 @@ export function InjectionWeeklyView({
         {visibleCount<programWindow.total&&<ActionButton tone="secondary" onClick={()=>setVisibleCount(count=>count+20)}>نمایش ۲۰ برنامهٔ بعدی</ActionButton>}
         {!visibleNotices.length&&!loading&&<p className="empty-cell">برنامه‌ای مطابق این فهرست در انتظار تأیید نیست.</p>}
       </article>}
-      {injectionTab !== "report" && injectionTab !== "approval" && (
+      {(injectionTab === "schedule" || injectionTab === "archive") && (
         <article className="panel table-panel">
           {error && <p role="alert" className="form-error">{readableError(error)}</p>}
           <label className="audit-route-search">جست‌وجو در همهٔ برنامه‌های {injectionTab === "archive" ? "آرشیوی" : "جاری"}
