@@ -1,6 +1,7 @@
 import {todayInTehran} from '../app/lib/factory-integrity.mjs';
 import {addIsoDays,isoToJalali,jalaliToIso} from '../app/lib/task-dates.mjs';
 import {weeklyInjectionDays} from '../app/lib/injection-weekly-suggest.mjs';
+import {readWeeklyInjectionContext} from '../app/lib/injection-weekly-suggest-data.mjs';
 import test from'node:test';import assert from'node:assert/strict';import{readFileSync}from'node:fs';import ts from'typescript';import{setup}from'./helpers/production-supply-db.mjs';
 import{injectionExecutionGuardStatements,injectionSupplyStatements}from'../app/lib/injection-supply.mjs';
 const root=new URL('../',import.meta.url),mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');let ctx;
@@ -229,26 +230,36 @@ test('weekly suggestion uses exact warehouse stock and measured injection, then 
     INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('MAT','MAT','ABS','کیلوگرم');
     INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
       ('ASSEMBLY-STOCK','assembly','C','قطعه واقعی','عدد',5),('INJECTION-STOCK','INJ','C','قطعه واقعی','عدد',15),
+      ('INJECTION-OLD-STOCK','INJ','C','قطعه واقعی','عدد',0),
       ('RESIN-STOCK','RAW','MAT','ABS','کیلوگرم',1.5),('ASSEMBLY-RESIN','assembly','MAT','ABS','کیلوگرم',8);
     UPDATE inventory_items SET current_qty=10 WHERE id='S';
-    INSERT INTO master_definitions(id,category,code,name) VALUES('OTHER-COLOR','color','RED','قرمز');
-    INSERT INTO injection_changeover_times(machine_id,machine_definition_code,machine_name,mold_id,mold_code,mold_name,remove_minutes,setup_minutes,revision,actor_user_id,actor_name)
-      VALUES('MD-M','M','دستگاه آزمون','MD-MOLD','TM01','آپرکپ',8,12,1,'usr-arefnia','عارف‌نیا');
+    INSERT INTO master_definitions(id,category,code,name) VALUES
+      ('OTHER-COLOR','color','RED','قرمز'),('MD-M2','machine','M2','دستگاه دوم'),('MD-MOLD2','mold','TM02','U');
     INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,mold_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name)
-      VALUES('SUG-REQ','SUG-REQ','1405/08/01','M','TM01','RESIN-STOCK','ABS',1,'usr-arefnia','عارف‌نیا');
+      VALUES('SUG-REQ','SUG-REQ','1405/08/01','M','TM01','RESIN-STOCK','ABS',1,'usr-arefnia','عارف‌نیا'),
+      ('SUG-OLD-REQ','SUG-OLD-REQ','1405/07/28','M2','TM01','RESIN-STOCK','ABS',1,'usr-arefnia','عارف‌نیا');
     INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,machine_code,mold_code,material_name,
       injection_material_request_id,total_count,accepted_count,cycle_seconds,material_kg,end_time,created_by_user_id,created_by_name)
-      VALUES('SUG-WF','injection','','','','1405/08/01','آپرکپ','M','TM01','ABS','SUG-REQ',20,20,30,.3,'15:00','usr-arefnia','عارف‌نیا');
+      VALUES('SUG-WF','injection','','','','1405/08/01','آپرکپ','M','TM01','ABS','SUG-REQ',20,20,30,.3,'15:00','usr-arefnia','عارف‌نیا'),
+      ('SUG-OLD-WF','injection','','','','1405/07/28','آپرکپ','M2','TM01','ABS','SUG-OLD-REQ',20,20,30,.9,'15:00','usr-arefnia','عارف‌نیا'),
+      ('SUG-OTHER-MOLD','injection','','','','1405/07/29','U','M2','TM02','','',20,20,30,0,'15:00','usr-arefnia','عارف‌نیا');
     INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name)
-      VALUES('SUG-WF','INJ','C','INJECTION-STOCK',20,'usr-arefnia','عارف‌نیا');
+      VALUES('SUG-WF','INJ','C','INJECTION-STOCK',20,'usr-arefnia','عارف‌نیا'),
+      ('SUG-OLD-WF','INJ','C','INJECTION-OLD-STOCK',20,'usr-arefnia','عارف‌نیا');
     INSERT INTO record_operation_details(record_id,record_type,details_json)
-      VALUES('SUG-WF','production','{"injection":{"colorName":"","consumption":{"version":1,"cavities":4,"shots":5,"pieceWeightGrams":10,"materialUsedKg":0.3}}}');
+      VALUES('SUG-WF','production','{"injection":{"colorName":"","consumption":{"version":1,"cavities":4,"shots":5,"pieceWeightGrams":10,"materialUsedKg":0.3}}}'),
+      ('SUG-OLD-WF','production','{"injection":{"colorName":"","consumption":{"version":1,"cavities":4,"shots":5,"pieceWeightGrams":10,"materialUsedKg":0.9}}}');
   `);
+  const handler=await api();
+  const actual=await handler.GET(new Request('http://test/api/injection-weekly-plans?suggestion='+firstDay));
+  assert.equal(actual.status,200,await actual.clone().text());
+  const observed=await actual.json();
+  assert.equal(observed.rows[0]?.setupMinutes,0,JSON.stringify(observed.held));
+  assert.equal(observed.rows[0]?.startDate,firstDay,'actual same mold is ready without a changeover profile');
   ctx.sql.prepare(`INSERT INTO injection_weekly_plans
     (id,week_label,plan_id,product_name,target_count,machine_code,mold_code,start_date,end_date,status,announced_by_user_id,announced_by_name)
     VALUES('SUG-BUSY','تعهد قبلی','','آپرکپ',10,'M','TM01',?,?,'approved','usr-abdoli','عبدلی')`).run(firstDay,firstDay);
 
-  const handler=await api();
   const query=new URLSearchParams({suggestion:secondDay,planningMonth:'1405/08',planningProduct:'تروکار 10 دوقلو'});
   const get=()=>handler.GET(new Request('http://test/api/injection-weekly-plans?'+query));
   const count=()=>ctx.sql.prepare("SELECT COUNT(*) n FROM injection_weekly_plans WHERE status='draft'").get().n;
@@ -279,8 +290,10 @@ test('weekly suggestion uses exact warehouse stock and measured injection, then 
   ]);
   assert.equal(row.setupMinutes,0);
   assert.equal(row.cavities,4);
+  assert.deepEqual(row.options,[{machineCode:'دستگاه آزمون',moldCode:'TM01'}],
+    'a verified rate on another machine must not make an impossible unprofiled pair selectable');
   assert.deepEqual(data.rows.map(row=>[row.targetCount,row.materialKg]),[[50,.78],[48,.72]],
-    'shared resin is allocated in dispatch priority from measured total resin per shot, including runner and scrap');
+    'an unreachable unprofiled high-use pair must not reserve shared resin ahead of the eligible pair');
 
   const draft={...body(),suggestion:{weekStart:data.weekStart,revision:data.revision,month:'1405/08',product:'تروکار 10 دوقلو'},lines:[{...row,targetCount:8,colorName:'قرمز',estimatedHours:999}]};
   const rejected=await post(handler,{...draft,lines:[{...draft.lines[0],startDate:firstDay,endDate:firstDay}]});
@@ -291,7 +304,7 @@ test('weekly suggestion uses exact warehouse stock and measured injection, then 
   const batch=ctx.db.batch.bind(ctx.db);
   ctx.db.batch=async statements=>{
     ctx.sql.exec(`INSERT INTO injection_changeover_times(machine_id,machine_definition_code,machine_name,mold_id,mold_code,mold_name,remove_minutes,setup_minutes,revision,actor_user_id,actor_name)
-      VALUES('MD-M','M','دستگاه آزمون','MD-MOLD','TM01','آپرکپ',8,13,2,'usr-arefnia','عارف‌نیا');`);
+      VALUES('MD-M','M','دستگاه آزمون','MD-MOLD','TM01','آپرکپ',8,13,1,'usr-arefnia','عارف‌نیا');`);
     return batch(statements);
   };
   const race=await post(handler,draft);
@@ -319,4 +332,30 @@ test('weekly suggestion uses exact warehouse stock and measured injection, then 
   assert.equal((await post(handler,draft,key)).headers.get('Idempotency-Status'),'replayed');
   assert.equal((await post(handler,draft)).status,409,'a different operation cannot reuse a stale proposal');
   assert.equal(count(),1);
+});
+
+
+test('an intervening elapsed job cannot prove the last observed mold stayed mounted', async()=>{
+  fixture();
+  ctx.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MD-MOLD-U','mold','TM02','U');
+    INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,machine_code,mold_code,
+      total_count,accepted_count,end_time,created_by_user_id,created_by_name)
+      VALUES('MOUNT-REPORT','injection','','','','1405/09/05','آپرکپ','M','TM01',20,20,'16:00','usr-arefnia','عارف‌نیا');
+    INSERT INTO injection_weekly_plans(id,week_label,plan_id,product_name,target_count,machine_code,mold_code,start_date,end_date,status,announced_by_user_id,announced_by_name)
+      VALUES('MOUNT-PROGRAM','هفته نمونه','','U',10,'M','TM02','1405/09/06','1405/09/06','completed','usr-abdoli','عبدلی');`);
+  const read=(date,today)=>readWeeklyInjectionContext(ctx.db,{date,today});
+  const latest=()=>read('1405/09/07','1405/09/07');
+  const mounted=context=>context.mounted.find(row=>row.machineCode==='دستگاه آزمون')?.moldCode;
+  assert.equal(mounted(await latest()),undefined,'an elapsed plan for a different mold after the physical report leaves opening mold unknown');
+  ctx.sql.exec("UPDATE injection_weekly_plans SET mold_code='TM01' WHERE id='MOUNT-PROGRAM'");
+  assert.equal(mounted(await latest()),'TM01','an elapsed plan for the only mold already observed does not introduce a conflict');
+  ctx.sql.exec("UPDATE injection_weekly_plans SET replacement_mold_code='TM02' WHERE id='MOUNT-PROGRAM'");
+  assert.equal(mounted(await latest()),undefined,'an unverified replacement can invalidate the prior mounted state');
+  ctx.sql.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('MD-M2','machine','M2','دستگاه دوم'); UPDATE injection_weekly_plans SET machine_code='M2',replacement_mold_code='' WHERE id='MOUNT-PROGRAM'");
+  assert.equal(mounted(await latest()),undefined,'an intervening booking of the same physical mold on another machine invalidates the old state');
+  ctx.sql.exec("UPDATE injection_weekly_plans SET machine_code='M',mold_code='TM02',start_date='1405/09/04',end_date='1405/09/04' WHERE id='MOUNT-PROGRAM'");
+  assert.equal(mounted(await latest()),'TM01','a newer physical report is authoritative');
+  ctx.sql.exec("UPDATE injection_weekly_plans SET start_date='1405/09/07',end_date='1405/09/07',status='in_progress' WHERE id='MOUNT-PROGRAM'");
+  assert.equal(mounted(await latest()),undefined,'the unelapsed portion of today cannot prove which mold is mounted tomorrow');
+  assert.equal(mounted(await read('1405/09/14','1405/09/06')),'TM02','a confirmed future slot predicts the mount for a later week');
 });

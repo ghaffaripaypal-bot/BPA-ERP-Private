@@ -40,6 +40,41 @@ test('needs 30 minutes for removing A and setting up B, and keeps B mounted on t
   assert.deepEqual(held,[]);
 });
 
+test('the verified mounted mold uses the full day without a stored timing profile', () => {
+  const oldProfile={...standard('دستگاه ۱','A',12,25),updatedAt:'2026-08-01T11:30:00Z'};
+  for (const standards of [[],[oldProfile]]) {
+    const context=input([demand('قطعه','A')],{standards});
+    const {rows,held}=buildWeeklyInjectionSuggestion(context);
+    assert.deepEqual(rows.map(row=>[row.startDate,row.targetCount,row.setupMinutes,row.estimatedMinutes]),[
+      ['1405/09/07',4320,0,540], ['1405/09/08',680,0,85],
+    ]);
+    assert.deepEqual(rows[0].options,[{machineCode:'دستگاه ۱',moldCode:'A'}]);
+    assert.deepEqual(held,[]);
+    assert.deepEqual(validateWeeklyInjectionSelection(context,rows),rows);
+  }
+});
+
+test('a real swap needs the removal and installation times for that machine', () => {
+  const remove=standard('دستگاه ۱','A',12,25), install=standard('دستگاه ۱','B',14,18);
+  for(const standards of [[remove],[install],[]]) {
+    const result=buildWeeklyInjectionSuggestion(input([demand('قطعه','B')],{standards}));
+    assert.deepEqual(result.rows,[]);
+    assert.equal(result.held[0].reasonCode,'changeover-unknown');
+  }
+  const {rows}=buildWeeklyInjectionSuggestion(input([demand('قطعه','B')],{standards:[remove,install]}));
+  assert.deepEqual(rows.map(row=>[row.targetCount,row.setupMinutes,row.estimatedMinutes]),[[4080,30,540],[920,0,115]]);
+});
+
+test('only a confirmed preceding commitment can establish the next mounted mold', () => {
+  const job={machineCode:'دستگاه ۱',moldCode:'B',startDate:'1405/09/07',endDate:'1405/09/07'};
+  const context=input([demand('قطعه','B',{availableCount:120})],{standards:[],commitments:[{...job,status:'approved'}]});
+  const {rows}=buildWeeklyInjectionSuggestion(context);
+  assert.deepEqual(rows.map(row=>[row.startDate,row.targetCount,row.setupMinutes]),[['1405/09/08',120,0]]);
+  const draft=buildWeeklyInjectionSuggestion({...context,commitments:[{...job,status:'draft'}]});
+  assert.deepEqual(draft.rows,[]);
+  assert.equal(draft.held[0].reasonCode,'initial-mold-unknown');
+});
+
 test('withholds unknown material, initial mold, and exact matched rate without inventing time', () => {
   const {rows,held} = buildWeeklyInjectionSuggestion(input([
     demand('ردیف ماده','B',{materialBudgetKg:null}),
@@ -53,7 +88,7 @@ test('withholds unknown material, initial mold, and exact matched rate without i
 test('skips committed device and same physical mold, and applies the allocated material ceiling', () => {
   const fd = demand('قطعه','B',{rates:[rate('دستگاه ۱','B'),rate('دستگاه ۲','B')],materialBudgetKg:1});
   const {rows,held} = buildWeeklyInjectionSuggestion(input([fd],{
-    commitments:[{machineCode:'دستگاه ۲',moldCode:'B',startDate:'1405/09/07',endDate:'1405/09/07'}],
+    commitments:[{machineCode:'دستگاه ۲',moldCode:'B',startDate:'1405/09/07',endDate:'1405/09/07',status:'approved'}],
   }));
   assert.deepEqual(rows.map(r=>[r.startDate,r.targetCount,r.materialKg]),[['1405/09/08',200,1]]);
   assert.deepEqual(held.map(r=>[r.quantity,r.reasonCode]),[[4800,'material-shortage']]);

@@ -5,7 +5,7 @@ import {readInjectionMaterialEstimates} from './injection-material-estimate.mjs'
 import {readInjectionEligibility} from './injection-mold-catalog.mjs';
 import {injectionPlanDate} from './injection-plan-input.mjs';
 import {InjectionSupplyError, readInjectionSupplyCoverage} from './injection-supply.mjs';
-import {injectionDemandKey, weeklyInjectionDays} from './injection-weekly-suggest.mjs';
+import {injectionDemandKey, isConfirmedInjectionCommitment, weeklyInjectionDays, weeklyMountedInjectionPairs} from './injection-weekly-suggest.mjs';
 import {matchesPlanningScope} from './planning-workspace.mjs';
 import {latinDigits} from './production-period.mjs';
 import {productionSupplyProjection, reservationStock} from './production-supply.mjs';
@@ -47,7 +47,6 @@ function aliases(definitions) {
 }
 
 const knownEndTime = value => /^([01]\d|2[0-3]):[0-5]\d$/.test(value || '');
-const futureMountKnown = status => ['approved','in_progress','completed'].includes(status);
 
 function latestMolds(rows) {
   const devices = new Map();
@@ -76,6 +75,23 @@ function latestMolds(rows) {
       && (!mount.endTime || !knownEndTime(row.endTime) || row.endTime>=mount.endTime))));
 }
 
+function openingMolds(history,bookings,week,today) {
+  const firstAvailable=week.days.find(day=>day.availableMinutes>0)?.date || week.weekStart;
+  const forecasts=bookings.filter(row=>row.endDate>today && row.endDate<firstAvailable).map(row=>({
+    ...row,date:row.endDate,moldCode:isConfirmedInjectionCommitment(row.status)?row.moldCode:'',
+    replacementMoldCode:isConfirmedInjectionCommitment(row.status)?row.replacementMoldCode:'',
+  }));
+  const elapsed=bookings.filter(row=>row.endDate<=today && ['announced','approved','in_progress','completed'].includes(row.status));
+  // A dated booking without a later physical report can introduce uncertainty,
+  // but cannot establish the mold on the machine once its day has passed.
+  return latestMolds([...history,...forecasts]).filter(mount=>!elapsed.some(row=>{
+    if (row.endDate<mount.date) return false;
+    if (row.machineCode!==mount.machineCode) return row.moldCode===mount.moldCode || row.replacementMoldCode===mount.moldCode;
+    return row.moldCode!==mount.moldCode
+      || Boolean(row.replacementMoldCode && row.replacementMoldCode!==mount.moldCode);
+  }));
+}
+
 function rateForObservation(row, itemCode) {
   if (!row.cycleSeconds || row.cycleSeconds <= 0 || !(row.materialKg > 0) || !(row.goodCount > 0)) return null;
   let consumption;
@@ -94,7 +110,7 @@ function rateForObservation(row, itemCode) {
   };
 }
 
-function comparableRates(history, standards, activeMaterials, activeColors, demand, material, molds) {
+function comparableRates(history, activeMaterials, activeColors, demand, material, molds) {
   const rates = [];
   if (activeMaterials.filter(row => row.name === material.materialName).length !== 1) return rates;
   const seen = new Set();
@@ -102,7 +118,7 @@ function comparableRates(history, standards, activeMaterials, activeColors, dema
     if (row.partId !== demand.sourceCatalogItemId || row.materialId !== material.materialId
         || row.materialName !== material.materialName || (row.colorName && activeColors.filter(color => color.name === row.colorName).length !== 1)) continue;
     const mold = molds.find(mold => mold.code === row.moldCode);
-    if (!mold || !standards.some(standard => standard.machineCode === row.machineCode && standard.moldCode === row.moldCode)) continue;
+    if (!mold) continue;
     const key = JSON.stringify([row.machineCode,row.moldCode]);
     if (seen.has(key)) continue;
     const rate = rateForObservation(row, demand.itemCode);
@@ -113,14 +129,14 @@ function comparableRates(history, standards, activeMaterials, activeColors, dema
   return rates;
 }
 
-async function readCommitments(db, week, resolveMachine, normalizeDate, today) {
+async function readCommitments(db, week, resolveMachine, normalizeDate) {
   /** @type {{results:{machineCode:string,moldCode:string,replacementMoldCode:string,startDate:string,endDate:string,status:string}[]}} */
   const {results} = await db.prepare(`SELECT machine_code AS machineCode,mold_code AS moldCode,
     replacement_mold_code AS replacementMoldCode,start_date AS startDate,end_date AS endDate,status
     FROM injection_weekly_plans WHERE status NOT IN ('cancelled','superseded') ORDER BY id`).all();
   return results.map(row => ({
     ...row, machineCode: resolveMachine(row.machineCode), startDate: normalizeDate(row.startDate), endDate: normalizeDate(row.endDate),
-  })).filter(row => row.startDate && row.endDate && row.startDate <= week.weekEnd && row.endDate >= today);
+  })).filter(row => row.startDate && row.endDate && row.startDate<=row.endDate && row.startDate<=week.weekEnd);
 }
 
 async function readObservations(db, resolveMachine, normalizeDate, today) {
@@ -152,11 +168,16 @@ export async function readWeeklyInjectionContext(db, {date,month='',product='',t
     if (!dates.has(date)) dates.set(date,injectionPlanDate(date));
     return dates.get(date);
   };
-  const [projection, eligibility, standards, commitments, history, planMonths] = await Promise.all([
+  const [projection, eligibility, standards, bookings, history, planMonths] = await Promise.all([
     productionSupplyProjection(db,{stockScope:'all-active',explainCoverage:true}),
-    readInjectionEligibility(db), readInjectionChangeovers(db), readCommitments(db,week,resolveMachine,normalizeDate,today), readObservations(db,resolveMachine,normalizeDate,today),
+    readInjectionEligibility(db), readInjectionChangeovers(db), readCommitments(db,week,resolveMachine,normalizeDate), readObservations(db,resolveMachine,normalizeDate,today),
     parentPlanVisible ? db.prepare("SELECT id,plan_month month FROM production_plans").all() : Promise.resolve({results:[]}),
   ]);
+  const commitments=bookings.filter(row=>row.endDate>=today);
+  const mounted=openingMolds(history,bookings,week,today);
+  const sameMounted=weeklyMountedInjectionPairs({week,mounted,standards,commitments});
+  const materialRate=rate=>sameMounted.get(rate.machineCode)?.has(rate.moldCode)
+    || standards.some(standard=>standard.machineCode===rate.machineCode && standard.moldCode===rate.moldCode);
   const historyByPart = new Map();
   for (const row of history) {
     if (!row.partId) continue;
@@ -169,13 +190,13 @@ export async function readWeeklyInjectionContext(db, {date,month='',product='',t
   const ratesFor = (partId,material) => {
     const key = JSON.stringify([partId,material.materialId,material.materialName]);
     const part = eligibility.get(partId);
-    if (!ratesByInput.has(key)) ratesByInput.set(key,comparableRates(historyByPart.get(partId)||[],standards,
+    if (!ratesByInput.has(key)) ratesByInput.set(key,comparableRates(historyByPart.get(partId)||[],
       activeMaterials,activeColors,{sourceCatalogItemId:partId,itemCode:part.catalogCode},material,part.molds));
     return ratesByInput.get(key);
   };
   const materialEstimates = await readInjectionMaterialEstimates(db,projection,eligibility,reservationStock,{
     warehouseCode:'WH-RAW',
-    requiredKgForDemand:(demand,material,netKg)=>ratesFor(demand.partId,material).reduce((kg,rate)=>
+    requiredKgForDemand:(demand,material,netKg)=>ratesFor(demand.partId,material).filter(materialRate).reduce((kg,rate)=>
       Math.max(kg,Math.ceil(demand.shortage/rate.goodPerShot-1e-8)*rate.kgPerShot),netKg),
   });
   const estimates = new Map(materialEstimates.map(row => [injectionDemandKey({sourceOrderId:row.orderId,sourceCatalogItemId:row.partId}),row]));
@@ -210,7 +231,7 @@ export async function readWeeklyInjectionContext(db, {date,month='',product='',t
       if (!availableCount) continue;
       const material = estimates.get(injectionDemandKey(demand));
       const rates = material?.materialId ? ratesFor(demand.sourceCatalogItemId,material) : [];
-      const observedUnitMass = rates.reduce((max,rate) => Math.max(max,rate.kgPerShot/rate.goodPerShot),0);
+      const observedUnitMass = rates.filter(materialRate).reduce((max,rate) => Math.max(max,rate.kgPerShot/rate.goodPerShot),0);
       const materialKnown = Number.isFinite(material?.shortageKg) && material.shortageKg !== null && Number.isFinite(material.requiredKg);
       // Allocation order belongs to the shared estimator. Keep a conservative
       // allowance for other program coverage instead of spending it again.
@@ -220,9 +241,6 @@ export async function readWeeklyInjectionContext(db, {date,month='',product='',t
     }
   }
   if (JSON.stringify(await db.prepare(revisionQuery).first()) !== JSON.stringify(snapshot)) throw new SuggestionConflict();
-  const openingPrior = commitments.filter(row => row.endDate >= today && row.endDate < week.weekStart)
-    .map(row => ({...row,date:row.endDate,moldCode:futureMountKnown(row.status)?row.moldCode:'',replacementMoldCode:futureMountKnown(row.status)?row.replacementMoldCode:''}));
-  const mounted = latestMolds([...history,...openingPrior]);
   const context = {week,demands,mounted,standards,commitments};
   // The browser token tracks relevant inputs. The transaction fence separately
   // compares all source revisions read for this exact calculation.
