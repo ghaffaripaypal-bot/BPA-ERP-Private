@@ -14,13 +14,15 @@ import {
 
 const targetFamilies = ["Trocar", "Stapler", "Polymer Clips"];
 
-test("A1 removes only the six-digit login hint and A2 starts fresh login on dashboard", async () => {
+test("login accepts passwords beyond twelve characters and starts a fresh session on the dashboard", async () => {
   const page = await readAppPageSource();
   const login = page.slice(page.indexOf("function Login("), page.indexOf("function Dashboard("));
   assert.doesNotMatch(login, /placeholder="۶ رقم"/);
-  assert.match(login, /autoComplete="current-password"/);
-  assert.match(login, /minLength=\{6\}/);
-  assert.match(login, /maxLength=\{12\}/);
+  const passwordField = login.match(/<input\s+id="login-password"[\s\S]*?\/>/)?.[0];
+  assert.ok(passwordField, "login password field exists");
+  assert.match(passwordField, /autoComplete="current-password"/);
+  assert.match(passwordField, /minLength=\{6\}/);
+  assert.doesNotMatch(passwordField, /\bmaxLength\s*=/);
   assert.match(page, /replaceAppLocation\(\{\}, "", "\/\?view=dashboard"\)/);
   assert.match(page, /requestedView[\s\S]{0,320}setLoggedIn\(true\)/, "authenticated refresh still honors its current view");
 });
