@@ -28,6 +28,9 @@ async function setup(view,width=1440,user=owner){
   if(request.method()==='GET'&&url.pathname==='/api/tasks'&&url.search==='?scope=counters'){
    return route.fulfill({json:{counters:{open:0,overdue:0,unreadTaskMessages:0,unseenMentions:0,unreadAssignments:0}}});
   }
+  if(request.method()==='GET'&&url.pathname==='/api/payroll'&&url.search==='?scope=my-chart-titles'){
+   return route.fulfill({json:{titles:[]}});
+  }
   if(request.method()==='POST'){
    const body=request.postDataJSON();if(['/api/production-orders','/api/production-plans','/api/production-supply','/api/injection-weekly-plans'].includes(url.pathname))state.posts.push({path:url.pathname,body});
    const receiptKey=request.headers()['idempotency-key'];

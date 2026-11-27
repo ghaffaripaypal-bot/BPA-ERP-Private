@@ -58,7 +58,7 @@ function CoverageDetails({coverages}: {coverages: Coverage[]}) {
   return <ul className="injection-suggestion-coverage">
     {coverages.map(({warehouseCode,kind,quantity}, index) => (
       <li key={[warehouseCode,kind,index].join('|')}>
-        {warehouseLabels[warehouseCode] || warehouseCode}
+        {warehouseCode ? warehouseLabels[warehouseCode] || warehouseCode : 'پوشش تجمیعی کارخانه'}
         {' · '}{coverageLabels[kind] || kind}
         {' · '}{format.format(quantity)} عدد
       </li>
@@ -305,7 +305,7 @@ export function InjectionWeeklySuggestion({scope,userId,confirmDiscard}: {
           <RowBasis row={row}/>
         </article>) : <p className="info-note">برای این هفته و فیلترها ردیف قابل زمان‌بندی پیدا نشد.</p>}
         {rows.length > 0 && <div className="form-actions"><button type="button" className="primary"
-          onClick={()=>{setEdits({});setReviewQuery(query);setError('');}}>بازبینی پیش‌نویس‌ها</button></div>}
+          onClick={()=>{setEdits({});setMachineFilter('');setReviewQuery(query);setError('');}}>بازبینی پیش‌نویس‌ها</button></div>}
       </section>}
 
       {suggestion.held.length > 0 && <section className="panel injection-suggestion-held" aria-label="در انتظار بررسی">
