@@ -44,6 +44,7 @@ export const initialSupportModules=Object.freeze([
  'app/lib/form-draft-store.mjs',
  'app/lib/idle-session.mjs',
  'app/lib/injection-plan-client.mjs',
+ 'app/lib/injection-workflow-policy.mjs',
  'app/lib/integer-input.mjs',
  'app/lib/jk4-access-names.mjs',
  'app/lib/locale-format.mjs',
