@@ -6,6 +6,7 @@ import ts from 'typescript';
 import {pendingAssignments} from '../app/lib/assigned-notifications.mjs';
 import {backgroundImageType,MAX_BACKGROUND_BYTES} from '../app/lib/appearance.mjs';
 import {assignmentRecordIdFromNotificationKey} from '../app/lib/notification-target.mjs';
+import {factoryManagerAccountId} from '../app/lib/factory-hr-approval.mjs';
 const root=new URL('../',import.meta.url),moduleUrl=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 let db,queries,writes,failNotification;
 const user={id:'SELF',displayName:'آزمایش محلی',roleTitle:'نقش آزمایشی'};
@@ -103,14 +104,17 @@ test('obsolete QC approval stays hidden and only Milad loses batch receipt and m
 
 test('an open injection review follows reassignment in the actual notifications inbox',async()=>{
  setup();permissions.add('injection-plan:view');const api=await route('notifications');
- db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-yazdan','y-test','Y','fixture'),('usr-azizi','a-test','A','fixture')");
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-yazdan','y-test','Y','fixture'),('usr-azizi','a-test','A','fixture'),('${factoryManagerAccountId}','m-test','M','fixture')`);
  db.exec("INSERT INTO injection_weekly_plans(id,week_label,product_name,part_name,machine_code,start_date,end_date,target_count,status,announced_by_user_id,announced_by_name) VALUES('I-TEST','week','test','part','M','1405/07/10','1405/07/11',1,'pending_approval','SELF','Test')");
  db.exec("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view) VALUES('N-TEST','injection:submit:I-TEST:I-TEST:usr-azizi','usr-azizi','review','injection-plan')");
  const list=async id=>{user.id=id;const response=await api.GET(new Request('http://test.invalid'));assert.equal(response.status,200,await response.clone().text());return (await response.json()).notifications.filter(row=>row.targetRecordId==='I-TEST');};
  assert.equal((await list('usr-azizi')).length,0);
+ assert.equal((await list(factoryManagerAccountId)).length,0);
  assert.equal((await list('usr-yazdan')).length,1);
  db.prepare("UPDATE factory_users SET is_active=0 WHERE id='usr-yazdan'").run();
- assert.equal((await list('usr-azizi')).length,1);
- db.prepare("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'").run();
  assert.equal((await list('usr-azizi')).length,0);
+ assert.equal((await list(factoryManagerAccountId)).length,1);
+ db.prepare("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'").run();
+ assert.equal((await list(factoryManagerAccountId)).length,0);
+ assert.equal((await list('usr-yazdan')).length,1);
 });
