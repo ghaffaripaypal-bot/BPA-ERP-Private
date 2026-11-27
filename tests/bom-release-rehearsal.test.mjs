@@ -7,9 +7,9 @@ import {migrationDelta} from '../scripts/release/lib/migrations.mjs';
 import {stageHostMigrationFixture} from './helpers/host-migration-fixture.mjs';
 
 const drizzle=new URL('../drizzle/',import.meta.url);
-const pair=releaseMigrations.filter(m=>['0156','0157'].includes(m.id.slice(0,4)));
+const markers=['0156-bom-revision-amendments','0157-bom-plan-cutovers'];
+const pair=releaseMigrations.filter(m=>markers.includes(m.id));
 const prior=releaseMigrations.filter(m=>m.id.slice(0,4)<'0156');
-const markers=pair.map(m=>m.id);
 const maintenance={environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:pair};
 
 function baseline(t){
@@ -27,17 +27,22 @@ const applied=db=>db.prepare("SELECT id FROM host_schema_updates WHERE id LIKE '
 
 test('the two BOM migrations rehearse at startup on existing records and replay on both host paths',async t=>{
  const db=baseline(t),sqlDirectory=stageHostMigrationFixture(t);
- assert.deepEqual(migrationDelta(prior,[...prior,...pair]).additive,pair);
+ const delta=migrationDelta(prior,releaseMigrations);
+ assert.deepEqual(delta.ids.slice(0,markers.length),markers);
  assert.deepEqual(pair.map(m=>m.mode),['additive','additive']);
+ assert.deepEqual(pair.map(m=>m.atomicGroup),['bom-plan-amendments','bom-plan-amendments']);
+ const startupMigrations=delta.additive.map(m=>m.id);
  const rows=()=>db.prepare("SELECT * FROM bom_lines WHERE id='fixture-line'").get();
  const before=rows();
- assert.deepEqual((await applyAdditiveReleaseMigrations(db,{sqlDirectory})).applied,markers);
+ assert.deepEqual((await applyAdditiveReleaseMigrations(db,{sqlDirectory})).applied,startupMigrations);
+ assert.deepEqual(applied(db),markers);
  assert.deepEqual(rows(),before);
  for(const table of ['bom_revision_amendments','bom_plan_cutovers'])
   assert.equal(db.prepare('SELECT count(*) AS count FROM '+table).get().count,0);
  const after=objects(db);
  assert.deepEqual((await applyAdditiveReleaseMigrations(db,{sqlDirectory})).applied,[]);
- assert.deepEqual((await applyPublisherReleaseMigrations(db,{...maintenance,sqlDirectory})).applied,[]);
+ const installedMigrations=releaseMigrations.filter(m=>prior.includes(m)||delta.additive.includes(m));
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,{...maintenance,migrations:installedMigrations,sqlDirectory})).applied,[]);
  assert.deepEqual(objects(db),after);
  assert.deepEqual(rows(),before);
  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
