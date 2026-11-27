@@ -4,6 +4,7 @@ const dayMinutes = 540; // 07:00–17:00, with 60 minutes of daily stoppage.
 const maxRowsPerMachine = 50; // One device is saved through the existing batch form.
 const pairKey = (left, right) => JSON.stringify([left, right]);
 export const injectionDemandKey = row => pairKey(row.sourceOrderId, row.sourceCatalogItemId);
+export const isConfirmedInjectionCommitment = status => status==='approved' || status==='in_progress';
 const precision = value => Math.round(value * 1e9) / 1e9;
 const floor = value => Math.floor(value + 1e-8);
 
@@ -32,7 +33,7 @@ function startOfDay(schedule, day) {
   const open = schedule.commitments.filter(row => row.startDate <= day.date && row.endDate >= day.date);
   const busyMachines = new Set(open.map(row => row.machineCode));
   const molds = new Set(open.flatMap(row => [row.moldCode, row.replacementMoldCode].filter(Boolean)));
-  return {date: day.date, availableMinutes: day.availableMinutes, busyMachines, molds};
+  return {date: day.date, availableMinutes: day.availableMinutes, busyMachines, molds, open};
 }
 
 function endOfDay(schedule, day) {
@@ -41,11 +42,12 @@ function endOfDay(schedule, day) {
   for (const machine of day.busyMachines) {
     const finished = ends.filter(row => row.machineCode === machine);
     const molds = new Set(finished.flatMap(row => [row.moldCode, row.replacementMoldCode].filter(Boolean)));
-    if (molds.size === 1 && finished.every(row => row.moldCode
-      && (!row.status || ['approved','in_progress','completed'].includes(row.status)))) {
-      setMounted(schedule,machine,[...molds][0]);
-    }
-    else schedule.mounted.delete(machine);
+    const [mold] = molds;
+    const shared = day.open.some(row => row.machineCode!==machine
+      && (row.moldCode===mold || row.replacementMoldCode===mold));
+    if (molds.size===1 && !shared && finished.every(row=>row.moldCode && isConfirmedInjectionCommitment(row.status))) {
+      setMounted(schedule,machine,mold);
+    } else schedule.mounted.delete(machine);
   }
 }
 
@@ -56,29 +58,60 @@ function setMounted(schedule, machine, mold) {
   schedule.mounted.set(machine,mold);
 }
 
+function mountedElsewhere(schedule,machine,mold) {
+  return [...schedule.mounted].some(([device,installed])=>device!==machine && installed===mold);
+}
+
+function openSlot(schedule,day,machine,mold) {
+  const use = schedule.moldUses.get(pairKey(mold,day.date));
+  return day.availableMinutes>0 && !day.busyMachines.has(machine) && !day.molds.has(mold)
+    && (!use || use===machine) && (schedule.counts.get(machine)||0)<maxRowsPerMachine;
+}
+
+function sameMountedSlot(schedule,day,machine,mold) {
+  return schedule.mounted.get(machine)===mold && openSlot(schedule,day,machine,mold) && !mountedElsewhere(schedule,machine,mold);
+}
+
+// An unprofiled pair only affects shared material planning if an existing
+// mount, carried through confirmed bookings, gives it an available day.
+export function weeklyMountedInjectionPairs(context) {
+  const schedule=newSchedule(context),pairs=new Map();
+  for (const plannedDay of schedule.week.days) {
+    const day=startOfDay(schedule,plannedDay);
+    for (const [machine,mold] of schedule.mounted) {
+      if (!sameMountedSlot(schedule,day,machine,mold)) continue;
+      const molds=pairs.get(machine)||new Set();
+      molds.add(mold);
+      pairs.set(machine,molds);
+    }
+    endOfDay(schedule,day);
+  }
+  return pairs;
+}
+
 function slot(schedule, day, demand, rate) {
   const key = pairKey(rate.machineCode, day.date);
-  const moldUse = schedule.moldUses.get(pairKey(rate.moldCode, day.date));
   const previous = schedule.mounted.get(rate.machineCode);
-  const standard = schedule.standards.get(pairKey(rate.machineCode, rate.moldCode));
-  if (!day.availableMinutes || day.busyMachines.has(rate.machineCode) || day.molds.has(rate.moldCode)
-      || (moldUse && moldUse !== rate.machineCode) || !standard
-      || (schedule.counts.get(rate.machineCode) || 0) >= maxRowsPerMachine) return null;
+  if (!openSlot(schedule,day,rate.machineCode,rate.moldCode)) return null;
   if (!previous) {
     demand.missingMount = true;
     return null;
   }
-  if ([...schedule.mounted].some(([machine,mold])=>machine!==rate.machineCode && mold===rate.moldCode)) {
+  if (mountedElsewhere(schedule,rate.machineCode,rate.moldCode)) {
     demand.moldOnOtherDevice = true;
     return null;
   }
-  const priorStandard = previous === rate.moldCode ? standard : schedule.standards.get(pairKey(rate.machineCode, previous));
-  if (!priorStandard) {
-    demand.missingChangeover = true;
-    return null;
+  let setupMinutes=0;
+  if (previous!==rate.moldCode) {
+    const remove=schedule.standards.get(pairKey(rate.machineCode,previous))?.removeMinutes;
+    const install=schedule.standards.get(pairKey(rate.machineCode,rate.moldCode))?.setupMinutes;
+    if (!Number.isSafeInteger(remove) || remove<0 || !Number.isSafeInteger(install) || install<0) {
+      demand.missingChangeover=true;
+      return null;
+    }
+    setupMinutes=remove+install;
   }
-  const setupMinutes = previous === rate.moldCode ? 0 : priorStandard.removeMinutes + standard.setupMinutes;
-  if (!Number.isSafeInteger(setupMinutes) || setupMinutes < 0 || !(rate.cycleSeconds > 0) || !(rate.goodPerShot > 0) || !(rate.kgPerShot > 0)) return null;
+  if (!Number.isSafeInteger(setupMinutes) || !(rate.cycleSeconds>0) || !(rate.goodPerShot>0) || !(rate.kgPerShot>0)) return null;
   const usableMinutes = day.availableMinutes - (schedule.minutes.get(key) || 0) - setupMinutes;
   const timeShots = floor(usableMinutes * 60 / rate.cycleSeconds);
   if (timeShots <= 0) return null;
@@ -91,6 +124,8 @@ function place(schedule, day, demand, rate, position, targetCount) {
   const shots = Math.ceil(targetCount / rate.goodPerShot - 1e-8);
   const elapsed = Math.ceil(position.setupMinutes + shots * rate.cycleSeconds / 60 - 1e-8);
   const materialKg = precision(shots * rate.kgPerShot);
+  const options = demand.rates.filter(({machineCode,moldCode})=>schedule.standards.has(pairKey(machineCode,moldCode))
+    || sameMountedSlot(schedule,day,machineCode,moldCode)).map(({machineCode,moldCode})=>({machineCode,moldCode}));
   schedule.minutes.set(position.key, (schedule.minutes.get(position.key) || 0) + elapsed);
   schedule.counts.set(rate.machineCode, (schedule.counts.get(rate.machineCode) || 0) + 1);
   schedule.moldUses.set(pairKey(rate.moldCode, day.date), rate.machineCode);
@@ -107,7 +142,7 @@ function place(schedule, day, demand, rate, position, targetCount) {
     cycleSeconds: rate.cycleSeconds, cavities: rate.cavities, evidenceDate: rate.evidenceDate,
     estimatedMinutes: elapsed, setupMinutes: position.setupMinutes,
     materialKg, materialName: demand.materialName, colorName: rate.colorName,
-    options: demand.rates.map(({machineCode, moldCode}) => ({machineCode, moldCode})),
+    options,
   };
 }
 
@@ -123,10 +158,10 @@ const reasons = {
   'stock-unknown': 'کسری قطعه یا پوشش پیش‌تولید نیاز به بررسی دارد.',
   'material-unknown': 'مرجع مصرف یا موجودی آزاد مادهٔ اصلی قطعی نیست.',
   'material-shortage': 'موجودی تخصیص‌یافتهٔ مادهٔ اصلی برای کل کسری کافی نیست.',
-  'rate-unknown': 'برای ترکیب قطعه، قالب و دستگاه سابقهٔ معتبر سیکل، حفره و مصرف یا زمان تعویض وجود ندارد.',
+  'rate-unknown': 'برای ترکیب قطعه، قالب و دستگاه سابقهٔ معتبر سیکل، حفره و مصرف وجود ندارد.',
   'initial-mold-unknown': 'آخرین قالب نصب‌شدهٔ دستگاه قطعی نیست. آخرین ثبت تزریق یا برنامهٔ قطعی دستگاه را بررسی کنید.',
   'mold-on-other-device': 'قالب روی دستگاه دیگری است. جابه‌جایی آن باید در برنامهٔ دستگاه‌ها تعیین تکلیف شود.',
-  'changeover-unknown': 'زمان بازکردن قالب قبلی برای دستگاه ثبت نشده است.',
+  'changeover-unknown': 'زمان بازکردن قالب قبلی یا نصب قالب بعدی برای همین دستگاه ثبت نشده است.',
   capacity: 'در این هفته وقت آزاد دستگاه یا قالب قابل‌استفاده کافی نیست.',
 };
 
