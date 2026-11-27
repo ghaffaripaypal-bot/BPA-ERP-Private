@@ -6,6 +6,7 @@ import {assemblyRouteOptions} from './assembly-flow.mjs';
 import {operationalSupplyWarehouseCodes,summarizeSupply} from './production-supply-summary.mjs';
 import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
+import {readMandrelReceiptContents,receiptBackedMandrel} from './mandrel-receipt-contents.mjs';
 const tolerance=1e-7;
 const operationalStockFilter="AND w.code IN ("+operationalSupplyWarehouseCodes.map(code=>"'"+code+"'").join(',')+")";
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
@@ -18,7 +19,7 @@ export async function supplyOrder(db,value){
 }
 export function createSupplyReadCache(){
  return {rawStock:new Map(),orphanedStock:undefined,installed:undefined,catalog:undefined,allCatalog:undefined,bomLinked:undefined,washes:undefined,
-  assemblyOptions:new Map(),assemblyEntities:new Map(),assemblyEdges:new Map(),bomLines:new Map(),bomRevisionNo:new Map()};
+  assemblyOptions:new Map(),assemblyEntities:new Map(),assemblyEdges:new Map(),bomLines:new Map(),bomRevisionNo:new Map(),mandrelContents:new Map()};
 }
 async function cachedInstalled(db,cache){
  if(!cache)return supplyInstalled(db);
@@ -176,8 +177,11 @@ export async function supplyForOrder(db,value,supplyOptions={}){
       WHERE d.record_type='module' AND r.entity_key LIKE 'trocar:ماندرن استیل سایز %'
        AND json_valid(d.details_json) AND json_type(d.details_json,'$.steelMandrelPin')='object'`,options.versionId):[];
   const pinMarkers=new Map(pinOrders.map(r=>[r.item_id,JSON.parse(r.details_json).steelMandrelPin]));
-  const documentedModules=eligibleModules.filter(s=>s.available>0||(stockScope==='all-active'&&Number(s.current_qty)>0))
-   .map(s=>({...s,contents:steelMandrelContents(contents(clipPress&&byKey.get(s.entity_key)?.name===clipPress.press.name?clipPress.press.entity_key:s.entity_key),s.entity_key,pinMarkers.get(s.id))}));
+  const candidateStock=eligibleModules.filter(s=>s.available>0||(stockScope==='all-active'&&Number(s.current_qty)>0));
+  const receiptStock=stockScope==='all-active'?candidateStock.filter(receiptBackedMandrel):[];
+  const byReceipt=receiptStock.length?await readMandrelReceiptContents(db,receiptStock,rawCatalog,cache?.mandrelContents):new Map();
+  const documentedModules=candidateStock.map(s=>({...s,contents:byReceipt.has(s.id)?byReceipt.get(s.id)
+   :steelMandrelContents(contents(clipPress&&byKey.get(s.entity_key)?.name===clipPress.press.name?clipPress.press.entity_key:s.entity_key),s.entity_key,pinMarkers.get(s.id))}));
   const moduleCandidates=documentedModules.filter(s=>s.available>0);
   if(stockScope==='all-active')for(const s of documentedModules){
    if(s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))&&s.unit===byKey.get(s.entity_key)?.unit){
