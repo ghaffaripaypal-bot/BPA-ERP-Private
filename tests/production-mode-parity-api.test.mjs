@@ -57,11 +57,27 @@ test('real cookie and effective grants enforce current production-statistics rul
  f.sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title)
   VALUES('LOCAL-OTHER','test-other','آزمون هم‌نقش','سرپرست تولید')`);
  const moduleRequest=modulePayload(f);
+ const operationalModule={...modulePayload(f,'استپلر 60P','ربات سوزن'),needleType:'final',
+  recordMode:'operational',inventoryPolicy:undefined};
  const product=f.sql.prepare("SELECT id FROM products WHERE code='STP-60P'").get();
  const daily={formType:'production',recordMode:'statistics_only',inventoryPolicy:'if_available',
   productId:product.id,workDate:moduleRequest.workDate,totalCount:2,acceptedCount:2,repairedCount:0,scrapCount:0,rejectedCount:0,outputLotNumber:"LOCAL-PARITY"};
  const businessCounts=()=>['module_records','workflow_records'].map(table=>f.sql.prepare('SELECT COUNT(*) AS n FROM '+table).get().n);
  f.sql.prepare("INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('LOCAL-PARITY-BOM',?,1)").run(product.id);
+ const warehouse=f.sql.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY'").get().id;
+ const partNames=['ربات پوشر','منگنه استپلر سایز 3','منگنه استپلر سایز 3.5','منگنه استپلر سایز 4'];
+ const insertCatalog=f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')");
+ const insertStock=f.sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,catalog_item_id,unit,current_qty) VALUES(?,?,?,?,'عدد',?)");
+ for(const [index,name] of partNames.entries()){
+  const catalogId='LOCAL-PARITY-CAT-'+index;
+  insertCatalog.run(catalogId,index===0?'WIP-STP-PUSHER':'LOCAL-PARITY-RAW-'+index,name);
+  insertStock.run('LOCAL-PARITY-STOCK-'+index,warehouse,name,catalogId,index===0?0:100);
+ }
+ const moduleWriteTables=['module_records','module_record_helpers','record_operation_details',
+  'production_consumption_receipts','production_consumption_lines','assembly_module_receipts',
+  'production_record_revisions','operation_requests','audit_events'];
+ const moduleWriteState=()=>({physical:f.snapshot(),tables:Object.fromEntries(moduleWriteTables.map(
+  name=>[name,f.sql.prepare('SELECT * FROM '+name+' ORDER BY rowid').all()]))});
  const before=f.snapshot();
  for(const id of ['usr-azizi','usr-yazdan']){
   const actor=await f.actor(id);
@@ -79,8 +95,34 @@ test('real cookie and effective grants enforce current production-statistics rul
    productName:moduleRequest.productName,planId:'LOCAL-PLAN',bomRevisionId:'LOCAL-PARITY-BOM',bomRevisionNo:1});
   assert.equal(operational.status,400);
   assert.match((await operational.json()).error,/دستور تولید/);
-  const moduleResponse=await f.post(id,'module',moduleRequest);
+  const beforeModuleWrites=moduleWriteState();
+  const stockDenial=await f.post(id,'module',operationalModule);
+  assert.equal(stockDenial.status,400,await stockDenial.clone().text());
+  assert.equal((await stockDenial.json()).error,
+   'موجودی قابل مصرف «ربات پوشر» در انبار مونتاژ 0 عدد است؛ نیاز این ثبت 2 عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.');
+  assert.deepEqual(moduleWriteState(),beforeModuleWrites);
+
+  const moduleKey=randomUUID();
+  const moduleResponse=await f.post(id,'module',moduleRequest,moduleKey);
   assert.equal(moduleResponse.status,id==='usr-azizi'?403:201,await moduleResponse.clone().text());
+  if(id==='usr-azizi'){
+   assert.equal((await moduleResponse.json()).code,'MODULE_OPERATIONAL_REQUIRED');
+   assert.deepEqual(moduleWriteState(),beforeModuleWrites);
+  }else{
+   const {record}=await moduleResponse.json();
+   assert.equal(record.record_mode,'statistics_only');
+   assert.equal(record.consumption.status,'skipped');
+   assert.equal(record.consumption.reason,'authority_unavailable');
+   assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM production_consumption_receipts WHERE record_id=?').get(record.id).n,1);
+   const afterSave=moduleWriteState();
+   assert.deepEqual(afterSave.physical,beforeModuleWrites.physical);
+   const moduleReplay=await f.post(id,'module',moduleRequest,moduleKey);
+   assert.equal(moduleReplay.status,200,await moduleReplay.clone().text());
+   const {record:replayedModule}=await moduleReplay.json();
+   assert.equal(replayedModule.id,record.id);
+   assert.equal(replayedModule.consumption.status,'skipped');
+   assert.deepEqual(moduleWriteState(),afterSave);
+  }
  }
  assert.deepEqual(f.snapshot(),before);
  const counts=businessCounts();
