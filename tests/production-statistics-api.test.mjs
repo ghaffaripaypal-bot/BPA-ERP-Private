@@ -22,10 +22,11 @@ const privateClone={skip:realCloneAvailable?false:'Private restored DB/matrix is
 // statistics-only module records and must be rewritten against that flow by the product owner; they cannot run unchanged.
 const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-async function fixture(t){
- const dir=mkdtempSync(join(tmpdir(),'bpa-statistics-')),path=join(dir,'copy.sqlite');if(realCloneAvailable)copyFileSync(source,path);const sql=new DatabaseSync(path);
+async function fixture(t,{portable=false}={}){
+ const useHistorical=realCloneAvailable&&!portable;
+ const dir=mkdtempSync(join(tmpdir(),'bpa-statistics-')),path=join(dir,'copy.sqlite');if(useHistorical)copyFileSync(source,path);const sql=new DatabaseSync(path);
  t.after(()=>{sql.close();rmSync(dir,{recursive:true,force:true});});
- if(!realCloneAvailable){
+ if(!useHistorical){
   for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0097').sort())sql.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
   // CI fixture uses the repository's existing Stapler identity, no business backup.
   ensureBomRuntimeColumns(sql);sql.exec("INSERT INTO products(id,code,name,family,variant) VALUES('PR','STP-60P','استپلر 60P','استپلر','60P'); INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-azizi','test-azizi','آزمون محلی','کمک‌سرپرست تولید'); INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit) VALUES('STAT-FORMS','کمک‌سرپرست تولید','forms',1,1,1),('STAT-MODULE','کمک‌سرپرست تولید','module',1,1,1)");
@@ -69,7 +70,52 @@ test('statistics mode rejects wrong actor, unknown mode, product, invalid counts
 test('statistics revisions and duplicate cancellation preserve stored mode and all physical tables',async t=>{const f=await fixture(t),payload=daily(f.products[0]);const a=await(await f.post('workflow',payload)).json(),b=await(await f.post('workflow',payload)).json();assert.ok(a.record,JSON.stringify(a));const id=a.record.id,before=f.snapshot();let r=await f.post('workflow',{action:'update',id,expectedRevision:0,reason:'اصلاح آمار آزمایشی',totalCount:3,recordMode:'operational'});assert.equal(r.status,400,await r.clone().text());r=await f.post('workflow',{action:'update',id,expectedRevision:0,reason:'اصلاح آمار آزمایشی',totalCount:3});assert.equal(r.status,200,await r.clone().text());assert.equal(f.sql.prepare('SELECT record_mode FROM workflow_records WHERE id=?').get(id).record_mode,'statistics_only');assert.deepEqual(f.snapshot(),before);const c=await(await f.post('workflow',payload)).json();r=await f.post('workflow',{action:'cancel-duplicate',id:b.record.id,duplicateOfId:c.record.id,expectedRevision:0,reason:'آمار آزمایشی تکراری است'});assert.equal(r.status,200,await r.clone().text());assert.equal(f.sql.prepare('SELECT result FROM workflow_records WHERE id=?').get(b.record.id).result,'cancelled');assert.deepEqual(f.snapshot(),before);assert.throws(()=>f.sql.prepare("UPDATE workflow_records SET record_mode='operational' WHERE id=?").run(id),/RECORD_MODE_IMMUTABLE/);});
 test('QC entity resolution and candidate definitions exclude trusted statistics sources',async t=>{const f=await fixture(t),p=f.products[0];f.sql.prepare("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes,record_mode) VALUES('STAT-QC','1405/08/04','LOCAL','STAT-MODULE',?,'',2,2,'08:00','09:00',60,'statistics_only')").run(p.name);const lookups=await qcLookups(f.d1);assert.equal(lookups.modules.some(m=>m.moduleName==='STAT-MODULE'),false);await assert.rejects(resolveEntityInspection(f.d1,{stage:'in_process',productId:p.id,moduleName:'STAT-MODULE',sourceModuleRecordId:'STAT-QC'},[]),/ماژول|رکورد/);});
 test('flow reports treat independent daily and module statistics as intentional evidence with no broken lineage',()=>{const d={declarations:[{id:'S',record_mode:'statistics_only',product_name:'محصول',work_date:'1405/08/04',total_count:2,accepted_count:2,repaired_count:0,result:'statistics_recorded'}],modules:[{id:'M',record_mode:'statistics_only',product_name:'محصول',work_date:'1405/08/04',module_name:'عملیات',healthy_count:2,scrap_details:'[]'}]};const r=buildFlowReport(d);assert.equal(r.issues.length,0);assert.equal(r.totals.declaration.value,2);for(const id of ['S','M'])assert.match(r.evidence.find(e=>e.sourceId===id).status,/آمار مستقل/);assert.equal(r.evidence.some(e=>['receipt','fg'].includes(e.stage)),false);});
-test('forged ready-stock links cannot make stored statistics allocatable or reservable',privateClone,async t=>{const f=await fixture(t),p=f.products.find(p=>p.code==='STP-60P'),e=f.sql.prepare("SELECT * FROM assembly_flow_entities WHERE kind='ready' LIMIT 1").get(),warehouse=f.sql.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY'").get();assert.ok(p);assert.ok(e);f.sql.prepare("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes,record_mode) VALUES('STAT-READY','1405/08/04','LOCAL','بسته بندی',?,'',2,2,'08:00','09:00',60,'statistics_only')").run(p.name);f.sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('ASMOUT-STAT-READY',?,'LOCAL','عدد',2)").run(warehouse.id);f.sql.prepare("INSERT INTO assembly_record_routes(record_id,version_id,entity_key) VALUES('STAT-READY',?,?)").run(e.version_id,e.entity_key);assert.equal((await assemblyReadySources(f.d1,p.name)).sources.some(s=>s.id==='STAT-READY'),false);assert.equal((await reservationStock(f.d1)).some(s=>s.id==='ASMOUT-STAT-READY'),false);assert.equal((await staplerOutputSources(f.d1,p.name)).some(s=>s.id==='STAT-READY'),false);await assert.rejects(allocateAssemblyReady(f.d1,{quantity:1,productName:p.name,workOrder:'LOCAL-ORDER',moduleId:'STAT-READY',workflowId:'LOCAL',workDate:'1405/08/04'}),/خروجی/);});
+test('statistics-only Stapler output cannot enter assembly availability, reservations, or allocation',async t=>{
+ const f=await fixture(t,{portable:true});
+ const productName='استپلر 60P', workDate='1405/08/04', workOrder='LOCAL-ORDER';
+ f.sql.exec(`
+  INSERT INTO warehouses(id,code,name,warehouse_type,is_active) VALUES('LOCAL-ASM','WH-ASSEMBLY','مونتاژ آزمون','assembly',1);
+  INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+    VALUES('LOCAL-FLOW','local-test-hash','1405/08/01','آزمون جداسازی','usr-azizi','آزمون محلی');
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind) VALUES
+    ('LOCAL-FLOW','stapler:بسته بندی','stapler','بسته بندی','ready'),
+    ('LOCAL-FLOW','stapler:ورودی آزمون','stapler','ورودی آزمون','raw');
+  INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row)
+    VALUES('LOCAL-FLOW','stapler:بسته بندی','stapler:ورودی آزمون',1,1);
+ `);
+ for(const [id,mode] of [['OP-READY','operational'],['STAT-READY','statistics_only']]){
+  f.sql.prepare(`INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,
+    total_count,healthy_count,start_time,end_time,actual_minutes,record_mode)
+    VALUES(?,?,?,'بسته بندی',?,?,2,2,'08:00','09:00',60,?)`).run(id,workDate,'آزمون محلی',productName,workOrder,mode);
+  f.sql.prepare(`INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty)
+    VALUES(?,'LOCAL-ASM','خروجی آزمون','عدد',2)`).run('ASMOUT-'+id);
+  f.sql.prepare(`INSERT INTO assembly_record_routes(record_id,version_id,entity_key)
+    VALUES(?,'LOCAL-FLOW','stapler:بسته بندی')`).run(id);
+  f.sql.prepare(`INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key)
+    VALUES(?,'LOCAL-FLOW','stapler:بسته بندی')`).run('ASMOUT-'+id);
+ }
+ const before=f.snapshot();
+ const ready=await assemblyReadySources(f.d1,productName,workOrder);
+ assert.equal(ready.active,true);
+ assert.deepEqual(ready.sources.map(source=>source.id),['OP-READY']);
+ for(const stockScope of ['operational','all-active']){
+  const stock=await reservationStock(f.d1,{stockScope});
+  assert.ok(stock.some(item=>item.id==='ASMOUT-OP-READY'&&item.available===2));
+  assert.ok(!stock.some(item=>item.id==='ASMOUT-STAT-READY'));
+ }
+ assert.deepEqual((await staplerOutputSources(f.d1,productName,workOrder)).map(source=>source.id),['OP-READY']);
+ const allocation={quantity:1,productName,workOrder,workflowId:'LOCAL-DECLARATION',workDate,userId:'usr-azizi',userName:'آزمون محلی'};
+ await assert.rejects(allocateAssemblyReady(f.d1,{...allocation,moduleId:'STAT-READY'}),/خروجی کامل ماژول/);
+ assert.deepEqual(f.snapshot(),before);
+ await f.d1.batch(await allocateAssemblyReady(f.d1,{...allocation,moduleId:'OP-READY'}));
+ const quantity=f.sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?');
+ assert.equal(quantity.get('ASMOUT-OP-READY').current_qty,1);
+ assert.equal(quantity.get('ASMOUT-STAT-READY').current_qty,2);
+ assert.deepEqual(f.sql.prepare('SELECT module_id,item_id,quantity FROM assembly_ready_allocations').all()
+  .map(row=>({...row})),[{module_id:'OP-READY',item_id:'ASMOUT-OP-READY',quantity:1}]);
+});
+
+if(realCloneAvailable)test('forged ready-stock links cannot make stored statistics allocatable or reservable',async t=>{const f=await fixture(t),p=f.products.find(p=>p.code==='STP-60P'),e=f.sql.prepare("SELECT * FROM assembly_flow_entities WHERE kind='ready' LIMIT 1").get(),warehouse=f.sql.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY'").get();assert.ok(p);assert.ok(e);f.sql.prepare("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes,record_mode) VALUES('STAT-READY','1405/08/04','LOCAL','بسته بندی',?,'',2,2,'08:00','09:00',60,'statistics_only')").run(p.name);f.sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('ASMOUT-STAT-READY',?,'LOCAL','عدد',2)").run(warehouse.id);f.sql.prepare("INSERT INTO assembly_record_routes(record_id,version_id,entity_key) VALUES('STAT-READY',?,?)").run(e.version_id,e.entity_key);assert.equal((await assemblyReadySources(f.d1,p.name)).sources.some(s=>s.id==='STAT-READY'),false);assert.equal((await reservationStock(f.d1)).some(s=>s.id==='ASMOUT-STAT-READY'),false);assert.equal((await staplerOutputSources(f.d1,p.name)).some(s=>s.id==='STAT-READY'),false);await assert.rejects(allocateAssemblyReady(f.d1,{quantity:1,productName:p.name,workOrder:'LOCAL-ORDER',moduleId:'STAT-READY',workflowId:'LOCAL',workDate:'1405/08/04'}),/خروجی/);});
 test('actual flow snapshot retains persisted statistics discriminator',async t=>{const f=await fixture(t),p=f.products[0],r=await(await f.post('workflow',daily(p))).json(),snapshot=await readFlowSnapshot(f.d1,{product:p.name,from:'1405/08/04',to:'1405/08/04'});assert.equal(snapshot.declarations.find(w=>w.id===r.record.id).record_mode,'statistics_only');const report=buildFlowReport(snapshot);assert.equal(report.issues.some(i=>i.sourceId===r.record.id),false);});
 const modulePayload=()=>({recordMode:'statistics_only',activityType:'production',productName:'استپلر 60P',moduleName:'ربات سوزن',needleType:'final',operatorPersonnelId:'PERSON-STAT-CI',operatorName:'آزمون محلی',workDate:'1405/08/04',shift:'1',totalCount:2,healthyCount:2,repairedCount:0,repairPendingCount:0,washingCount:0,returnedCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:[],previousModuleReturnDetails:[],helpers:[],workOrder:''});
 test('Forceps QC defective products are included in total and deducted once from selected assembly stock',async t=>{

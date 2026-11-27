@@ -80,3 +80,37 @@ test('legacy excluded print waste and returns keep exactly their historical quan
   }
  }finally{f.sql.close();}
 });
+
+test('statistics print API lists exactly the active unique catalog identities for each current size and family',async()=>{
+ const f=await printingFixture();
+ try{
+  const expected=[
+   ['تروکار 5',['ET014','ET028']],
+   ['تروکار 10',['ET050','ET043']],
+   ['تروکار 12',['ET015','ET045']],
+   ['استپلر 60P',['ES024','ES017']],
+  ];
+  const before=f.snapshot();
+  const options=async productName=>{
+   const query=new URLSearchParams({optionsFor:productName,recordMode:'statistics_only'});
+   const r=await f.dispatch('/api/module-records?'+query);
+   assert.equal(r.status,200,await r.clone().text());
+   const route=(await r.json()).routes.find(row=>row.label==='چاپ قطعات');
+   assert.ok(route);
+   return route;
+  };
+  for(const [productName,codes] of expected){
+   const {parts,printingParts}=await options(productName);
+   const selected=codes.map(code=>({code,name:name(f,code)}));
+   assert.deepEqual(printingParts,selected);
+   assert.deepEqual(parts,selected.map(part=>part.name));
+  }
+  assert.deepEqual(f.snapshot(),before);
+  f.sql.exec("UPDATE inventory_catalog SET is_active=0 WHERE code='ET043'");
+  f.sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES('LOCAL-DUPLICATE-PRINT','et050','نام تکراری آزمون','عدد',1)");
+  const afterSelection=f.snapshot();
+  assert.deepEqual((await options('تروکار 10')).printingParts,[]);
+  assert.deepEqual((await options('استپلر 60P')).printingParts.map(part=>part.code),['ES024','ES017']);
+  assert.deepEqual(f.snapshot(),afterSelection);
+ }finally{f.sql.close();}
+});
