@@ -16,9 +16,10 @@ const part={
   sourceOrderId:'SYN-ORDER-1',sourceCatalogItemId:'SYN-PART-1',orderCode:'SYN-DT-1',partName:'در کانولا آزمایشی',
   machineCode:'120-1',moldCode:'SYN-TM-1',moldName:'قالب آزمایشی',startDate:week,endDate:week,targetCount:240,
   estimatedMinutes:30,setupMinutes:15,materialKg:2.4,materialName:'مادهٔ آزمایشی',colorName:'',expectedBomRevisionId:'SYN-R1',
-  expectedShortage:240,requiredCount:400,coveredByPlans:50,cycleSeconds:30,cavities:4,evidenceDate:'1405/09/03',
+  expectedShortage:240,requiredCount:410,coveredByPlans:50,cycleSeconds:30,cavities:4,evidenceDate:'1405/09/03',
   options:[{machineCode:'120-1',moldCode:'SYN-TM-1'},{machineCode:'120-2',moldCode:'SYN-TM-1'}],
-  coverage:[{warehouseCode:'WH-CLEAN',kind:'raw',quantity:60},{warehouseCode:'WH-ASSEMBLY',kind:'module',quantity:50}],
+  coverage:[{warehouseCode:'WH-CLEAN',kind:'raw',quantity:60},{warehouseCode:'WH-ASSEMBLY',kind:'module',quantity:50},
+    {warehouseCode:'',kind:'ready',quantity:10}],
 };
 const second={...part,sourceOrderId:'SYN-ORDER-2',sourceCatalogItemId:'SYN-PART-2',partName:'محافظ آزمایشی',
   orderCode:'SYN-DT-2',machineCode:'60',moldCode:'SYN-TM-2',options:[{machineCode:'60',moldCode:'SYN-TM-2'}]};
@@ -100,6 +101,7 @@ for(const width of [390,1440])test('real planning workspace previews and saves o
     await previewRow.getByText('پوشش انبارها و مبنای محاسبه',{exact:true}).click();
     await previewRow.getByText(/کلین‌روم.*۶۰/).waitFor();
     await previewRow.getByText(/مونتاژ.*۵۰/).waitFor();
+    await previewRow.getByText(/پوشش تجمیعی کارخانه.*۱۰/).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     await mkdir(output,{recursive:true});
     await page.screenshot({path:resolve(output,'suggestion-'+width+'.png'),fullPage:true});
