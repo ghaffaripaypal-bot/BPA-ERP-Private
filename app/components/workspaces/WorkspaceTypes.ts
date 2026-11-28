@@ -400,6 +400,8 @@ export type AuditEvent = {
 
 export type MaintenanceCount = { table: string; total: number };
 
+export type WarehouseFirstReceipt = { warehouseId: string; catalogItemId: string };
+
 export type Warehouse = {
   shortageAuthorized?: boolean;
   id: string;

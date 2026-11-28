@@ -117,6 +117,109 @@ test('serialized concurrent receipt batches admit only the addition that fits th
  } finally {adapter.batch=original;}
 });
 
+function openingFixture() {
+  fixture();
+  actor = { id: 'manager', roleTitle: 'مدیر تولید', displayName: 'مدیر' };
+  db.exec(`
+    INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('opening-raw','WH-RAW','مواد اولیه','raw');
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+      ('opening-ppa2','EW061','PPA2','کیلوگرم'),
+      ('opening-other','TEST-RAW-OTHER','ماده آزمایشی','کیلوگرم'),
+      ('opening-unassigned','TEST-RAW-UNASSIGNED','ماده بدون تخصیص','کیلوگرم');
+    INSERT INTO warehouse_catalog_assignments(warehouse_id,catalog_item_id) VALUES
+      ('opening-raw','opening-ppa2'),('opening-raw','opening-other');
+  `);
+}
+
+const firstReceipt = (overrides = {}) => ({
+  action: 'record-movement',
+  warehouseId: 'opening-raw',
+  movementType: 'in',
+  catalogItemId: 'opening-ppa2',
+  firstReceipt: true,
+  quantity: '2.125',
+  movementDate: '1405/08/01',
+  lotNumber: 'TEST-OPENING-LOT',
+  notes: 'علت آزمایشی ثبت موجودی',
+  ...overrides,
+});
+
+const openingStock = () => db.prepare(`
+  SELECT catalog_item_id AS catalog, lot_number AS lot, unit, current_qty AS quantity
+  FROM inventory_items WHERE warehouse_id='opening-raw' ORDER BY catalog_item_id
+`).all().map(row => ({ ...row }));
+
+test('first receipt uses the assigned raw catalog and ordinary ledger once, including real zero rows', async () => {
+  openingFixture();
+  const invalid = [
+    [firstReceipt({ lotNumber: ' ' }), 400],
+    [firstReceipt({ notes: {} }), 400],
+    [firstReceipt({ firstReceipt: 'true' }), 400],
+    [firstReceipt({ warehouseId: 'assembly' }), 400],
+    [firstReceipt({ catalogItemId: 'opening-unassigned' }), 409],
+  ];
+  for (const [payload, status] of invalid) {
+    const response = await post(api, payload);
+    assert.equal(response.status, status);
+  }
+  denied = 'warehouse:in:record';
+  assert.equal((await post(api, firstReceipt())).status, 403);
+  denied = '';
+  const owner = actor;
+  actor = { id: 'unscoped', roleTitle: 'کارمند', displayName: 'آزمایشی' };
+  assert.equal((await post(api, firstReceipt())).status, 403);
+  actor = owner;
+  assert.deepEqual(openingStock(), []);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n, 0);
+
+  for (const catalogItemId of ['opening-ppa2', 'opening-other']) {
+    const response = await post(api, firstReceipt({ catalogItemId }));
+    assert.equal(response.status, 201, await response.text());
+  }
+  assert.deepEqual(openingStock(), ['opening-other', 'opening-ppa2'].map(catalog => ({
+    catalog, lot: 'TEST-OPENING-LOT', unit: 'کیلوگرم', quantity: 2.125,
+  })));
+  const ledger = () => db.prepare('SELECT movement_type, quantity, notes FROM inventory_movements').all().map(row => ({ ...row }));
+  const expectedLedger = Array.from({ length: 2 }, () => ({
+    movement_type: 'in', quantity: 2.125, notes: 'علت آزمایشی ثبت موجودی',
+  }));
+  assert.deepEqual(ledger(), expectedLedger);
+
+  db.prepare("UPDATE inventory_items SET current_qty=0 WHERE catalog_item_id='opening-other'").run();
+  const before = openingStock();
+  for (const catalogItemId of ['opening-ppa2', 'opening-other']) {
+    const response = await post(api, firstReceipt({ catalogItemId, lotNumber: 'TEST-ANOTHER-LOT' }));
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, 'FIRST_RECEIPT_CONFLICT');
+  }
+  assert.deepEqual(openingStock(), before);
+  assert.deepEqual(ledger(), expectedLedger);
+});
+
+test('a receipt committed after first receipt validation blocks the opening within its stock batch', async () => {
+  openingFixture();
+  const original = adapter.batch;
+  adapter.batch = async function (statements) {
+    if (statements.some(statement => statement.sql.includes('INSERT INTO inventory_movements'))) {
+      adapter.batch = original;
+      const concurrent = await post(api, firstReceipt({ firstReceipt: undefined, lotNumber: 'TEST-ALREADY-RECEIVED' }));
+      assert.equal(concurrent.status, 201, await concurrent.text());
+    }
+    return original.call(this, statements);
+  };
+  try {
+    const response = await post(api, firstReceipt());
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, 'FIRST_RECEIPT_CONFLICT');
+    assert.deepEqual(openingStock(), [
+      { catalog: 'opening-ppa2', lot: 'TEST-ALREADY-RECEIVED', unit: 'کیلوگرم', quantity: 2.125 },
+    ]);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n, 1);
+  } finally {
+    adapter.batch = original;
+  }
+});
+
 test('existing stock can reach the exact safe boundary without a business cap',async()=>{
  fixture();const response=await post(api,{...movement(),quantity:String(Number.MAX_SAFE_INTEGER-100)});
  assert.equal(response.status,201,await response.text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='stock'").get().q,Number.MAX_SAFE_INTEGER);

@@ -16,6 +16,7 @@ const guardPaths = new Map([
   ['request-state', 'BPA_CLEANROOM_REQUEST_STATE'],
   ['delivery-line-or-stock', 'BPA_CLEANROOM_DELIVERY_STATE'],
   ['transfer-state', 'BPA_TRANSFER_DISPATCH_STATE'],
+  ['first-receipt', 'BPA_FIRST_RECEIPT_CONFLICT'],
 ]);
 
 /** Intended rollback statements use a distinguishable SQLite error. */

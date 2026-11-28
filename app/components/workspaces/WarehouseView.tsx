@@ -42,7 +42,7 @@ import {
 
 
 
-import type {FactoryUser,Warehouse,InventoryItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,WarehousePermissions,WarehouseAccess,WorkflowRecord} from './WorkspaceTypes';
+import type {FactoryUser,Warehouse,WarehouseFirstReceipt,InventoryItem,InventoryCatalogItem,InventoryMovement,InventoryCardex,WarehousePermissions,WarehouseAccess,WorkflowRecord} from './WorkspaceTypes';
 import {loadXlsx,writeRtlWorkbook,useActionDialog,userCan,formatNumber,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
 import {CatalogIdentityPanel,useMasterDefinitions,formatJalaliDateTime} from './WorkspacePrivate';
 import {InjectionMaterialRequestsPanel} from './InjectionMaterialRequestsPanel';
@@ -60,6 +60,7 @@ export function WarehouseView({
   onChanged,
   initialMovementType = "in",
   activeSection = "stock",
+  firstReceipt = null,
   onSectionChange,
 }: {
   currentUser: FactoryUser;
@@ -80,23 +81,31 @@ export function WarehouseView({
   }) => void;
   initialMovementType?: "in" | "out" | "return";
   activeSection?: string;
+  firstReceipt?: WarehouseFirstReceipt | null;
   onSectionChange?: (section:string)=>void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
   const unitDefinitions = activeDefinitions("unit");
-  const [movementType, setMovementType] = useDraftState<"in" | "out" | "return">("warehouse:movement","type",
+  const movementDraftId = firstReceipt
+    ? `warehouse:first-receipt:${encodeURIComponent(firstReceipt.warehouseId)}:${encodeURIComponent(firstReceipt.catalogItemId)}`
+    : "warehouse:movement";
+  const [draftMovementType, setMovementType] = useDraftState<"in" | "out" | "return">(movementDraftId,"type",
     initialMovementType,
   );
+  const movementType = firstReceipt ? "in" : draftMovementType;
   const movementFormRef=useRef<HTMLFormElement>(null);
   const movementBusy=useRef(false);
-  const [movementItemId,setMovementItemId]=useDraftState("warehouse:movement","itemId","");
-  const [movementQuantity,setMovementQuantity]=useDraftState("warehouse:movement","quantity","");
-  const [selectedWarehouseId, setSelectedWarehouseId] = useDraftState("warehouse:movement","warehouseId","");
+  const [movementItemId,setMovementItemId]=useDraftState(movementDraftId,"itemId","");
+  const [movementQuantity,setMovementQuantity]=useDraftState(movementDraftId,"quantity","");
+  const [draftWarehouseId, setSelectedWarehouseId] = useDraftState(movementDraftId,"warehouseId","");
+  const selectedWarehouseId = firstReceipt ? firstReceipt.warehouseId : draftWarehouseId;
   const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
   const [centralItemPickerQuery, setCentralItemPickerQuery] = useState("");
-  const [selectedCentralItemId, setSelectedCentralItemId] = useDraftState("warehouse:movement","centralItemId","");
-  const [includeNewWarehouseItem,setIncludeNewWarehouseItem]=useDraftState("warehouse:movement","includeNew",false);
+  const [draftCentralItemId, setSelectedCentralItemId] = useDraftState(movementDraftId,"centralItemId","");
+  const selectedCentralItemId = firstReceipt ? firstReceipt.catalogItemId : draftCentralItemId;
+  const [includeNewDraft,setIncludeNewWarehouseItem]=useDraftState(movementDraftId,"includeNew",false);
+  const includeNewWarehouseItem = !firstReceipt && includeNewDraft;
   const [warehouseIdForImport, setWarehouseIdForImport] = useDraftState("warehouse:import","warehouseId","");
   const [movementError, setMovementError, movementReference] = useDiagnosticError();
   const [message, setMessage] = useState("");
@@ -262,7 +271,7 @@ export function WarehouseView({
   const canManageWarehouse = (id: string) => permissions.canManage && (permissions.settingsIds?.includes(id) ?? true);
   const canManageCatalog = (id: string) => permissions.canManage && (permissions.catalogIds?.includes(id) ?? true);
   const accessWarehouses = permissions.canReadAccess ? activeWarehouses : activeWarehouses.filter(w => canManageWarehouse(w.id) && (!permissions.settingsIds || w.keeperUserId===currentUser.id));
-  useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
+  useEffect(()=>{if(!firstReceipt)setIncludeNewWarehouseItem(false);},[selectedWarehouseId,firstReceipt,setIncludeNewWarehouseItem]);
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
   const editingDisplayNameOnly=Boolean(editingWarehouse && !canManageWarehouse(editingWarehouse.id) &&
@@ -338,12 +347,20 @@ export function WarehouseView({
   const selectedCentralItem = activeCentralItems.find(
     (item) => item.id === selectedCentralItemId,
   );
+  const firstReceiptAvailable = Boolean(firstReceipt && activeSection === "in" && permissions.canMove &&
+    recordWarehouses.some(warehouse => warehouse.id === firstReceipt.warehouseId && warehouse.code === "WH-RAW") &&
+    selectedCentralItem?.code.trim() && selectedCentralItem.assignedWarehouseIds?.includes(firstReceipt.warehouseId) &&
+    !items.some(item => item.warehouseId === firstReceipt.warehouseId && item.catalogItemId === firstReceipt.catalogItemId));
+  useEffect(() => {
+    if (firstReceiptAvailable) movementFormRef.current?.querySelector<HTMLInputElement>('input[name="lotNumber"]')?.focus();
+  }, [firstReceiptAvailable]);
   const reorderAlerts = items.filter(
     (item) =>
       (stockWarehouseId==='all'||item.warehouseId===stockWarehouseId)&&Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
   );
-  const movementLabel =
-    movementType === "in"
+  const movementLabel = firstReceipt
+    ? "اولین موجودی"
+    : movementType === "in"
       ? "ورود کالا"
       : movementType === "out"
         ? "خروج / تحویل کالا"
@@ -820,7 +837,7 @@ export function WarehouseView({
   const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
   const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if(movementBusy.current)return;
+    if(movementBusy.current || (firstReceipt && !firstReceiptAvailable))return;
     if(movementIssues.length){focusReviewTarget(movementFormRef.current,movementIssues[0].target);return;}
     movementBusy.current=true;
     const formElement = event.currentTarget;
@@ -835,9 +852,10 @@ export function WarehouseView({
         body: JSON.stringify({
           action: "record-movement",
           movementType,
-          warehouseId: form.get("warehouseId"),
+          ...(firstReceipt ? {firstReceipt:true} : {}),
+          warehouseId: firstReceipt?.warehouseId ?? form.get("warehouseId"),
           itemId: movementType==="out"?selectedMovementItem?.id:form.get("itemId"),
-          catalogItemId: form.get("catalogItemId"),
+          catalogItemId: firstReceipt?.catalogItemId ?? form.get("catalogItemId"),
           itemName: form.get("itemName"),
           itemCategory: form.get("itemCategory"),
           quantity: warehouseQuantity(movementQuantity),
@@ -2017,8 +2035,11 @@ export function WarehouseView({
         </article>
         </>
       )}
-      {["in", "out", "return"].includes(activeSection) && permissions.canMove && (
-        <DraftForm draftId="warehouse:movement"
+      {firstReceipt && !firstReceiptAvailable && !message && (
+        <p className="panel" role="status">ثبت اولین موجودی برای این کالا و انبار در دسترس نیست. موجودی و دسترسی انبار را در بخش اصلاح دستی بررسی کنید.</p>
+      )}
+      {["in", "out", "return"].includes(activeSection) && permissions.canMove && (!firstReceipt || firstReceiptAvailable) && (
+        <DraftForm draftId={movementDraftId}
           ref={movementFormRef}
           className="panel warehouse-form warehouse-movement-form"
           onSubmit={submitMovement}
@@ -2031,10 +2052,11 @@ export function WarehouseView({
           </datalist>
           <div className="panel-head">
             <div>
-              <h3>{movementLabel}</h3>
+              <h3>{firstReceipt ? "ثبت اولین موجودی" : movementLabel}</h3>
               <p>
-                کالا با کد مرکزی انتخاب می‌شود؛ در خروج، Lot از موجودی همان
-                انبار خوانده می‌شود.
+                {firstReceipt
+                  ? "Lot واقعی، مقدار و دلیل ثبت اولین موجودی را وارد کنید."
+                  : "کالا با کد مرکزی انتخاب می‌شود؛ در خروج، Lot از موجودی همان انبار خوانده می‌شود."}
               </p>
             </div>
             {!["in","out","return"].includes(activeSection) && <div className="warehouse-switch">
@@ -2067,6 +2089,7 @@ export function WarehouseView({
               <select
                 name="warehouseId" data-form-context="true" data-review-target="source"
                 value={selectedWarehouseId}
+                disabled={Boolean(firstReceipt)}
                 required
                 onChange={event=>void changeFormSelect(event,selectedWarehouseId,value=>{clearMovement();setSelectedWarehouseId(value);})}
               >
@@ -2105,6 +2128,7 @@ export function WarehouseView({
                     className="central-item-picker-toggle"
                     aria-expanded={centralItemPickerOpen}
                     aria-label="انتخاب کالای مرکزی انبار"
+                    disabled={Boolean(firstReceipt)}
                     onClick={() => setCentralItemPickerOpen((open) => !open)}
                   >
                     <span>
@@ -2189,7 +2213,7 @@ export function WarehouseView({
                 </select>
                 <input type="hidden" name="lotNumber" value={selectedMovementItem?.lotNumber || ""} />
                 <small id="outbound-lot-status" role={selectedMovementItem?.outboundLot?.blocked?'alert':undefined} style={{display:'block'}}>{outboundLotSummary(selectedMovementItem?.outboundLot)} {selectedMovementItem?.outboundLot?.reason}</small>
-              </> : <input name="lotNumber" key={movementType} placeholder="Lot (در صورت وجود)" />}
+              </> : <input name="lotNumber" key={movementType} required={Boolean(firstReceipt)} placeholder={firstReceipt ? "Lot واقعی کالا" : "Lot (در صورت وجود)"} />}
             </label>}
             {movementType !== "out" && (
               <label>
@@ -2227,8 +2251,8 @@ export function WarehouseView({
               <input name="referenceNo" placeholder="اختیاری" />
             </label>
             <label>
-              توضیحات
-              <textarea name="notes" placeholder="علت، مقصد یا توضیح تکمیلی" />
+              {firstReceipt ? "دلیل ثبت" : "توضیحات"}
+              <textarea name="notes" required={Boolean(firstReceipt)} placeholder={firstReceipt ? "دلیل ثبت اولین موجودی" : "علت، مقصد یا توضیح تکمیلی"} />
             </label>
           </div>
           {movementType==="out" && selectedMovementItem && <p className="context-strip">ماندهٔ این کالا / Lot: {formatStockQuantity(selectedMovementItem.currentQty)} {selectedMovementItem.unit}</p>}

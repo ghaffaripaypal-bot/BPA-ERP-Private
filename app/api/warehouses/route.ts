@@ -228,6 +228,13 @@ function text(payload: Record<string, unknown>, key: string) {
   return String(payload[key] ?? "").trim();
 }
 
+function firstReceiptConflict() {
+  return Response.json({
+    error: "وضعیت کالا یا انبار تغییر کرده است. موجودی فعلی را بررسی کنید و در صورت وجود ردیف، از اصلاح دستی استفاده کنید.",
+    code: "FIRST_RECEIPT_CONFLICT",
+  }, { status: 409 });
+}
+
 function amount(payload: Record<string, unknown>, key: string) {
   const source = payload[key];
   const raw = typeof source==='string'&&source.trim()?canonicalNumericText(source):source;
@@ -516,7 +523,17 @@ export async function POST(request: Request) {
     if(action==='assign-catalog-item')return await assignCatalogItem(getRuntimeD1(),user,payload);
     if(action==='set-stock-location')return await updateStockLocation(getRuntimeD1(),user,payload);
     // Validate every numeric input before bootstrap, catalog creation or audit writes.
-    if (action === "record-movement") amount(payload, "quantity");
+    const firstReceipt = payload.firstReceipt === true;
+    if (action === "record-movement") {
+      amount(payload, "quantity");
+      if (payload.firstReceipt !== undefined && typeof payload.firstReceipt !== "boolean") {
+        return Response.json({ error: "نوع ثبت اولین موجودی معتبر نیست." }, { status: 400 });
+      }
+      if (firstReceipt && (section !== "in" || text(payload, "itemId") ||
+        ![payload.catalogItemId, payload.lotNumber, payload.notes].every(value => typeof value === "string" && value.trim()))) {
+        return Response.json({ error: "برای ثبت اولین موجودی، کالای مرکزی، Lot واقعی و دلیل ثبت الزامی است." }, { status: 400 });
+      }
+    }
     if (action === "set-reorder") { amount(payload, "minQty"); amount(payload, "reorderQty"); }
     if (action === "import-initial" && Array.isArray(payload.rows)) {
       for (const row of payload.rows) amount((row ?? {}) as Record<string, unknown>, "quantity");
@@ -726,6 +743,26 @@ export async function POST(request: Request) {
       let lot = text(payload, "lotNumber");
       const requestedCatalog = requestedCatalogItemId ? await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1").bind(requestedCatalogItemId).first<{ id: string; name: string; category: string; baseUnit: string }>() : null;
       if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
+      let firstReceiptGuard: D1PreparedStatement | null = null;
+      if (firstReceipt) {
+        if (warehouse.code !== "WH-RAW") return Response.json({ error: "ثبت اولین موجودی از این مسیر فقط برای انبار مواد اولیه است." }, { status: 400 });
+        if (!requestedCatalog) return firstReceiptConflict();
+        const target = `SELECT 1 FROM warehouse_catalog_assignments a
+          JOIN warehouses w ON w.id=a.warehouse_id
+          JOIN inventory_catalog c ON c.id=a.catalog_item_id
+          WHERE w.id=? AND w.code='WH-RAW' AND w.is_active=1
+            AND c.id=? AND c.is_active=1 AND trim(c.code)<>'' AND c.name=? AND c.base_unit=?
+            AND (?=1 OR w.keeper_user_id=? OR EXISTS (
+              SELECT 1 FROM warehouse_user_access access WHERE access.warehouse_id=w.id AND access.user_id=?
+                AND access.can_view=1 AND access.can_record=1
+            ))
+            AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.warehouse_id=w.id AND i.catalog_item_id=c.id)`;
+        const targetValues = [warehouseId, requestedCatalogItemId, itemName, unit, Number(global), user.id, user.id];
+        if (!await d1.prepare(target).bind(...targetValues).first()) return firstReceiptConflict();
+        // The same target must still be unstocked when the stock and ledger batch commits.
+        firstReceiptGuard = d1.prepare(`SELECT CASE WHEN EXISTS (${target})
+          THEN 1 ELSE ${warehouseGuardSql('first-receipt')} END`).bind(...targetValues);
+      }
       type MovementItem = { id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string };
       const conflictSql = movementType === 'out' ? warehouseGuardSql('stock-balance') : undefined;
       const originTable = await hasInjectionReturnStockOrigins(d1);
@@ -784,6 +821,7 @@ export async function POST(request: Request) {
       const outboundLot=movementType==='out'?await prepareOutboundLotGuard(d1,item.id):null;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
+        ...(firstReceiptGuard ? [firstReceiptGuard] : []),
         ...(packingMovement?[existingPackingMovementFence(d1,user,warehouseId)]:[]),
         ...(assemblyMovement?[historicalWarehouseActionFence(d1,user,warehouseId,'record','WAREHOUSE_SETTINGS_CONFLICT')]:[]),
         ...(newItem?[newItem]:[]),
@@ -882,6 +920,7 @@ export async function POST(request: Request) {
     if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });
     if(error instanceof Error&&error.message==='STOCK_TRANSACTION_CONFLICT: unrepresentable exact transfer balance')return Response.json({error:'این مقدار در ماندهٔ فعلی با دقت موجودی قابل ثبت نیست؛ گردشی ثبت نشد.',code:'STOCK_PRECISION_CONFLICT'},{status:409});
     const failedGuard = warehouseGuardReason(error);
+    if (failedGuard === 'first-receipt') return firstReceiptConflict();
     if (failedGuard && ['stock-identity','stock-balance','free-stock'].includes(failedGuard)) return withWarehouseDiagnostic(Response.json({ error: 'موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ ماندهٔ فعلی را بررسی کنید.', code: 'STOCK_TRANSACTION_CONFLICT' }, { status: 409 }), 'warehouse:out', failedGuard);
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if(error instanceof Error&&/WAREHOUSE_SETTINGS_CONFLICT|LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"وضعیت انبار یا مجوز عملیات هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});

@@ -84,6 +84,7 @@ import {planningEntry, planningScopeFromUrl, planningViews, withPlanningScope, t
 import {injectionWorkflowUiCapabilities} from './lib/injection-workflow-policy.mjs';
 import {canReadScopedKpis} from './lib/report-plan-scope-client.mjs';
 import type {View,ModuleRecord,FactoryUser,ChatMode,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,TransferPermissions,WarehousePermissions,WarehouseAccess,CatalogProduct,BomRevision,BomLine,PurchaseRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,ProductionCriteriaTemplate,UserNotification,InjectionWeeklyPlan,ProductionPlanRecord,ProductionOrder,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingBatch,SterileDispatch,WorkflowRecord,ProductionPersonnel,NavGroup,PayrollTab,DailyFormTab,InjectionTab,ActionAlert,ManagementReportTab} from './components/workspaces/WorkspaceTypes';
+import type {WarehouseFirstReceipt} from './components/workspaces/WorkspaceTypes';
 import {ProductionSupplyPanel,loadXlsx,writeRtlWorkbook,useActionDialog,DataFeedback,readApiJson,navItems,userVisibleViews,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,normalizeJalaliDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./components/workspaces/WorkspaceShared";
 export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/WorkspaceShared';
 
@@ -1778,6 +1779,7 @@ export default function Home() {
   const [workbenchFocus,setWorkbenchFocus]=useState<{view:string;id:string;token:number;digestDate?:string}>({view:"",id:"",token:0});
   const [workbenchFocusState,setWorkbenchFocusState]=useState<"waiting"|"found"|"missing">("waiting");
   const [warehouseSection, setWarehouseSection] = useState("stock");
+  const [warehouseFirstReceipt, setWarehouseFirstReceipt] = useState<WarehouseFirstReceipt | null>(null);
   const [financeSection, setFinanceSection] = useState("ledger");
   const [payrollSection, setPayrollSection] = useState<PayrollTab>("reconciliation");
   const [dailyFormSection, setDailyFormSection] = useState<DailyFormTab>("production");
@@ -1947,7 +1949,16 @@ export default function Home() {
       setPlanningInjectionSuggestion(requested==='material-needs' && params.get('planning')==='suggestion');
       setQcTab(qcSection(params.get('qc')));
       setPurchaseSection(["requests","new","history"].includes(params.get("purchase")||"")?params.get("purchase")!:"requests");
-      setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
+      const requestedWarehouseSection = auditSection("warehouse", params.get("section") || undefined);
+      setWarehouseSection(requestedWarehouseSection);
+      const receiptWarehouses = params.getAll("receiptWarehouse");
+      const receiptCatalogItems = params.getAll("receiptCatalog");
+      setWarehouseFirstReceipt(requested === "warehouse" && requestedWarehouseSection === "in" && (receiptWarehouses.length || receiptCatalogItems.length)
+        ? {
+          warehouseId: receiptWarehouses.length === 1 ? receiptWarehouses[0].trim() : "",
+          catalogItemId: receiptCatalogItems.length === 1 ? receiptCatalogItems[0].trim() : "",
+        }
+        : null);
       setFinanceSection(auditSection("finance", params.get("finance") || undefined));
       setPayrollSection(auditSection("payroll", params.get("payroll") || undefined) as PayrollTab);
       setDailyFormSection(auditSection("forms", params.get("form") || undefined) as DailyFormTab);
@@ -3101,6 +3112,7 @@ export default function Home() {
     setPlanningScope({product:"",month:""});
     setPlanningInjectionSuggestion(false);
     setWarehouseSection("stock");
+    setWarehouseFirstReceipt(null);
     setFinanceSection("ledger");
     setPayrollSection("reconciliation");
     setDailyFormSection("production");
@@ -3120,18 +3132,20 @@ export default function Home() {
     setLoggedIn(false);
     setCurrentUser(null);
   };
-  const navigateTo = async (target: View, announce = true, requestedSection?:string) => {
+  const navigateTo = async (target: View, announce = true, requestedSection?:string, firstReceipt?:WarehouseFirstReceipt) => {
     const openingInjectionSuggestion = target==='material-needs' && requestedSection==='suggestion';
     if(target==='warehouse') {
       const requested=auditSection(target,requestedSection);
       requestedSection=permissionAllows(currentUser,'warehouse:'+requested)?requested:auditWarehouseTabs.find(([section])=>permissionAllows(currentUser,'warehouse:'+section))?.[0];
     }
-    if (!canOpenView(target) || openingInjectionSuggestion && !canSuggestInjection) {
+    if (!canOpenView(target) || openingInjectionSuggestion && !canSuggestInjection ||
+      firstReceipt && (target !== "warehouse" || requestedSection !== "in" || !permissionAllows(currentUser, "warehouse:in", "record"))) {
       setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
       return false;
     }
     const sectionChanged = target === "qc-inspections" ? auditSection(target, requestedSection) !== qcTab
-      : target === "warehouse" ? auditSection(target, requestedSection) !== warehouseSection
+      : target === "warehouse" ? auditSection(target, requestedSection) !== warehouseSection ||
+        warehouseFirstReceipt?.warehouseId !== firstReceipt?.warehouseId || warehouseFirstReceipt?.catalogItemId !== firstReceipt?.catalogItemId
       : target === "finance" ? auditSection(target, requestedSection) !== financeSection
       : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection
       : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection
@@ -3141,9 +3155,11 @@ export default function Home() {
     let nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
     if (planningViews.some(section=>section===target)) nextQuery=withPlanningScope(nextQuery, planningScope);
     if (openingInjectionSuggestion) nextQuery+='&planning=suggestion';
+    if (firstReceipt) nextQuery += "&" + new URLSearchParams({receiptWarehouse:firstReceipt.warehouseId, receiptCatalog:firstReceipt.catalogItemId}).toString();
     if (window.location.search !== nextQuery && !pushAppLocation({}, "", `/${nextQuery}`))return false;
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
+    setWarehouseFirstReceipt(firstReceipt ?? null);
     if(target==='finance')setFinanceSection(auditSection(target, requestedSection));
     if(target==='payroll')setPayrollSection(auditSection(target, requestedSection) as PayrollTab);
     if(target==='forms')setDailyFormSection(auditSection(target, requestedSection) as DailyFormTab);
@@ -3501,12 +3517,14 @@ export default function Home() {
           onChange={async section=>{
             if(section===warehouseSection||!(await confirmDiscardUnsavedChanges()))return;
             setWarehouseSection(section);
+            setWarehouseFirstReceipt(null);
             pushAppLocation({}, "", `/?view=warehouse&section=${section}`);
           }}
         />
         {!permissionAllows(currentUser,"warehouse:"+warehouseSection) ? <div className="panel"><p role="alert">دسترسی این بخش برای شما فعال نیست. از بخش‌های مجاز بالا انتخاب کنید.</p></div> : (warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
-          key={warehouseSection}
+          key={JSON.stringify([warehouseSection, warehouseFirstReceipt?.warehouseId, warehouseFirstReceipt?.catalogItemId])}
           activeSection={warehouseSection}
+          firstReceipt={warehouseFirstReceipt}
           onSectionChange={section=>void navigateTo("warehouse",true,section)}
           initialMovementType={
             warehouseSection === "out"
@@ -3540,7 +3558,7 @@ export default function Home() {
         />}
       </div>
     ),
-    "inventory-adjustments": <InventoryAdjustmentsView key={currentUser.id} userId={currentUser.id} onFirstReceipt={()=>void navigateTo("warehouse",true,"in")}/>,
+    "inventory-adjustments": <InventoryAdjustmentsView key={currentUser.id} userId={currentUser.id} onFirstReceipt={target=>void navigateTo("warehouse",true,"in",target)}/>,
     "inventory-counts": (
       <InventoryCountsView
         currentUser={currentUser}

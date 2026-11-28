@@ -2,13 +2,14 @@
 import {useEffect,useState} from 'react';
 import {canonicalNumericText,formatLocalNumber} from '../../lib/locale-format.mjs';
 import type {AdjustmentReceipt} from '../../lib/manual-inventory-adjustment.mjs';
+import type {WarehouseFirstReceipt} from './WorkspaceTypes';
 type Item={id:string;warehouseId:string;catalogItemId:string;code:string;itemName:string;unit:string;currentQuantity:number;lotNumber:string;supplier:string};
 type UnstockedCatalogItem=Pick<Item,'warehouseId'|'catalogItemId'|'code'|'itemName'|'unit'>&{canOpenFirstReceipt:boolean};
 type Data={warehouses:{id:string;name:string;canAdjust:boolean}[];items:Item[];unstockedCatalog?:UnstockedCatalogItem[]};
 type Draft={warehouseId:string;catalogItemId:string;itemId:string;direction:string;quantity:string;reason:string};
 type Pending={key:string;body:Record<string,unknown>};
 const blank:Draft={warehouseId:'',catalogItemId:'',itemId:'',direction:'decrease',quantity:'',reason:''};
-export function InventoryAdjustmentsView({userId,onFirstReceipt}:{userId:string;onFirstReceipt?:()=>void}){
+export function InventoryAdjustmentsView({userId,onFirstReceipt}:{userId:string;onFirstReceipt?:(target:WarehouseFirstReceipt)=>void}){
  const storageKey='bpa-manual-adjustment:'+userId;
  const [draft,setDraft]=useState<Draft>(blank),[pending,setPending]=useState<Pending|null>(null),[ready,setReady]=useState(false),[data,setData]=useState<Data>({warehouses:[],items:[]}),[preview,setPreview]=useState<AdjustmentReceipt|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const persist=(next:Draft,operation:Pending|null)=>{localStorage.setItem(storageKey,JSON.stringify({draft:next,pending:operation}));};
@@ -37,7 +38,7 @@ export function InventoryAdjustmentsView({userId,onFirstReceipt}:{userId:string;
   </div>
   {item&&<p>مانده فعلی ردیف: {formatLocalNumber(item.currentQuantity)} {item.unit} · کد: {item.code} · Lot: {item.lotNumber||'ثبت نشده'}</p>}
   {unstocked&&<div role="status"><p>هنوز ردیف موجودی برای این کالا ثبت نشده است. پس از ثبت اولین ورود واقعی، می‌توانید ردیف را برای اصلاح انتخاب کنید.</p>
-   {unstocked.canOpenFirstReceipt&&onFirstReceipt&&<button type="button" className="secondary" onClick={onFirstReceipt}>رفتن به ثبت ورود کالا</button>}
+   {unstocked.canOpenFirstReceipt&&onFirstReceipt&&<button type="button" className="secondary" disabled={disabled} onClick={()=>onFirstReceipt({warehouseId:unstocked.warehouseId,catalogItemId:unstocked.catalogItemId})}>ثبت اولین موجودی</button>}
   </div>}
   {warehouse&&!warehouse.canAdjust&&<p>مجوز تأیید اصلاح این انبار برای شما فعال نیست.</p>}
   {preview&&!pending&&<div style={{marginTop:20}}><h3>بررسی پیش از ثبت</h3><p>{preview.code} — {preview.itemName} · Lot: {preview.lotNumber||'ثبت نشده'}</p><p>مانده پیش از اصلاح: {formatLocalNumber(preview.beforeQuantity)} {preview.unit}</p><p>مانده پس از اصلاح: {formatLocalNumber(preview.afterQuantity)} {preview.unit}</p><p>رزرو این ردیف: {formatLocalNumber(preview.reservedQuantity)} {preview.unit}</p><p>دلیل: {draft.reason}</p></div>}
