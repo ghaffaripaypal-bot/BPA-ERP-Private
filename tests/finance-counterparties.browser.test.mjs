@@ -1,23 +1,99 @@
 import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {join} from 'node:path';
 import {test} from 'node:test';
-import {spawn} from 'node:child_process';
-import {mkdtemp,rm,mkdir,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {createServer} from 'node:net';
-import {createServer as createViteServer} from 'vite';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import xlsx from 'xlsx-js-style';
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-async function eventually(fn,label){const deadline=Date.now()+20000;while(Date.now()<deadline){if(await fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+label);}
-function connect(url){const ws=new WebSocket(url),pending=new Map();let id=0;ws.addEventListener('message',e=>{const data=JSON.parse(e.data),p=pending.get(data.id);if(p){pending.delete(data.id);if(data.error)p.reject(Error(data.error.message));else p.resolve(data.result);}});return{ready:new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true});}),send(method,params={}){return new Promise((resolve,reject)=>{pending.set(++id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});},close(){ws.close();}};}
-async function evaluate(c,expression){const r=await c.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||'Browser evaluation failed');return r.result.value;}
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+
 test('FIN03 picker requires explicit result, typing invalidates identity; RTL reference Excel includes every history page and inactive/cancelled records',async t=>{
- const vite=await createViteServer({root,configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/finance-counterparties.html']},server:{host:'127.0.0.1',port:0}});let chrome,c,profile;
- t.after(async()=>{c?.close();if(chrome?.exitCode===null){const done=new Promise(r=>chrome.once('exit',r));chrome.kill();await done;}if(profile){if(path.dirname(path.resolve(profile))!==path.resolve(tmpdir())||!path.basename(profile).startsWith('bpa-cp-'))throw Error('Unsafe cleanup');await rm(profile,{recursive:true,force:true});}await vite.close();});
- await vite.listen();const port=vite.httpServer.address().port,server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const debug=server.address().port;await new Promise(r=>server.close(r));profile=await mkdtemp(path.join(tmpdir(),'bpa-cp-'));
- chrome=spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new',`--remote-debugging-port=${debug}`,`--user-data-dir=${profile}`,'--no-first-run','--disable-extensions',`http://127.0.0.1:${port}/tests/fixtures/finance-counterparties.html`],{stdio:'ignore',windowsHide:true});let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${debug}/json/list`)).json()).find(p=>p.type==='page');return !!target;}catch{return false;}},'Chrome');c=connect(target.webSocketDebuggerUrl);await c.ready;await c.send('Runtime.enable');await c.send('Page.enable');
- for(const width of [1440,390]){await c.send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600});await evaluate(c,"location.href='/tests/fixtures/finance-counterparties.html'");await eventually(()=>evaluate(c,"document.querySelectorAll('#picker [role=group] button').length===1"),'picker results');assert.equal(await evaluate(c,"document.querySelector('#picker').checkValidity()"),false);await evaluate(c,"document.querySelector('#picker [role=group] button').click()");assert.equal(await evaluate(c,"document.querySelector('#picker [name=counterpartyId]').value"),'P');assert.equal(await evaluate(c,"document.querySelector('#picker').checkValidity()"),true);await evaluate(c,"(()=>{const i=document.querySelector('#picker [type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'نام تایپی');i.dispatchEvent(new Event('input',{bubbles:true}));})()");await eventually(()=>evaluate(c,"document.querySelector('#picker [name=counterpartyId]').value===''"),'cleared identity');assert.equal(await evaluate(c,"document.querySelector('#picker').checkValidity()"),false);await evaluate(c,"document.querySelector('details').open=true");assert.equal(await evaluate(c,"document.querySelector('details').dir"),'rtl');assert.ok((await evaluate(c,"getComputedStyle(document.querySelector('details')).fontFamily")).includes('Vazir'));assert.equal(await evaluate(c,'document.documentElement.scrollWidth<=innerWidth'),true);const out=path.join(root,'.superpowers/sdd/2026-10-28-selected-backlog-1456');await mkdir(out,{recursive:true});const shot=await c.send('Page.captureScreenshot',{format:'png'});await writeFile(path.join(out,`task5-counterparties-${width}.png`),Buffer.from(shot.data,'base64'));}
- await evaluate(c,"(()=>{const original=URL.createObjectURL;window.__exportBytes=null;URL.createObjectURL=function(blob){if(blob instanceof Blob)blob.arrayBuffer().then(buffer=>window.__exportBytes=btoa(String.fromCharCode(...new Uint8Array(buffer))));return original.call(this,blob);};[...document.querySelectorAll('button')].find(b=>b.textContent==='اکسل همه نتایج از مرجع').click();})()");await eventually(()=>evaluate(c,'!!window.__exportBytes'),'complete Excel');const bytes=Buffer.from(await evaluate(c,'window.__exportBytes'),'base64'),book=xlsx.read(bytes,{type:'buffer'}),sheet=book.Sheets['طرف حساب‌ها'],rows=xlsx.utils.sheet_to_json(sheet,{header:1});assert.equal(rows.length,126);assert.equal(rows[125][0],'علی تأمین');assert.equal(rows[125][3],'املای اولیه 124');assert.equal(rows[125][9],'باطل‌شده');assert.equal(sheet.I126.t,'n');const archive=xlsx.CFB.read(bytes,{type:'buffer'}),xml=new TextDecoder().decode(xlsx.CFB.find(archive,'/xl/worksheets/sheet1.xml').content),styles=new TextDecoder().decode(xlsx.CFB.find(archive,'/xl/styles.xml').content);assert.match(xml,/rightToLeft="1"/);assert.match(styles,/Vazir/);
- await evaluate(c,"location.href='/tests/fixtures/finance-counterparties.html?readonly=1'");await eventually(()=>evaluate(c,"document.querySelector('details')&&document.querySelector('details').textContent.includes('حسن قدیم')"),'read-only reference');await evaluate(c,"document.querySelector('details').open=true");assert.equal(await evaluate(c,"document.querySelectorAll('details form').length"),0);
+ const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href);
+ const fixture=await startPushFixtureServer({
+  dependencyEntries:['react','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','xlsx-js-style'],
+ });
+ t.diagnostic(`Local fixture ${fixture.url}`);
+ const fixtureUrl=fixture.url+'/tests/fixtures/finance-counterparties.html';
+ let browser;
+ t.after(async()=>{await browser?.close();await fixture.close();});
+ browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'chrome',headless:true});
+ const errors=new Set();
+ const out=join(process.env.BPA_BROWSER_ARTIFACT_ROOT||join(root,'output'),'finance-counterparties');
+ await mkdir(out,{recursive:true});
+
+ let page;
+ for(const width of [1440,390]){
+  await page?.close();
+  page=await browser.newPage({viewport:{width,height:844},deviceScaleFactor:1,isMobile:width<600});
+  page.setDefaultTimeout(20_000);
+  page.on('pageerror',error=>errors.add(error.message));
+  await page.goto(fixtureUrl,{waitUntil:'commit'});
+  await page.waitForFunction(()=>document.querySelector('#picker [role=group] button'));
+  const state=await page.evaluate(async ()=>{
+   const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+   const picker=document.querySelector('#picker');
+   const results=picker.querySelectorAll('[role=group] button');
+   const identity=picker.querySelector('[name=counterpartyId]');
+   const initialValid=picker.checkValidity();
+   results[0].click();
+   await nextFrame();
+   const selected={identity:identity.value,valid:picker.checkValidity()};
+
+   const input=picker.querySelector('[type=search]');
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'نام تایپی');
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+   await nextFrame();
+   const typed={identity:identity.value,valid:picker.checkValidity()};
+
+   const reference=document.querySelector('details');
+   reference.open=true;
+   return {results:results.length,initialValid,selected,typed,dir:reference.dir,
+    font:getComputedStyle(reference).fontFamily,fits:document.documentElement.scrollWidth<=innerWidth};
+  });
+  assert.equal(state.results,1);
+  assert.equal(state.initialValid,false);
+  assert.deepEqual(state.selected,{identity:'P',valid:true});
+  assert.deepEqual(state.typed,{identity:'',valid:false});
+  assert.equal(state.dir,'rtl');
+  assert.ok(state.font.includes('Vazir'));
+  assert.equal(state.fits,true);
+  await page.screenshot({path:join(out,`task5-counterparties-${width}.png`)});
+ }
+
+ await page.evaluate(()=>{
+  const createObjectURL=URL.createObjectURL;
+  window.__exportBytes=null;
+  URL.createObjectURL=function(blob){
+   if(blob instanceof Blob)blob.arrayBuffer().then(buffer=>{
+    window.__exportBytes=btoa(String.fromCharCode(...new Uint8Array(buffer)));
+   });
+   return createObjectURL.call(this,blob);
+  };
+  [...document.querySelectorAll('button')].find(button=>button.textContent==='اکسل همه نتایج از مرجع').click();
+ });
+ await page.waitForFunction(()=>Boolean(window.__exportBytes));
+ const bytes=Buffer.from(await page.evaluate(()=>window.__exportBytes),'base64');
+ const book=xlsx.read(bytes,{type:'buffer'});
+ const sheet=book.Sheets['طرف حساب‌ها'];
+ const rows=xlsx.utils.sheet_to_json(sheet,{header:1});
+ assert.equal(rows.length,126);
+ assert.equal(rows[125][0],'علی تأمین');
+ assert.equal(rows[125][3],'املای اولیه 124');
+ assert.equal(rows[125][9],'باطل‌شده');
+ assert.equal(sheet.I126.t,'n');
+ const archive=xlsx.CFB.read(bytes,{type:'buffer'});
+ const xml=new TextDecoder().decode(xlsx.CFB.find(archive,'/xl/worksheets/sheet1.xml').content);
+ const styles=new TextDecoder().decode(xlsx.CFB.find(archive,'/xl/styles.xml').content);
+ assert.match(xml,/rightToLeft="1"/);
+ assert.match(styles,/Vazir/);
+
+ await page.goto(fixtureUrl+'?readonly=1',{waitUntil:'commit'});
+ await page.waitForFunction(()=>document.querySelector('details')?.textContent.includes('حسن قدیم'));
+ const forms=await page.evaluate(()=>{
+  document.querySelector('details').open=true;
+  return document.querySelectorAll('details form').length;
+ });
+ assert.equal(forms,0);
+ assert.deepEqual([...errors],[]);
 });
