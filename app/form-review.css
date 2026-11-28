@@ -10,8 +10,8 @@
 .qc-form-actions p{flex:1;min-width:180px;margin:0;font-size:13px;line-height:1.9}
 .qc-criteria-table td{vertical-align:top;overflow-wrap:anywhere}
 .qc-result-badge{display:inline-block;border-radius:7px;padding:4px 9px;white-space:nowrap}
-.qc-result-badge.pass{background:#e5f3e9;color:#215936}
-.qc-result-badge.fail{background:#fff0ec;color:#922f22}
+.qc-result-badge.pass{background:var(--success-bg);color:var(--success)}
+.qc-result-badge.fail{background:var(--danger-bg);color:var(--danger-ink)}
 @media(max-width:640px){
  .form-review{padding:12px}
  .qc-criteria-table{overflow:visible}

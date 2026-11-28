@@ -1,6 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- synthetic localhost fixture, no business writes.
 import{useState}from'react';import{createRoot}from'react-dom/client';import {WarehouseView} from '../../app/components/workspaces/WarehouseView';
+import '../../app/theme-tokens.css';
 import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const roleTitle='ممیز جامع سامانه',user={id:'test-user',displayName:'آزمون',roleTitle,isActive:1,permissions:['warehouse','warehouse:out'].map(viewId=>({viewId,roleTitle,canView:1,canRecord:1,canEdit:1,canApprove:1}))};

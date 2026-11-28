@@ -32,6 +32,8 @@
   --danger-bg:#fbe9e5;
   --danger-line:#c98980;
   --success:#286b52;
+  --success-bg:#e6f4ee;
+  --info-bg:#eaf1f8;
   --canvas:var(--bg);
   --paper:var(--surface);
   --green:var(--accent);
@@ -42,6 +44,9 @@
   --red:var(--danger);
   --surface-shadow:0 5px 18px #17263f09;
 }
+
+/* Printed documents use the light token values regardless of the screen theme. */
+@media screen{
 html[data-bpa-theme=dark]{
   color-scheme:dark;
   --bg:#161f2c;
@@ -74,6 +79,8 @@ html[data-bpa-theme=dark]{
   --danger-bg:#4c2d2b;
   --danger-line:#b87b70;
   --success:#8ad4b0;
+  --success-bg:#243d32;
+  --info-bg:#24384f;
   --canvas:var(--bg);
   --paper:var(--surface);
   --green:var(--accent);
@@ -84,4 +91,5 @@ html[data-bpa-theme=dark]{
   --red:var(--danger);
   --surface-shadow:0 4px 20px rgb(0 0 0 / 15%);
   background:var(--bg);
+}
 }

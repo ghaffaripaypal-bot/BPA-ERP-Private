@@ -109,7 +109,7 @@
 .manager-overview .table-sort-controls :is(select,button){font-size:12px;min-height:36px;border:1px solid var(--manager-control);border-radius:7px;background:var(--manager-surface);color:var(--manager-ink);padding:5px 10px}
 .manager-overview .table-sort{border:0;background:none;color:inherit;font:inherit;padding:0;text-align:start;min-height:32px}
 .manager-badge{display:inline-block;border-radius:6px;padding:4px 8px;background:var(--manager-soft);color:var(--manager-brand);font-size:12px;line-height:1.8;white-space:normal}
-.manager-badge.warning{background:#fff0d6;color:#78420c}
+.manager-badge.warning{background:var(--warning-bg);color:var(--warning)}
 .manager-overdue{color:#9a3227!important}
 .manager-notice{padding:14px 16px;border:1px solid var(--manager-line);border-radius:9px;background:var(--manager-soft);color:var(--manager-ink);font-size:12px;line-height:1.9;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:14px 0!important}
 .manager-notice>span{flex:1;min-width:200px}.manager-notice.error{background:#fbe9e5;color:#8b2d24;border-color:#c98980}

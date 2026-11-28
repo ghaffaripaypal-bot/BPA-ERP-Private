@@ -1,7 +1,12 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck -- isolated fixture, no production data or SMS.
 import {createRoot} from 'react-dom/client';import {PurchaseView} from '../../app/components/workspaces/PurchaseView';
-import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';
+import '../../app/theme-tokens.css';
+import '../../app/globals.css';
+import '../../app/release-theme.css';
+import '../../app/appearance.css';
+import '../../app/form-review.css';
+import '../../app/design-system.css';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
 if(new URLSearchParams(location.search).has('dark'))document.documentElement.dataset.bpaTheme='dark';
 const user={id:'usr-saghian',displayName:'خریدار آزمایشی',roleTitle:'مسئول خرید',permissions:[{viewId:'purchase',canView:1,canRecord:1,canEdit:0,canApprove:0}]};
