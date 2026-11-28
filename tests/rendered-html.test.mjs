@@ -934,7 +934,27 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
   await Promise.all(routes.map(async (entry) => {
     const normalizedEntry = entry.replaceAll("\\", "/");
     if (publicRoutes.has(normalizedEntry)) return;
-    const route = await readFile(new URL(`../app/api/${entry}`, import.meta.url), "utf8");
+    const route = await readFile(new URL(normalizedEntry, apiRoot), "utf8");
+    if (normalizedEntry === "production-plan-shortages/route.ts") {
+      const delegate = await readFile(new URL("../app/server/production-plan-shortage-response.ts", import.meta.url), "utf8");
+      assert.match(route, /import \{ productionPlanShortageResponse \} from '\.\.\/\.\.\/server\/production-plan-shortage-response';/);
+      assert.deepEqual([...route.matchAll(/^export (?:async )?function (\w+)/gm)].map(match => match[1]), ["GET"]);
+      assert.match(route, /export async function GET\(request: Request\)\s*\{\s*return productionPlanShortageResponse\(request\);\s*\}/);
+      assert.match(delegate, /export async function productionPlanShortageResponse\(request:Request,selection\?:MonthlyShortageSelection\)\s*\{\s*try\s*\{\s*const user=await requireSessionUser\(request\);/);
+      return;
+    }
+    if (normalizedEntry === "erp-assistant/route.ts") {
+      const delegate = await readFile(new URL("../app/server/erp-assistant-response.ts", import.meta.url), "utf8");
+      assert.match(route, /import \{ createErpAssistantRoutes \} from '\.\.\/\.\.\/server\/erp-assistant-response';/);
+      assert.match(route, /function routes\(\)\s*\{\s*const \{ provider, usage \} = erpAssistantRuntime\(\);\s*return createErpAssistantRoutes\(provider, usage, undefined, history\);\s*\}/);
+      assert.deepEqual([...route.matchAll(/^export (?:async )?function (\w+)/gm)].map(match => match[1]), ["GET", "POST"]);
+      assert.match(route, /export async function GET\(request: Request\)\s*\{\s*return routes\(\)\.GET\(request\);\s*\}/);
+      assert.match(route, /export async function POST\(request: Request\)\s*\{\s*return routes\(\)\.POST\(request\);\s*\}/);
+      assert.match(delegate, /async function authorize\(request: Request\)\s*\{\s*const user = await requireSessionUser\(request\);/);
+      assert.match(delegate, /async GET\(request: Request\)\s*\{\s*if \(provider && usage\)\s*\{\s*try\s*\{\s*await authorize\(request\);/);
+      assert.match(delegate, /async POST\(request: Request\)\s*\{[\s\S]*?const access = await abortable\(authorize\(request\), signal\);/);
+      return;
+    }
     assert.match(route, /requireSessionUser|getSessionUser|apiUser|phase1Request/, `گارد هویت در ${entry} وجود ندارد`);
   }));
 });
