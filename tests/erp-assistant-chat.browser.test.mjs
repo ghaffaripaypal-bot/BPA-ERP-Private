@@ -13,10 +13,17 @@ const entry = '?demo=planner&mode=chat';
 
 async function browserFixture(t, viewport, options, colorScheme='light') {
   const server = await startErpAssistantPreview(options);
-  t.after(()=>server.close());
-  const browser = await chromium.launch({ headless:true });
-  t.after(()=>browser.close());
-  const page = await browser.newPage({viewport,colorScheme});
+  let browser, page;
+  t.after(async () => {
+    try {
+      await page?.context().close();
+    } finally {
+      try { await browser?.close(); }
+      finally { await server.close(); }
+    }
+  });
+  browser = await chromium.launch({ headless:true });
+  page = await browser.newPage({viewport,colorScheme});
   const outside=[];
   const errors=[];
   page.on('request', request=>{ if(new URL(request.url()).origin!==server.origin)outside.push(request.url()); });
