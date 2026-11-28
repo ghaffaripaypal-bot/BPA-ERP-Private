@@ -79,9 +79,11 @@ for (const [width,height,colorScheme] of [[320,610,'light'],[390,844,'dark'],[57
 
     await composer.click();
     assert.equal(await composer.evaluate(el=>el===document.activeElement),true);
-    await composer.fill('کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟');
+    const prompt = 'کسری برنامهٔ آزمایشی AP-DEMO-09 را برای نمای ' + width + ' شرح بده.';
+    await composer.fill(prompt);
     await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
-    await panel.getByRole('region',{name:'پاسخ دستیار',exact:true}).getByText(new RegExp(lastLine)).waitFor();
+    const savedAnswer = content.getByRole('article').filter({has:page.getByText(prompt,{exact:true})});
+    await savedAnswer.getByText(new RegExp(lastLine)).waitFor();
     await page.waitForFunction(()=>document.querySelector('.erp-assistant-transcript').scrollHeight>document.querySelector('.erp-assistant-transcript').clientHeight);
     await content.evaluate(el=>{el.scrollTop=0;});
     const box=await content.boundingBox();
