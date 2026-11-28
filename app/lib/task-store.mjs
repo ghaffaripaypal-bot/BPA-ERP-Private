@@ -296,7 +296,7 @@ export async function updateProject(db,context,payload){
  await syncProjectConversation(db,project.id,actor,{removeUserIds:removed});
  return project.id;
 }
-export async function listProjects(db,context,{includeArchived=false}={}){
+export async function listProjects(db,context,{includeArchived=false,limit=200}={}){
  const me=context.user.id,today=tehranDay();
  const where=context.oversight?'1=1':'p.id IN (SELECT project_id FROM task_project_members WHERE user_id=?)';
  const rows=await all(db,`SELECT p.id,p.title,p.description,p.owner_user_id AS ownerUserId,p.status,p.due_date AS dueDate,p.escalation_json AS escalationJson,p.created_at AS createdAt,p.updated_at AS updatedAt,
@@ -308,8 +308,8 @@ export async function listProjects(db,context,{includeArchived=false}={}){
   (SELECT role FROM task_project_members m WHERE m.project_id=p.id AND m.user_id=?) AS myRole,
   (SELECT COUNT(*) FROM conversation_messages x JOIN conversation_members cm ON cm.conversation_id=x.conversation_id AND cm.user_id=?
     WHERE x.conversation_id='CNV-PROJECT-'||p.id AND x.deleted_at='' AND x.sender_user_id<>? AND ${unreadMessageSql('x')}) AS chatUnread
-  FROM task_projects p WHERE ${where} ${includeArchived?'':"AND p.status='active'"} ORDER BY p.updated_at DESC LIMIT 200`,
-  context.oversight?[today,me,me,me,me,me]:[today,me,me,me,me,me,me]);
+  FROM task_projects p WHERE ${where} ${includeArchived?'':"AND p.status='active'"} ORDER BY p.updated_at DESC LIMIT ?`,
+  [today,me,me,me,me,me,...(context.oversight?[]:[me]),Math.min(Math.max(Number(limit)||200,1),200)]);
  const members=rows.length?await all(db,`SELECT m.project_id AS projectId,m.user_id AS userId,m.role,u.display_name AS name,u.avatar_key AS avatarKey
   FROM task_project_members m JOIN factory_users u ON u.id=m.user_id WHERE m.project_id IN (SELECT value FROM json_each(?)) ORDER BY m.role DESC,u.display_name`,[JSON.stringify(rows.map(row=>row.id))]):[];
  return rows.map(row=>({...row,escalation:safeEscalation(row.escalationJson),escalationJson:undefined,
@@ -842,6 +842,13 @@ export async function readablePersonalTaskIds(db,userId,taskIds){
  const matched = await all(db,`SELECT t.id FROM tasks t
   WHERE t.id IN (SELECT value FROM json_each(?)) AND ${personalAssigneeSql}`,[json(taskIds),userId,json(positions)]);
  return matched.map(row=>String(row.id));
+}
+
+export async function readableTaskIds(db,context,taskIds){
+ const visible=visibilitySql(context);
+ const rows=await all(db,`SELECT t.id FROM tasks t WHERE ${visible.sql}
+  AND t.id IN (SELECT value FROM json_each(?))`,[...visible.args,json(taskIds)]);
+ return rows.map(row=>String(row.id));
 }
 
 // Dashboard summaries share the task assignment, project and visibility rules.

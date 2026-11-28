@@ -4,6 +4,12 @@ import { productionPeriod, inPeriodSql, periodArgs, normalizeTextSql, latinDigit
 import {openStateSql} from './factory-integrity.mjs';
 import {forcepsDefect} from './forceps-defect-report.mjs';
 
+export function readClosedMonthlyReport(snapshotJson) {
+  const saved=JSON.parse(String(snapshotJson));
+  if(!Array.isArray(saved?.rows)||!Array.isArray(saved?.materials)||!saved.totals||!saved.blockers||!saved.warnings)throw Error('INVALID_SNAPSHOT');
+  return saved;
+}
+
 export async function buildMonthlyProductionReport(d1, planMonth) {
   const period=productionPeriod(planMonth),args=periodArgs(period);
   const query=async(sql,bind=[]) => (await d1.prepare(sql).bind(...bind).all()).results;

@@ -1,6 +1,6 @@
 import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { productionPeriod, periodHasEnded, normalizeTextSql, latinDigits, sameProductionMonth, productionMonthForDate, jalaliMonths } from "../../lib/production-period.mjs";
-import { buildMonthlyProductionReport as buildReport } from "../../lib/monthly-production-report.mjs";
+import { buildMonthlyProductionReport as buildReport, readClosedMonthlyReport } from "../../lib/monthly-production-report.mjs";
 import { monthlyCloseHasVariance } from "../../lib/monthly-close-variance.mjs";
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireSessionUser } from "../../../db/auth";
@@ -30,9 +30,8 @@ async function responseData(d1: D1Database, user: Awaited<ReturnType<typeof requ
   const currentClosing = closings.results.find((row) => sameProductionMonth(String(row.planMonth), selectedMonth));
   let report: Awaited<ReturnType<typeof buildReport>> | null=null,reportError="";
   if (currentClosing?.status === "closed") {
-    try { const saved=JSON.parse(String(currentClosing.snapshotJson));
-      if(!Array.isArray(saved?.rows)||!Array.isArray(saved?.materials)||!saved.totals||!saved.blockers||!saved.warnings)throw Error('INVALID_SNAPSHOT');
-      report=saved;
+    try {
+      report=readClosedMonthlyReport(currentClosing.snapshotJson);
     } catch { reportError="تصویر گزارش این ماه بسته‌شده ناقص است؛ آمار جاری جایگزین آن نشده است. برای بازسازی گزارش، ماه باید با مجوز و ثبت علت بازگشایی شود."; }
   } else if(selectedMonth){
     report=await buildReport(d1,selectedMonth);

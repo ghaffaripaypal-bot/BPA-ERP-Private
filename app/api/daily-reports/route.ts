@@ -4,11 +4,11 @@ import {env} from 'cloudflare:workers';
 import {getD1} from '../../../db';
 import {requireSessionUser,requireRolePermission,hasRolePermission} from '../../../db/auth';
 import {runDailyReportDeadlines} from '../../../db/daily-work-reports';
-import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyAuthorScope,dailyReportCopyReceipt,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
+import {DAILY_REPORT_RECIPIENT,DAILY_REPORT_COPY_RECIPIENT,dailyReportCopyAuthorScope,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
 import {approvedReportLeaveAvailable,approvedReportLeaveSql,penaltyJalaliDate} from '../../lib/daily-report-penalties.mjs';
 import {buildReportPerformance,performanceDateRange} from '../../lib/report-performance.mjs';
-import {canReceiveAllDailyReports,receivingDailyReportsSql} from '../../lib/daily-report-recipient.mjs';
+import {dailyReportInboxAccess,receivingDailyReportsSql} from '../../lib/daily-report-recipient.mjs';
 
 const fields=`id,user_id as userId,report_date as reportDate,author_name as authorName,author_role as authorRole,recipient_user_id as recipientUserId,title,body,attachments,status,submitted_at as submittedAt,seen_at as seenAt,revision,created_at as createdAt,updated_at as updatedAt,
  (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewScore,
@@ -57,17 +57,12 @@ export async function GET(request:Request) {
       const page=rows.results.slice(0,50),last=page.at(-1);return Response.json({approved:true,messages:page.reverse().map(row=>({...row,isManager:row.senderUserId===report.recipientUserId})),nextCursor:rows.results.length>50&&last?JSON.stringify([last.createdAt,last.id]):null},{headers:{'Cache-Control':'private, no-store'}});
     }
     if(!validReportDate(date))return Response.json({error:'تاریخ معتبر نیست.'},{status:400});
-    const manager=user.id===DAILY_REPORT_RECIPIENT;
-    const copyRecipient=user.id===DAILY_REPORT_COPY_RECIPIENT;
-    const receiveAll=!manager&&canReceiveAllDailyReports(user);
+    const {manager,copyRecipient,receiveAll,where:inboxScope,args:inboxArgs,allowed:canReadInbox}=dailyReportInboxAccess(user);
     const mode=query.get('mode')||'mine',offset=Number(query.get('offset')||0);
     const performanceOnly=query.get('performance')==='1';
     if(!['mine','inbox'].includes(mode)||(mode==='inbox'&&!manager&&(!(copyRecipient||receiveAll)||performanceOnly)))return Response.json({error:'به گزارش‌های دیگران دسترسی ندارید.'},{status:403});
     if(!Number.isInteger(offset)||offset<0||offset>10000)return Response.json({error:'صفحه معتبر نیست.'},{status:400});
     const targetId=query.get('reportId')||'';
-    const inboxScope=`status='submitted' AND ${receiveAll?'recipient_user_id=? AND user_id<>?':copyRecipient?dailyReportCopyReceipt:'recipient_user_id=?'}`;
-    const inboxArgs=receiveAll?[DAILY_REPORT_RECIPIENT,user.id]:[user.id];
-    const canReadInbox=manager||copyRecipient||receiveAll;
     const focused=targetId?await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND (user_id=?${canReadInbox?` OR (${inboxScope})`:''})`).bind(targetId,user.id,...(canReadInbox?inboxArgs:[])).first<Report>():null;
     const mine=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report>();
     const explicitDuty=await db.prepare(`SELECT is_required as isRequired,deadline_at as deadlineAt FROM daily_report_workdays WHERE user_id=? AND report_date=?`).bind(user.id,date).first<{isRequired:number;deadlineAt:string}>();
