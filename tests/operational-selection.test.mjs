@@ -7,14 +7,26 @@ const readWorkspace=name=>readFile(new URL(`../app/components/workspaces/${name}
 
 test("UX-009 mutation warehouse contexts start empty and block missing selection", async () => {
   const page=await readWorkspace('WarehouseView');
-  for(const name of ['selectedWarehouseId','warehouseIdForImport','accessWarehouseId'])assert.equal(workspaceState('WarehouseView',name),'');
+  const draftWarehouseId=workspaceState('WarehouseView','draftWarehouseId');
+  const firstReceipt={warehouseId:'fixture-wh',catalogItemId:'fixture-item'};
+  assert.equal(draftWarehouseId,'');
+  assert.equal(workspaceBinding('WarehouseView','selectedWarehouseId',{firstReceipt:null,draftWarehouseId}),'');
+  assert.equal(workspaceBinding('WarehouseView','selectedWarehouseId',{firstReceipt,draftWarehouseId:'ordinary-draft-warehouse'}),firstReceipt.warehouseId);
+  for(const name of ['warehouseIdForImport','accessWarehouseId'])assert.equal(workspaceState('WarehouseView',name),'');
   for(const setter of ['setSelectedWarehouseId','setWarehouseIdForImport','setAccessWarehouseId'])assert.doesNotMatch(page,new RegExp(`${setter}\\(activeWarehouses\\[0\\]\\.id\\)`));
   const issues=warehouseFormReview({warehouses:[{id:'fixture-wh',isActive:1}],sourceId:'',items:[],quantity:'1'});
   assert.ok(issues.some(issue=>issue.target==='source'),'missing warehouse is a blocking review issue');
   let requests=0,focused='';
-  const submit=workspaceBinding('WarehouseView','submitMovement',{movementBusy:{current:false},movementIssues:issues,movementFormRef:{current:{}},focusReviewTarget:(_form,target)=>{focused=target;},fetch:()=>{requests++;}});
+  const submitBindings={firstReceipt:null,movementBusy:{current:false},movementIssues:issues,movementFormRef:{current:{}},focusReviewTarget:(_form,target)=>{focused=target;},fetch:()=>{requests++;}};
+  const submit=workspaceBinding('WarehouseView','submitMovement',submitBindings);
   await submit({preventDefault(){}});
   assert.equal(requests,0);assert.equal(focused,'source');
+  const submitUnavailable=workspaceBinding('WarehouseView','submitMovement',{
+    ...submitBindings,firstReceipt,firstReceiptAvailable:false,movementIssues:[],
+  });
+  await submitUnavailable({preventDefault(){}});
+  assert.equal(submitBindings.movementBusy.current,false);
+  assert.equal(requests,0);
     const importErrors=[];
   const importInitial=workspaceBinding('WarehouseView','importInitial',{setMovementError:message=>importErrors.push(message),setMessage(){},invalidImportRows:[],warehouseIdForImport:'',normalizedImportRows:[{id:'fixture-item'}],fetch:()=>{requests++;}});
   await importInitial();assert.equal(requests,0);assert.ok(importErrors.some(message=>/انبار/.test(message)));
