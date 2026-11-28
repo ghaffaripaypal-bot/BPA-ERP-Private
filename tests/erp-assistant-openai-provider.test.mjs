@@ -105,6 +105,24 @@ test('exact Sol medium fast Responses carries tool output once and streams UTF-8
   assert.equal(sent.length,2);
 });
 
+test('auto mode buffers text until the model decides whether it needs a tool', async t=>{
+  const { createOpenAIResponsesProvider } = adapter(t);
+  let round=0;
+  const provider=createOpenAIResponsesProvider({apiKey},{fetcher:async(_url,options)=>{
+    assert.equal(JSON.parse(options.body).tool_choice,'auto');
+    round++;
+    return round===1
+      ? providerResult([call],{},['UNVERIFIED_TEXT_BEFORE_SOURCE'])
+      : providerResult([],{},['پاسخ مستند']);
+  }});
+  const events=provider.respond({question:'نتیجهٔ آخر را بگو',tools:[tool],allowGeneral:true,
+    signal:new AbortController().signal,beforeModelRequest:async()=>{}});
+  assert.equal((await events.next()).value.type,'tool');
+  assert.deepEqual((await events.next({tool:tool.name,data:{totalPlans:1}})).value,{type:'delta',text:'پاسخ مستند'});
+  assert.equal((await events.next()).done,true);
+  assert.equal(round,2);
+});
+
 test('missing Responses, wrong model, tier, effort and incomplete stream each fail closed', async t=>{
   const { createOpenAIResponsesProvider } = adapter(t);
   const rejects=[

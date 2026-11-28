@@ -45,9 +45,11 @@ export type AssistantFrame =
   | { type: 'delta'; text: string }
   | { type: 'source'; source: AssistantSource }
   | { type: 'error'; error: { code: AssistantCode; message: string } }
-  | { type: 'done' };
+  | { type: 'done'; mode?: AssistantMode };
 
 export type AssistantMode = 'erp' | 'chat';
+export type AssistantRequestMode = AssistantMode | 'auto';
+export type AssistantFileFormat = 'xlsx' | 'pdf';
 export type AssistantImageRef = { id: string; contentType: string; href: string };
 export type AssistantStoredTurn = {
   requestId: string;

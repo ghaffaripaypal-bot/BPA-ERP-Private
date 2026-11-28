@@ -1,9 +1,8 @@
-import { assistantQuestionLimit, type AssistantSource } from '../lib/erp-assistant-protocol';
+import { assistantQuestionLimit, type AssistantMode as Mode, type AssistantRequestMode, type AssistantSource } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
 import { assistantImageRef, type AssistantImageRef, type AssistantImageType } from './erp-assistant-images';
 import { AssistantPrivateIssue, assistantUuid, conversationKey } from './erp-assistant-private-http';
 
-type Mode = 'erp' | 'chat';
 type Status = 'pending' | 'complete' | 'failed';
 export type AssistantTurn = {
   requestId: string; conversationId: string; question: string; mode: Mode; answer: string | null;
@@ -92,19 +91,22 @@ function turn(row: TurnRow, visible: boolean): AssistantTurn {
 }
 
 export async function beginAssistantTurn(owner: string, input: {
-  requestId: string; question: string; imageId?: string; conversationId?: string; mode?: Mode; accessFingerprint?: string | null;
+  requestId: string; question: string; imageId?: string; conversationId?: string; mode?: AssistantRequestMode; accessFingerprint?: string | null;
 }): Promise<AssistantBegin> {
   const requestId = assistantUuid(input.requestId);
   const conversationId = conversationKey(input.conversationId);
   const question = typeof input.question === 'string' ? input.question.trim() : '';
   const imageId = input.imageId === undefined ? null : assistantUuid(input.imageId);
-  const mode = input.mode === undefined ? 'erp' : input.mode;
+  const requestedMode = input.mode ?? 'erp';
   if (!requestId || !conversationId || !question || question.length > assistantQuestionLimit ||
-      (mode !== 'erp' && mode !== 'chat') || (input.imageId !== undefined && (imageId !== requestId || mode !== 'chat'))) {
+      !['erp', 'chat', 'auto'].includes(requestedMode) || (input.imageId !== undefined && (imageId !== requestId || requestedMode === 'erp'))) {
     throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
   }
-  const accessFingerprint = mode === 'erp' ? input.accessFingerprint : null;
-  if (mode === 'erp' && !validFingerprint(accessFingerprint)) return { status: 'access_changed' };
+  const accessFingerprint = requestedMode !== 'chat' && !imageId && validFingerprint(input.accessFingerprint) ? input.accessFingerprint : null;
+  if (requestedMode === 'erp' && !accessFingerprint) return { status: 'access_changed' };
+  // Auto claims start with the most restrictive scope they could use. Only successful,
+  // entirely general responses release that scope when the turn is committed.
+  const mode = accessFingerprint ? 'erp' : 'chat';
   const db = getRuntimeD1();
   const imageReady = "SELECT 1 FROM erp_assistant_images WHERE owner_user_id=? AND image_id=? AND status='ready'";
   const dailyCount = `SELECT COUNT(*) AS count FROM erp_assistant_turns WHERE owner_user_id=? AND created_at>=${lastDay}`;
@@ -122,9 +124,9 @@ export async function beginAssistantTurn(owner: string, input: {
     db.prepare(imageReady).bind(owner, imageId),
     db.prepare(`SELECT question,CASE WHEN mode='chat' THEN answer ELSE '' END AS answer,mode,
       image_id IS NOT NULL AS hadImage,json_array_length(sources)>0 AS hasSources,required_task_ids AS requiredTaskIds
-      FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND status='complete' AND mode=?
+      FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND status='complete' AND (?='auto' OR mode=?)
       AND (mode='chat' OR access_fingerprint=?) ORDER BY turn_no DESC LIMIT ?`)
-      .bind(owner, conversationId, mode, accessFingerprint ?? null, contextSize),
+      .bind(owner, conversationId, requestedMode, mode, accessFingerprint, contextSize),
     db.prepare(dailyCount).bind(owner),
   ]);
   const row = existing.results[0] as TurnRow | undefined;
@@ -132,8 +134,8 @@ export async function beginAssistantTurn(owner: string, input: {
     if (imageId && !image.results.length) return { status: 'image_not_found' };
     return { status: Number((quota.results[0] as { count: number } | undefined)?.count) >= freshTurnLimit ? 'turn_limit' : 'in_progress' };
   }
-  if (row.question !== question || row.mode !== mode || row.conversationId !== conversationId || row.imageId !== imageId) return { status: 'conflict' };
-  if (!sameScope(row, accessFingerprint ?? null)) return { status: 'access_changed' };
+  if (row.question !== question || (requestedMode !== 'auto' && row.mode !== mode) || row.conversationId !== conversationId || row.imageId !== imageId) return { status: 'conflict' };
+  if (!sameScope(row, accessFingerprint)) return { status: 'access_changed' };
   if (inserted.meta.changes === 1) {
     const recent = history.results as (Omit<AssistantPreviousTurn, 'hadImage' | 'hasSources'> &
       { hadImage: number; hasSources: number; requiredTaskIds: string })[];
@@ -152,15 +154,21 @@ export async function beginAssistantTurn(owner: string, input: {
   return { status: row.status === 'failed' ? 'failed' : 'in_progress' };
 }
 
-export async function completeAssistantTurn(owner: string, requestId: string, output: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[] }) {
+export async function completeAssistantTurn(owner: string, requestId: string, output: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: Mode }) {
   const answer = typeof output.answer === 'string' ? output.answer.trim() : '';
   const id = assistantUuid(requestId);
   const required = taskIds(output.requiredTaskIds ?? []);
   if (!id || !answer || answer.length > 16_000 || !required) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
   const sources = JSON.stringify(sourceRows(output.sources));
-  const result = await getRuntimeD1().prepare(`UPDATE erp_assistant_turns SET status='complete',answer=?,sources=?,required_task_ids=?,lease_until=0
-    WHERE owner_user_id=? AND request_id=? AND status='pending' AND lease_until>${now} AND (mode='erp' OR (?='[]' AND ?='[]'))`)
-    .bind(answer, sources, JSON.stringify(required), owner, id, sources, JSON.stringify(required)).run();
+  const general = output.mode === 'chat';
+  const taskProof = JSON.stringify(required);
+  if (general && (sources !== '[]' || taskProof !== '[]')) return false;
+  const result = await getRuntimeD1().prepare(`UPDATE erp_assistant_turns SET status='complete',answer=?,sources=?,required_task_ids=?,lease_until=0,
+    mode=CASE WHEN ?=1 THEN 'chat' ELSE mode END,
+    access_fingerprint=CASE WHEN ?=1 THEN NULL ELSE access_fingerprint END
+    WHERE owner_user_id=? AND request_id=? AND status='pending' AND lease_until>${now}
+    AND (?=0 OR mode='erp') AND (mode='erp' OR (?='[]' AND ?='[]'))`)
+    .bind(answer, sources, taskProof, Number(general), Number(general), owner, id, Number(output.mode === 'erp'), sources, taskProof).run();
   return result.meta.changes === 1;
 }
 

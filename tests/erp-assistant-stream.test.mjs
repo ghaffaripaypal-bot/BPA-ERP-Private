@@ -52,7 +52,7 @@ test('real auth, same-origin and closed input prevent provider start before a va
     assert.equal(rejected.status, status, JSON.stringify(options).slice(0,90));
     assert.ok((await rejected.json()).error.code);
   }
-  assert.deepEqual(await (await handlers.GET(request({ method: 'GET', actor:'limited' }))).json(), { available:false });
+  assert.deepEqual(await (await handlers.GET(request({ method: 'GET', actor:'limited' }))).json(), { available:true });
   assert.deepEqual(await (await handlers.GET(request({ method: 'GET' }))).json(), { available:true });
   assert.equal(starts, 0);
 });
@@ -87,6 +87,45 @@ test('stream reads both current ERP tools and keeps provider text and authentic 
   }
   assert.deepEqual(fixture.sql.prepare('SELECT id,current_qty FROM inventory_items ORDER BY id').all(),snapshot);
   assert.ok(fixture.queries.every(query => /^\s*(SELECT|PRAGMA)\b/i.test(query)));
+});
+
+test('one composer routes general chat and grounded ERP without trusting a user-selected scope', async t => {
+  const { createErpAssistantRoutes } = setup(t);
+  const seen = [];
+  const handlers = createErpAssistantRoutes({
+    async *respond({ question, tools, allowGeneral }) {
+      seen.push({ question, tools: tools.map(tool => tool.name), allowGeneral });
+      if (question.includes('کسری')) {
+        const report = yield { type: 'tool', ...planCall };
+        assert.equal(report.data.plans[0].batchCode, 'AP-DEMO-09');
+      }
+      yield { type: 'delta', text: 'پاسخ نمونه' };
+    },
+  });
+  for (const actor of ['limited','planner']) {
+    const general = await frames(await handlers.POST(request({ actor, body: { mode: 'auto', question: 'سلام، خوبی؟' } })));
+    assert.deepEqual(general, [{ type: 'delta', text: 'پاسخ نمونه' }, { type: 'done', mode: 'chat' }]);
+    assert.deepEqual(seen.at(-1), { question: 'سلام، خوبی؟', tools: [], allowGeneral: true });
+  }
+  const report = await frames(await handlers.POST(request({ body: { mode: 'auto', question: 'کسری برنامه AP-DEMO-09 را بگو' } })));
+  assert.deepEqual(report.map(frame => frame.type), ['source', 'delta', 'done']);
+  assert.deepEqual(report.at(-1), { type: 'done', mode: 'erp' });
+  assert.equal(seen.at(-1).allowGeneral, false);
+});
+
+test('an auto Finglish inventory export never returns unsupported figures or a made-up artifact', async t => {
+  const { createErpAssistantRoutes } = setup(t);
+  const handlers = createErpAssistantRoutes({
+    async *respond({ allowGeneral }) {
+      assert.equal(allowGeneral, false);
+      yield { type: 'delta', text: 'UNTRUSTED_STOCK_9999 /made-up.xlsx' };
+    },
+  });
+  const response = await handlers.POST(request({ body: { mode: 'auto', question: 'Mojoodie 10 e doghuloro excell kon bede ba tarikh tolidash' } }));
+  const result = await frames(response);
+  assert.deepEqual(result.map(frame => frame.type), ['delta', 'done']);
+  assert.match(result[0].text, /موجودی|گزارش/);
+  assert.doesNotMatch(JSON.stringify(result), /UNTRUSTED_STOCK|made-up/);
 });
 
 test('a revoked grant during response stops output, and bogus model results never become link or text', async t => {

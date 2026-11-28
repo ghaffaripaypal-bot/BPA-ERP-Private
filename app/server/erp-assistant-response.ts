@@ -2,8 +2,9 @@ import { requireSessionUser } from '../../db/auth';
 import { apiKeyMutationGuard } from '../lib/api-key-http';
 import {
   assistantMessages, assistantQuestionLimit, assistantResponseType,
-  type AssistantCode, type AssistantFrame, type AssistantMode, type AssistantSource, type AssistantStoredTurn,
+  type AssistantCode, type AssistantFrame, type AssistantMode, type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn,
 } from '../lib/erp-assistant-protocol';
+import { assistantMayReadReport, assistantNeedsExactReport, assistantReportClarification } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
 import { approvalTool, purchaseTool, taskTool, warehouseTool } from './erp-workspace-read-tools';
@@ -83,13 +84,13 @@ export type AssistantUsage = {
 };
 type ConversationInput = {
   question: string;
-  mode: AssistantMode;
+  mode: AssistantRequestMode;
   conversationId?: string;
   requestId?: string;
   imageId?: string;
 };
 
-type ClaimInput = ConversationInput & { requestId: string; accessFingerprint?: string };
+type ClaimInput = ConversationInput & { requestId: string; accessFingerprint?: string | null };
 type HistoricContext = { question: string; answer: string; hadImage: boolean; hasSources: boolean; mode?: AssistantMode };
 type BeginTurn = { status: 'claimed'; history: HistoricContext[] }
   | { status: 'replay'; turn: AssistantStoredTurn; requiredTaskIds?: string[] }
@@ -97,7 +98,7 @@ type BeginTurn = { status: 'claimed'; history: HistoricContext[] }
 
 export type AssistantPersistence = {
   begin: (userId: string, turn: ClaimInput) => Promise<BeginTurn>;
-  complete: (userId: string, requestId: string, turn: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[] }) => Promise<boolean>;
+  complete: (userId: string, requestId: string, turn: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: AssistantMode }) => Promise<boolean>;
   fail: (userId: string, requestId: string) => Promise<void>;
   readImage: (userId: string, imageId: string) => Promise<AssistantProviderImage | null>;
 };
@@ -149,11 +150,10 @@ function refusal(code: AssistantCode) {
   return Response.json({ error }, { status: statusByCode[code] ?? 503, headers });
 }
 
-async function authorize(request: Request) {
-  const user = await requireSessionUser(request);
+async function authorize(user: Awaited<ReturnType<typeof requireSessionUser>>, allowGeneralAccount: boolean) {
   const access = await resolveAssistantAccess(user);
-  if (!access) throw new AssistantIssue('ACCESS_DENIED');
-  return { userId: user.id, fingerprint: access.fingerprint, tools: toolDefinitions.filter(tool => access.enabled[tool.name]) };
+  if (!access && !allowGeneralAccount) throw new AssistantIssue('ACCESS_DENIED');
+  return { userId: user.id, fingerprint: access?.fingerprint ?? null, tools: toolDefinitions.filter(tool => access?.enabled[tool.name]) };
 }
 
 type Authorization = Awaited<ReturnType<typeof authorize>>;
@@ -170,10 +170,11 @@ function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-async function sameAccess(request: Request, expected: Authorization, signal: AbortSignal) {
+async function sameAccess(request: Request, expected: Authorization, signal: AbortSignal, requiresScope: boolean) {
   signal.throwIfAborted();
-  const current = await abortable(authorize(request), signal);
-  if (current.userId !== expected.userId || current.fingerprint !== expected.fingerprint) {
+  const user = await abortable(requireSessionUser(request), signal);
+  if (user.id !== expected.userId) throw new AssistantIssue('ACCESS_DENIED');
+  if (requiresScope && (!expected.fingerprint || (await abortable(resolveAssistantAccess(user), signal))?.fingerprint !== expected.fingerprint)) {
     throw new AssistantIssue('ACCESS_DENIED');
   }
 }
@@ -220,13 +221,13 @@ async function readQuestion(request: Request, signal: AbortSignal): Promise<Conv
   const requestId = assistantUuid(body.requestId);
   const conversationId = conversationKey(body.conversationId);
   const imageId = assistantUuid(body.imageId);
-  if ((mode !== 'erp' && mode !== 'chat') || (body.requestId !== undefined && !requestId) || !conversationId) {
+  if ((mode !== 'erp' && mode !== 'chat' && mode !== 'auto') || (body.requestId !== undefined && !requestId) || !conversationId) {
     throw new AssistantIssue('INVALID_ARGUMENTS');
   }
-  if (body.imageId !== undefined && (!imageId || imageId !== requestId || mode !== 'chat')) {
+  if (body.imageId !== undefined && (!imageId || imageId !== requestId || mode === 'erp')) {
     throw new AssistantIssue('INVALID_IMAGE');
   }
-  const question = body.question.trim() || (imageId && mode === 'chat' ? 'تصویر را توضیح بده.' : '');
+  const question = body.question.trim() || (imageId ? 'تصویر را توضیح بده.' : '');
   if (!question) throw new AssistantIssue('INVALID_ARGUMENTS');
   if (question.length > assistantQuestionLimit) throw new AssistantIssue('REQUEST_TOO_LARGE');
   return { question, mode, requestId: requestId ?? undefined, conversationId, imageId: imageId ?? undefined };
@@ -235,6 +236,8 @@ async function readQuestion(request: Request, signal: AbortSignal): Promise<Conv
 type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   image?: AssistantProviderImage;
   context?: AssistantContextTurn[];
+  requiresScope: boolean;
+  mayReadReport: boolean;
 };
 
 function priorContext(history: HistoricContext[], mode: AssistantMode): AssistantContextTurn[] {
@@ -252,16 +255,19 @@ async function* answerFrames(
 ): AsyncGenerator<AssistantFrame> {
   let response: ReturnType<ErpAssistantProvider['respond']> | undefined;
   try {
+    const auto = turn.mode === 'auto';
+    const tools = turn.mayReadReport ? access.tools : [];
+    const allowGeneral = !turn.requiresScope;
+    let grounded = false;
     let lastChecked = 0;
-    async function recheck() {
-      await sameAccess(request, access, signal);
+    async function recheck(requiresScope = turn.requiresScope || grounded) {
+      await sameAccess(request, access, signal, requiresScope);
       await sameTaskAccess(access.userId, [...taskIds], signal);
       lastChecked = performance.now();
     }
+    const completed = (): AssistantFrame => auto ? { type: 'done', mode: grounded ? 'erp' : 'chat' } : { type: 'done' };
 
     await recheck();
-    const allowGeneral = turn.mode === 'chat';
-    const tools = allowGeneral ? [] : access.tools;
     response = provider.respond({
       question: turn.question, tools, signal, context: turn.context,
       image: turn.image, allowGeneral,
@@ -279,15 +285,23 @@ async function* answerFrames(
       if (toolResult) await recheck();
       const next = await abortable(response.next(toolResult), signal);
       toolResult = undefined;
-      if (next.done || next.value.type === 'tool' || performance.now() - lastChecked >= permissionRecheckMs) await recheck();
+      if (next.done || performance.now() - lastChecked >= permissionRecheckMs) await recheck();
       if (next.done) {
-        if (!outputLength) throw new AssistantIssue('DATA_REQUIRED');
-        yield { type: 'done' };
+        if (!outputLength) {
+          if (!auto || !turn.requiresScope || grounded) throw new AssistantIssue('DATA_REQUIRED');
+          yield { type: 'delta', text: assistantReportClarification(turn.question) };
+        }
+        yield completed();
         return;
       }
       const event = next.value;
       if (event.type === 'delta') {
-        if (!allowGeneral && !toolCalls) throw new AssistantIssue('DATA_REQUIRED');
+        if (turn.requiresScope && !grounded) {
+          if (!auto) throw new AssistantIssue('DATA_REQUIRED');
+          yield { type: 'delta', text: assistantReportClarification(turn.question) };
+          yield completed();
+          return;
+        }
         if (typeof event.text !== 'string' || !event.text) continue;
         outputLength += event.text.length;
         if (outputLength > maxOutput) throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
@@ -297,15 +311,24 @@ async function* answerFrames(
       if (event.type !== 'tool' || !toolDefinitions.some(tool => tool.name === event.name)) {
         throw new AssistantIssue('TOOL_NOT_ALLOWED');
       }
-      if (allowGeneral) throw new AssistantIssue('TOOL_NOT_ALLOWED');
+      if (!turn.mayReadReport) throw new AssistantIssue('TOOL_NOT_ALLOWED');
       if (!tools.some(tool => tool.name === event.name)) throw new AssistantIssue('ACCESS_DENIED');
       if (++toolCalls > maxToolCalls) throw new AssistantIssue('TOOL_LIMIT');
+      await recheck(true);
       const currentRequest = new Request(request.url, { headers: request.headers, signal });
       const result = await abortable(runErpAssistantReadTool(currentRequest, { name: event.name, args: event.args }), signal);
-      if (!result.ok) throw new AssistantIssue(result.error.code);
+      if (!result.ok) {
+        if (auto && !grounded && ['INVALID_ARGUMENTS', 'DATA_REQUIRED'].includes(result.error.code)) {
+          yield { type: 'delta', text: assistantReportClarification(turn.question) };
+          yield completed();
+          return;
+        }
+        throw new AssistantIssue(result.error.code);
+      }
       if (result.tool === taskTool) {
         for (const task of result.data.tasks) taskIds.add(task.taskId);
       }
+      grounded = true;
       await recheck();
       toolResult = { tool: result.tool, data: result.data };
       yield { type: 'source', source: result.source };
@@ -342,7 +365,7 @@ function ndjson(frames: AsyncGenerator<AssistantFrame>, disconnected: AbortContr
 }
 
 async function* replay(
-  request: Request, turn: AssistantStoredTurn, access: Authorization, signal: AbortSignal, taskIds: string[] = [],
+  request: Request, turn: AssistantStoredTurn, access: Authorization, signal: AbortSignal, taskIds: string[] = [], auto = false,
 ): AsyncGenerator<AssistantFrame> {
   if (!turn.answer || turn.status !== 'complete' || turn.redacted) {
     yield errorFrame(turn.redacted ? 'ACCESS_DENIED' : 'TURN_FAILED');
@@ -350,14 +373,14 @@ async function* replay(
   }
   try {
     for (const source of turn.sources) {
-      await sameAccess(request, access, signal);
+      await sameAccess(request, access, signal, turn.mode === 'erp');
       await sameTaskAccess(access.userId, taskIds, signal);
       yield { type: 'source', source };
     }
-    await sameAccess(request, access, signal);
+    await sameAccess(request, access, signal, turn.mode === 'erp');
     await sameTaskAccess(access.userId, taskIds, signal);
     yield { type: 'delta', text: turn.answer };
-    yield { type: 'done' };
+    yield auto ? { type: 'done', mode: turn.mode } : { type: 'done' };
   } catch (error) {
     if (!request.signal.aborted) yield errorFrame(errorCode(error));
   }
@@ -387,6 +410,7 @@ async function* persistFrames(
         signal.throwIfAborted();
         saved = await claim.store.complete(claim.owner, claim.requestId, {
           answer, sources: [...sources.values()], requiredTaskIds: [...claim.taskIds],
+          ...(frame.mode && { mode: frame.mode }),
         });
         if (!saved) throw new AssistantIssue('HISTORY_UNAVAILABLE');
       }
@@ -418,7 +442,7 @@ export function createErpAssistantRoutes(
     async GET(request: Request) {
       if (provider && usage) {
         try {
-          await authorize(request);
+          await requireSessionUser(request);
           return Response.json({ available: true, ...(history && { history: true }) }, { headers });
         } catch { /* unavailable for this session or scope */ }
       }
@@ -438,25 +462,28 @@ export function createErpAssistantRoutes(
       let claimed: Persisted | undefined;
       const taskIds = new Set<string>();
       try {
-        const access = await abortable(authorize(request), signal);
+        const user = await abortable(requireSessionUser(request), signal);
         const input = await readQuestion(request, signal);
-        const turn: ProviderTurn = { question: input.question, mode: input.mode };
+        const access = await abortable(authorize(user, input.mode === 'auto'), signal);
+        const requiresScope = input.mode === 'erp' || (input.mode === 'auto' && !input.imageId && assistantNeedsExactReport(input.question));
+        const mayReadReport = requiresScope || (input.mode === 'auto' && !input.imageId && assistantMayReadReport(input.question));
+        const turn: ProviderTurn = { question: input.question, mode: input.mode, requiresScope, mayReadReport };
         if (history) {
           if (!input.requestId) return refusal('INVALID_ARGUMENTS');
           const claim = await history.begin(access.userId, {
             ...input, requestId: input.requestId,
-            ...(input.mode === 'erp' && { accessFingerprint: access.fingerprint }),
+            ...(input.mode !== 'chat' && { accessFingerprint: access.fingerprint }),
           }).catch(() => {
             throw new AssistantIssue('HISTORY_UNAVAILABLE');
           });
           if (claim.status === 'replay') {
-            await sameAccess(request, access, signal);
-            return ndjson(replay(request, claim.turn, access, signal, claim.requiredTaskIds), disconnected);
+            await sameAccess(request, access, signal, claim.turn.mode === 'erp');
+            return ndjson(replay(request, claim.turn, access, signal, claim.requiredTaskIds, input.mode === 'auto'), disconnected);
           }
           if (claim.status !== 'claimed') return refusal(claimError(claim.status));
           claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds };
           signal.throwIfAborted();
-          turn.context = priorContext(claim.history, input.mode);
+          turn.context = priorContext(claim.history, requiresScope ? 'erp' : 'chat');
           if (input.imageId) {
             const image = await abortable(history.readImage(access.userId, input.imageId), signal);
             if (!image) throw new AssistantIssue('IMAGE_NOT_FOUND');

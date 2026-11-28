@@ -1,7 +1,5 @@
 import { env } from 'cloudflare:workers';
-import type { AuthUser } from '../../db/auth';
 import { apiStorage } from '../api/v1/_phase1-policy';
-import { assistantAccessFingerprint } from './erp-assistant-access';
 import { configuredOpenAIAssistant } from './erp-assistant-openai';
 import { assistantCaps, createAssistantUsage } from './erp-assistant-usage';
 
@@ -24,7 +22,7 @@ export function erpAssistantRuntime() {
   }
 }
 
-export async function assistantChatAvailable(user: AuthUser): Promise<boolean> {
+export function assistantChatAvailable(): boolean {
   const { provider, usage } = erpAssistantRuntime();
-  return Boolean(provider && usage && await assistantAccessFingerprint(user));
+  return Boolean(provider && usage);
 }

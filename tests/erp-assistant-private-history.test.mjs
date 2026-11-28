@@ -89,6 +89,38 @@ async function fixture(t) {
 
 const source = {label:'برنامهٔ تولید',href:'/?view=plan',readAt:'2026-11-28T10:00:00.000Z'};
 
+test('a completed auto chat retains its identity and visibility when the account loses ERP grants', async t => {
+  const f = await fixture(t), requestId = random();
+  const question = 'سلام و احوالپرسی';
+  const initial = { requestId, question, mode: 'auto', accessFingerprint: 'a'.repeat(64) };
+  assert.equal((await f.history.beginAssistantTurn('U1', initial)).status, 'claimed');
+  assert.equal(await f.history.completeAssistantTurn('U1',requestId,{answer:'درود',sources:[],mode:'chat'}),true);
+  const replay = await f.history.beginAssistantTurn('U1', { ...initial, accessFingerprint: null });
+  assert.equal(replay.status, 'replay');
+  assert.equal(replay.turn.mode, 'chat');
+  assert.equal(replay.turn.answer, 'درود');
+  assert.equal((await f.history.beginAssistantTurn('U1', { ...initial, question:'پرسش دیگر' })).status,'conflict');
+  assert.equal((await (await f.historyGet()).json()).turns[0].answer,'درود');
+  assert.equal((await (await f.historyGet('s2')).json()).turns.length,0);
+});
+
+test('auto turns that read real ERP data keep effective ERP scope on reload and same-ID replay', async t => {
+  const f = await fixture(t), requestId = random(), stamp = 'a'.repeat(64);
+  const input = { requestId, question:'کسری برنامه', mode:'auto', accessFingerprint:stamp };
+  assert.equal((await f.history.beginAssistantTurn('U1',input)).status,'claimed');
+  assert.equal(await f.history.completeAssistantTurn('U1',requestId,{answer:'مقدار ERP',sources:[source],mode:'erp'}),true);
+  const replay = await f.history.beginAssistantTurn('U1',input);
+  assert.equal(replay.status,'replay');
+  assert.equal(replay.turn.mode,'erp');
+  assert.equal((await f.history.beginAssistantTurn('U1',{...input,accessFingerprint:null})).status,'access_changed');
+  const current = await f.history.readAssistantHistory('U1','default',null,null,stamp);
+  assert.equal(current.turns[0].answer,'مقدار ERP');
+  const denied = await f.history.readAssistantHistory('U1','default',null,null,'b'.repeat(64));
+  assert.equal(denied.turns[0].redacted,true);
+  assert.equal(denied.turns[0].answer,null);
+  assert.deepEqual(denied.turns[0].sources,[]);
+});
+
 test('persisted turns reload only for the owner with bounded conversational context', async t => {
   const f = await fixture(t), requestId = random();
   const question = 'پیام خصوصی شمارهٔ یک';
@@ -190,8 +222,8 @@ test('real JPEG and WebP uploads respect same-request identity, quota and the fe
   assert.equal((await f.upload(random(),png,{session:'s2'})).status,503);
   process.env.BPA_ERP_ASSISTANT_OPENAI_API_KEY='sk-proj-'+'fixture'.repeat(8);
   f.sql.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('U2','purchase',0,0,0,0,'U1')");
-  assert.equal((await f.upload(random(),png,{session:'s2'})).status,503);
-  assert.equal((await f.bucket.list()).objects.length,9);
+  assert.equal((await f.upload(random(),png,{session:'s2'})).status,201);
+  assert.equal((await f.bucket.list()).objects.length,10);
 });
 
 test('host migration matches Drizzle bytes and detects schema drift even with its marker',async()=>{

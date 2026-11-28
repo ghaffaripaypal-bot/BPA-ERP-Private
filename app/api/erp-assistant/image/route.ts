@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   try {
     requireAssistantOrigin(request, true);
     const user = await requireSessionUser(request);
-    if (!await assistantChatAvailable(user)) {
+    if (!assistantChatAvailable()) {
       throw new AssistantPrivateIssue('ASSISTANT_UNAVAILABLE', 503);
     }
     if (new URL(request.url).search) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);

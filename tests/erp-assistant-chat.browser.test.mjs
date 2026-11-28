@@ -29,9 +29,12 @@ async function browserFixture(t, viewport, options, colorScheme='light') {
 async function open(launcher, page) {
   await launcher.click();
   const panel=page.getByRole('dialog',{name:'دستیار ERP',exact:true});
-  const question=panel.getByRole('textbox',{name:'پرسش دربارهٔ ERP',exact:true});
+  const question=panel.getByRole('textbox',{name:'پیام',exact:true});
   await question.waitFor();
   assert.equal(await question.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await panel.getByRole('group',{name:'نوع گفتگو'}).count(),0);
+  const transcript=panel.getByRole('region',{name:'پیام‌های گفتگو',exact:true});
+  assert.ok(await transcript.evaluate((element)=>Boolean(element.compareDocumentPosition(element.parentElement.querySelector('form'))&Node.DOCUMENT_POSITION_FOLLOWING)));
   return {panel,question};
 }
 
@@ -115,14 +118,12 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
   });
 }
 
-test('mobile users can stop and resend, and denied or expired actors see no chat entry', {timeout:90000}, async t=>{
+test('mobile users can stop and resend, and expired actors see no chat entry', {timeout:90000}, async t=>{
   const {server,page,launcher}=await browserFixture(t,{width:390,height:844});
-  for(const demo of ['limited','expired']){
-    const result=page.waitForResponse(response=>response.url().endsWith('/api/erp-assistant'));
-    await page.goto(server.origin+'/?demo='+demo+'&mode=chat');
-    assert.deepEqual(await (await result).json(),{available:false});
-    await launcher.waitFor({state:'hidden'});
-  }
+  const result=page.waitForResponse(response=>response.url().endsWith('/api/erp-assistant'));
+  await page.goto(server.origin+'/?demo=expired&mode=chat');
+  assert.deepEqual(await (await result).json(),{available:false});
+  await launcher.waitFor({state:'hidden'});
   await page.goto(server.origin+'/'+entry);
   const {panel,question}=await open(launcher,page);
   await submit(panel,question,'علت توقف تزریق در تاریخ ۱۴۰۵/۰۹/۱۴ چیست؟');
@@ -165,10 +166,11 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   const {panel,question}=await open(launcher,page);
   const answer='کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.';
   const monthlyPrompt='کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟';
-  await panel.getByText('پرسش و اطلاعات مجازِ لازم برای پاسخ به OpenAI فرستاده می‌شوند.',{exact:true}).waitFor();
+  await panel.getByText(/پیام، تصویر انتخابی و اطلاعات مجاز لازم/).waitFor();
   const erpRequest=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
   await submit(panel,question,monthlyPrompt);
   const original=(await erpRequest).postDataJSON();
+  assert.equal(original.mode,'auto');
   await panel.getByText(answer,{exact:true}).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
   const history='/api/erp-assistant/history?conversationId=';
@@ -184,8 +186,7 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   await panel.getByRole('button',{name:'گفت‌وگوی تازه',exact:true}).click();
   const thread=await panel.getByLabel('گفت‌وگوها').inputValue();
   assert.match(thread,/^[a-f0-9-]{36}$/);
-  await panel.getByRole('button',{name:'گفت‌وگو',exact:true}).click();
-  await panel.getByText('پیام و تصویر انتخابی برای پاسخ به OpenAI فرستاده می‌شوند.',{exact:true}).waitFor();
+  assert.equal(await panel.getByRole('button',{name:'افزودن تصویر',exact:true}).isVisible(),true);
   await panel.getByLabel('انتخاب تصویر').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png});
   assert.equal(seenPhoto,undefined);
   const sentPhoto=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant/image'));
@@ -196,6 +197,7 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   assert.equal(payload.requestId,key);
   assert.equal(payload.imageId,key);
   assert.equal(payload.conversationId,thread);
+  assert.equal(payload.mode,'auto');
   await panel.getByText('تصویر آزمایشی دریافت شد.',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
   assert.equal(seenPhoto,true);
@@ -219,7 +221,7 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   await panel.getByText('تصویر آزمایشی دریافت شد.',{exact:true}).waitFor();
   assert.equal(await panel.getByText(monthlyPrompt,{exact:true}).count(),0);
   await page.setViewportSize({width:390,height:568});
-  await panel.getByRole('textbox',{name:'پرسش دربارهٔ ERP',exact:true}).focus();
+  await panel.getByRole('textbox',{name:'پیام',exact:true}).focus();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.keyboard.press('Escape');
   await panel.waitFor({state:'hidden'});
@@ -267,9 +269,8 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   const initial=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/erp-assistant/history');
   const {panel}=await open(launcher,page);
   await initial;
-  await panel.getByRole('button',{name:'گفت‌وگو',exact:true}).click();
   const message=panel.getByRole('textbox',{name:'پیام',exact:true});
-  const saved=panel.getByRole('region',{name:'سابقهٔ گفتگو',exact:true});
+  const saved=panel.getByRole('region',{name:'پیام‌های گفتگو',exact:true}).locator('article.erp-assistant-answer');
   const first='پیام با دریافت سابقه';
   await submit(panel,message,first);
   await saved.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+first,{exact:true}).waitFor();
@@ -292,6 +293,7 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   assert.equal(posts.filter(post=>post.question===second).length,2);
   assert.equal(posts[1].requestId,posts[2].requestId);
   assert.notEqual(posts[0].requestId,posts[1].requestId);
+  assert.ok(posts.every(post=>post.mode==='auto'));
 
   const failure='آزمون خطای قطعی';
   await submit(panel,message,failure);
