@@ -87,7 +87,7 @@ async function forwardAssistant(req, res, reqUrl, handlers) {
   const disconnected = new AbortController();
   res.once('close', () => { if (!res.writableEnded) disconnected.abort(); });
   const headers = new Headers();
-  for (const name of ['cookie', 'origin', 'content-type', 'sec-fetch-site', 'content-length', 'idempotency-key']) {
+  for (const name of ['cookie', 'origin', 'content-type', 'sec-fetch-site', 'content-length', 'idempotency-key', 'x-bpa-assistant-filename']) {
     if (typeof req.headers[name] === 'string') headers.set(name, req.headers[name]);
   }
   const request = new Request(reqUrl, {
