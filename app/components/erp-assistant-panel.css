@@ -199,17 +199,6 @@
   color: var(--accent);
 }
 
-@media (max-width: 600px) {
-  .erp-assistant-launcher {
-    inset-inline-end: 12px;
-  }
-
-  .erp-assistant-panel {
-    inset-inline: 12px;
-    width: auto;
-  }
-}
-
 .erp-assistant-form textarea::placeholder {
   color: var(--muted);
   opacity: 1;
@@ -285,5 +274,42 @@
 @media (max-width: 760px) {
   .app-shell .erp-assistant {
     --erp-assistant-nav-height: 70px;
+  }
+
+  .erp-assistant-launcher {
+    inset-inline-end: 12px;
+  }
+
+  .erp-assistant-launcher[aria-expanded="true"] {
+    display: none;
+  }
+
+  .erp-assistant-panel {
+    --erp-sheet-nav-fallback: calc(var(--erp-assistant-nav-height, 0px) + env(safe-area-inset-bottom));
+    --erp-sheet-bottom: calc(max(var(--erp-sheet-nav-height, var(--erp-sheet-nav-fallback)), var(--erp-sheet-viewport-bottom, 0px)) + 8px);
+    inset-block-end: var(--erp-sheet-bottom);
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    width: auto;
+    max-height: calc(100dvh - var(--erp-sheet-bottom) - var(--erp-sheet-viewport-top, 0px) - max(8px, env(safe-area-inset-top)));
+  }
+
+  .erp-assistant-header {
+    flex: none;
+    padding: 8px 12px;
+  }
+
+  .erp-assistant-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .erp-assistant-content {
+    flex: 1 1 auto;
+    padding: 12px;
+  }
+
+  .erp-assistant-form textarea {
+    block-size: clamp(72px, 12dvh, 96px);
   }
 }

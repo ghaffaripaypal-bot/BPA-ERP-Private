@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { runErpReadTool } from '../server/erp-read-tools';
 import ErpAssistantConversation from './ErpAssistantConversation';
 import './erp-assistant-panel.css';
@@ -82,6 +82,7 @@ type PanelProps = {readTool:ReadTool; endpoint?:never; historyEnabled?:never} | 
 export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=false}: PanelProps) {
   const id=useId();
   const launcher=useRef<HTMLButtonElement>(null);
+  const restoreLauncherFocus=useRef(false);
   const panel=useRef<HTMLElement>(null);
   const firstField=useRef<HTMLInputElement>(null);
   const active=useRef<AbortController|null>(null);
@@ -100,6 +101,55 @@ export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=fals
     if(open)firstField.current?.focus();
   },[open,question,searchBy]);
 
+  useLayoutEffect(()=>{
+    if(open||!restoreLauncherFocus.current)return;
+    restoreLauncherFocus.current=false;
+    launcher.current?.focus({preventScroll:true});
+  },[open]);
+
+  useEffect(()=>{
+    const element=panel.current;
+    if(!open||!element)return;
+    const mobile=window.matchMedia('(max-width: 760px)');
+    const navigation=element.closest('.app-shell')?.querySelector('.mobile-nav');
+    const viewport=window.visualViewport;
+    function fitSheet() {
+      if(!mobile.matches||!element)return;
+      const navHeight=navigation?.getBoundingClientRect().height || 0;
+      if(navHeight)element.style.setProperty('--erp-sheet-nav-height',navHeight+'px');
+      else element.style.removeProperty('--erp-sheet-nav-height');
+      // The visual viewport can shrink for the keyboard while fixed layout stays full height.
+      const top=viewport?.scale===1?viewport.offsetTop:0;
+      const bottom=viewport?.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height-top):0;
+      element.style.setProperty('--erp-sheet-viewport-top',top+'px');
+      element.style.setProperty('--erp-sheet-viewport-bottom',bottom+'px');
+      if(!bottom)return;
+      const input=document.activeElement;
+      const content=element.querySelector('.erp-assistant-content');
+      if(!(content instanceof HTMLElement)||!content.contains(input)||!input?.matches('textarea, input:not([type="file"])'))return;
+      const submit=input.closest('form')?.querySelector('[type="submit"]');
+      const area=content.getBoundingClientRect();
+      const field=input.getBoundingClientRect();
+      const actions=submit?.getBoundingClientRect();
+      const start=field.top-4;
+      const end=actions&&actions.bottom-start+4<=area.height?actions.bottom+4:field.bottom+4;
+      if(end>area.bottom)content.scrollTop+=end-area.bottom;
+      else if(start<area.top)content.scrollTop-=area.top-start;
+    }
+    const observer=navigation?new ResizeObserver(fitSheet):undefined;
+    if(navigation)observer?.observe(navigation);
+    fitSheet();
+    mobile.addEventListener('change',fitSheet);
+    viewport?.addEventListener('resize',fitSheet);
+    viewport?.addEventListener('scroll',fitSheet);
+    return ()=>{
+      observer?.disconnect();
+      mobile.removeEventListener('change',fitSheet);
+      viewport?.removeEventListener('resize',fitSheet);
+      viewport?.removeEventListener('scroll',fitSheet);
+    };
+  },[open]);
+
   const resetResponse=useCallback(()=>{
     active.current?.abort();
     active.current=null;
@@ -108,8 +158,8 @@ export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=fals
 
   const close=useCallback(()=>{
     resetResponse();
+    restoreLauncherFocus.current=true;
     setOpen(false);
-    launcher.current?.focus();
   },[resetResponse]);
 
   useEffect(()=>{
