@@ -49,6 +49,7 @@ function access(user: AuthUser) {
 function readerFor(user: AuthUser): ResourceReader {
   const productionManager = isProductionManager(user);
   const manager = isFactoryManager(user) || productionManager;
+  const warehouseSupervisor = user.roleTitle.includes('سرپرست انبارها');
   const workflowTypes = productionManager ? null : ['production', 'injection', 'qc'].filter(type =>
     roleAllowsWorkflow(user, type) || user.id === 'usr-yazdan' && type === 'injection');
   const seesInjectionPlanningQueue = canSeeInjectionPlanningQueue(injectionWorkflowUiCapabilities(
@@ -57,8 +58,9 @@ function readerFor(user: AuthUser): ResourceReader {
   return {
     userId: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle,
     existingWarehouseReadIds: existingWarehouseReadIds(user),
-    site: {manager, planner: isProductionPlanner(user), managesWarehouses: manager || user.roleTitle.includes('سرپرست انبارها'),
-      seesInjectionPlanningQueue, workflowTypes},
+    site: {manager, planner: isProductionPlanner(user), managesWarehouses: manager || warehouseSupervisor,
+      seesInjectionPlanningQueue, seesAllWarehouseTransfers: productionManager || warehouseSupervisor || permissionAllows(user, 'qc-inspections', 'view'),
+      workflowTypes},
   };
 }
 
@@ -213,13 +215,17 @@ const warehouseField: Record<string, string> = {
 
 async function warehouseMembership(reader: ResourceReader, def: Definition) {
   const resource = def.selection.resource;
+  const transfers = def.key === 'warehouse-transfers';
   const usesWarehouses = [resource, ...(resource.sources ?? [])].some(source => source.catalog || source.warehouses?.length) ||
-    ['packaging-batches', 'quality-releases'].includes(def.key);
+    transfers || ['packaging-batches', 'quality-releases'].includes(def.key);
   if (!usesWarehouses) return '';
   const warehouses = v1ResourceSelection('warehouses');
   if (!warehouses) throw new OperationalReportError('REPORT_UNAVAILABLE', 503);
   const values: unknown[] = [];
-  const predicate = resourcePredicate(warehouses.resource, reader, values);
+  const scopedReader = transfers && reader.site
+    ? {...reader, site: {...reader.site, managesWarehouses: reader.site.seesAllWarehouseTransfers}}
+    : reader;
+  const predicate = resourcePredicate(warehouses.resource, scopedReader, values);
   const {results} = await getRuntimeD1().prepare(`SELECT id FROM warehouses r WHERE ${predicate} ORDER BY id LIMIT ?`)
     .bind(...values, pageLimit * pageSize + 1).all<Identity>();
   if (results.length > pageLimit * pageSize) throw new OperationalReportError('REPORT_TOO_LARGE', 413);
@@ -227,8 +233,9 @@ async function warehouseMembership(reader: ResourceReader, def: Definition) {
 }
 
 async function warehouseCodes(reader: ResourceReader, user: AuthUser, rows: Record<string, unknown>[], fields: string[]) {
-  const keys = fields.map(key => warehouseField[key]).filter(Boolean);
-  const ids = [...new Set(rows.flatMap(row => keys.map(key => row[key])).filter((id): id is string => !!id && typeof id === 'string'))];
+  const keys = fields.filter(key => warehouseField[key]);
+  const ids = [...new Set(rows.flatMap(row => keys.map(key => row[key] == null ? row[warehouseField[key]] : null))
+    .filter((id): id is string => !!id && typeof id === 'string'))];
   const selection = v1ResourceSelection('warehouses');
   if (!ids.length || !selection || !mayReadV1Resource(reader, access(user), selection.resource)) return new Map<string, string>();
   const values: unknown[] = [];
@@ -252,7 +259,7 @@ async function formatRows(raw: Record<string, unknown>[], reader: ResourceReader
   const columns = reportColumns(def.key);
   const warehouses = await warehouseCodes(reader, user, raw, def.fields);
   const rows = raw.map(row => Object.fromEntries(columns.map(column => {
-    const value = warehouseField[column.key] ? warehouses.get(String(row[warehouseField[column.key]])) :
+    const value = warehouseField[column.key] ? row[column.key] ?? warehouses.get(String(row[warehouseField[column.key]])) :
       column.key === 'items' ? itemSummary(row.items) : row[column.key];
     const cell = column.type === 'number'
       ? typeof value === 'number' && Number.isFinite(value) ? value : null

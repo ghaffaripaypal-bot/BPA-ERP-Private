@@ -1,6 +1,7 @@
-import {v1ResourceSelection} from '../api/v1/_phase1';
+import {v1ResourceSelection, type Resource} from '../api/v1/_phase1';
 import {productionDateKey} from '../lib/factory-integrity.mjs';
 import {isValidJalaliDate, jalaliMonths, latinDigits, productionPeriod} from '../lib/production-period.mjs';
+import {warehouseTransferReadScope} from '../lib/warehouse-settings.mjs';
 
 export class OperationalReportError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
@@ -125,11 +126,33 @@ const directFields: Record<string, string> = {
   count_no: 'countNo', item_name: 'itemName',
 };
 
+function sessionTransfers(resource: Resource): Resource {
+  const endpoints = ['source_warehouse_id', 'target_warehouse_id'];
+  const fields = resource.fields.filter(field => ![...endpoints, 'item_id'].includes(field));
+  const transferColumns = [...fields, ...endpoints].map(field => `t.${field}`).join(', ');
+  return {...resource,
+    views: ['transfer'],
+    warehouses: undefined,
+    table: `(SELECT ${transferColumns}, s.code AS source_warehouse_code, d.code AS target_warehouse_code
+      FROM warehouse_transfers t JOIN warehouses s ON s.id = t.source_warehouse_id
+      JOIN warehouses d ON d.id = t.target_warehouse_id)`,
+    fields: [...fields, 'source_warehouse_code', 'target_warehouse_code'],
+    filters: {status: 'status', sourceWarehouseCode: 'source_warehouse_code', targetWarehouseCode: 'target_warehouse_code'},
+    rowScope: (reader, values) => {
+      if (!reader.site) return '0 = 1';
+      const scope = warehouseTransferReadScope(reader.userId, reader.existingWarehouseReadIds ?? [], reader.site.seesAllWarehouseTransfers, 'r');
+      values.push(...scope.args);
+      return scope.sql;
+    },
+  };
+}
+
 export function operationalDefinition(resource: string) {
   if (!Object.hasOwn(definitions, resource)) throw new OperationalReportError('INVALID_ARGUMENTS', 400);
   const key = resource as OperationalResource;
-  const selection = v1ResourceSelection(key);
-  if (!selection) throw new OperationalReportError('REPORT_UNAVAILABLE', 503);
+  const native = v1ResourceSelection(key);
+  if (!native) throw new OperationalReportError('REPORT_UNAVAILABLE', 503);
+  const selection = key === 'warehouse-transfers' ? {...native, resource: sessionTransfers(native.resource)} : native;
   const config = definitions[key];
   const filters = {...selection.resource.filters};
   for (const [column, selector] of Object.entries(directFields)) {

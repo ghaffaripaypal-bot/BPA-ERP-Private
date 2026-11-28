@@ -139,6 +139,61 @@ test('stock filters resolve exact public identities in current warehouse scope, 
   await assert.rejects(f.authorizeOperationalReport(f.request(), result.accessSpec, 'view'), {code: 'ACCESS_DENIED'});
 });
 
+test('transfer-only accounts read either authorized endpoint and current QC access controls other rows', async t => {
+  const f = fixture(t);
+  f.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+    VALUES ('TEST-TRANSFER-VIEW',?,'transfer',1,0,0,0)`).run(role);
+  f.sql.exec(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+    VALUES ('other','warehouse',0,0,0,0,'operator');
+    INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id)
+    VALUES ('unrelated-wh','WH-UNRELATED','انبار آزمون','raw','outside');
+    INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,
+      item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,requested_at,notes) VALUES
+    ('TRANSFER-1','TR-OUT','visible-wh','hidden-wh','INTERNAL-ROW-V','قطعه آزمون','عدد',2,'outside','PRIVATE-ACTOR','1405/08/01','PRIVATE-NOTE'),
+    ('TRANSFER-2','TR-IN','hidden-wh','visible-wh','INTERNAL-ROW-H','قطعه دیگر','عدد',3,'outside','PRIVATE-ACTOR','1405/08/01','PRIVATE-NOTE'),
+    ('TRANSFER-3','TR-OTHER','hidden-wh','unrelated-wh','INTERNAL-ROW-H','کالای دیگر','عدد',4,'outside','PRIVATE-ACTOR','1405/08/01','PRIVATE-NOTE');`);
+  const route = f.load(new URL('../app/api/warehouse-transfers/route.ts', import.meta.url));
+  const normalNumbers = async () => {
+    const response = await route.GET(new Request('http://synthetic.invalid/api/warehouse-transfers', {headers:f.request().headers}));
+    assert.equal(response.status, 200);
+    return (await response.json()).transfers.map(row => row.transferNo).sort();
+  };
+  assert.ok(f.operationalReportCapabilities(await f.user()).some(row => row.resource === 'warehouse-transfers'));
+  const dates = {from:'1405/08/01',to:'1405/08/01'};
+  const visible = await f.read('warehouse-transfers', dates);
+  assert.deepEqual(visible.preview.rows.map(row => [row.transferNo,row.sourceWarehouseCode,row.targetWarehouseCode]), [
+    ['TR-OUT','WH-VISIBLE','WH-HIDDEN'],['TR-IN','WH-HIDDEN','WH-VISIBLE'],
+  ]);
+  assert.deepEqual(await normalNumbers(), ['TR-IN','TR-OUT']);
+  assert.doesNotMatch(JSON.stringify(visible.preview), /PRIVATE|TRANSFER-[12]|visible-wh/);
+  const incoming = await f.read('warehouse-transfers', {...dates,sourceWarehouseCode:'wh-hidden'});
+  assert.deepEqual(incoming.preview.rows.map(row => row.transferNo), ['TR-IN']);
+  assert.equal((await f.read('warehouse-transfers', {transferNo:'TR-OTHER'})).preview.count, 0);
+  await assert.rejects(f.read('warehouse-transfers', {sourceWarehouseId:'hidden-wh', ...dates}), {code:'INVALID_ARGUMENTS'});
+  f.sql.exec("UPDATE warehouses SET keeper_user_id='outside' WHERE id='visible-wh'");
+  await assert.rejects(f.authorizeOperationalReport(f.request(), visible.accessSpec, 'view'), {code:'SNAPSHOT_CHANGED'});
+  assert.equal((await f.read('warehouse-transfers', dates)).preview.count, 0);
+  assert.deepEqual(await normalNumbers(), []);
+  f.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+    VALUES ('TEST-QC-FOR-TRANSFER',?,'qc-inspections',1,0,0,0)`).run(role);
+  const qc = await f.read('warehouse-transfers', dates);
+  assert.deepEqual(qc.preview.rows.map(row => row.transferNo), ['TR-OUT','TR-IN','TR-OTHER']);
+  assert.deepEqual(await normalNumbers(), ['TR-IN','TR-OTHER','TR-OUT']);
+  f.sql.exec(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+    VALUES ('other','qc-inspections',0,0,0,0,'operator')`);
+  await assert.rejects(f.authorizeOperationalReport(f.request(), qc.accessSpec, 'view'), {code:'SNAPSHOT_CHANGED'});
+  assert.deepEqual(await normalNumbers(), []);
+  const warehouseSupervisor = 'سرپرست انبارها';
+  f.sql.prepare("UPDATE factory_users SET role_title=? WHERE id='other'").run(warehouseSupervisor);
+  f.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+    VALUES ('TEST-TRANSFER-SUPERVISOR',?,'transfer',1,0,0,0)
+    ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1`).run(warehouseSupervisor);
+  const supervisor = await f.read('warehouse-transfers', dates);
+  assert.deepEqual(supervisor.preview.rows.map(row => row.transferNo).sort(), await normalNumbers());
+  assert.equal(supervisor.preview.count, 3);
+  await assert.rejects(f.read('inventory-items'), {code:'ACCESS_DENIED'});
+});
+
 test('normal purchase row scope is checked on both request list and special request-history parent lookup', async t => {
   const f = fixture(t);
   const owned = await f.read('purchase-requests', {requestNo: 'DRK-OWN'});

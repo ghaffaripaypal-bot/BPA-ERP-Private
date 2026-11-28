@@ -52,6 +52,18 @@ export function warehouseStockViewScope(user, allWarehouses = false) {
   };
 }
 
+/** A transfer is visible from either endpoint. The alias is supplied by the SQL caller. */
+export function warehouseTransferReadScope(userId, historicalIds, allTransfers, alias = 't') {
+  const historical = historicalIds.length ? ` OR w.id IN (${historicalIds.map(() => '?').join(',')})` : '';
+  const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a
+    ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1${historical}`;
+  const endpointArgs = [userId, userId, ...historicalIds];
+  return {
+    sql: `(? = 1 OR ${alias}.source_warehouse_id IN (${allowed}) OR ${alias}.target_warehouse_id IN (${allowed}))`,
+    args: [Number(allTransfers), ...endpointArgs, ...endpointArgs],
+  };
+}
+
 export function existingPackingMovementAllowed(user, warehouse, action) {
   return (action==='in'||action==='out'||action==='return') && warehouse.id===warehousePackingLegacyMovementId &&
     warehouse.code==='PACKING' && permissionAllows(user, warehousePackingLegacyMovementScope, 'record');

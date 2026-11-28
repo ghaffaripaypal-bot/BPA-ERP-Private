@@ -13,7 +13,7 @@ import { normalizeDateSql } from "../../lib/production-period.mjs";
 export type ResourceReader = Pick<ApiPrincipal, "userId" | "username" | "displayName" | "roleTitle" | "existingWarehouseReadIds"> & {
   site?: {
     managesWarehouses: boolean; manager: boolean; planner: boolean;
-    seesInjectionPlanningQueue: boolean; workflowTypes: string[] | null;
+    seesInjectionPlanningQueue: boolean; seesAllWarehouseTransfers: boolean; workflowTypes: string[] | null;
     purchase?: Record<"r" | "pr", {sql: string; args: string[]}>;
     dateWindows?: {from: string; to: string}[];
   };
