@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {git, hash, loadCandidate, manifest} from './lib/identity.mjs';
 import {candidateMigrationDelta, committedDiskBackupDigest, expectedRuntimeChanges, splitLineEndingOnlyMigrations} from './lib/migrations.mjs';
 import {readJson, writeExclusive, same} from './lib/io.mjs';
+import {verifyPdfRuntimeDependencyPair} from './lib/pdf-runtime-dependencies.mjs';
 
 export async function sealCandidate(repo) {
   const candidate = await loadCandidate(repo);
@@ -44,6 +45,7 @@ export async function sealCandidate(repo) {
     committedDiskBackupSha256: changedRuntime.includes('disk-backups.mjs') ? committedDiskBackupDigest(repo,candidate.commit) : undefined,
     stagedPushSha256: files['push.mjs'],
     sourcePushSha256: pushChanged ? hash(await fs.readFile(path.join(repo, 'deployment/node-host/push.mjs'))) : undefined,
+    pdfRuntimeDependenciesVerified: await verifyPdfRuntimeDependencyPair({repo, commit: candidate.commit, baselineStage: preflight.baseline.stage, stage, changedRuntime, previous, current: files}),
   });
   if (changedRuntime.some(name => !expected.allowed.has(name)) || expected.required.some(name => !changedRuntime.includes(name) || !files[name])) {
     throw Error('UNEXPECTED_RUNTIME_DELTA');

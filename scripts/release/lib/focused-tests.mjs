@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const PAGE_UNIT = Object.freeze(['rendered-html.test.mjs', 'section-list-load.test.mjs']);
 const PAGE_BROWSER = Object.freeze([]);
-const RELEASE_TOOL_UNIT = Object.freeze(['release-tool.test.mjs', 'focused-release-gate.test.mjs']);
+const RELEASE_TOOL_UNIT = Object.freeze(['release-tool.test.mjs', 'focused-release-gate.test.mjs', 'release-pdf-runtime-dependencies.test.mjs']);
 const GENERIC_FILES = new Set(['route', 'index', 'handler', 'server', 'client', 'types', 'style', 'styles', 'utils', 'helpers', 'mod']);
 const GENERIC_KEYS = new Set(['app', 'api', 'lib', 'db', 'components', 'workspaces', 'scripts', 'tests', 'src', 'public', 'css', 'fixtures', 'pages', 'hooks']);
 const IGNORED_TOP = new Set(['docs', 'README.md', 'LICENSE', '.gitignore', 'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'skills-lock.json']);

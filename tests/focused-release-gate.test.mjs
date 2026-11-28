@@ -14,6 +14,7 @@ const unitTests = [
   'purchase-pagination.test.mjs',
   'purchase-read-scope.test.mjs',
   'focused-release-gate.test.mjs',
+  'release-pdf-runtime-dependencies.test.mjs',
   'release-tool.test.mjs',
   'rendered-html.test.mjs',
   'section-list-load.test.mjs',
@@ -82,7 +83,7 @@ test('a version-only package.json change does not pull any product tests', () =>
 
 test('changing the release tool includes the release-tool tests', () => {
   const selected = select(['scripts/release/cli.mjs', 'scripts/release/lib/focused-tests.mjs']);
-  assert.deepEqual(selected.unit, ['focused-release-gate.test.mjs', 'release-tool.test.mjs']);
+  assert.deepEqual(selected.unit, ['focused-release-gate.test.mjs', 'release-pdf-runtime-dependencies.test.mjs', 'release-tool.test.mjs']);
   assert.deepEqual(selected.browser, []);
 });
 

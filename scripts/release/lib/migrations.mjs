@@ -38,12 +38,16 @@ export function committedDiskBackupDigest(repo,commit){
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-export function expectedRuntimeChanges(delta, {stagedPushSha256, sourcePushSha256, previousDiskBackupSha256, stagedDiskBackupSha256, committedDiskBackupSha256} = {}) {
+export function expectedRuntimeChanges(delta, {stagedPushSha256, sourcePushSha256, previousDiskBackupSha256, stagedDiskBackupSha256, committedDiskBackupSha256, pdfRuntimeDependenciesVerified} = {}) {
   const required = ['private-config.json', ...delta.files.map(name => 'release-migrations/' + name)];
   if (delta.files.length) required.push('release-migrations.mjs');
   const allowed = new Set(required.concat(['routes.mjs', 'cloud-backups.mjs', 'application-jobs.mjs', 'jobs.mjs', 'server.mjs', 'http.mjs', 'scheduler.mjs', 'backup.mjs', 'files.mjs', 'sqlite.mjs']));
   if (/^[a-f0-9]{64}$/.test(stagedPushSha256) && stagedPushSha256 === sourcePushSha256) allowed.add('push.mjs');
   if (/^[a-f0-9]{64}$/.test(previousDiskBackupSha256) && /^[a-f0-9]{64}$/.test(stagedDiskBackupSha256) && stagedDiskBackupSha256 === committedDiskBackupSha256) allowed.add('disk-backups.mjs');
+  if (pdfRuntimeDependenciesVerified === true) {
+    allowed.add('package.json');
+    allowed.add('package-lock.json');
+  }
   return {required, allowed};
 }
 
