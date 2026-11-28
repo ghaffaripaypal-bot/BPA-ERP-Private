@@ -25,6 +25,7 @@
     "smoke:live": "node scripts/check-live-ui-version.mjs https://erp.evotecmed.com https://bpa-erp-copy-20261015.liara.run"
   },
   "dependencies": {
+    "@react-pdf/renderer": "4.9.2",
     "drizzle-orm": "0.45.2",
     "qrcode": "1.5.4",
     "react": "19.2.6",
