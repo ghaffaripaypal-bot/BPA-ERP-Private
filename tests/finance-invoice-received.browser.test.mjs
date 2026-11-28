@@ -16,6 +16,13 @@ async function eventually(read,label,timeout=12000){const deadline=Date.now()+ti
 function connect(url){const socket=new WebSocket(url),pending=new Map();let sequence=0;socket.addEventListener('message',event=>{const data=JSON.parse(event.data),callback=pending.get(data.id);if(!callback)return;pending.delete(data.id);if(data.error)callback.reject(Error(data.error.message));else callback.resolve(data.result);});return{ready:new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})}),send(method,params={}){const id=++sequence;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))})},close(){socket.close()}};}
 async function evaluate(client,expression){const result=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||'Browser evaluation failed');return result.result.value;}
 
+async function openInvoiceFixture(client,base,query,label,timeout){
+ const url=new URL('/tests/fixtures/finance-ledger.html'+query,base).href;
+ const navigation=await client.send('Page.navigate',{url});
+ assert.equal(navigation.errorText,undefined);
+ const ready=`location.href===${JSON.stringify(url)} && document.querySelectorAll('.finance-invoice-received input').length===10`;
+ await eventually(()=>evaluate(client,ready),label,timeout);
+}
 
 test('invoice receipt: persistence, rejection, role, mobile and complete Excel status without changing balances',async t=>{
  let chrome,client,profileDirectory,downloadDir;
@@ -36,14 +43,13 @@ test('invoice receipt: persistence, rejection, role, mobile and complete Excel s
  });
  downloadDir=await mkdtemp(path.join(tmpdir(),'bpa-finance-invoices-'));
  profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-finance-invoices-'));const debugPort=await reservePort();
- chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${debugPort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--disable-extensions',server.url+'/tests/fixtures/finance-ledger.html'],{stdio:'ignore',windowsHide:true});
+ chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${debugPort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--disable-extensions','about:blank'],{stdio:'ignore',windowsHide:true});
  let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(r=>r.type==='page');return !!target;}catch{return false}},'local Chrome');client=connect(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');await client.send('Page.enable');
  await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloadDir});
  await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:downloadDir});
  for(const width of [1280,390]){
   await client.send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600});
-  await evaluate(client,"location.href='/tests/fixtures/finance-ledger.html'");
-  await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-invoice-received input').length===10"),'invoice controls',30000).catch(async error=>{console.error('LOCAL_INVOICE_RENDER',await evaluate(client,'({url:location.href,body:document.body.innerText.slice(0,1500)})'));throw error;});
+  await openInvoiceFixture(client,server.url,'','invoice controls',30000).catch(async error=>{console.error('LOCAL_INVOICE_RENDER',await evaluate(client,'({url:location.href,body:document.body.innerText.slice(0,1500)})'));throw error;});
   const balance=await evaluate(client,"document.querySelector('.finance-ledger-table tbody tr').cells[6].textContent");
   assert.equal(await evaluate(client,"document.querySelector('.finance-invoice-received input').checked"),false);
   await evaluate(client,"document.querySelector('.finance-invoice-received input').click()");
@@ -64,7 +70,7 @@ test('invoice receipt: persistence, rejection, role, mobile and complete Excel s
   if(width===390)assert.equal(await evaluate(client,'document.documentElement.scrollWidth<=innerWidth'),true);
   await evaluate(client,"document.querySelector('.finance-invoice-received').scrollIntoView({block:'center',behavior:'instant'})");
   const shot=await client.send('Page.captureScreenshot',{format:'png'});await (await import('node:fs/promises')).writeFile(path.join(out,`invoice-${width}.png`),Buffer.from(shot.data,'base64'));
-  await evaluate(client,"location.href='/tests/fixtures/finance-ledger.html?fail=1'");await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-invoice-received input').length===10"),'error fixture');await evaluate(client,"document.querySelector('.finance-invoice-received input').click()");await eventually(()=>evaluate(client,"document.body.innerText.includes('خطای آزمایشی؛ فاکتور تغییر نکرد.')"),'Persian failure');assert.equal(await evaluate(client,"document.querySelector('.finance-invoice-received input').checked"),false);assert.equal(await evaluate(client,"document.querySelector('.finance-invoice-received input').disabled"),false);
-  await evaluate(client,"location.href='/tests/fixtures/finance-ledger.html?readonly=1'");await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-invoice-received input').length===10"),'read-only fixture');assert.equal(await evaluate(client,"[...document.querySelectorAll('.finance-invoice-received input')].every(x=>x.disabled)"),true);
+  await openInvoiceFixture(client,server.url,'?fail=1','error fixture');await evaluate(client,"document.querySelector('.finance-invoice-received input').click()");await eventually(()=>evaluate(client,"document.body.innerText.includes('خطای آزمایشی؛ فاکتور تغییر نکرد.')"),'Persian failure');assert.equal(await evaluate(client,"document.querySelector('.finance-invoice-received input').checked"),false);assert.equal(await evaluate(client,"document.querySelector('.finance-invoice-received input').disabled"),false);
+  await openInvoiceFixture(client,server.url,'?readonly=1','read-only fixture');assert.equal(await evaluate(client,"[...document.querySelectorAll('.finance-invoice-received input')].every(x=>x.disabled)"),true);
  }
 });
