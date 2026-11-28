@@ -1,0 +1,209 @@
+.erp-assistant {
+  --erp-bottom: calc(var(--erp-assistant-nav-height, 0px) + env(safe-area-inset-bottom) + 16px);
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.erp-assistant-launcher,
+.erp-assistant-panel {
+  position: fixed;
+  inset-inline-end: 20px;
+  z-index: 40;
+}
+
+.erp-assistant-launcher {
+  inset-block-end: var(--erp-bottom);
+  min-height: 48px;
+  border-radius: 24px;
+  box-shadow: var(--surface-shadow);
+  cursor: pointer;
+}
+
+.erp-assistant-panel {
+  inset-block-end: calc(var(--erp-bottom) + 58px);
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - 40px));
+  max-height: calc(100dvh - var(--erp-bottom) - 76px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--surface-shadow);
+  overflow: hidden;
+}
+
+.erp-assistant-panel *,
+.erp-assistant-panel *::before,
+.erp-assistant-panel *::after {
+  box-sizing: border-box;
+}
+
+.erp-assistant-header,
+.erp-assistant-content {
+  padding: 14px 16px;
+}
+
+.erp-assistant-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-block-end: 1px solid var(--line);
+}
+
+.erp-assistant-header h2,
+.erp-assistant-results h3 {
+  margin: 0;
+  font-weight: 400;
+}
+
+.erp-assistant-header h2 {
+  font-size: 18px;
+}
+
+.erp-assistant-close {
+  padding: 4px 10px;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.erp-assistant-content {
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.erp-assistant-questions,
+.erp-assistant-form {
+  display: grid;
+  gap: 10px;
+}
+
+.erp-assistant-questions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block-end: 14px;
+}
+
+.erp-assistant-questions button {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--ink);
+  padding-inline: 9px;
+  cursor: pointer;
+}
+
+.erp-assistant-questions button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.erp-assistant-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+}
+
+.erp-assistant-form input,
+.erp-assistant-form select {
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 10px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+.erp-assistant-form [type="submit"] {
+  justify-self: start;
+  cursor: pointer;
+}
+
+.erp-assistant a:focus-visible,
+.erp-assistant-form :is(input, select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.erp-assistant-status,
+.erp-assistant-answer {
+  margin-block: 14px 0;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.erp-assistant-error {
+  color: var(--danger-ink);
+}
+
+.erp-assistant-summary {
+  margin: 0 0 10px;
+}
+
+.erp-assistant-summary span {
+  display: block;
+  margin-block-start: 3px;
+}
+
+.erp-assistant-results {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.erp-assistant-results > li {
+  background: var(--surface-soft);
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.erp-assistant-results h3 {
+  font-size: 15px;
+}
+
+.erp-assistant-results p {
+  margin: 4px 0 0;
+}
+
+.erp-assistant-meta,
+.erp-assistant-source time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.erp-assistant-reasons {
+  margin: 3px 0 0;
+  padding-inline-start: 15px;
+}
+
+.erp-assistant-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 12px;
+}
+
+.erp-assistant-source a {
+  color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  .erp-assistant-launcher {
+    inset-inline-end: 12px;
+  }
+
+  .erp-assistant-panel {
+    inset-inline: 12px;
+    width: auto;
+  }
+}

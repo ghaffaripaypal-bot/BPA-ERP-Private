@@ -5,7 +5,25 @@ import {todayInTehran} from '../lib/factory-integrity.mjs';
 import {captureProductionPlanShortageState,readProductionOrderShortagePreview,readProductionPlanShortages,readSelectedProductionPlanShortages} from '../lib/production-plan-shortages.mjs';
 
 export type MonthlyShortageSelection = { planCode: string; month?: never } | { month: string; planCode?: never };
-export type MonthlyShortageSummary = Awaited<ReturnType<typeof readSelectedProductionPlanShortages>>;
+type MonthlyShortagePlan = {
+  planCode: string | null;
+  batchCode: string | null;
+  month: string;
+  productName: string;
+  targetCount: number | null;
+  complete: boolean;
+  documentedOnly: boolean;
+  shortageItems: number;
+  uncertainItems: number;
+  reasons: { code: string; label: string }[];
+};
+
+export type MonthlyShortageSummary = {
+  totalPlans: number;
+  incompletePlans: number;
+  truncated: boolean;
+  plans: MonthlyShortagePlan[];
+};
 
 // Both callers use the original endpoint authorization and data revision checks.
 export async function productionPlanShortageResponse(request:Request,selection?:MonthlyShortageSelection){

@@ -1,0 +1,148 @@
+@font-face {
+  font-family: "BPA-Vazir";
+  src: url("/fonts/Vazir.ttf?v=1") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--ink);
+  background: var(--bg);
+  font: 400 15px/1.75 "BPA-Vazir", Tahoma, sans-serif;
+}
+
+.assistant-preview-header {
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 max(20px, 4vw);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.assistant-preview-brand,
+.assistant-preview-account,
+.assistant-preview-nav {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.assistant-preview-brand::before {
+  content: "";
+  flex: none;
+  width: 28px;
+  height: 28px;
+  background: url("/favicon-evotec-76fca67a.png") center / contain no-repeat;
+}
+
+.assistant-preview-brand span {
+  white-space: nowrap;
+}
+
+.assistant-preview-account select {
+  font: inherit;
+  min-width: 0;
+  max-width: 138px;
+  min-height: 39px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  padding: 0 8px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.assistant-preview-nav a,
+.assistant-preview-mobile a {
+  color: var(--ink);
+  padding: 6px 10px;
+  text-decoration: none;
+  text-align: center;
+}
+
+.assistant-preview-nav a[aria-current="page"],
+.assistant-preview-mobile a[aria-current="page"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+}
+
+.assistant-preview-main {
+  width: min(980px, calc(100% - 40px));
+  margin: 36px auto;
+  padding-block-end: 86px;
+}
+
+.assistant-preview-main h1,
+.assistant-preview-main h2 {
+  margin: 0;
+  font-weight: 400;
+}
+
+.assistant-preview-main h1 {
+  font-size: 25px;
+}
+
+.assistant-preview-main h2 {
+  font-size: 18px;
+}
+
+.assistant-preview-main a {
+  color: var(--accent);
+}
+
+.assistant-preview-notice {
+  margin: 4px 0 18px;
+  color: var(--muted);
+}
+
+.assistant-preview-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.assistant-preview-mobile {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  body {
+    --erp-assistant-nav-height: 60px;
+  }
+
+  .assistant-preview-header {
+    padding-inline: 12px;
+  }
+
+  .assistant-preview-nav {
+    display: none;
+  }
+
+  .assistant-preview-main {
+    width: calc(100% - 24px);
+    margin-block-start: 22px;
+  }
+
+  .assistant-preview-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .assistant-preview-mobile {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    position: fixed;
+    inset: auto 0 0;
+    min-height: var(--erp-assistant-nav-height);
+    padding-block-end: env(safe-area-inset-bottom);
+    background: var(--surface);
+    border-block-start: 1px solid var(--line);
+    font-size: 12px;
+    z-index: 30;
+  }
+}
