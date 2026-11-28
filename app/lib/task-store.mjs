@@ -92,7 +92,7 @@ export async function positionHolderUserIds(db,positionId){
   WHERE a.position_id=? AND a.ends_at='' ORDER BY u.display_name,l.user_id`,[positionId]);
  return rows.map(row=>String(row.id));
 }
-async function userPositionIds(db,userId){
+export async function taskAssignmentPositionIds(db,userId){
  if(!await hasPositionTables(db))return [];
  const rows=await all(db,`SELECT DISTINCT a.position_id AS id FROM daily_report_penalty_links l
   JOIN hr_position_assignments a ON a.personnel_id=l.personnel_id AND a.ends_at=''
@@ -112,7 +112,7 @@ export async function supervisorUserIdsForAssignee(db,{userId='',positionId=''})
  return [...result];
 }
 export async function taskContext(db,user,{oversight=false}={}){
- const positionIds=await userPositionIds(db,user.id);
+ const positionIds=await taskAssignmentPositionIds(db,user.id);
  const subtreePositions=new Set();
  for(const id of positionIds)for(const child of await descendants(db,id))subtreePositions.add(child);
  const subtreeUsers=new Set();
@@ -835,13 +835,22 @@ export async function runTaskEscalations(db,now=new Date()){
  return summary;
 }
 
+const personalAssigneeSql = '(t.assignee_user_id=? OR t.assignee_position_id IN (SELECT value FROM json_each(?)))';
+
+export async function readablePersonalTaskIds(db,userId,taskIds){
+ const positions = await taskAssignmentPositionIds(db,userId);
+ const matched = await all(db,`SELECT t.id FROM tasks t
+  WHERE t.id IN (SELECT value FROM json_each(?)) AND ${personalAssigneeSql}`,[json(taskIds),userId,json(positions)]);
+ return matched.map(row=>String(row.id));
+}
+
 // Dashboard summaries share the task assignment, project and visibility rules.
 export async function personalTaskSummary(db, context) {
  const me = context.user.id, today = tehranDay();
  const rows = await all(db, `SELECT t.id,t.title,t.due_date AS dueDate,
   COUNT(*) OVER() AS total, SUM(CASE WHEN t.due_date<>'' AND t.due_date<? THEN 1 ELSE 0 END) OVER() AS overdue
   FROM tasks t
-  WHERE t.status<>'done' AND (t.assignee_user_id=? OR t.assignee_position_id IN (SELECT value FROM json_each(?)))
+  WHERE t.status<>'done' AND ${personalAssigneeSql}
   ORDER BY (t.due_date=''),t.due_date,t.created_at DESC,t.id LIMIT 6`, [today,me,json(context.positionIds)]);
  const projectScope = context.oversight ? '1=1' : 'id IN (SELECT project_id FROM task_project_members WHERE user_id=?)';
  const projects = await first(db, `SELECT COUNT(*) AS total FROM task_projects WHERE status='active' AND ${projectScope}`, context.oversight ? [] : [me]);

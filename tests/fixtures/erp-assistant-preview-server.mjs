@@ -1,16 +1,21 @@
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { setTimeout as wait } from 'node:timers/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { shortageFixture } from './production-plan-shortages-api.mjs';
+import { FileBucket } from '../../deployment/node-host/files.mjs';
+import { erpAssistantFixture, assistantDemoActors as actors } from './erp-assistant-data.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const previewEntry = 'tests/fixtures/erp-assistant-preview.html';
 const runPath = '/__erp-assistant-preview/run';
-const actors = { planner: 'SYN-planner', limited: 'SYN-other', expired: 'SYN-preview-expired' };
+const chatPath = '/api/erp-assistant';
 const maxBodyBytes = 4096;
 const statuses = { AUTH_REQUIRED: 401, ACCESS_DENIED: 403, DATA_CHANGED: 409, ERP_UNAVAILABLE: 503 };
 const invalid = { ok: false, error: { code: 'INVALID_ARGUMENTS', message: 'ورودی نمونه معتبر نیست.' } };
@@ -56,25 +61,87 @@ async function bodyFrom(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export async function startErpAssistantPreview() {
+const sampleProvider = {
+  async *respond({ question, signal, allowGeneral, image }) {
+    if (allowGeneral) {
+      yield { type: 'delta', text: image ? 'تصویر آزمایشی دریافت شد. ' : 'پیام آزمایشی دریافت شد. ' };
+      await wait(250, undefined, { signal });
+      yield { type: 'delta', text: 'این پاسخ نمونهٔ محلی است.' };
+      return;
+    }
+    const weekly = question.includes('تزریق');
+    const result = yield weekly
+      ? { type: 'tool', name: 'injection_weekly_holds', args: { weekDate: '۱۴۰۵/۰۹/۱۴' } }
+      : { type: 'tool', name: 'monthly_production_shortages', args: { planCode: 'AP-DEMO-09' } };
+    yield { type: 'delta', text: weekly
+      ? 'تعداد ردیف‌های معطل‌مانده در هفتهٔ نمونه ' + result.data.totalHeld + ' است. '
+      : 'برنامهٔ نمونه ' + result.data.totalPlans + ' ردیف دارد. ' };
+    await wait(750, undefined, { signal });
+    const reason = weekly ? result.data.held[0]?.reason : result.data.plans[0]?.reasons[0]?.label;
+    yield { type: 'delta', text: reason || 'دلیل دیگری در گزارش نمونه ثبت نشده است.' };
+  },
+};
+
+async function forwardAssistant(req, res, reqUrl, handlers) {
+  if (!['GET', 'POST'].includes(req.method) || !handlers[req.method]) return send(res, 405, invalid);
+  const disconnected = new AbortController();
+  res.once('close', () => { if (!res.writableEnded) disconnected.abort(); });
+  const headers = new Headers();
+  for (const name of ['cookie', 'origin', 'content-type', 'sec-fetch-site', 'content-length', 'idempotency-key']) {
+    if (typeof req.headers[name] === 'string') headers.set(name, req.headers[name]);
+  }
+  const request = new Request(reqUrl, {
+    method: req.method, headers, signal: disconnected.signal,
+    ...(req.method === 'POST' && { body: Readable.toWeb(req), duplex: 'half' }),
+  });
+  const response = await handlers[req.method](request);
+  if (res.destroyed) return;
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  await pipeline(Readable.fromWeb(response.body), res);
+}
+
+export async function startErpAssistantPreview({ provider = sampleProvider, withHistory = false } = {}) {
   const files = await bundlePreview();
-  const fixture = shortageFixture({ itemCode: 'ET014' });
+  const temp = resolve(tmpdir());
+  const folder = withHistory ? await mkdtemp(join(temp, 'bpa-assistant-preview-')) : null;
+  const bucket = folder ? new FileBucket(folder) : null;
+  const environment = bucket ? {
+    BPA_FILES: bucket,
+    BPA_ERP_ASSISTANT_ENABLED: '1',
+    // Availability checks configuration only. All replies come from the injected synthetic provider.
+    BPA_ERP_ASSISTANT_OPENAI_API_KEY: 'sk-proj-synthetic_preview_00000',
+  } : undefined;
+  let fixture;
+  async function closeFixture() {
+    try {
+      fixture?.close();
+    } finally {
+      if (folder && dirname(folder) === temp && basename(folder).startsWith('bpa-assistant-preview-')) {
+        await rm(folder, { recursive: true });
+      }
+    }
+  }
   try {
-    fixture.sql.exec(`
-      UPDATE inventory_catalog SET name='قطعهٔ نمونه' WHERE id='C';
-      UPDATE inventory_items SET item_name='قطعهٔ نمونه',current_qty=5 WHERE id='S';
-      UPDATE production_plans SET plan_code='AP-DEMO-09-R1',plan_batch_code='AP-DEMO-09',
-       plan_month='آذر ۱۴۰۵',product_name='تروکار ۱۰ دوقلو (آزمایشی)',
-       target_count=100,bom_revision_id='',bom_revision_no=0 WHERE id='PLAN';
-      INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
-        VALUES('DEMO-INJ-ROOT','مسئول برنامه‌ریزی','injection-plan',1,1,0,0),
-          ('DEMO-INJ-STAGE','مسئول برنامه‌ریزی','injection-plan:shortage',1,0,0,0)
-        ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=excluded.can_view,can_record=excluded.can_record;
-      INSERT INTO app_sessions(id,user_id,expires_at)
-        VALUES('SYN-preview-expired','usr-abdoli',datetime('now','-1 minute'));
-    `);
+    await bucket?.init();
+    fixture = erpAssistantFixture(environment);
     const refreshSession = fixture.sql.prepare("UPDATE app_sessions SET expires_at=datetime('now','+30 minutes') WHERE id=?");
     const { runErpReadTool } = fixture.load(new URL('../../app/server/erp-read-tools.ts', import.meta.url));
+    const { createErpAssistantRoutes } = fixture.load(new URL('../../app/server/erp-assistant-response.ts', import.meta.url));
+    const routes = new Map();
+    let persistence;
+    if (withHistory) {
+      const history = fixture.load(new URL('../../app/server/erp-assistant-history.ts', import.meta.url));
+      const images = fixture.load(new URL('../../app/server/erp-assistant-images.ts', import.meta.url));
+      persistence = {
+        begin: history.beginAssistantTurn,
+        complete: history.completeAssistantTurn,
+        fail: history.failAssistantTurn,
+        readImage: images.readAssistantImage,
+      };
+      routes.set(chatPath + '/history', fixture.load(new URL('../../app/api/erp-assistant/history/route.ts', import.meta.url)));
+      routes.set(chatPath + '/image', fixture.load(new URL('../../app/api/erp-assistant/image/route.ts', import.meta.url)));
+    }
+    routes.set(chatPath, createErpAssistantRoutes(provider, { reserve: async () => {} }, undefined, persistence));
     let origin;
     const listener = createServer(async (req, res) => {
       if (!origin || req.headers.host !== new URL(origin).host) return send(res, 403, invalid);
@@ -86,12 +153,14 @@ export async function startErpAssistantPreview() {
           const actor = Object.hasOwn(actors, demo) ? actors[demo] : '';
           if (actor) {
             if (demo !== 'expired') refreshSession.run(actor);
-            res.setHeader('Set-Cookie', 'bpa_session=' + actor + '; Path=/__erp-assistant-preview; HttpOnly; SameSite=Strict; Max-Age=1800');
+            res.setHeader('Set-Cookie', ['/__erp-assistant-preview', chatPath].map(path =>
+              'bpa_session=' + actor + '; Path=' + path + '; HttpOnly; SameSite=Strict; Max-Age=1800'));
           }
           const htmlPath = '/' + previewEntry;
           res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
           return send(res, 200, files.get(htmlPath), mime.get('.html'));
         }
+        if (routes.has(url.pathname)) return await forwardAssistant(req, res, url, routes.get(url.pathname));
         if (url.pathname !== runPath) {
           const contentType = mime.get(extname(url.pathname));
           if (!contentType || !files.has(url.pathname) || url.pathname === '/' + previewEntry) return send(res, 404, invalid);
@@ -120,24 +189,27 @@ export async function startErpAssistantPreview() {
     origin = 'http://127.0.0.1:' + listener.address().port;
     return {
       origin,
+      revokeMonthly() {
+        fixture.sql.prepare("UPDATE role_permissions SET can_view=0 WHERE view_id='plan' AND role_title=?").run('مسئول برنامه‌ریزی');
+      },
       async close() {
         try {
           await new Promise((resolveClose, rejectClose) =>
             listener.close(error => error ? rejectClose(error) : resolveClose()));
         } finally {
-          fixture.close();
+          await closeFixture();
         }
       },
     };
   } catch (error) {
-    fixture.close();
+    await closeFixture();
     throw error;
   }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const preview = await startErpAssistantPreview();
-  console.log(preview.origin + '/?demo=planner');
+  const preview = await startErpAssistantPreview({ withHistory: true });
+  console.log(preview.origin + '/?demo=planner&mode=chat');
   async function close() { await preview.close(); }
   process.once('SIGINT', close);
   process.once('SIGTERM', close);

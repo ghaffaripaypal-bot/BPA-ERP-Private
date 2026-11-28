@@ -160,7 +160,8 @@ export async function runErpAssistantReadTool(sessionRequest: Request, call: unk
       const scope = stockArgs(args);
       if (!scope) return failure('INVALID_ARGUMENTS');
       const result = await readWorkspaceStock(readRequest(sessionRequest, '/api/warehouses', new URLSearchParams({ section: 'stock' })), scope);
-      return result.source ? success(name, result.source.label, result.source.link, result.data) : readFailed(result.status);
+      return 'source' in result && result.source
+        ? success(name, result.source.label, result.source.link, result.data) : readFailed(result.status);
     }
     if (Object.keys(args).length !== 0) return failure('INVALID_ARGUMENTS');
     if (name === taskTool) {

@@ -9,8 +9,35 @@ export function shortageFixture(options){
  UPDATE warehouses SET keeper_user_id='usr-milad-zamani';
  INSERT INTO app_sessions(id,user_id,expires_at) VALUES('SYN-owner','usr-milad-zamani','2099-01-01'),('SYN-planner','usr-abdoli','2099-01-01'),('SYN-other','other','2099-01-01');
  DELETE FROM production_orders WHERE id='O2';INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','AP-TEST','آبان 1405','تروکار 10 دوقلو','P','R1',1,80,'1405/08/01','1405/08/02','test','test');`);
- const db={prepare(query){queries.push(query);if(!/^\s*(?:SELECT|PRAGMA)\b/i.test(query)&&!/^\s*WITH RECURSIVE kids AS \([\s\S]*\)\s*SELECT id FROM kids\s*$/i.test(query))throw Error('GET_WRITE_SENTINEL: '+query.slice(0,40));let args=[];return {bind(...v){args=v;return this;},async first(){if(query.includes('FROM app_sessions')&&++sessionReads===2&&beforeRecheck){const hook=beforeRecheck;beforeRecheck=null;hook();}return sql.prepare(query).get(...args)??null;},async all(){const results=sql.prepare(query).all(...args);if(afterStockRead&&query.includes('SELECT i.*,w.code warehouse_code')){const hook=afterStockRead;afterStockRead=null;hook();}return {results};},async run(){throw Error('GET_WRITE_SENTINEL_RUN');}};},async batch(){throw Error('GET_WRITE_SENTINEL_BATCH');}};
- function load(file){const absolute=typeof file==='string'?file:fileURLToPath(file);if(cache.has(absolute))return cache.get(absolute).exports;const mod={exports:{}};cache.set(absolute,mod);const native=createRequire(absolute),req=name=>{const target=resolve(dirname(absolute),name);if(name.startsWith('.')&&target===fileURLToPath(new URL('db',root)))return {getD1:()=>db};if(name.startsWith('.')&&existsSync(target+'.ts'))return load(target+'.ts');return native(name);};new Function('require','module','exports',ts.transpileModule(readFileSync(absolute,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(req,mod,mod.exports);return mod.exports;}
+ const assistantEnvironment=options?.assistantEnvironment;
+ if(assistantEnvironment)sql.exec('PRAGMA foreign_keys=ON');
+ const db={
+  prepare(query){
+   queries.push(query);
+   const readonly=/^\s*(?:SELECT|PRAGMA)\b/i.test(query)||/^\s*WITH RECURSIVE kids AS \([\s\S]*\)\s*SELECT id FROM kids\s*$/i.test(query);
+   const ownAssistantWrite=assistantEnvironment&&/^\s*(?:UPDATE|INSERT(?: OR IGNORE)? INTO) erp_assistant_(?:turns|images)\b/i.test(query);
+   if(!readonly&&!ownAssistantWrite)throw Error('GET_WRITE_SENTINEL: '+query.slice(0,40));
+   let args=[];
+   return {
+    bind(...values){args=values;return this;},
+    async first(){if(query.includes('FROM app_sessions')&&++sessionReads===2&&beforeRecheck){const hook=beforeRecheck;beforeRecheck=null;hook();}return sql.prepare(query).get(...args)??null;},
+    async all(){const results=sql.prepare(query).all(...args);if(afterStockRead&&query.includes('SELECT i.*,w.code warehouse_code')){const hook=afterStockRead;afterStockRead=null;hook();}return {results};},
+    execute(){
+     const statement=sql.prepare(query);
+     if(readonly)return {results:statement.all(...args),meta:{changes:0}};
+     return {results:[],meta:{changes:Number(statement.run(...args).changes)}};
+    },
+    async run(){if(!ownAssistantWrite)throw Error('GET_WRITE_SENTINEL_RUN');return this.execute();}
+   };
+  },
+  async batch(statements){
+   if(!assistantEnvironment)throw Error('GET_WRITE_SENTINEL_BATCH');
+   sql.exec('BEGIN IMMEDIATE');
+   try{const data=statements.map(statement=>statement.execute());sql.exec('COMMIT');return data;}
+   catch(error){sql.exec('ROLLBACK');throw error;}
+  }
+ };
+ function load(file){const absolute=typeof file==='string'?file:fileURLToPath(file);if(cache.has(absolute))return cache.get(absolute).exports;const mod={exports:{}};cache.set(absolute,mod);const native=createRequire(absolute),req=name=>{if(name==='cloudflare:workers')return {env:assistantEnvironment||{}};const target=resolve(dirname(absolute),name);if(name.startsWith('.')&&target===fileURLToPath(new URL('db',root)))return {getD1:()=>db};if(name.startsWith('.')&&existsSync(target+'.ts'))return load(target+'.ts');return native(name);};new Function('require','module','exports',ts.transpileModule(readFileSync(absolute,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(req,mod,mod.exports);return mod.exports;}
  const route=load(new URL('app/api/production-plan-shortages/route.ts',root));
  const request=(pathname,session='SYN-owner')=>new Request('http://synthetic.invalid'+pathname,{headers:session?{Cookie:'bpa_session='+session}:{}});
  return {sql,queries,route,load,request,get:(session='SYN-owner')=>route.GET(request('/api/production-plan-shortages',session)),afterStockRead:hook=>{afterStockRead=hook;},beforeRecheck:hook=>{sessionReads=0;beforeRecheck=hook;},getPlans:()=>load(new URL('app/api/production-plans/route.ts',root)).GET(request('/api/production-plans')),close:()=>sql.close()};

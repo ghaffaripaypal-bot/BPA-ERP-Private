@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import ErpAssistantPanel, { type ErpAssistantCall, type ErpAssistantResult } from '../../app/components/ErpAssistantPanel';
+import ErpAssistantEntry from '../../app/components/ErpAssistantEntry';
 import '../../app/theme-tokens.css';
 import '../../app/design-system.css';
 import './erp-assistant-preview.css';
@@ -16,6 +17,7 @@ const views=[
 const requested=query.get('view');
 const active=views.find(view=>new URLSearchParams(view.href.slice(2)).get('view')===requested)||views[0];
 const demo=query.get('demo')||'planner';
+const conversation=query.get('mode')==='chat';
 
 async function readTool(call:ErpAssistantCall,signal:AbortSignal):Promise<ErpAssistantResult>{
   const response=await fetch('/__erp-assistant-preview/run',{
@@ -34,7 +36,9 @@ function Demo(){
         <div className="assistant-preview-brand"><span dir="ltr">BPA ERP</span></div>
         <nav aria-label="برنامه‌ریزی تولید" className="assistant-preview-nav">{links()}</nav>
         <label className="assistant-preview-account">نشست نمونه<select aria-label="نشست نمونه" value={demo} onChange={event=>{
-          location.assign('/?demo='+event.target.value);
+          const search=new URLSearchParams(location.search);
+          search.set('demo',event.target.value);
+          location.assign('/?'+search);
         }}>
           <option value="planner">برنامه‌ریز</option>
           <option value="limited">حساب بدون مجوز</option>
@@ -58,7 +62,9 @@ function Demo(){
         </div>
       </main>
       <nav className="assistant-preview-mobile" aria-label="دسترسی سریع موبایل">{links()}</nav>
-      <ErpAssistantPanel readTool={readTool} />
+      {conversation
+        ? <ErpAssistantEntry />
+        : <ErpAssistantPanel readTool={readTool} />}
     </>
   );
 }

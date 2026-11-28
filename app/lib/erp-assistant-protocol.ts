@@ -1,0 +1,68 @@
+export const assistantResponseType = 'application/x-ndjson';
+export const assistantQuestionLimit = 1200;
+
+export const assistantMessages = {
+  ASSISTANT_UNAVAILABLE: 'دستیار ERP فعلاً پاسخ نمی‌دهد.',
+  AUTH_REQUIRED: 'نشست فعال سامانه لازم است.',
+  ACCESS_DENIED: 'مجوز فعلی مشاهدهٔ این اطلاعات کافی نیست.',
+  ORIGIN_REQUIRED: 'مبدأ درخواست معتبر نیست.',
+  JSON_REQUIRED: 'قالب درخواست معتبر نیست.',
+  INVALID_ARGUMENTS: 'پرسش یا اطلاعات مورد نیاز آن معتبر نیست.',
+  IMAGE_NOT_FOUND: 'تصویر این پیام در دسترس نیست.',
+  HISTORY_UNAVAILABLE: 'خواندن یا ذخیرهٔ سابقهٔ گفتگو انجام نشد.',
+  TURN_IN_PROGRESS: 'پاسخ همین گفتگو هنوز در حال آماده‌شدن است.',
+  TURN_CONFLICT: 'شناسهٔ ارسال با پیام دیگری استفاده شده است.',
+  TURN_FAILED: 'ارسال قبلی کامل نشد. پرسش را دوباره بفرستید.',
+  INVALID_IMAGE: 'تصویر معتبر و قابل‌خواندن نیست.',
+  REQUEST_TOO_LARGE: 'پرسش طولانی است. آن را کوتاه‌تر کنید.',
+  TOOL_NOT_ALLOWED: 'این گزارش در دستیار ERP در دسترس نیست.',
+  TOOL_LIMIT: 'برای این پرسش تعداد گزارش‌های بیشتری لازم است. آن را به چند پرسش کوچک‌تر تقسیم کنید.',
+  DATA_REQUIRED: 'برای پاسخ، اطلاعات کافی از گزارش‌های ERP دریافت نشد.',
+  DATA_CHANGED: 'اطلاعات مبنا تغییر کرد. پرسش را دوباره بفرستید.',
+  ERP_UNAVAILABLE: 'خواندن اطلاعات از ERP انجام نشد.',
+  ASSISTANT_ACCOUNT_LIMIT: 'سهم درخواست‌های این حساب برای دستیار تمام شد. بعداً دوباره تلاش کنید.',
+  ASSISTANT_SHARED_LIMIT: 'سهم مشترک درخواست‌های دستیار تمام شد. بعداً دوباره تلاش کنید.',
+  ASSISTANT_COUNTER_UNAVAILABLE: 'کنترل سهم مصرف دستیار در دسترس نیست.',
+  PROVIDER_CONFIG_INVALID: 'تنظیمات سرویس هوش مصنوعی کامل نیست.',
+  PROVIDER_ACCESS_DENIED: 'سرویس هوش مصنوعی دسترسی این پروژه را تأیید نکرد.',
+  PROVIDER_QUOTA: 'سقف مصرف یا اعتبار سرویس هوش مصنوعی مانع دریافت پاسخ شد.',
+  PROVIDER_RESPONSES_UNAVAILABLE: 'مسیر Responses برای این پروژه در دسترس نیست.',
+  PROVIDER_REQUEST_REJECTED: 'سرویس هوش مصنوعی درخواست را نپذیرفت.',
+  PROVIDER_MODEL_UNVERIFIED: 'سرویس هوش مصنوعی مدل درخواستی را تأیید نکرد.',
+  PROVIDER_TIER_UNVERIFIED: 'سرویس هوش مصنوعی اجرای حالت Fast را تأیید نکرد.',
+  PROVIDER_REASONING_UNVERIFIED: 'سرویس هوش مصنوعی سطح استدلال Medium را تأیید نکرد.',
+  PROVIDER_STREAM_INVALID: 'پاسخ تدریجی سرویس هوش مصنوعی کامل یا تأیید نشد.',
+  TIMEOUT: 'زمان دریافت پاسخ تمام شد. دوباره تلاش کنید.',
+};
+
+export type AssistantCode = keyof typeof assistantMessages;
+export type AssistantSource = { label: string; href: string; readAt: string };
+export type AssistantFrame =
+  | { type: 'delta'; text: string }
+  | { type: 'source'; source: AssistantSource }
+  | { type: 'error'; error: { code: AssistantCode; message: string } }
+  | { type: 'done' };
+
+export type AssistantMode = 'erp' | 'chat';
+export type AssistantImageRef = { id: string; contentType: string; href: string };
+export type AssistantStoredTurn = {
+  requestId: string;
+  conversationId: string;
+  mode: AssistantMode;
+  question: string;
+  answer: string | null;
+  redacted?: true;
+  status: 'pending' | 'complete' | 'failed';
+  createdAt: string;
+  sources: AssistantSource[];
+  image: AssistantImageRef | null;
+};
+export type AssistantConversation = { id: string; lastAt: string };
+export type AssistantHistoryListing = {
+  conversationId: string;
+  turns: AssistantStoredTurn[];
+  hasMore: boolean;
+  conversations: AssistantConversation[];
+  nextBefore?: string | null;
+  nextConversationBefore?: string | null;
+};

@@ -1,0 +1,400 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  assistantMessages, assistantQuestionLimit, assistantResponseType,
+  type AssistantFrame, type AssistantHistoryListing, type AssistantImageRef, type AssistantMode, type AssistantSource,
+} from '../lib/erp-assistant-protocol';
+
+const time = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  timeZone: 'Asia/Tehran', dateStyle: 'short', timeStyle: 'short',
+});
+const maxResponseBytes = 64 * 1024;
+const maxImageBytes = 4 * 1024 * 1024;
+const allowedImages = ['image/jpeg', 'image/png', 'image/webp'];
+
+type Prompt = { question: string; mode: AssistantMode; requestId: string; conversationId: string; imageId?: string };
+
+function knownError(error: { code?: unknown } | undefined) {
+  const code = error?.code;
+  return typeof code === 'string' && Object.hasOwn(assistantMessages, code)
+    ? assistantMessages[code as keyof typeof assistantMessages]
+    : assistantMessages.ASSISTANT_UNAVAILABLE;
+}
+
+function sourceLink(source: AssistantSource) {
+  if (!source?.href?.startsWith('/?') || !source.label || !Number.isFinite(Date.parse(source.readAt))) {
+    return false;
+  }
+  const search = new URLSearchParams(source.href.slice(2));
+  const view = search.get('view');
+  return view === 'plan' || view === 'tasks'
+    || (view === 'material-needs' && search.get('planning') === 'suggestion')
+    || (view === 'purchase' && search.get('purchase') === 'requests')
+    || (view === 'warehouse' && search.get('section') === 'stock');
+}
+
+function imageLink(image: AssistantImageRef, endpoint: string) {
+  return image.href.startsWith(endpoint + '/image?') && allowedImages.includes(image.contentType);
+}
+
+async function uploadImage(endpoint: string, file: File, requestId: string, signal: AbortSignal): Promise<AssistantImageRef> {
+  const response = await fetch(endpoint + '/image', {
+    method: 'POST', cache: 'no-store', credentials: 'same-origin', signal,
+    headers: { 'Content-Type': file.type, 'Idempotency-Key': requestId },
+    body: file,
+  });
+  const json = await response.json().catch(() => null);
+  const image = json?.image;
+  if (!response.ok || image?.id !== requestId || !imageLink(image, endpoint)) {
+    throw new Error(json?.error ? knownError(json.error) : assistantMessages.INVALID_IMAGE);
+  }
+  return image;
+}
+
+async function ask(
+  endpoint: string, prompt: Prompt, signal: AbortSignal,
+  publish: (frame: Extract<AssistantFrame, { type: 'source' | 'delta' }>) => void,
+) {
+  const response = await fetch(endpoint, {
+    method: 'POST', cache: 'no-store', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(prompt), signal,
+  });
+  if (!response.ok) {
+    const failed = await response.json().catch(() => null);
+    throw new Error(knownError(failed?.error));
+  }
+  if (!response.body || !response.headers.get('content-type')?.startsWith(assistantResponseType)) {
+    throw new Error(assistantMessages.ASSISTANT_UNAVAILABLE);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = '';
+  let received = 0;
+  try {
+    while (true) {
+      const item = await reader.read();
+      if (item.done) throw new Error(assistantMessages.ASSISTANT_UNAVAILABLE);
+      received += item.value.byteLength;
+      if (received > maxResponseBytes) throw new Error(assistantMessages.ASSISTANT_UNAVAILABLE);
+      const lines = (buffered + decoder.decode(item.value, { stream: true })).split('\n');
+      buffered = lines.pop() || '';
+      for (const line of lines) {
+        if (!line) continue;
+        const frame = JSON.parse(line) as AssistantFrame;
+        if (frame.type === 'done') return;
+        if (frame.type === 'error') throw new Error(knownError(frame.error));
+        if (frame.type === 'delta' && typeof frame.text === 'string') publish(frame);
+        if (frame.type === 'source' && sourceLink(frame.source)) publish(frame);
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+async function readHistory(
+  endpoint: string, conversationId: string, signal: AbortSignal, cursor?: ['before' | 'conversationBefore', string],
+) {
+  const filters = new URLSearchParams({ conversationId });
+  if (cursor) filters.set(...cursor);
+  const response = await fetch(endpoint + '/history?' + filters, {
+    cache: 'no-store', credentials: 'same-origin', signal,
+  });
+  const data = await response.json() as AssistantHistoryListing;
+  if (!response.ok || data.conversationId !== conversationId
+    || !Array.isArray(data.turns) || !Array.isArray(data.conversations)) {
+    throw new Error(assistantMessages.HISTORY_UNAVAILABLE);
+  }
+  return data;
+}
+
+type Turn = {
+  requestId: string;
+  question: string;
+  mode: AssistantMode;
+  text: string;
+  sources: AssistantSource[];
+  image: AssistantImageRef | null;
+  status: 'waiting' | 'complete' | 'stopped' | 'error';
+  message?: string;
+};
+
+function Answer({
+  text, sources, mode, image, endpoint, live = false,
+}: {
+  text: string; sources: AssistantSource[]; mode: AssistantMode;
+  image: AssistantImageRef | null; endpoint: string; live?: boolean;
+}) {
+  return (
+    <>
+      {image && imageLink(image, endpoint) && <a className="erp-assistant-image-link" href={image.href} target="_blank" rel="noopener noreferrer">مشاهدهٔ تصویر</a>}
+      {text && (
+        <>
+          {mode === 'chat' && <p className="erp-assistant-meta">پاسخ عمومی</p>}
+          <p className="erp-assistant-chat-text" aria-live={live ? 'polite' : undefined}>{text}</p>
+        </>
+      )}
+      {sources.filter(sourceLink).map(source => (
+        <footer key={source.href} className="erp-assistant-source">
+          <a href={source.href}>{source.label}</a>
+          <time dateTime={source.readAt}>خوانده شد {time.format(new Date(source.readAt))}</time>
+        </footer>
+      ))}
+    </>
+  );
+}
+
+function conversationLabel(id: string, lastAt: string) {
+  if (id === 'default') return 'گفت‌وگوی اصلی';
+  const parsed = Date.parse(lastAt);
+  return Number.isFinite(parsed) ? 'گفت‌وگوی ' + time.format(new Date(parsed)) : 'گفت‌وگو';
+}
+
+export default function ErpAssistantConversation({ endpoint, historyEnabled }: { endpoint: string; historyEnabled: boolean }) {
+  const [question, setQuestion] = useState('');
+  const [mode, setMode] = useState<AssistantMode>('erp');
+  const [conversationId, setConversationId] = useState('default');
+  const [listing, setListing] = useState<AssistantHistoryListing | null>(null);
+  const [historyError, setHistoryError] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [turn, setTurn] = useState<Turn | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const active = useRef<AbortController | null>(null);
+  const pagination = useRef<AbortController | null>(null);
+  const waiting = turn?.status === 'waiting';
+
+  useEffect(() => {
+    input.current?.focus();
+    return () => { active.current?.abort(); pagination.current?.abort(); };
+  }, []);
+
+  useEffect(() => {
+    if (!historyEnabled) return;
+    const controller = new AbortController();
+    async function initialPage() {
+      try {
+        const data = await readHistory(endpoint, conversationId, controller.signal);
+        if (!controller.signal.aborted) {
+          setListing(data);
+          setHistoryError(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setHistoryError(true);
+      }
+    }
+    void initialPage();
+    return () => controller.abort();
+  }, [conversationId, endpoint, historyEnabled, refresh]);
+
+  function clearAttachment() {
+    setAttachment(null);
+    setAttachmentError('');
+    if (fileInput.current) fileInput.current.value = '';
+  }
+
+  function chooseFile(file: File | null) {
+    setAttachmentError('');
+    if (!file) return;
+    if (!allowedImages.includes(file.type) || !file.size || file.size > maxImageBytes) {
+      clearAttachment();
+      setAttachmentError('یک تصویر JPEG، PNG یا WebP تا ۴ مگابایت انتخاب کنید.');
+      return;
+    }
+    setAttachment(file);
+    setMode('chat');
+  }
+
+  function stop() {
+    active.current?.abort();
+    active.current = null;
+    setTurn(current => current && { ...current, text: '', sources: [], status: 'stopped' });
+    input.current?.focus();
+  }
+
+  function selectConversation(id: string) {
+    if (id === conversationId) return;
+    active.current?.abort();
+    active.current = null;
+    pagination.current?.abort();
+    pagination.current = null;
+    setLoadingMore(false);
+    setConversationId(id);
+    setTurn(null);
+    setQuestion('');
+    setHistoryError(false);
+    clearAttachment();
+    input.current?.focus();
+  }
+
+  async function loadMore(kind: 'before' | 'conversationBefore', cursor: string) {
+    if (pagination.current) return;
+    const controller = new AbortController();
+    pagination.current = controller;
+    setLoadingMore(true);
+    try {
+      const data = await readHistory(endpoint, conversationId, controller.signal, [kind, cursor]);
+      if (!controller.signal.aborted) setListing(previous => {
+        if (!previous || previous.conversationId !== data.conversationId) return previous;
+        if (kind === 'before') {
+          const ids = new Set(previous.turns.map(saved => saved.requestId));
+          return { ...previous, hasMore: data.hasMore, nextBefore: data.nextBefore,
+            turns: [...data.turns.filter(saved => !ids.has(saved.requestId)), ...previous.turns] };
+        }
+        const ids = new Set(previous.conversations.map(saved => saved.id));
+        return { ...previous, nextConversationBefore: data.nextConversationBefore,
+          conversations: [...previous.conversations, ...data.conversations.filter(saved => !ids.has(saved.id))] };
+      });
+    } catch {
+      if (!controller.signal.aborted) setHistoryError(true);
+    } finally {
+      if (pagination.current === controller) {
+        pagination.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = question.trim();
+    if ((!text && !(mode === 'chat' && attachment)) || active.current) return;
+    const controller = new AbortController();
+    const requestId = crypto.randomUUID();
+    const prompt: Prompt = { question: text, mode, requestId, conversationId };
+    active.current = controller;
+    setTurn({
+      requestId, question: text || 'تصویر را توضیح بده.', mode,
+      text: '', sources: [], image: null, status: 'waiting',
+    });
+    try {
+      if (attachment) {
+        const image = await uploadImage(endpoint, attachment, requestId, controller.signal);
+        prompt.imageId = image.id;
+        if (!controller.signal.aborted) setTurn(current => current && { ...current, image });
+      }
+      await ask(endpoint, prompt, controller.signal, frame => {
+        if (controller.signal.aborted) return;
+        setTurn(current => {
+          if (!current) return current;
+          if (frame.type === 'delta') return { ...current, text: current.text + frame.text };
+          return { ...current, sources: [...current.sources.filter(source => source.href !== frame.source.href), frame.source] };
+        });
+      });
+      if (!controller.signal.aborted) {
+        setTurn(current => current && { ...current, status: 'complete' });
+        setQuestion(current => current.trim() === text ? '' : current);
+        clearAttachment();
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setTurn(current => current && {
+        ...current, text: '', sources: [], status: 'error',
+        message: failure instanceof Error && Object.values(assistantMessages).includes(failure.message)
+          ? failure.message : assistantMessages.ASSISTANT_UNAVAILABLE,
+      });
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setRefresh(current => current + 1);
+      }
+    }
+  }
+
+  const conversations = listing?.conversations ?? [];
+  const previousTurns = listing?.conversationId === conversationId
+    ? listing.turns.filter(saved => saved.requestId !== turn?.requestId).slice().reverse() : [];
+
+  return (
+    <>
+      {historyEnabled && (
+        <div className="erp-assistant-conversations">
+          <label>گفت‌وگوها
+            <select value={conversationId} onChange={event => selectConversation(event.target.value)}>
+              <option value="default">گفت‌وگوی اصلی</option>
+              {conversationId !== 'default' && !conversations.some(item => item.id === conversationId)
+                && <option value={conversationId}>گفت‌وگوی تازه</option>}
+              {conversations.filter(item => item.id !== 'default').map(item =>
+                <option key={item.id} value={item.id}>{conversationLabel(item.id, item.lastAt)}</option>)}
+            </select>
+          </label>
+          <button type="button" className="bpa-button bpa-button-secondary"
+            onClick={() => selectConversation(crypto.randomUUID())}>گفت‌وگوی تازه</button>
+        </div>
+      )}
+      {historyEnabled && listing?.nextConversationBefore && (
+        <button type="button" className="bpa-button bpa-button-secondary erp-assistant-more" disabled={loadingMore}
+          onClick={() => void loadMore('conversationBefore', listing.nextConversationBefore!)}>گفت‌وگوهای قدیمی‌تر</button>
+      )}
+      <div className="erp-assistant-questions" role="group" aria-label="نوع گفتگو">
+        <button type="button" className="bpa-button" aria-pressed={mode === 'erp'} disabled={waiting}
+          onClick={() => { clearAttachment(); setMode('erp'); }}>پرسش از ERP</button>
+        <button type="button" className="bpa-button" aria-pressed={mode === 'chat'} disabled={waiting}
+          onClick={() => setMode('chat')}>گفت‌وگو</button>
+      </div>
+      <form className="erp-assistant-form" onSubmit={submit}>
+        <label>{mode === 'erp' ? 'پرسش دربارهٔ ERP' : 'پیام'}
+          <textarea ref={input} value={question} onChange={event => setQuestion(event.target.value)}
+            placeholder={mode === 'erp' ? 'تاریخ یا کد برنامه را در پرسش بنویسید.' : 'پیام یا پرسش دربارهٔ تصویر'}
+            rows={3} maxLength={assistantQuestionLimit} required={!attachment || mode === 'erp'} />
+        </label>
+        <div className="erp-assistant-chat-actions">
+          <button className="bpa-button bpa-button-primary" type="submit" disabled={waiting}>ارسال پرسش</button>
+          {historyEnabled && mode === 'chat' && (
+            <>
+              <input ref={fileInput} type="file" accept={allowedImages.join(',')} aria-label="انتخاب تصویر" hidden
+                onChange={event => chooseFile(event.target.files?.[0] ?? null)} />
+              <button className="bpa-button bpa-button-secondary" type="button" disabled={waiting}
+                onClick={() => fileInput.current?.click()}>افزودن تصویر</button>
+            </>
+          )}
+          {waiting && <button className="bpa-button bpa-button-secondary" type="button" onClick={stop}>توقف پاسخ</button>}
+        </div>
+        {historyEnabled && mode === 'chat' && (
+          <p className="erp-assistant-meta">تصویر انتخابی برای پاسخ به OpenAI فرستاده می‌شود.</p>
+        )}
+        {attachment && (
+          <div className="erp-assistant-selected-image">
+            <span>{attachment.name}</span>
+            <button type="button" className="bpa-button bpa-button-secondary" disabled={waiting}
+              onClick={clearAttachment}>حذف تصویر</button>
+          </div>
+        )}
+        {attachmentError && <p className="erp-assistant-error" role="alert">{attachmentError}</p>}
+      </form>
+      {turn && (
+        <section className="erp-assistant-answer" aria-label="پاسخ دستیار">
+          <p className="erp-assistant-chat-question">{turn.question}</p>
+          {waiting && !turn.text && <p role="status">{turn.mode === 'erp' ? 'در حال خواندن گزارش' : 'در حال دریافت پاسخ'}</p>}
+          <Answer text={turn.text} sources={turn.sources} image={turn.image} mode={turn.mode} endpoint={endpoint} live={turn.status === 'complete'} />
+          {turn.status === 'stopped' && <p role="status">دریافت پاسخ متوقف شد.</p>}
+          {turn.status === 'error' && <p className="erp-assistant-error" role="alert">{turn.message}</p>}
+        </section>
+      )}
+      {historyError && <p className="erp-assistant-error" role="alert">{assistantMessages.HISTORY_UNAVAILABLE}</p>}
+      {previousTurns.length > 0 && (
+        <section className="erp-assistant-history" aria-label="سابقهٔ گفتگو">
+          <h3>سابقهٔ گفتگو</h3>
+          {listing?.nextBefore && (
+            <button type="button" className="bpa-button bpa-button-secondary erp-assistant-more" disabled={loadingMore}
+              onClick={() => void loadMore('before', listing.nextBefore!)}>پیام‌های قدیمی‌تر</button>
+          )}
+          {previousTurns.map(saved => (
+            <article key={saved.requestId} className="erp-assistant-answer">
+              <p className="erp-assistant-chat-question">{saved.question}</p>
+              <Answer text={saved.answer ?? ''} sources={saved.sources} image={saved.image} mode={saved.mode} endpoint={endpoint} />
+              {saved.redacted && <p className="erp-assistant-meta">پاسخ با دسترسی فعلی قابل مشاهده نیست.</p>}
+              {saved.status === 'pending' && <p role="status">پاسخ در حال آماده‌شدن است.</p>}
+              {saved.status === 'failed' && <p className="erp-assistant-meta">پاسخ کامل نشد.</p>}
+            </article>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}

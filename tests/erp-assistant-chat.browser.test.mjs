@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import '../scripts/browser-test-runtime.mjs';
+import { startErpAssistantPreview } from './fixtures/erp-assistant-preview-server.mjs';
+
+const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE || 'playwright');
+const output = process.env.BPA_BROWSER_ARTIFACT_ROOT || 'output/erp-assistant-preview';
+const entry = '?demo=planner&mode=chat';
+
+async function browserFixture(t, viewport, options, colorScheme='light') {
+  const server = await startErpAssistantPreview(options);
+  t.after(()=>server.close());
+  const browser = await chromium.launch({ headless:true });
+  t.after(()=>browser.close());
+  const page = await browser.newPage({viewport,colorScheme});
+  const outside=[];
+  const errors=[];
+  page.on('request', request=>{ if(new URL(request.url()).origin!==server.origin)outside.push(request.url()); });
+  page.on('pageerror', error=>errors.push(error.message));
+  t.after(()=>{
+    assert.deepEqual(outside,[]);
+    assert.deepEqual(errors,[]);
+  });
+  return { server, page, launcher:page.getByRole('button',{name:'دستیار ERP',exact:true}) };
+}
+
+async function open(launcher, page) {
+  await launcher.click();
+  const panel=page.getByRole('dialog',{name:'دستیار ERP',exact:true});
+  const question=panel.getByRole('textbox',{name:'پرسش دربارهٔ ERP',exact:true});
+  await question.waitFor();
+  assert.equal(await question.evaluate(el=>el===document.activeElement),true);
+  return {panel,question};
+}
+
+async function submit(panel,question,text) {
+  await question.fill(text);
+  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+}
+
+async function capture(page,name) {
+  await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
+  await mkdir(output,{recursive:true});
+  await page.screenshot({path:join(output,name),fullPage:true});
+}
+
+async function panelContrast(panel, selectors) {
+  const samples = await panel.evaluate((root, queries) => {
+    function luminance(rgb) {
+      const weights = [0.2126,0.7152,0.0722];
+      return rgb.match(/\d+/g).slice(0,3).reduce((sum,raw,index)=>{
+        const value=Number(raw)/255;
+        return sum+weights[index]*(value<=0.04045?value/12.92:((value+0.055)/1.055)**2.4);
+      },0);
+    }
+    return queries.map(selector=>{
+      const element=root.querySelector(selector);
+      let surface=element;
+      while(getComputedStyle(surface).backgroundColor==='rgba(0, 0, 0, 0)')surface=surface.parentElement;
+      const text=luminance(getComputedStyle(element).color);
+      const background=luminance(getComputedStyle(surface).backgroundColor);
+      return (Math.max(text,background)+0.05)/(Math.min(text,background)+0.05);
+    });
+  }, selectors);
+  assert.ok(samples.every(value=>value>=4.5),JSON.stringify(samples));
+  return Math.min(...samples);
+}
+
+for(const color of ['light','dark'])for(const width of [1440,390]){
+  test('ERP shell readable streaming, sources and error on ' + color + ' at ' + width,{timeout:90000},async t=>{
+    let finish;
+    const pause=new Promise(resolve=>{finish=resolve;});
+    t.after(()=>finish());
+    const provider={
+      async *respond({question}) {
+        if(question.includes('خطا'))throw Error('SYNTHETIC_PRIVATE_ERROR');
+        const result=yield {type:'tool',name:'monthly_production_shortages',args:{planCode:'AP-DEMO-09'}};
+        yield {type:'delta',text:'برنامهٔ نمونه ' + result.data.totalPlans + ' ردیف دارد. '};
+        await pause;
+        yield {type:'delta',text:result.data.plans[0].reasons[0].label};
+      },
+    };
+    const height=width===390?844:950;
+    const {server,page,launcher}=await browserFixture(t,{width,height},{provider},color);
+    await page.goto(server.origin+'/'+entry);
+    if(color==='dark')assert.equal(await page.locator('html').getAttribute('data-bpa-theme'),'dark');
+    const {panel,question}=await open(launcher,page);
+    await submit(panel,question,'کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟');
+    await panel.getByText('برنامهٔ نمونه 1 ردیف دارد.',{exact:true}).waitFor();
+    assert.equal(await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).isVisible(),true);
+    assert.equal(await panel.getByText(/نسخهٔ دقیق BOM/).count(),0);
+    const readable=['h2','textarea','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
+    const partialContrast=await panelContrast(panel,readable);
+    finish();
+    await panel.getByText(/نسخهٔ دقیق BOM ثبت نشده/).waitFor();
+    const stamp=await panel.locator('time[datetime]').getAttribute('datetime');
+    assert.equal(new Date(stamp).toISOString(),stamp);
+    const completedContrast=await panelContrast(panel,readable);
+    await capture(page,'chat-'+(width===390?'mobile':'desktop')+(color==='dark'?'-dark':'')+'.png');
+    if(color==='light'&&width===1440){
+      await panel.getByRole('link',{name:'کسری قطعات برنامهٔ تولید',exact:true}).click();
+      await page.waitForURL(server.origin+'/?view=plan');
+      await page.getByRole('heading',{name:'برنامهٔ تولید',exact:true}).waitFor();
+      await page.goto(server.origin+'/'+entry);
+      await open(launcher,page);
+    }
+    await submit(panel,question,'آزمون خطا');
+    await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
+    assert.equal(await panel.locator('time').count(),0);
+    assert.equal(await panel.getByText(/SYNTHETIC_PRIVATE_ERROR/).count(),0);
+    const errorContrast=await panelContrast(panel,['h2','textarea','[role="alert"]']);
+    console.log('Assistant chat '+color+' '+width+' minimum contrast',Math.min(partialContrast,completedContrast,errorContrast).toFixed(2));
+  });
+}
+
+test('mobile users can stop and resend, and denied or expired actors see no chat entry', {timeout:90000}, async t=>{
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844});
+  for(const demo of ['limited','expired']){
+    const result=page.waitForResponse(response=>response.url().endsWith('/api/erp-assistant'));
+    await page.goto(server.origin+'/?demo='+demo+'&mode=chat');
+    assert.deepEqual(await (await result).json(),{available:false});
+    await launcher.waitFor({state:'hidden'});
+  }
+  await page.goto(server.origin+'/'+entry);
+  const {panel,question}=await open(launcher,page);
+  await submit(panel,question,'علت توقف تزریق در تاریخ ۱۴۰۵/۰۹/۱۴ چیست؟');
+  await panel.getByText(/تعداد ردیف‌های معطل‌مانده/).waitFor();
+  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).click();
+  await panel.getByText('دریافت پاسخ متوقف شد.',{exact:true}).waitFor();
+  assert.equal(await panel.locator('time').count(),0);
+  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  await panel.getByText(/قالب فعال و تطبیق‌یافته/).waitFor();
+  const nav=page.getByRole('navigation',{name:'دسترسی سریع موبایل',exact:true});
+  const boxes=await Promise.all([panel.boundingBox(),nav.boundingBox()]);
+  assert.ok(boxes[0].y+boxes[0].height<boxes[1].y);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({state:'hidden'});
+  assert.equal(await launcher.evaluate(el=>el===document.activeElement),true);
+});
+
+test('real private history, eligible photo upload and ERP revocation on mobile', {timeout:90000}, async t=>{
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAFElEQVR42mNkaGhgYGBgYmBgQFAAEtQBBul0G8oAAAAASUVORK5CYII=','base64');
+  let seenPhoto;
+  const provider={
+    async *respond({allowGeneral,tools,image,beforeModelRequest}) {
+      await beforeModelRequest();
+      if(allowGeneral){
+        assert.deepEqual(tools,[]);
+        assert.deepEqual(Buffer.from(image.bytes),png);
+        assert.equal(image.contentType,'image/png');
+        seenPhoto=true;
+        yield {type:'delta',text:'تصویر آزمایشی دریافت شد.'};
+        return;
+      }
+      const result=yield {type:'tool',name:'monthly_production_shortages',args:{planCode:'AP-DEMO-09'}};
+      assert.equal(result.data.totalPlans,1);
+      yield {type:'delta',text:'کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.'};
+    },
+  };
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{provider,withHistory:true},'dark');
+  await page.goto(server.origin+'/'+entry);
+  const {panel,question}=await open(launcher,page);
+  const answer='کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.';
+  const monthlyPrompt='کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟';
+  const erpRequest=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
+  await submit(panel,question,monthlyPrompt);
+  const original=(await erpRequest).postDataJSON();
+  await panel.getByText(answer,{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+  const history='/api/erp-assistant/history?conversationId=';
+  const monthly=(await (await page.request.get(server.origin+history+'default')).json()).turns;
+  assert.equal(monthly.length,1);
+  assert.equal(monthly[0].answer,answer);
+  assert.equal(monthly[0].sources[0].href,'/?view=plan');
+  const direct=await page.request.post(server.origin+'/api/erp-assistant',{
+    data:original,headers:{Origin:server.origin},
+  });
+  assert.equal(direct.status(),200);
+  assert.match(await direct.text(),/یک ردیف بررسی‌نشده/);
+  await panel.getByRole('button',{name:'گفت‌وگوی تازه',exact:true}).click();
+  const thread=await panel.getByLabel('گفت‌وگوها').inputValue();
+  assert.match(thread,/^[a-f0-9-]{36}$/);
+  await panel.getByRole('button',{name:'گفت‌وگو',exact:true}).click();
+  await panel.getByText('تصویر انتخابی برای پاسخ به OpenAI فرستاده می‌شود.',{exact:true}).waitFor();
+  await panel.getByLabel('انتخاب تصویر').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png});
+  assert.equal(seenPhoto,undefined);
+  const sentPhoto=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant/image'));
+  const sentQuestion=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
+  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  const key=(await sentPhoto).headers()['idempotency-key'];
+  const payload=(await sentQuestion).postDataJSON();
+  assert.equal(payload.requestId,key);
+  assert.equal(payload.imageId,key);
+  assert.equal(payload.conversationId,thread);
+  await panel.getByText('تصویر آزمایشی دریافت شد.',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+  assert.equal(seenPhoto,true);
+  const photoLink=await panel.getByRole('link',{name:'مشاهدهٔ تصویر',exact:true}).getAttribute('href');
+  const own=await page.request.get(server.origin+photoLink);
+  assert.equal(own.status(),200);
+  assert.deepEqual(await own.body(),png);
+  await capture(page,'chat-image-mobile-dark.png');
+
+  server.revokeMonthly();
+  await page.reload();
+  await open(launcher,page);
+  await panel.getByText('پاسخ با دسترسی فعلی قابل مشاهده نیست.',{exact:true}).waitFor();
+  assert.equal(await panel.getByText(answer,{exact:true}).count(),0);
+  const revoked=await page.request.post(server.origin+'/api/erp-assistant',{
+    data:original,headers:{Origin:server.origin},
+  });
+  assert.equal(revoked.status(),403);
+  assert.equal((await revoked.json()).error.code,'ACCESS_DENIED');
+  await panel.getByLabel('گفت‌وگوها').selectOption(thread);
+  await panel.getByText('تصویر آزمایشی دریافت شد.',{exact:true}).waitFor();
+  assert.equal(await panel.getByText(monthlyPrompt,{exact:true}).count(),0);
+  await page.setViewportSize({width:390,height:568});
+  await panel.getByRole('textbox',{name:'پرسش دربارهٔ ERP',exact:true}).focus();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({state:'hidden'});
+
+  await page.goto(server.origin+'/?demo=limited&mode=chat');
+  assert.equal((await page.request.get(server.origin+photoLink)).status(),404);
+  assert.deepEqual((await (await page.request.get(server.origin+history+thread)).json()).turns,[]);
+});

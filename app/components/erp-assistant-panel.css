@@ -105,7 +105,9 @@
 }
 
 .erp-assistant-form input,
-.erp-assistant-form select {
+.erp-assistant-form textarea,
+.erp-assistant-form select,
+.erp-assistant-conversations select {
   min-width: 0;
   min-height: 44px;
   padding: 9px 10px;
@@ -123,7 +125,7 @@
 }
 
 .erp-assistant a:focus-visible,
-.erp-assistant-form :is(input, select):focus-visible {
+.erp-assistant-form :is(input, select, textarea):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
@@ -205,5 +207,83 @@
   .erp-assistant-panel {
     inset-inline: 12px;
     width: auto;
+  }
+}
+
+.erp-assistant-form textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.erp-assistant-conversations,
+.erp-assistant-selected-image {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.erp-assistant-conversations {
+  margin-block-end: 12px;
+}
+
+.erp-assistant-conversations label {
+  display: grid;
+  flex: 1 1 160px;
+  gap: 4px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.erp-assistant-conversations select {
+  width: 100%;
+}
+
+.erp-assistant-selected-image {
+  align-items: center;
+}
+
+.erp-assistant-selected-image span {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.erp-assistant-image-link {
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.erp-assistant-history {
+  margin-block-start: 16px;
+}
+
+.erp-assistant-history h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.erp-assistant-chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.erp-assistant-chat-question,
+.erp-assistant-chat-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.erp-assistant-chat-question {
+  background: var(--surface-soft);
+  border-radius: 8px;
+  margin-block-start: 0;
+  padding: 8px 10px;
+}
+
+@media (max-width: 760px) {
+  .app-shell .erp-assistant {
+    --erp-assistant-nav-height: 70px;
   }
 }

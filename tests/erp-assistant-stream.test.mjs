@@ -1,0 +1,396 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { erpAssistantFixture, assistantDemoActors } from './fixtures/erp-assistant-data.mjs';
+
+const origin = 'http://synthetic.invalid';
+const url = origin + '/api/erp-assistant';
+const planCall = { name: 'monthly_production_shortages', args: { planCode: 'AP-DEMO-09' } };
+const weeklyCall = { name: 'injection_weekly_holds', args: { weekDate: '۱۴۰۵/۰۹/۱۴' } };
+
+function setup(t) {
+  const fixture = erpAssistantFixture();
+  t.after(() => fixture.close());
+  const { createErpAssistantRoutes: actualRoutes, AssistantIssue } = fixture.load(new URL('../app/server/erp-assistant-response.ts', import.meta.url));
+  const createErpAssistantRoutes = provider => actualRoutes(provider, { reserve: async () => {} });
+  return { fixture, createErpAssistantRoutes, actualRoutes, AssistantIssue };
+}
+
+function request({ method = 'POST', actor = 'planner', body = { question: 'کسری برنامهٔ آزمایشی چیست؟' },
+  requestOrigin = origin, signal } = {}) {
+  const headers = new Headers({ 'Content-Type': 'application/json', Origin: requestOrigin });
+  if (actor) headers.set('Cookie', 'bpa_session=' + assistantDemoActors[actor]);
+  return new Request(url, { method, headers, body: method === 'POST' ? JSON.stringify(body) : undefined, signal });
+}
+
+async function frames(response) {
+  assert.match(response.headers.get('content-type'), /^application\/x-ndjson/);
+  return (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+}
+
+test('the default route stays unavailable even with a valid synthetic planner', async t => {
+  const { fixture } = setup(t);
+  const { GET, POST } = fixture.load(new URL('../app/api/erp-assistant/route.ts', import.meta.url));
+  assert.deepEqual(await (await GET(request({ method: 'GET' }))).json(), { available: false });
+  assert.equal((await POST(request())).status, 503);
+});
+
+test('real auth, same-origin and closed input prevent provider start before a valid request', async t => {
+  const { createErpAssistantRoutes } = setup(t);
+  let starts = 0;
+  const handlers = createErpAssistantRoutes({ respond() { starts++; throw Error('UNEXPECTED_PROVIDER_START'); } });
+  for (const [options, status] of [
+    [{ actor: null }, 401],
+    [{ actor: 'expired' }, 401],
+    [{ actor: 'limited' }, 403],
+    [{ requestOrigin: 'http://external.invalid' }, 403],
+    [{ body: { question: 'برنامه؟', userId: 'planner' } }, 400],
+    [{ body: { question: ' ' } }, 400],
+    [{ body: { question: 'ک' + 'ا'.repeat(4500) } }, 413],
+  ]) {
+    const rejected = await handlers.POST(request(options));
+    assert.equal(rejected.status, status, JSON.stringify(options).slice(0,90));
+    assert.ok((await rejected.json()).error.code);
+  }
+  assert.deepEqual(await (await handlers.GET(request({ method: 'GET', actor:'limited' }))).json(), { available:false });
+  assert.deepEqual(await (await handlers.GET(request({ method: 'GET' }))).json(), { available:true });
+  assert.equal(starts, 0);
+});
+
+test('stream reads both current ERP tools and keeps provider text and authentic sources separate', async t => {
+  const { fixture, createErpAssistantRoutes } = setup(t);
+  const snapshot = fixture.sql.prepare('SELECT id,current_qty FROM inventory_items ORDER BY id').all();
+  const handled = createErpAssistantRoutes({
+    async *respond({ question, tools }) {
+      assert.equal(question, 'کسری برنامهٔ آزمایشی چیست؟');
+      assert.deepEqual(tools.map(tool => tool.name).sort(), [weeklyCall.name, planCall.name].sort());
+      const weekly = yield { type: 'tool', ...weeklyCall };
+      assert.equal(weekly.data.totalHeld, 1);
+      assert.equal(weekly.data.held[0].partName, 'قطعهٔ نمونه');
+      const monthly = yield { type: 'tool', ...planCall };
+      assert.equal(monthly.data.plans[0].reasons[0].code, 'bom-unbound');
+      assert.equal(monthly.data.plans[0].batchCode, 'AP-DEMO-09');
+      assert.deepEqual(Object.keys(monthly).sort(), ['data','tool']);
+      yield { type: 'delta', text: 'یک ردیف برنامه' };
+      yield { type: 'delta', text: ' به بررسی BOM نیاز دارد.' };
+    },
+  });
+  const response = await handled.POST(request());
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const result = await frames(response);
+  assert.deepEqual(result.map(frame => frame.type), ['source','source','delta','delta','done']);
+  assert.deepEqual(result.filter(frame => frame.type === 'source').map(frame => frame.source.href),
+    ['/?view=material-needs&planning=suggestion','/?view=plan']);
+  for (const { source } of result.filter(frame => frame.type === 'source')) {
+    assert.equal(new Date(source.readAt).toISOString(), source.readAt);
+  }
+  assert.deepEqual(fixture.sql.prepare('SELECT id,current_qty FROM inventory_items ORDER BY id').all(),snapshot);
+  assert.ok(fixture.queries.every(query => /^\s*(SELECT|PRAGMA)\b/i.test(query)));
+});
+
+test('a revoked grant during response stops output, and bogus model results never become link or text', async t => {
+  const { fixture, createErpAssistantRoutes } = setup(t);
+  const handler = createErpAssistantRoutes({
+    async *respond() {
+      yield { type: 'tool', ...planCall };
+      fixture.sql.prepare("UPDATE role_permissions SET can_view=0 WHERE view_id='material-needs' AND role_title=?").run('مسئول برنامه‌ریزی');
+      await wait(1100);
+      yield { type: 'delta', text: 'LATE_PRIVATE_RESULT' };
+    },
+  });
+  const result = await frames(await handler.POST(request()));
+  assert.deepEqual(result.map(frame => frame.type), ['source','error']);
+  assert.equal(result.at(-1).error.code,'ACCESS_DENIED');
+  assert.ok(!JSON.stringify(result).includes('LATE_PRIVATE_RESULT'));
+  assert.equal((await handler.POST(request())).status,403);
+});
+
+test('unlisted tool, unsupported answer and provider failure close safely without raw errors', async t => {
+  const { createErpAssistantRoutes } = setup(t);
+  const modes = [
+    { code:'TOOL_NOT_ALLOWED', async *respond(){ yield { type:'tool',name:'unknown_report',args:{} }; } },
+    { code:'DATA_REQUIRED', async *respond(){ yield { type:'delta',text:'NO_SOURCE_FACT' }; } },
+    { code:'ASSISTANT_UNAVAILABLE', respond(){ throw Error('PRIVATE_PROVIDER_DETAIL'); } },
+  ];
+  for(const {code,respond} of modes){
+    const result=await frames(await createErpAssistantRoutes({respond}).POST(request()));
+    assert.deepEqual(result.map(frame=>frame.type),['error']);
+    assert.equal(result[0].error.code,code);
+    assert.ok(!/PRIVATE_PROVIDER_DETAIL|NO_SOURCE_FACT/.test(JSON.stringify(result)));
+  }
+});
+
+test('the generator performs at most two real reads per question', async t => {
+  const { createErpAssistantRoutes } = setup(t);
+  let received = 0;
+  const handler = createErpAssistantRoutes({
+    async *respond() {
+      for (let i=0;i<3;i++) {
+        yield { type:'tool',...planCall };
+        received++;
+      }
+    },
+  });
+  const result=await frames(await handler.POST(request()));
+  assert.equal(received,2);
+  assert.equal(result.at(-1).error.code,'TOOL_LIMIT');
+});
+
+test('cancelling the stream aborts provider work', async t => {
+  const { createErpAssistantRoutes } = setup(t);
+  let observed;
+  const handler = createErpAssistantRoutes({
+    async *respond({signal}) {
+      observed = signal;
+      yield { type:'tool',...planCall };
+      yield { type:'delta',text:'یک بخش از پاسخ' };
+    },
+  });
+  const stream = (await handler.POST(request())).body.getReader();
+  const first = await stream.read();
+  assert.equal(JSON.parse(new TextDecoder().decode(first.value)).type,'source');
+  await stream.cancel();
+  assert.equal(observed?.aborted,true);
+});
+
+
+function stockOnlyScope(fixture) {
+  for(const view of ['warehouse','warehouse:stock']){
+    fixture.sql.prepare(
+      'INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1',
+    ).run('CHAT-'+view,'نقش بدون مجوز برنامه',view);
+  }
+  fixture.sql.exec(`
+    INSERT INTO warehouses(id,code,name) VALUES ('chat-store','WH-CHAT-STORE','انبار نمونه'),('chat-other','WH-CHAT-OTHER','انبار دیگر نمونه');
+    INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view)
+      VALUES ('chat-grant','chat-store','other',1),('chat-other-grant','chat-other','other',1);
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
+      VALUES ('chat-stock','chat-store','C','قطعهٔ نمونه','عدد',9,'PRIVATE-SYNTHETIC-LOT');
+  `);
+}
+
+const stockCall={name:'warehouse_stock_overview',args:{warehouseCode:'WH-CHAT-STORE',itemCode:'ET014'}};
+
+test('warehouse-only users run a real read without exposing private lot data', async t=>{
+  const {fixture,createErpAssistantRoutes}=setup(t);
+  stockOnlyScope(fixture);
+  const gateway=createErpAssistantRoutes({
+    async *respond({tools}) {
+      assert.deepEqual(tools.map(tool=>tool.name),[stockCall.name]);
+      const result=yield {type:'tool',...stockCall};
+      assert.equal(result.data.onHand,9);
+      assert.doesNotMatch(JSON.stringify(result),/PRIVATE-SYNTHETIC-LOT/);
+      yield {type:'delta',text:'موجودی ثبت‌شده ۹ عدد است.'};
+    },
+  });
+  const output=await frames(await gateway.POST(request({actor:'limited'})));
+  assert.deepEqual(output.map(frame=>frame.type),['source','delta','done']);
+  assert.match(output[0].source.href,/view=warehouse&section=stock/);
+});
+
+test('removing one warehouse ACL after source read prevents transfer before provider resume', async t=>{
+  const {fixture,createErpAssistantRoutes}=setup(t);
+  stockOnlyScope(fixture);
+  let transferred=false;
+  const gateway=createErpAssistantRoutes({
+    async *respond() {
+      yield {type:'tool',...stockCall};
+      transferred=true;
+      yield {type:'delta',text:'AFTER_REVOKE'};
+    },
+  });
+  const stream=(await gateway.POST(request({actor:'limited'}))).body.getReader();
+  const decoder=new TextDecoder();
+  const source=JSON.parse(decoder.decode((await stream.read()).value));
+  assert.equal(source.type,'source');
+  fixture.sql.exec("DELETE FROM warehouse_user_access WHERE id='chat-grant'");
+  const denied=JSON.parse(decoder.decode((await stream.read()).value));
+  assert.equal(denied.error.code,'ACCESS_DENIED');
+  assert.equal(transferred,false);
+  await stream.cancel();
+  assert.deepEqual(await (await gateway.GET(request({actor:'limited',method:'GET'}))).json(),{available:true});
+});
+
+test('unavailable or rejected usage reservation prevents paid model dispatch', async t=>{
+  const {actualRoutes,AssistantIssue}=setup(t);
+  let started=0;
+  const provider={
+    async *respond({beforeModelRequest}) {
+      await beforeModelRequest();
+      started++;
+      yield {type:'tool',...weeklyCall};
+    },
+  };
+  const disabled=actualRoutes(provider);
+  assert.deepEqual(await (await disabled.GET(request({method:'GET'}))).json(),{available:false});
+  assert.equal((await disabled.POST(request())).status,503);
+  const gateway=actualRoutes(provider,{async reserve(){throw new AssistantIssue('ASSISTANT_SHARED_LIMIT');}});
+  const output=await frames(await gateway.POST(request()));
+  assert.equal(output[0].error.code,'ASSISTANT_SHARED_LIMIT');
+  assert.equal(started,0);
+});
+
+test('a stalled model response times out and delivers no private output', async t=>{
+  const {actualRoutes}=setup(t);
+  const gateway=actualRoutes({
+    async *respond({signal}) {
+      await wait(30000,undefined,{signal});
+      yield {type:'delta',text:'LATE_PROVIDER_BODY'};
+    },
+  },{reserve:async()=>{}},250);
+  const output=await frames(await gateway.POST(request()));
+  assert.deepEqual(output.map(frame=>frame.type),['error']);
+  assert.equal(output[0].error.code,'TIMEOUT');
+  assert.doesNotMatch(JSON.stringify(output),/LATE_PROVIDER_BODY/);
+});
+
+
+function memoryHistory() {
+  const turns=new Map();
+  const started=[];
+  const seenImages=[];
+  const previous=[
+    {question:'پرسش گزارش قبلی',answer:'PRIVATE-OLD-ERP-REPORT',hadImage:false,hasSources:true,mode:'erp'},
+    {question:'پرسش تصویر قبلی',answer:'PRIVATE-OLD-IMAGE',hadImage:true,hasSources:false,mode:'chat'},
+    {question:'پرسش عمومی قبلی',answer:'پاسخ عمومی قبلی',hadImage:false,hasSources:false,mode:'chat'},
+  ];
+  const store={
+    async begin(owner,input){
+      started.push({owner,input});
+      const key=owner+':'+input.requestId;
+      const found=turns.get(key);
+      if(found?.status==='complete')return {status:'replay',turn:found};
+      if(found?.status==='failed')return {status:'failed'};
+      turns.set(key,{...input,conversationId:input.conversationId||'default',createdAt:new Date().toISOString(),status:'pending',sources:[],image:null});
+      return {status:'claimed',history:previous};
+    },
+    async complete(owner,id,output){
+      const found=turns.get(owner+':'+id);
+      if(found?.status!=='pending')return false;
+      Object.assign(found,output,{status:'complete'});
+      return true;
+    },
+    async fail(owner,id){
+      const found=turns.get(owner+':'+id);
+      if(found?.status==='pending')found.status='failed';
+    },
+    async readImage(owner,id){
+      seenImages.push({owner,id});
+      return owner==='usr-abdoli'?{contentType:'image/png',bytes:new Uint8Array([137,80,78,71])}:null;
+    },
+  };
+  return {store,turns,started,seenImages};
+}
+
+test('ordinary photo chat has no ERP tools, preserves private history and replays without another call', async t=>{
+  const {actualRoutes}=setup(t);
+  const {store,turns,started,seenImages}=memoryHistory();
+  let called=0;
+  let reserved=0;
+  const gateway=actualRoutes({
+    async *respond({question,tools,image,context,allowGeneral,beforeModelRequest}){
+      assert.equal(allowGeneral,true);
+      assert.deepEqual(tools,[]);
+      assert.equal(question,'تصویر را توضیح بده.');
+      assert.equal(image.contentType,'image/png');
+      assert.deepEqual(context,[{question:'پرسش عمومی قبلی',answer:'پاسخ عمومی قبلی'}]);
+      await beforeModelRequest();
+      called++;
+      yield {type:'delta',text:'تحلیل تصویر نمونه'};
+    },
+  },{reserve:async()=>{reserved++;}},undefined,store);
+  const requestId=crypto.randomUUID();
+  const conversationId=crypto.randomUUID();
+  const body={question:'',requestId,conversationId,imageId:requestId,mode:'chat'};
+  const answer=await frames(await gateway.POST(request({body})));
+  assert.deepEqual(answer,[{type:'delta',text:'تحلیل تصویر نمونه'},{type:'done'}]);
+  assert.deepEqual(seenImages,[{owner:'usr-abdoli',id:requestId}]);
+  assert.equal(started[0].input.conversationId,conversationId);
+  assert.equal(turns.get('usr-abdoli:'+requestId).status,'complete');
+  assert.deepEqual(await frames(await gateway.POST(request({body}))),answer);
+  assert.equal(called,1);
+  assert.equal(reserved,1);
+});
+
+test('ERP mode uses fresh source and prior question context only; an unrelated image reference is rejected', async t=>{
+  const {actualRoutes}=setup(t);
+  const {store,started}=memoryHistory();
+  const gateway=actualRoutes({
+    async *respond({context,tools,allowGeneral}) {
+      assert.equal(allowGeneral,false);
+      assert.deepEqual(context,[{question:'پرسش گزارش قبلی'}]);
+      assert.ok(tools.some(tool=>tool.name===planCall.name));
+      const result=yield {type:'tool',...planCall};
+      yield {type:'delta',text:'ردیف‌های فعلی '+result.data.totalPlans};
+    },
+  },{reserve:async()=>{}},undefined,store);
+  const requestId=crypto.randomUUID();
+  const rejected=await gateway.POST(request({body:{question:'گزارش برنامه',requestId,imageId:crypto.randomUUID()}}));
+  assert.equal(rejected.status,400);
+  assert.equal(started.length,0);
+  const result=await frames(await gateway.POST(request({body:{question:'گزارش برنامه',requestId,mode:'erp'}})));
+  assert.deepEqual(result.map(frame=>frame.type),['source','delta','done']);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE-OLD/);
+});
+
+test('cancelling a history-backed response before its first read closes the pending turn', async t=>{
+  const {actualRoutes}=setup(t);
+  const {store,turns}=memoryHistory();
+  let called=0;
+  const gateway=actualRoutes({
+    async *respond() {
+      called++;
+      yield {type:'delta',text:'نمونه'};
+    },
+  },{reserve:async()=>{}},undefined,store);
+  const requestId=crypto.randomUUID();
+  const response=await gateway.POST(request({body:{question:'پرسش معمولی',requestId,mode:'chat'}}));
+  assert.equal(response.status,200);
+  await response.body.cancel();
+  assert.equal(turns.get('usr-abdoli:'+requestId).status,'failed');
+  assert.equal(called,0);
+});
+
+test('saved task replay checks assignment again after the first frame without using the provider', async t=>{
+  const {fixture,actualRoutes}=setup(t);
+  fixture.sql.exec(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+    VALUES('DEMO-TASK-ROOT','مسئول برنامه‌ریزی','dashboard',1,0,0,0),
+      ('DEMO-TASK-VIEW','مسئول برنامه‌ریزی','dashboard:tasks',1,0,0,0)
+    ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1;
+    INSERT INTO tasks(id,title,assignee_user_id,created_by_user_id,created_by_name)
+      VALUES('SYN-TASK-1','آزمایشی','usr-abdoli','usr-abdoli','آزمایشی');`);
+  const {store,turns}=memoryHistory();
+  const begin=store.begin;
+  store.begin=async (...args)=>{
+    const claim=await begin(...args);
+    return claim.status==='replay' ? {...claim,requiredTaskIds:claim.turn.requiredTaskIds} : claim;
+  };
+  let charged=0;
+  let started=0;
+  const handlers=actualRoutes({
+    async *respond({beforeModelRequest}){
+      await beforeModelRequest();
+      started++;
+      const report=yield {type:'tool',name:'my_open_tasks',args:{}};
+      assert.deepEqual(report.data.tasks.map(row=>row.taskId),['SYN-TASK-1']);
+      yield {type:'delta',text:'پاسخ آزمایشی وظیفه'};
+    },
+  },{reserve:async()=>{charged++;}},undefined,store);
+  const requestId=crypto.randomUUID();
+  const body={question:'وظایف باز من',requestId,mode:'erp'};
+  assert.deepEqual((await frames(await handlers.POST(request({body})))).map(frame=>frame.type),['source','delta','done']);
+  assert.deepEqual(turns.get('usr-abdoli:'+requestId).requiredTaskIds,['SYN-TASK-1']);
+
+  const response=await handlers.POST(request({body}));
+  const reader=response.body.getReader();
+  const decoder=new TextDecoder();
+  const first=await reader.read();
+  assert.equal(JSON.parse(decoder.decode(first.value)).type,'source');
+  fixture.sql.prepare("UPDATE tasks SET assignee_user_id='other' WHERE id=?").run('SYN-TASK-1');
+  const revoked=JSON.parse(decoder.decode((await reader.read()).value));
+  assert.deepEqual([revoked.type,revoked.error.code],['error','ACCESS_DENIED']);
+  assert.equal((await reader.read()).done,true);
+  assert.equal(started,1);
+  assert.equal(charged,1);
+});

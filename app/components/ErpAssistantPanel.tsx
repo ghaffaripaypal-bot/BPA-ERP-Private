@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { runErpReadTool } from '../server/erp-read-tools';
+import ErpAssistantConversation from './ErpAssistantConversation';
 import './erp-assistant-panel.css';
 
 export type ErpAssistantCall =
@@ -76,7 +77,9 @@ function Answer({answer}: {answer:Success}) {
   );
 }
 
-export default function ErpAssistantPanel({readTool}: {readTool:ReadTool}) {
+type PanelProps = {readTool:ReadTool; endpoint?:never; historyEnabled?:never} | {endpoint:string; historyEnabled?:boolean; readTool?:never};
+
+export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=false}: PanelProps) {
   const id=useId();
   const launcher=useRef<HTMLButtonElement>(null);
   const panel=useRef<HTMLElement>(null);
@@ -125,7 +128,7 @@ export default function ErpAssistantPanel({readTool}: {readTool:ReadTool}) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(active.current)return;
+    if(!readTool||active.current)return;
     const call: ErpAssistantCall=question==='injection_weekly_holds'
       ? {name:question,args:weeklyMonth.trim()?{weekDate,month:weeklyMonth}:{weekDate}}
       : {name:question,args:searchBy==='planCode'?{planCode}:{month:planMonth}};
@@ -157,6 +160,7 @@ export default function ErpAssistantPanel({readTool}: {readTool:ReadTool}) {
             <button type="button" className="bpa-button bpa-button-secondary erp-assistant-close" aria-label="بستن دستیار" onClick={close}>×</button>
           </header>
           <div className="erp-assistant-content">
+            {endpoint ? <ErpAssistantConversation endpoint={endpoint} historyEnabled={historyEnabled} /> : <>
             <div className="erp-assistant-questions" role="group" aria-label="نوع پرسش">
               <button type="button" className="bpa-button" aria-pressed={question==='injection_weekly_holds'}
                 onClick={()=>{if(question!=='injection_weekly_holds'){resetResponse();setQuestion('injection_weekly_holds');}}}>علت توقف تزریق</button>
@@ -193,6 +197,7 @@ export default function ErpAssistantPanel({readTool}: {readTool:ReadTool}) {
             {loading && <p className="erp-assistant-status" role="status">در حال خواندن اطلاعات</p>}
             {state?.status==='error' && <p className="erp-assistant-status erp-assistant-error" role="alert">{state.message}</p>}
             {state?.status==='answer' && <div aria-live="polite"><Answer answer={state.answer} /></div>}
+            </>}
           </div>
         </section>
       )}
