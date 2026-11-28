@@ -71,12 +71,23 @@ test('assigned PPA2 opens the actual first receipt screen without enabling any m
   assert.equal(await page.getByLabel('ردیف دقیق موجودی').isDisabled(),true);
   assert.equal(await page.getByRole('button',{name:'پیش‌نمایش اصلاح'}).isDisabled(),true);
   assert.equal(await page.getByRole('button',{name:'تأیید و ثبت اصلاح'}).isDisabled(),true);
-  await page.getByRole('button',{name:'رفتن به ثبت ورود کالا'}).click();
-  await page.waitForURL('**/?view=warehouse&section=in');
-  await page.locator('[name=warehouseId]').selectOption('LOCAL-RAW-WH');
-  await page.getByRole('button',{name:'انتخاب کالای مرکزی انبار'}).click();
-  await page.getByRole('option',{name:/EW061.*PPA2/}).click();
-  assert.equal(await page.locator('[name=catalogItemId]').inputValue(),'LOCAL-PPA2');
+  await page.getByRole('button',{name:'ثبت اولین موجودی',exact:true}).click();
+  await page.waitForURL(url=>url.searchParams.get('view')==='warehouse'
+    && url.searchParams.get('section')==='in'
+    && url.searchParams.get('receiptWarehouse')==='LOCAL-RAW-WH'
+    && url.searchParams.get('receiptCatalog')==='LOCAL-PPA2');
+  const form=page.locator('.warehouse-movement-form');
+  await form.getByRole('heading',{name:'ثبت اولین موجودی',exact:true}).waitFor();
+  const warehouse=form.locator('[name=warehouseId]');
+  const catalog=form.getByRole('button',{name:'انتخاب کالای مرکزی انبار'});
+  assert.equal(await warehouse.inputValue(),'LOCAL-RAW-WH');
+  assert.equal(await warehouse.isDisabled(),true);
+  assert.equal(await catalog.isDisabled(),true);
+  assert.match(await catalog.innerText(),/EW061.*PPA2/);
+  assert.equal(await form.locator('[name=catalogItemId]').inputValue(),'LOCAL-PPA2');
+  for(const field of ['quantity','lotNumber','notes'])assert.equal(await form.locator(`[name=${field}]`).inputValue(),'');
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('name')==='lotNumber');
+  assert.equal(await form.locator('[name=lotNumber]').evaluate(field=>field.required),true);
   assert.deepEqual(errors,[]);
  }finally{await page.close();}
 });
