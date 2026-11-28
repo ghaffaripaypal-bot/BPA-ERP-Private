@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   assistantMessages, assistantQuestionLimit, assistantResponseType,
-  type AssistantCode, type AssistantFrame, type AssistantHistoryListing, type AssistantImageRef, type AssistantMode, type AssistantRequestMode, type AssistantSource,
+  type AssistantArtifact, type AssistantCode, type AssistantFrame, type AssistantHistoryListing, type AssistantImageRef,
+  type AssistantMode, type AssistantRequestMode, type AssistantSource,
 } from '../lib/erp-assistant-protocol';
 
 const time = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
@@ -45,6 +46,16 @@ function imageLink(image: AssistantImageRef, endpoint: string) {
   return image.href.startsWith(endpoint + '/image?') && allowedImages.includes(image.contentType);
 }
 
+function fileLink(artifact: AssistantArtifact, endpoint: string) {
+  if (!artifact || (artifact.format !== 'xlsx' && artifact.format !== 'pdf') || typeof artifact.filename !== 'string'
+    || typeof artifact.href !== 'string' || !artifact.href.startsWith(endpoint + '/export?')) return false;
+  const query = new URLSearchParams(artifact.href.slice((endpoint + '/export?').length));
+  return [...query.keys()].length === 3 && query.get('format') === artifact.format
+    && /^(?:0|1)$/.test(query.get('report') ?? '')
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(query.get('turn') ?? '')
+    && /^[\p{L}\p{N}\p{M} _.\u200c-]{1,125}$/u.test(artifact.filename) && artifact.filename.endsWith('.' + artifact.format);
+}
+
 async function uploadImage(endpoint: string, file: File, requestId: string, signal: AbortSignal): Promise<AssistantImageRef> {
   const response = await fetch(endpoint + '/image', {
     method: 'POST', cache: 'no-store', credentials: 'same-origin', signal,
@@ -61,7 +72,7 @@ async function uploadImage(endpoint: string, file: File, requestId: string, sign
 
 async function ask(
   endpoint: string, prompt: Prompt, signal: AbortSignal,
-  publish: (frame: Extract<AssistantFrame, { type: 'source' | 'delta' }>) => void,
+  publish: (frame: Extract<AssistantFrame, { type: 'source' | 'delta' | 'artifact' }>) => void,
 ) {
   const response = await fetch(endpoint, {
     method: 'POST', cache: 'no-store', credentials: 'same-origin',
@@ -94,6 +105,7 @@ async function ask(
         if (frame.type === 'error') throw requestError(frame.error);
         if (frame.type === 'delta' && typeof frame.text === 'string') publish(frame);
         if (frame.type === 'source' && sourceLink(frame.source)) publish(frame);
+        if (frame.type === 'artifact' && fileLink(frame.artifact, endpoint)) publish(frame);
       }
     }
   } finally {
@@ -124,17 +136,19 @@ type Turn = {
   mode: AssistantMode | null;
   text: string;
   sources: AssistantSource[];
+  artifacts: AssistantArtifact[];
   image: AssistantImageRef | null;
   status: 'waiting' | 'complete' | 'stopped' | 'error';
   message?: string;
 };
 
 function Answer({
-  text, sources, mode, image, endpoint, live = false,
+  text, sources, mode, image, endpoint, artifacts = [], live = false,
 }: {
   text: string; sources: AssistantSource[]; mode: AssistantMode | null;
-  image: AssistantImageRef | null; endpoint: string; live?: boolean;
+  image: AssistantImageRef | null; endpoint: string; artifacts?: AssistantArtifact[]; live?: boolean;
 }) {
+  const downloads = artifacts.filter(artifact => fileLink(artifact, endpoint));
   return (
     <>
       {image && imageLink(image, endpoint) && <a className="erp-assistant-image-link" href={image.href} target="_blank" rel="noopener noreferrer">مشاهدهٔ تصویر</a>}
@@ -150,6 +164,15 @@ function Answer({
           <time dateTime={source.readAt}>خوانده شد {time.format(new Date(source.readAt))}</time>
         </footer>
       ))}
+      {downloads.length > 0 && (
+        <div className="erp-assistant-artifacts" role="group" aria-label="فایل‌های گزارش">
+          {downloads.map(file => (
+            <a key={file.href} className="bpa-button bpa-button-secondary" href={file.href} download={file.filename} title={file.filename}>
+              {file.format === 'xlsx' ? 'دریافت اکسل' : 'دریافت PDF'}
+            </a>
+          ))}
+        </div>
+      )}
     </>
   );
 }
@@ -223,7 +246,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
   useEffect(() => {
     const area = transcript.current;
     if (area && followOutput.current) area.scrollTop = area.scrollHeight;
-  }, [conversationId, listing?.turns.length, turn?.sources.length, turn?.status, turn?.text]);
+  }, [conversationId, listing?.turns.length, turn?.artifacts.length, turn?.sources.length, turn?.status, turn?.text]);
 
   function clearAttachment() {
     setAttachment(null);
@@ -245,7 +268,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
   function stop() {
     active.current?.abort();
     active.current = null;
-    setTurn(current => current && { ...current, text: '', sources: [], status: 'stopped' });
+    setTurn(current => current && { ...current, text: '', sources: [], artifacts: [], status: 'stopped' });
     setRefresh(current => current + 1);
     input.current?.focus();
   }
@@ -311,7 +334,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     followOutput.current = true;
     setTurn({
       requestId, question: text || 'تصویر را توضیح بده.', mode: null,
-      text: '', sources: [], image: null, status: 'waiting',
+      text: '', sources: [], artifacts: [], image: null, status: 'waiting',
     });
     try {
       if (attachment) {
@@ -324,6 +347,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
         setTurn(current => {
           if (!current) return current;
           if (frame.type === 'delta') return { ...current, text: current.text + frame.text };
+          if (frame.type === 'artifact') return { ...current, artifacts: [...current.artifacts.filter(file => file.href !== frame.artifact.href), frame.artifact] };
           return { ...current, mode: 'erp', sources: [...current.sources.filter(source => source.href !== frame.source.href), frame.source] };
         });
       });
@@ -336,7 +360,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
       if (!controller.signal.aborted) {
         if (failure instanceof RequestIssue && failure.settled) retry.current = null;
         setTurn(current => current && {
-          ...current, text: '', sources: [], status: 'error',
+          ...current, text: '', sources: [], artifacts: [], status: 'error',
           message: failure instanceof RequestIssue ? failure.message : assistantMessages.ASSISTANT_UNAVAILABLE,
         });
       }
@@ -389,7 +413,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
         {previousTurns.map(saved => (
           <article key={saved.requestId} className="erp-assistant-answer">
             <p className="erp-assistant-chat-question">{saved.question}</p>
-            <Answer text={saved.answer ?? ''} sources={saved.sources} image={saved.image} mode={saved.mode} endpoint={endpoint} />
+            <Answer text={saved.answer ?? ''} sources={saved.sources} artifacts={saved.artifacts} image={saved.image} mode={saved.mode} endpoint={endpoint} />
             {saved.redacted && <p className="erp-assistant-meta">پاسخ با دسترسی فعلی قابل مشاهده نیست.</p>}
             {saved.status === 'pending' && <p role="status">پاسخ در حال آماده‌شدن است.</p>}
             {saved.status === 'failed' && <p className="erp-assistant-meta">پاسخ کامل نشد.</p>}
@@ -399,7 +423,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
           <section className="erp-assistant-answer" aria-label="پاسخ دستیار">
             <p className="erp-assistant-chat-question">{turn.question}</p>
             {waiting && !turn.text && <p role="status">در حال آماده‌کردن پاسخ</p>}
-            <Answer text={turn.text} sources={turn.sources} image={turn.image} mode={turn.mode} endpoint={endpoint} live={turn.status === 'complete'} />
+            <Answer text={turn.text} sources={turn.sources} artifacts={turn.artifacts} image={turn.image} mode={turn.mode} endpoint={endpoint} live={turn.status === 'complete'} />
             {turn.status === 'stopped' && <p role="status">دریافت پاسخ متوقف شد.</p>}
             {turn.status === 'error' && <p className="erp-assistant-error" role="alert">{turn.message}</p>}
           </section>

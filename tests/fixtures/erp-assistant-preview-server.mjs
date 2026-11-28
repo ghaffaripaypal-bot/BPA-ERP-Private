@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { FileBucket } from '../../deployment/node-host/files.mjs';
-import { erpAssistantFixture, assistantDemoActors as actors } from './erp-assistant-data.mjs';
+import { erpAssistantFixture, assistantDemoActors as actors, seedAssistantFinishedGoods } from './erp-assistant-data.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const previewEntry = 'tests/fixtures/erp-assistant-preview.html';
@@ -100,7 +100,7 @@ async function forwardAssistant(req, res, reqUrl, handlers) {
   await pipeline(Readable.fromWeb(response.body), res);
 }
 
-export async function startErpAssistantPreview({ provider = sampleProvider, withHistory = false } = {}) {
+export async function startErpAssistantPreview({ provider = sampleProvider, withHistory = false, withFinishedGoods = false } = {}) {
   const files = await bundlePreview();
   const temp = resolve(tmpdir());
   const folder = withHistory ? await mkdtemp(join(temp, 'bpa-assistant-preview-')) : null;
@@ -124,6 +124,7 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
   try {
     await bucket?.init();
     fixture = erpAssistantFixture(environment);
+    if (withFinishedGoods) seedAssistantFinishedGoods(fixture);
     const refreshSession = fixture.sql.prepare("UPDATE app_sessions SET expires_at=datetime('now','+30 minutes') WHERE id=?");
     const { runErpReadTool } = fixture.load(new URL('../../app/server/erp-read-tools.ts', import.meta.url));
     const { createErpAssistantRoutes } = fixture.load(new URL('../../app/server/erp-assistant-response.ts', import.meta.url));
@@ -140,6 +141,7 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
       };
       routes.set(chatPath + '/history', fixture.load(new URL('../../app/api/erp-assistant/history/route.ts', import.meta.url)));
       routes.set(chatPath + '/image', fixture.load(new URL('../../app/api/erp-assistant/image/route.ts', import.meta.url)));
+      if (withFinishedGoods) routes.set(chatPath + '/export', fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url)));
     }
     routes.set(chatPath, createErpAssistantRoutes(provider, { reserve: async () => {} }, undefined, persistence));
     let origin;

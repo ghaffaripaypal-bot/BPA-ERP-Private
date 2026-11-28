@@ -2,12 +2,17 @@ import { requireSessionUser } from '../../db/auth';
 import { apiKeyMutationGuard } from '../lib/api-key-http';
 import {
   assistantMessages, assistantQuestionLimit, assistantResponseType,
-  type AssistantCode, type AssistantFrame, type AssistantMode, type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn,
+  type AssistantCode, type AssistantFileFormat, type AssistantFrame, type AssistantMode, type AssistantRequestMode,
+  type AssistantSource, type AssistantStoredTurn,
 } from '../lib/erp-assistant-protocol';
-import { assistantMayReadReport, assistantNeedsExactReport, assistantReportClarification } from './erp-assistant-intent';
+import { assistantMayReadReport, assistantNeedsExactReport, assistantReportClarification,
+  assistantRequestedFormats, assistantRequestedProductionDates } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
 import { approvalTool, purchaseTool, taskTool, warehouseTool } from './erp-workspace-read-tools';
+import { assistantReportAccess, assistantReportFiles, assistantSavedReport, type AssistantSavedReport } from './erp-assistant-artifacts';
+import { finishedGoodsStockTool, readFinishedGoodsStock } from './erp-finished-goods-stock';
+import { FinishedGoodsError } from './erp-finished-goods-data';
 
 import { assistantReadableSavedTaskIds, monthlyAssistantTool as monthly, resolveAssistantAccess, weeklyAssistantTool as weekly } from './erp-assistant-access';
 const noArguments = { type: 'object', properties: {}, additionalProperties: false };
@@ -33,6 +38,16 @@ const toolDefinitions = [
     },
   },
   {
+    name: finishedGoodsStockTool,
+    description: 'موجودی فعلی محصول نهایی با نام، کد یا عنوان شناخته‌شدهٔ محصول؛ تاریخ تولید در صورت درخواست و مجوز آن.',
+    parameters: {
+      type: 'object',
+      properties: { product: { type: 'string' }, includeProductionDates: { type: 'boolean' } },
+      required: ['product'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: warehouseTool,
     description: 'موجودی ثبت‌شدهٔ کالای مشخص در انبار مجاز با کد کالا و کد انبار.',
     parameters: {
@@ -50,7 +65,10 @@ const toolDefinitions = [
 type ToolDefinition = (typeof toolDefinitions)[number];
 type ToolName = ToolDefinition['name'];
 type ToolOutput = Extract<Awaited<ReturnType<typeof runErpAssistantReadTool>>, { ok: true }>;
-type ProviderToolResult = Pick<ToolOutput, 'tool' | 'data'>;
+type FinishedGoodsData = Omit<Awaited<ReturnType<typeof readFinishedGoodsStock>>['preview'], 'rows'>;
+type ProviderToolResult = Pick<ToolOutput, 'tool' | 'data'> | {
+  tool: typeof finishedGoodsStockTool; data: FinishedGoodsData;
+};
 type ProviderEvent =
   | { type: 'tool'; name: ToolName; args: unknown }
   | { type: 'delta'; text: string };
@@ -93,12 +111,13 @@ type ConversationInput = {
 type ClaimInput = ConversationInput & { requestId: string; accessFingerprint?: string | null };
 type HistoricContext = { question: string; answer: string; hadImage: boolean; hasSources: boolean; mode?: AssistantMode };
 type BeginTurn = { status: 'claimed'; history: HistoricContext[] }
-  | { status: 'replay'; turn: AssistantStoredTurn; requiredTaskIds?: string[] }
+  | { status: 'replay'; turn: AssistantStoredTurn; requiredTaskIds?: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
 export type AssistantPersistence = {
-  begin: (userId: string, turn: ClaimInput) => Promise<BeginTurn>;
-  complete: (userId: string, requestId: string, turn: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: AssistantMode }) => Promise<boolean>;
+  begin: (userId: string, turn: ClaimInput, request?: Request) => Promise<BeginTurn>;
+  complete: (userId: string, requestId: string, turn: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[];
+    mode?: AssistantMode; reports?: AssistantSavedReport[] }) => Promise<boolean>;
   fail: (userId: string, requestId: string) => Promise<void>;
   readImage: (userId: string, imageId: string) => Promise<AssistantProviderImage | null>;
 };
@@ -153,7 +172,8 @@ function refusal(code: AssistantCode) {
 async function authorize(user: Awaited<ReturnType<typeof requireSessionUser>>, allowGeneralAccount: boolean) {
   const access = await resolveAssistantAccess(user);
   if (!access && !allowGeneralAccount) throw new AssistantIssue('ACCESS_DENIED');
-  return { userId: user.id, fingerprint: access?.fingerprint ?? null, tools: toolDefinitions.filter(tool => access?.enabled[tool.name]) };
+  const tools = toolDefinitions.filter(tool => tool.name === finishedGoodsStockTool ? access?.finishedGoods : access?.enabled[tool.name]);
+  return { userId: user.id, fingerprint: access?.fingerprint ?? null, tools };
 }
 
 type Authorization = Awaited<ReturnType<typeof authorize>>;
@@ -183,6 +203,42 @@ async function sameTaskAccess(userId: string, ids: string[], signal: AbortSignal
   if (!ids.length) return;
   const readable = await abortable(assistantReadableSavedTaskIds(userId, ids), signal);
   if (readable.size !== ids.length) throw new AssistantIssue('ACCESS_DENIED');
+}
+
+async function sameReportAccess(request: Request, reports: AssistantSavedReport[], signal: AbortSignal) {
+  const check = assistantReportAccess(request);
+  for (const report of reports) {
+    if (!await abortable(check(report.access, 'view'), signal)) throw new AssistantIssue('ACCESS_DENIED');
+  }
+}
+
+const finishedGoodsClarifications: Record<string, string> = {
+  INVALID_ARGUMENTS: 'برای گزارش موجودی محصول نهایی، نام یا کد دقیق کالا را بفرستید.',
+  PRODUCT_NOT_FOUND: 'محصول با این نام پیدا نشد. نام کامل یا کد کالا را بفرستید.',
+  PRODUCT_AMBIGUOUS: 'چند محصول با این عنوان مطابقت دارند. سایز، مدل یا کد دقیق را بفرستید.',
+  STOCK_IDENTITY_AMBIGUOUS: 'هویت بعضی ردیف‌های موجودی قطعی نیست. می‌توانید کد دقیق کالا یا لات را بررسی کنید.',
+  DATE_ACCESS_DENIED: 'حساب شما مجوز مشاهدهٔ تاریخ تولید این گزارش را ندارد. می‌توانید موجودی بدون تاریخ تولید را بخواهید.',
+  REPORT_TOO_LARGE: 'دامنهٔ این گزارش بزرگ است. نام یا کد یک محصول مشخص را بفرستید.',
+};
+
+async function finishedGoodsResult(request: Request, turn: ProviderTurn, args: unknown) {
+  const selection = args && typeof args === 'object' && !Array.isArray(args) ? args : null;
+  if (!selection || Object.keys(selection).some(key => !['product', 'includeProductionDates'].includes(key))) {
+    throw new FinishedGoodsError('INVALID_ARGUMENTS', 400);
+  }
+  const wantsDates = assistantRequestedProductionDates(turn.question);
+  const result = await readFinishedGoodsStock(request, wantsDates ? { ...selection, includeProductionDates: true } : selection);
+  const formats = turn.formats.filter(format => format === 'xlsx' ? result.canExport : result.canPrint);
+  const report = assistantSavedReport({
+    kind: 'finished-goods-stock', access: result.accessSpec, formats,
+    fileBase: result.filename.slice(0, -'.xlsx'.length),
+  });
+  if (!report) throw new AssistantIssue('ERP_UNAVAILABLE');
+  const { productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, stockState, readAt } = result.preview;
+  const output: ProviderToolResult = { tool: finishedGoodsStockTool,
+    data: { productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, stockState, readAt } };
+  const { label, href } = result.source;
+  return { output, source: { label, href, readAt }, report };
 }
 
 async function readQuestion(request: Request, signal: AbortSignal): Promise<ConversationInput> {
@@ -238,6 +294,7 @@ type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   context?: AssistantContextTurn[];
   requiresScope: boolean;
   mayReadReport: boolean;
+  formats: AssistantFileFormat[];
 };
 
 function priorContext(history: HistoricContext[], mode: AssistantMode): AssistantContextTurn[] {
@@ -251,7 +308,7 @@ function priorContext(history: HistoricContext[], mode: AssistantMode): Assistan
 
 async function* answerFrames(
   request: Request, turn: ProviderTurn, access: Authorization, provider: ErpAssistantProvider,
-  usage: AssistantUsage, signal: AbortSignal, taskIds: Set<string>,
+  usage: AssistantUsage, signal: AbortSignal, taskIds: Set<string>, reports: AssistantSavedReport[],
 ): AsyncGenerator<AssistantFrame> {
   let response: ReturnType<ErpAssistantProvider['respond']> | undefined;
   try {
@@ -263,6 +320,7 @@ async function* answerFrames(
     async function recheck(requiresScope = turn.requiresScope || grounded) {
       await sameAccess(request, access, signal, requiresScope);
       await sameTaskAccess(access.userId, [...taskIds], signal);
+      await sameReportAccess(request, reports, signal);
       lastChecked = performance.now();
     }
     const completed = (): AssistantFrame => auto ? { type: 'done', mode: grounded ? 'erp' : 'chat' } : { type: 'done' };
@@ -291,6 +349,12 @@ async function* answerFrames(
           if (!auto || !turn.requiresScope || grounded) throw new AssistantIssue('DATA_REQUIRED');
           yield { type: 'delta', text: assistantReportClarification(turn.question) };
         }
+        if (grounded && turn.formats.length && reports.length) {
+          const missing = turn.formats.filter(format => !reports.some(report => report.formats.includes(format)));
+          if (missing.length) yield { type: 'delta', text: '\nمجوز دریافت ' + missing.map(format => format === 'xlsx' ? 'اکسل' : 'PDF').join(' و ') + ' برای این گزارش در این حساب فعال نیست.' };
+        } else if (grounded && turn.formats.length) {
+          yield { type: 'delta', text: '\nخروجی فایل برای این گزارش هنوز در دستیار در دسترس نیست.' };
+        }
         yield completed();
         return;
       }
@@ -316,6 +380,26 @@ async function* answerFrames(
       if (++toolCalls > maxToolCalls) throw new AssistantIssue('TOOL_LIMIT');
       await recheck(true);
       const currentRequest = new Request(request.url, { headers: request.headers, signal });
+      if (event.name === finishedGoodsStockTool) {
+        try {
+          const result = await abortable(finishedGoodsResult(currentRequest, turn, event.args), signal);
+          reports.push(result.report);
+          grounded = true;
+          await recheck();
+          toolResult = result.output;
+          yield { type: 'source', source: result.source };
+          continue;
+        } catch (error) {
+          if (!(error instanceof FinishedGoodsError)) throw error;
+          const clarification = finishedGoodsClarifications[error.code];
+          if (auto && clarification && !grounded) {
+            yield { type: 'delta', text: clarification };
+            yield completed();
+            return;
+          }
+          throw new AssistantIssue(error.status === 403 ? 'ACCESS_DENIED' : 'ERP_UNAVAILABLE');
+        }
+      }
       const result = await abortable(runErpAssistantReadTool(currentRequest, { name: event.name, args: event.args }), signal);
       if (!result.ok) {
         if (auto && !grounded && ['INVALID_ARGUMENTS', 'DATA_REQUIRED'].includes(result.error.code)) {
@@ -366,6 +450,7 @@ function ndjson(frames: AsyncGenerator<AssistantFrame>, disconnected: AbortContr
 
 async function* replay(
   request: Request, turn: AssistantStoredTurn, access: Authorization, signal: AbortSignal, taskIds: string[] = [], auto = false,
+  reports: AssistantSavedReport[] = [],
 ): AsyncGenerator<AssistantFrame> {
   if (!turn.answer || turn.status !== 'complete' || turn.redacted) {
     yield errorFrame(turn.redacted ? 'ACCESS_DENIED' : 'TURN_FAILED');
@@ -375,18 +460,24 @@ async function* replay(
     for (const source of turn.sources) {
       await sameAccess(request, access, signal, turn.mode === 'erp');
       await sameTaskAccess(access.userId, taskIds, signal);
+      await sameReportAccess(request, reports, signal);
       yield { type: 'source', source };
     }
     await sameAccess(request, access, signal, turn.mode === 'erp');
     await sameTaskAccess(access.userId, taskIds, signal);
+    await sameReportAccess(request, reports, signal);
     yield { type: 'delta', text: turn.answer };
+    for (const artifact of await assistantReportFiles(turn.requestId, reports, assistantReportAccess(request))) {
+      signal.throwIfAborted();
+      yield { type: 'artifact', artifact };
+    }
     yield auto ? { type: 'done', mode: turn.mode } : { type: 'done' };
   } catch (error) {
     if (!request.signal.aborted) yield errorFrame(errorCode(error));
   }
 }
 
-type Persisted = { owner: string; requestId: string; store: AssistantPersistence; taskIds: Set<string> };
+type Persisted = { owner: string; requestId: string; store: AssistantPersistence; taskIds: Set<string>; reports: AssistantSavedReport[] };
 
 async function markFailed(claim: Persisted) {
   try {
@@ -397,7 +488,7 @@ async function markFailed(claim: Persisted) {
 }
 
 async function* persistFrames(
-  frames: AsyncGenerator<AssistantFrame>, claim: Persisted, signal: AbortSignal,
+  frames: AsyncGenerator<AssistantFrame>, claim: Persisted, request: Request, signal: AbortSignal,
 ): AsyncGenerator<AssistantFrame> {
   let answer = '';
   const sources = new Map<string, AssistantSource>();
@@ -411,8 +502,14 @@ async function* persistFrames(
         saved = await claim.store.complete(claim.owner, claim.requestId, {
           answer, sources: [...sources.values()], requiredTaskIds: [...claim.taskIds],
           ...(frame.mode && { mode: frame.mode }),
+          ...(claim.reports.length > 0 && { reports: claim.reports }),
         });
         if (!saved) throw new AssistantIssue('HISTORY_UNAVAILABLE');
+        const artifacts = await assistantReportFiles(claim.requestId, claim.reports, assistantReportAccess(request));
+        for (const artifact of artifacts) {
+          signal.throwIfAborted();
+          yield { type: 'artifact', artifact };
+        }
       }
       yield frame;
     }
@@ -461,27 +558,29 @@ export function createErpAssistantRoutes(
       const signal = AbortSignal.any([request.signal, disconnected.signal, AbortSignal.timeout(responseTimeout)]);
       let claimed: Persisted | undefined;
       const taskIds = new Set<string>();
+      const reports: AssistantSavedReport[] = [];
       try {
         const user = await abortable(requireSessionUser(request), signal);
         const input = await readQuestion(request, signal);
         const access = await abortable(authorize(user, input.mode === 'auto'), signal);
         const requiresScope = input.mode === 'erp' || (input.mode === 'auto' && !input.imageId && assistantNeedsExactReport(input.question));
         const mayReadReport = requiresScope || (input.mode === 'auto' && !input.imageId && assistantMayReadReport(input.question));
-        const turn: ProviderTurn = { question: input.question, mode: input.mode, requiresScope, mayReadReport };
+        const formats = input.imageId || !history ? [] : assistantRequestedFormats(input.question);
+        const turn: ProviderTurn = { question: input.question, mode: input.mode, requiresScope, mayReadReport, formats };
         if (history) {
           if (!input.requestId) return refusal('INVALID_ARGUMENTS');
           const claim = await history.begin(access.userId, {
             ...input, requestId: input.requestId,
             ...(input.mode !== 'chat' && { accessFingerprint: access.fingerprint }),
-          }).catch(() => {
+          }, request).catch(() => {
             throw new AssistantIssue('HISTORY_UNAVAILABLE');
           });
           if (claim.status === 'replay') {
             await sameAccess(request, access, signal, claim.turn.mode === 'erp');
-            return ndjson(replay(request, claim.turn, access, signal, claim.requiredTaskIds, input.mode === 'auto'), disconnected);
+            return ndjson(replay(request, claim.turn, access, signal, claim.requiredTaskIds, input.mode === 'auto', claim.reports), disconnected);
           }
           if (claim.status !== 'claimed') return refusal(claimError(claim.status));
-          claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds };
+          claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds, reports };
           signal.throwIfAborted();
           turn.context = priorContext(claim.history, requiresScope ? 'erp' : 'chat');
           if (input.imageId) {
@@ -493,10 +592,10 @@ export function createErpAssistantRoutes(
           return refusal('HISTORY_UNAVAILABLE');
         }
 
-        const frames = answerFrames(request, turn, access, provider, usage, signal, taskIds);
+        const frames = answerFrames(request, turn, access, provider, usage, signal, taskIds, reports);
         const persistence = claimed;
         return persistence
-          ? ndjson(persistFrames(frames, persistence, signal), disconnected, () => markFailed(persistence))
+          ? ndjson(persistFrames(frames, persistence, request, signal), disconnected, () => markFailed(persistence))
           : ndjson(frames, disconnected);
       } catch (error) {
         if (claimed) await markFailed(claimed);

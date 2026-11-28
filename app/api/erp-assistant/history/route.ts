@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
     }
     const fingerprint = await assistantAccessFingerprint(user);
-    const page = await readAssistantHistory(user.id, conversation, before, conversationBefore, fingerprint);
+    const page = await readAssistantHistory(user.id, conversation, before, conversationBefore, fingerprint, request);
     if (fingerprint && page.turns.some(turn => turn.mode === 'erp' && turn.answer !== null)) {
       const currentUser = await requireSessionUser(request);
       if (currentUser.id !== user.id) throw new AssistantPrivateIssue('ACCESS_DENIED', 403);

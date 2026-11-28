@@ -17,6 +17,10 @@ export function assistantRequestedFormats(question: string): AssistantFileFormat
   return formats;
 }
 
+export function assistantRequestedProductionDates(question: string) {
+  return /تاریخ\s*تولید|\b(?:production\s*dates?|tarikh(?:e)?\s*tolid\w*)\b/i.test(normalizedQuestion(question));
+}
+
 export function assistantNeedsExactReport(question: string) {
   const text = normalizedQuestion(question);
   return reportTerms.test(text) && (!explanatoryQuestion.test(text) || reportReference.test(text) || assistantRequestedFormats(text).length > 0);

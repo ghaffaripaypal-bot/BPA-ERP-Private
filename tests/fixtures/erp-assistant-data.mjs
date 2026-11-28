@@ -6,6 +6,24 @@ export const assistantDemoActors = {
   expired: 'SYN-preview-expired',
 };
 
+export const finishedGoodsAssistantRole = 'نقش بدون مجوز برنامه';
+
+export function seedAssistantFinishedGoods(fixture) {
+  const grant = fixture.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view)
+    VALUES(?,?,?,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1`);
+  const outputGrant = fixture.sql.prepare(`INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed)
+    VALUES('role',?,?,?,1)`);
+  for (const view of ['warehouse','warehouse:stock','lot-traceability']) {
+    grant.run('ASSISTANT-TEST-'+view,finishedGoodsAssistantRole,view);
+    for (const action of ['export','print']) outputGrant.run(finishedGoodsAssistantRole,view,action);
+  }
+  fixture.sql.exec(`INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('FIN','WH-FP','انبار نمونه','finished');
+    INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view) VALUES('FIN-OTHER','FIN','other',1);
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('FIN-CATALOG','BPD-10','تروکار 10 دوقلو','عدد');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
+    VALUES('FIN-ITEM','FIN','FIN-CATALOG','تروکار 10 دوقلو','عدد','LOT-SYNTHETIC-FILE',9);`);
+}
+
 export function erpAssistantFixture(assistantEnvironment) {
   const fixture = shortageFixture({ itemCode: 'ET014', assistantEnvironment });
   fixture.sql.exec(`

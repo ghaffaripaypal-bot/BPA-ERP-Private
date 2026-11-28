@@ -15,6 +15,8 @@ const errors: Record<string, string> = {
   IMAGE_TOO_LARGE: 'حجم تصویر باید حداکثر ۴ مگابایت باشد.',
   IMAGE_QUOTA: 'سقف بارگذاری تصویر امروز پر شده است.',
   ASSISTANT_UNAVAILABLE: 'دستیار ERP فعلاً در دسترس نیست.',
+  ARTIFACT_NOT_FOUND: 'فایل این گزارش در دسترس نیست.',
+  SNAPSHOT_CHANGED: 'موجودی یا مبنای گزارش تغییر کرده است. گزارش تازه بگیرید.',
 };
 
 export function assistantPrivateJson(body: unknown, status = 200) {

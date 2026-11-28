@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import '../scripts/browser-test-runtime.mjs';
@@ -306,4 +306,38 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   assert.deepEqual(questions,[first,second,failure,failure]);
   const history=await (await page.request.get(server.origin+'/api/erp-assistant/history')).json();
   assert.deepEqual(history.turns.map(turn=>turn.status),['complete','complete','failed','failed']);
+});
+
+test('the unified mobile composer downloads both actual report files from the saved account turn', {timeout:90000}, async t=>{
+  let providerCalls=0;
+  const provider={
+    async *respond({tools,beforeModelRequest}) {
+      providerCalls++;
+      await beforeModelRequest();
+      assert.ok(tools.some(tool=>tool.name==='finished_goods_stock_snapshot'));
+      const result=yield {type:'tool',name:'finished_goods_stock_snapshot',args:{product:'10 e doghulo'}};
+      assert.equal(result.data.productCode,'BPD-10');
+      assert.equal(result.data.dateCounts.missing,1);
+      yield {type:'delta',text:'موجودی نمونهٔ تروکار ۱۰ دوقلو ۹ عدد است.'};
+    },
+  };
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{provider,withHistory:true,withFinishedGoods:true},'dark');
+  await page.goto(server.origin+'/?demo=limited&mode=chat');
+  const {panel,question}=await open(launcher,page);
+  await submit(panel,question,'Mojoodie 10 e doghuloro excell va pdf kon bede ba tarikh tolidash');
+  const group=panel.getByRole('group',{name:'فایل‌های گزارش'});
+  for(const [label,extension,magic] of [['دریافت اکسل','xlsx','PK'],['دریافت PDF','pdf','%PDF-']]){
+    const pending=page.waitForEvent('download');
+    await group.getByRole('link',{name:label,exact:true}).click();
+    const download=await pending;
+    assert.match(download.suggestedFilename(),new RegExp('BPD-10\\.'+extension+'$'));
+    assert.equal(await download.failure(),null);
+    assert.equal((await readFile(await download.path())).subarray(0,magic.length).toString(),magic);
+  }
+  await page.reload();
+  await open(launcher,page);
+  await panel.getByRole('group',{name:'فایل‌های گزارش'}).getByRole('link',{name:'دریافت PDF',exact:true}).waitFor();
+  assert.equal(providerCalls,1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await capture(page,'chat-reports-mobile-dark.png');
 });

@@ -1,20 +1,19 @@
-import { assistantQuestionLimit, type AssistantMode as Mode, type AssistantRequestMode, type AssistantSource } from '../lib/erp-assistant-protocol';
+import { assistantQuestionLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
+  type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
-import { assistantImageRef, type AssistantImageRef, type AssistantImageType } from './erp-assistant-images';
+import { assistantImageRef, type AssistantImageType } from './erp-assistant-images';
 import { AssistantPrivateIssue, assistantUuid, conversationKey } from './erp-assistant-private-http';
+import { assistantReportAccess, assistantReportFiles, assistantSavedReport, type AssistantReportAccessCheck,
+  type AssistantSavedReport } from './erp-assistant-artifacts';
 
-type Status = 'pending' | 'complete' | 'failed';
-export type AssistantTurn = {
-  requestId: string; conversationId: string; question: string; mode: Mode; answer: string | null;
-  status: Status; createdAt: string; sources: AssistantSource[]; image: AssistantImageRef | null; redacted?: true;
-};
-type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted'> & {
+export type AssistantTurn = AssistantStoredTurn;
+type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts'> & {
   imageId: string | null; contentType: AssistantImageType | null; sources: string; accessFingerprint: string | null; requiredTaskIds: string;
 };
 export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean };
 export type AssistantBegin =
   | { status: 'claimed'; history: AssistantPreviousTurn[] }
-  | { status: 'replay'; turn: AssistantTurn; requiredTaskIds: string[] }
+  | { status: 'replay'; turn: AssistantTurn; requiredTaskIds: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
 const historySize = 40;
@@ -38,6 +37,33 @@ function sourceRows(value: unknown): AssistantSource[] {
         !Number.isFinite(Date.parse(row.readAt))) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
     return { label: row.label, href: row.href, readAt: row.readAt };
   });
+}
+
+type TurnEvidence = { sources: AssistantSource[]; reports: AssistantSavedReport[] };
+
+function turnEvidence(row: TurnRow): TurnEvidence | null {
+  try {
+    const stored: unknown = JSON.parse(row.sources);
+    if (!Array.isArray(stored) || stored.length > 8) return null;
+    const sources: unknown[] = [];
+    const reports: AssistantSavedReport[] = [];
+    for (const entry of stored) {
+      if (entry && typeof entry === 'object' && 'kind' in entry) {
+        const checked = assistantSavedReport(entry);
+        if (!checked) return null;
+        reports.push(checked);
+      } else sources.push(entry);
+    }
+    return reports.length <= 2 && (!reports.length || row.mode === 'erp') ? { sources: sourceRows(sources), reports } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function visibleEvidence(row: TurnRow, check: AssistantReportAccessCheck) {
+  const evidence = turnEvidence(row);
+  if (!evidence || !(await Promise.all(evidence.reports.map(report => check(report.access, 'view')))).every(Boolean)) return null;
+  return evidence;
 }
 
 function validFingerprint(value: unknown): value is string {
@@ -76,23 +102,27 @@ async function readableScopes(owner: string, scopes: (string[] | null)[]) {
   return scopes.map(scope => scope?.every(id => allowed.has(id)) === true);
 }
 
-async function visibleTurns(owner: string, rows: TurnRow[], fingerprint: string | null) {
+async function visibleTurns(owner: string, rows: TurnRow[], fingerprint: string | null, request?: Request) {
   const visible = await readableScopes(owner, rows.map(row => requiredTasks(row, fingerprint)));
-  return rows.map((row, index) => turn(row, visible[index]));
+  const check = assistantReportAccess(request);
+  return Promise.all(rows.map(async (row, index) => {
+    const evidence = visible[index] ? await visibleEvidence(row, check) : null;
+    return turn(row, evidence, evidence ? await assistantReportFiles(row.requestId, evidence.reports, check) : []);
+  }));
 }
 
-function turn(row: TurnRow, visible: boolean): AssistantTurn {
+function turn(row: TurnRow, evidence: TurnEvidence | null, artifacts: AssistantArtifact[] = []): AssistantTurn {
   // Authorization evidence is internal and never part of a public turn.
   const { requestId, conversationId, mode, question, status, createdAt } = row;
   const saved = { requestId, conversationId, mode, question, status, createdAt };
-  if (!visible) return { ...saved, answer: null, sources: [], image: null, redacted: true };
-  return { ...saved, answer: row.answer, sources: sourceRows(JSON.parse(row.sources)),
+  if (!evidence) return { ...saved, answer: null, sources: [], image: null, redacted: true };
+  return { ...saved, answer: row.answer, sources: evidence.sources, ...(artifacts.length > 0 && { artifacts }),
     image: row.imageId && row.contentType ? assistantImageRef(row.imageId, row.contentType) : null };
 }
 
 export async function beginAssistantTurn(owner: string, input: {
   requestId: string; question: string; imageId?: string; conversationId?: string; mode?: AssistantRequestMode; accessFingerprint?: string | null;
-}): Promise<AssistantBegin> {
+}, request?: Request): Promise<AssistantBegin> {
   const requestId = assistantUuid(input.requestId);
   const conversationId = conversationKey(input.conversationId);
   const question = typeof input.question === 'string' ? input.question.trim() : '';
@@ -146,20 +176,32 @@ export async function beginAssistantTurn(owner: string, input: {
       })) };
   }
   if (row.status === 'complete') {
-    const requiredTaskIds = requiredTasks(row, accessFingerprint ?? null);
+    const requiredTaskIds = requiredTasks(row, accessFingerprint);
     const [visible] = await readableScopes(owner, [requiredTaskIds]);
-    return visible && requiredTaskIds
-      ? { status: 'replay', turn: turn(row, true), requiredTaskIds } : { status: 'access_changed' };
+    if (!visible || !requiredTaskIds) return { status: 'access_changed' };
+    const check = assistantReportAccess(request);
+    const evidence = await visibleEvidence(row, check);
+    if (!evidence) return { status: 'access_changed' };
+    const artifacts = await assistantReportFiles(row.requestId, evidence.reports, check);
+    return { status: 'replay', turn: turn(row, evidence, artifacts), requiredTaskIds,
+      ...(evidence.reports.length > 0 && { reports: evidence.reports }) };
   }
   return { status: row.status === 'failed' ? 'failed' : 'in_progress' };
 }
 
-export async function completeAssistantTurn(owner: string, requestId: string, output: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: Mode }) {
+export async function completeAssistantTurn(owner: string, requestId: string, output: {
+  answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: Mode; reports?: AssistantSavedReport[];
+}) {
   const answer = typeof output.answer === 'string' ? output.answer.trim() : '';
   const id = assistantUuid(requestId);
   const required = taskIds(output.requiredTaskIds ?? []);
   if (!id || !answer || answer.length > 16_000 || !required) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
-  const sources = JSON.stringify(sourceRows(output.sources));
+  const reports = (output.reports ?? []).map(assistantSavedReport);
+  if (reports.length > 2 || reports.some(report => !report || report.access.accountId !== owner)) return false;
+  const evidence = [...sourceRows(output.sources), ...reports];
+  if (evidence.length > 8) return false;
+  const sources = JSON.stringify(evidence);
+  if (sources.length > 8192) return false;
   const general = output.mode === 'chat';
   const taskProof = JSON.stringify(required);
   if (general && (sources !== '[]' || taskProof !== '[]')) return false;
@@ -179,7 +221,8 @@ export async function failAssistantTurn(owner: string, requestId: string) {
     WHERE owner_user_id=? AND request_id=? AND status='pending'`).bind(owner, id).run();
 }
 
-export async function readAssistantHistory(owner: string, conversationId: string, before: string | null, conversationBefore: string | null, currentFingerprint: string | null = null) {
+export async function readAssistantHistory(owner: string, conversationId: string, before: string | null,
+  conversationBefore: string | null, currentFingerprint: string | null = null, request?: Request) {
   const db = getRuntimeD1();
   const rows = db.prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND (? IS NULL OR t.turn_no<(
     SELECT turn_no FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND request_id=?
@@ -194,7 +237,19 @@ export async function readAssistantHistory(owner: string, conversationId: string
   return {
     conversationId, hasMore: saved.results.length > historySize,
     nextBefore: saved.results.length > historySize ? latest.at(-1)?.requestId : null,
-    turns: await visibleTurns(owner, latest.reverse(), currentFingerprint), conversations: page,
+    turns: await visibleTurns(owner, latest.reverse(), currentFingerprint, request), conversations: page,
     nextConversationBefore: groups.results.length > conversationSize ? page.at(-1)?.id : null,
   };
+}
+
+export async function readAssistantFile(owner: string, requestId: string, index: number, format: AssistantFileFormat, fingerprint: string | null) {
+  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.request_id=? AND t.status='complete'`)
+    .bind(owner, requestId).first<TurnRow>();
+  if (!row) throw new AssistantPrivateIssue('ARTIFACT_NOT_FOUND', 404);
+  const ids = requiredTasks(row, fingerprint);
+  const [visible] = await readableScopes(owner, [ids]);
+  if (!visible) throw new AssistantPrivateIssue('ACCESS_DENIED', 403);
+  const report = turnEvidence(row)?.reports[index];
+  if (!report?.formats.includes(format)) throw new AssistantPrivateIssue('ARTIFACT_NOT_FOUND', 404);
+  return report;
 }

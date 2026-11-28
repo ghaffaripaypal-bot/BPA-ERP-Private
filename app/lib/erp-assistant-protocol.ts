@@ -17,6 +17,8 @@ export const assistantMessages = {
   TURN_IN_PROGRESS: 'پاسخ همین گفتگو هنوز در حال آماده‌شدن است.',
   TURN_CONFLICT: 'شناسهٔ ارسال با پیام دیگری استفاده شده است.',
   TURN_FAILED: 'ارسال قبلی کامل نشد. پرسش را دوباره بفرستید.',
+  ARTIFACT_NOT_FOUND: 'فایل این گزارش در دسترس نیست.',
+  SNAPSHOT_CHANGED: 'موجودی یا مبنای گزارش تغییر کرده است. گزارش تازه بگیرید.',
   INVALID_IMAGE: 'تصویر معتبر و قابل‌خواندن نیست.',
   REQUEST_TOO_LARGE: 'پرسش طولانی است. آن را کوتاه‌تر کنید.',
   TOOL_NOT_ALLOWED: 'این گزارش در دستیار ERP در دسترس نیست.',
@@ -44,12 +46,14 @@ export type AssistantSource = { label: string; href: string; readAt: string };
 export type AssistantFrame =
   | { type: 'delta'; text: string }
   | { type: 'source'; source: AssistantSource }
+  | { type: 'artifact'; artifact: AssistantArtifact }
   | { type: 'error'; error: { code: AssistantCode; message: string } }
   | { type: 'done'; mode?: AssistantMode };
 
 export type AssistantMode = 'erp' | 'chat';
 export type AssistantRequestMode = AssistantMode | 'auto';
 export type AssistantFileFormat = 'xlsx' | 'pdf';
+export type AssistantArtifact = { format: AssistantFileFormat; filename: string; href: string };
 export type AssistantImageRef = { id: string; contentType: string; href: string };
 export type AssistantStoredTurn = {
   requestId: string;
@@ -61,6 +65,7 @@ export type AssistantStoredTurn = {
   status: 'pending' | 'complete' | 'failed';
   createdAt: string;
   sources: AssistantSource[];
+  artifacts?: AssistantArtifact[];
   image: AssistantImageRef | null;
 };
 export type AssistantConversation = { id: string; lastAt: string };

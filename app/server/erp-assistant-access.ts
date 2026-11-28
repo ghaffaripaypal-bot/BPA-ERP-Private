@@ -16,8 +16,8 @@ async function visibleWarehouses(user: AuthUser) {
   const global = isProductionManager(user) || isFactoryManager(user) || user.roleTitle.includes('سرپرست انبارها');
   const scope = warehouseStockViewScope(user, global);
   const { results } = await getRuntimeD1().prepare(
-    'SELECT w.id,w.code FROM warehouses w WHERE w.is_active=1 AND ' + scope.sql + ' ORDER BY w.id',
-  ).bind(...scope.args).all<{ id: string; code: string }>();
+    'SELECT w.id,w.code,w.warehouse_type AS warehouseType FROM warehouses w WHERE w.is_active=1 AND ' + scope.sql + ' ORDER BY w.id',
+  ).bind(...scope.args).all<{ id: string; code: string; warehouseType: string }>();
   return results;
 }
 
@@ -56,10 +56,12 @@ export async function resolveAssistantAccess(user: AuthUser) {
   if (!Object.values(enabled).some(Boolean)) return null;
 
   // Bind saved ERP results to the same effective read scope used on every live tool boundary.
-  const scope = JSON.stringify([user.id, user.roleTitle, enabled, warehouses, purchases, taskPositions.sort()]);
+  const warehouseScope = warehouses.map(({ id, code }) => ({ id, code }));
+  const scope = JSON.stringify([user.id, user.roleTitle, enabled, warehouseScope, purchases, taskPositions.sort()]);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope));
   const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-  return { enabled, fingerprint };
+  const finishedGoods = warehouses.some(row => row.warehouseType === 'finished' || ['WH-FIN','WH-FP'].includes(row.code));
+  return { enabled, fingerprint, finishedGoods };
 }
 
 export async function assistantAccessFingerprint(user: AuthUser): Promise<string | null> {
