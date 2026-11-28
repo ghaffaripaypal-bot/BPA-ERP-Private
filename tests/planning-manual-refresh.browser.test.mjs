@@ -25,6 +25,9 @@ async function setup(view,width=1440,user=owner){
   if(url.origin!==base)return route.abort('blockedbyclient');
   if(!url.pathname.startsWith('/api/'))return route.continue();
   calls.push({path:url.pathname,method:request.method()});
+  if(request.method()==='GET'&&url.pathname==='/api/erp-assistant'&&!url.search){
+   return route.fulfill({status:200,json:{available:false}});
+  }
   if(request.method()==='GET'&&url.pathname==='/api/tasks'&&url.search==='?scope=counters'){
    return route.fulfill({json:{counters:{open:0,overdue:0,unreadTaskMessages:0,unseenMentions:0,unreadAssignments:0}}});
   }
