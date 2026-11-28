@@ -1,6 +1,6 @@
 import {permissionAllows} from './access-policy.mjs';
 import {leaveManageAllScope,legacyLeaveManagerId} from './jk4-access-names.mjs';
-import {grantedPersonnelIds,visibleOrgPersonnelIds} from './hr-org.mjs';
+import {grantedPersonnelIds,visibleOrgPersonnelIds,readGrantedPersonnelIds,readVisibleOrgPersonnelIds} from './hr-org.mjs';
 
 // Existing account-scoped entitlement settings and correction authority.
 // Rostami's actual account ID was verified read-only against factory_users on
@@ -16,6 +16,14 @@ const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتا�
 const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime','mission'].includes(purpose);
 const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && ['leave-registration','managed-leave'].includes(purpose);
 export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
+  return resolveLeaveScope(db,user,canEdit,purpose,grantedPersonnelIds,visibleOrgPersonnelIds);
+}
+
+export async function readLeaveAccess(db,user,purpose='leave') {
+  return resolveLeaveScope(db,user,false,purpose,readGrantedPersonnelIds,readVisibleOrgPersonnelIds);
+}
+
+async function resolveLeaveScope(db,user,canEdit,purpose,getGrants,getVisible) {
   if (canManageAllLeaves(user)) return { all: true, personnelId: '', personnelIds: [], leaveGrantIds: [], canEdit: Boolean(canEdit) };
   if (['managed-leave','leave-registration','overtime','mission'].includes(purpose) && hasAllPersonnelHrScope(user)) {
     return { all: true, personnelId: '', personnelIds: [], leaveGrantIds: [], canEdit: Boolean(canEdit && canRegisterAllPersonnelHr(user)) };
@@ -30,9 +38,9 @@ export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   const conditions = [];
   if (own && (hasWorkforceScope(user,purpose)||hasLeaveRegistrationWorkforceScope(user,purpose))) conditions.push(`(${assemblyInjectionWorkforce})`);
   const workforceIds = conditions.length ? (await db.prepare(`SELECT id FROM personnel WHERE ${conditions.join(' OR ')}`).all()).results.map(row => String(row.id)) : [];
-  const leaveGrantIds = own ? await grantedPersonnelIds(db,user.id,'leave') : [];
-  const overtimeGrantIds = own ? await grantedPersonnelIds(db,user.id,'overtime') : [];
-  const visibleIds = own ? await visibleOrgPersonnelIds(db,user.id) : [];
+  const leaveGrantIds = own ? await getGrants(db,user.id,'leave') : [];
+  const overtimeGrantIds = own ? await getGrants(db,user.id,'overtime') : [];
+  const visibleIds = own ? await getVisible(db,user.id) : [];
   const extras = purpose==='overtime' ? overtimeGrantIds : purpose==='mission' ? [] : purpose==='leave-registration' ? leaveGrantIds : visibleIds;
   const personnelIds = own ? [...new Set([own, ...workforceIds, ...extras])] : [];
   return { all: false, personnelId: own, personnelIds, leaveGrantIds, workforceIds, canEdit: Boolean(canEdit && own) };

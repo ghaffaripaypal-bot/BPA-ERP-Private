@@ -21,6 +21,10 @@ export const validSupervisor=`EXISTS(SELECT 1 FROM factory_users u WHERE u.id=s.
 
 export async function leaveReviewContext(db,user){
  await ensureHrPositions(db);
+ return readLeaveReviewContext(db,user);
+}
+
+export async function readLeaveReviewContext(db,user){
  const [subjects,team,final]=await Promise.all([
   db.prepare('SELECT personnel_id AS personnelId FROM daily_report_penalty_links WHERE user_id=?').bind(user.id).all(),
   supervisedPersonnelIds(db,user.id),

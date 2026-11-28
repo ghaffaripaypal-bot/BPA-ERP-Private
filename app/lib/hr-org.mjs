@@ -97,12 +97,20 @@ export async function backfillHrOrgDefaults(db){
 
 export async function grantedPersonnelIds(db,userId,kind){
   await ensureHrOrgTables(db);
+  return readGrantedPersonnelIds(db,userId,kind);
+}
+
+export async function readGrantedPersonnelIds(db,userId,kind){
   const column=kind==='overtime'?'can_register_overtime':'can_register_leave';
   return (await all(db,`SELECT personnel_id AS id FROM hr_register_grants WHERE registrar_user_id=? AND ${column}=1`,[userId])).map(row=>String(row.id));
 }
 
 export async function visibleOrgPersonnelIds(db,userId){
   await ensureHrOrgSchema(db);
+  return readVisibleOrgPersonnelIds(db,userId);
+}
+
+export async function readVisibleOrgPersonnelIds(db,userId){
   const granted=await all(db,'SELECT personnel_id AS id FROM hr_register_grants WHERE registrar_user_id=?',[userId]);
   const supervised=await supervisedPersonnelIds(db,userId);
   return [...new Set([...granted.map(row=>String(row.id)),...supervised])];
