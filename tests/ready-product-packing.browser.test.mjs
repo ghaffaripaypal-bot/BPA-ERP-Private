@@ -2,8 +2,15 @@ import * as alertRead from '../app/lib/system-alerts-read.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import{mkdir,copyFile,readFile,writeFile}from'node:fs/promises';import{DatabaseSync}from'node:sqlite';import{createHash}from'node:crypto';import{startPushFixtureServer}from'./fixtures/push-vite-server.mjs';
 import{readyPackingData,recordReadyPacking}from'../app/lib/ready-product-packaging.mjs';
 import ts from'typescript';import vm from'node:vm';import * as bomPolicy from'../app/lib/bom-revision-policy.mjs';import * as readiness from'../app/lib/definition-readiness.mjs';import * as bomAmount from'../app/lib/bom-amount.mjs';
+import {readFileSync,readdirSync} from 'node:fs';
+import * as bomAmendments from '../app/lib/bom-amendments.mjs';
+import * as injectionMoldCatalog from '../app/lib/injection-mold-catalog.mjs';
+import * as injectionWorkbookReference from '../app/lib/injection-mold-workbook-reference.mjs';
+import * as el009Provenance from '../app/lib/el009-provenance.mjs';
+import {seedSyntheticProductionDb} from './fixtures/synthetic-production-db.mjs';
 const{chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
-const backup=process.env.BPA_READY_COPY_SOURCE||'output/liara-migration/release-0.22.68-offinstance-1792964455781/restored/erp.sqlite';
+const explicitBackup=process.env.BPA_READY_COPY_SOURCE;
+const backup=explicitBackup??'output/liara-migration/release-0.22.68-offinstance-1792964455781/restored/erp.sqlite';
 const sourceHash='9403889b9c41bb0af4400544bb63118682d34d938a07f3a32bc15a0497669f98';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const user={id:'usr-danesh',displayName:'دانش'};
@@ -33,15 +40,143 @@ test('actual ready form selects BOM and corrects rejected quantity on isolated t
  assert.equal(hash(await readFile(backup)),before);await writeFile('output/stage2-ready-bom/browser-evidence.json',JSON.stringify({sourceUnchanged:true,sourceSha256:before,evidence},null,2));
 });
 
-test('actual normal BOM editor exposes all three true-catalog product masters and creates blank revisions on isolated copy',{timeout:180000},async t=>{
- const before=hash(await readFile(backup));assert.equal(before,sourceHash,'Requires the unchanged0.22.68 restored source');await mkdir('output/stage2-ready-bom',{recursive:true});
- const server=await startPushFixtureServer(fixtureOptions);t.after(()=>server.close());const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
- for(const width of[1440,390]){
-  const path=`output/stage2-ready-bom/editor-copy-${width}.sqlite`;await copyFile(backup,path);const sql=new DatabaseSync(path);t.after(()=>sql.close());sql.exec(await readFile('deployment/node-host/release-migrations/0096_ready_product_bom_products.sql','utf8'));sql.exec(await readFile('deployment/node-host/release-migrations/0104_bom_display_labels.sql','utf8'));const db=adapter(sql),mod={exports:{}},mocks={'../../lib/system-alerts-read.mjs':alertRead,'../../../db':{getD1:()=>db},'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':{requireSessionUser:async()=>({id:'usr-milad-zamani',displayName:'مدیر'}),requireRolePermission:async()=>{}},'../../../db/audit':{writeAudit:async()=>{}},'../../lib/bom-revision-policy.mjs':bomPolicy,'../../lib/definition-readiness.mjs':readiness,'../../lib/bom-amount.mjs':bomAmount};
-  vm.runInNewContext(ts.transpileModule(await readFile('app/api/catalog/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:mod,exports:mod.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id]},Request,Response,Date,Intl,crypto,console,Error,URL});const api=mod.exports;
-  const page=await browser.newPage({viewport:{width,height:950}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/api/catalog',async route=>{const req=route.request(),request=new Request(req.url(),{method:req.method(),...(req.method()==='POST'?{body:req.postData()}: {})}),response=await api[req.method()](request);await route.fulfill({status:response.status,body:await response.text(),headers:{'Content-Type':'application/json'}});});await page.route('**/api/master-definitions**',route=>route.fulfill({json:{definitions:[]}}));await page.goto(server.url+'/tests/fixtures/ready-product-bom-editor.html',{waitUntil:'networkidle'});
-  for(const code of['HPB-L','PA-BF-18','PA-BF-23']){if(width===390){await page.locator('.bom-product-picker-toggle').click();await page.getByRole('option').filter({hasText:code}).click();}else await page.locator('.bom-tree button').filter({hasText:code}).click();assert.equal(await page.getByRole('button',{name:'＋ BOM جدید',exact:true}).isEnabled(),true);await page.getByRole('button',{name:'＋ BOM جدید',exact:true}).click();await page.getByLabel('نام BOM',{exact:true}).fill('نسخهٔ خالی کپی '+code);await page.getByRole('button',{name:'ایجاد BOM',exact:true}).click();await page.getByText('«نسخهٔ خالی کپی '+code+'» ساخته شد و نسخه فعال محصول است.',{exact:true}).waitFor();const row=sql.prepare('SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.code=? AND r.bom_name=?').get(code,'نسخهٔ خالی کپی '+code);assert.ok(row);assert.equal(sql.prepare('SELECT count(*) n FROM bom_lines WHERE bom_revision_id=?').get(row.id).n,0);}
-  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.screenshot({path:`output/stage2-ready-bom/editor-${width}.png`,fullPage:true});await page.close();
- }
- assert.equal(hash(await readFile(backup)),before,'Historical source must remain immutable');
+async function exerciseBomEditor(t,outputDirectory,openDatabase) {
+  await mkdir(outputDirectory,{recursive:true});
+  const compiledCatalog=ts.transpileModule(await readFile('app/api/catalog/route.ts','utf8'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+  }).outputText;
+  const server=await startPushFixtureServer(fixtureOptions);
+  t.after(()=>server.close());
+  const channel=process.env.BPA_BROWSER_CHANNEL??(process.platform==='win32'?'msedge':undefined);
+  const browser=await chromium.launch({channel,headless:true});
+  t.after(()=>browser.close());
+
+  for (const width of [1440,390]) {
+    const sql=await openDatabase(width);
+    t.after(()=>sql.close());
+    const mod={exports:{}};
+    const imports={
+      '../../lib/bom-amendments.mjs':bomAmendments,
+      '../../lib/system-alerts-read.mjs':alertRead,
+      '../../lib/injection-mold-catalog.mjs':injectionMoldCatalog,
+      '../../lib/injection-mold-workbook-reference.mjs':injectionWorkbookReference,
+      '../../lib/bom-revision-policy.mjs':bomPolicy,
+      '../../lib/definition-readiness.mjs':readiness,
+      '../../lib/bom-amount.mjs':bomAmount,
+      '../../lib/el009-provenance.mjs':el009Provenance,
+      '../../../db/runtime-schema':{getRuntimeD1:()=>adapter(sql)},
+      '../../../db/auth':{
+        requireSessionUser:async()=>({id:'usr-milad-zamani',displayName:'مدیر'}),
+        requireRolePermission:async()=>{},
+      },
+      '../../../db/audit':{writeAudit:async()=>{}},
+    };
+    vm.runInNewContext(compiledCatalog,{
+      module:mod,exports:mod.exports,
+      require(id) {
+        if (!Object.hasOwn(imports,id)) throw Error('Unexpected import '+id);
+        return imports[id];
+      },
+      Request,Response,Date,Intl,crypto,console,Error,URL,
+    });
+
+    const page=await browser.newPage({viewport:{width,height:950}});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/api/catalog',async route=>{
+      const req=route.request(),method=req.method();
+      const request=new Request(req.url(),{method,body:method==='POST'?req.postData():undefined});
+      const response=await mod.exports[method](request);
+      await route.fulfill({status:response.status,body:await response.text(),headers:{'Content-Type':'application/json'}});
+    });
+    await page.route('**/api/master-definitions**',route=>route.fulfill({json:{definitions:[]}}));
+    const isCatalogResponse=method=>response=>
+      new URL(response.url()).pathname==='/api/catalog' && response.request().method()===method;
+    const [loaded]=await Promise.all([
+      page.waitForResponse(isCatalogResponse('GET')),
+      page.goto(server.url+'/tests/fixtures/ready-product-bom-editor.html',{waitUntil:'networkidle'}),
+    ]);
+    assert.equal(loaded.status(),200,loaded.ok()?undefined:await loaded.text());
+
+    const productCodes=['HPB-L','PA-BF-18','PA-BF-23'];
+    const catalog=await loaded.json();
+    for (const code of productCodes) {
+      assert.equal(catalog.products.filter(product=>product.code===code && product.isActive).length,1);
+      if (width===390) {
+        await page.locator('.bom-product-picker-toggle').click();
+        await page.getByRole('option').filter({hasText:code}).click();
+      } else {
+        await page.locator('.bom-tree button').filter({hasText:code}).click();
+      }
+      const newBom=page.getByRole('button',{name:'＋ BOM جدید',exact:true});
+      assert.equal(await newBom.isEnabled(),true);
+      await newBom.click();
+      const bomName='نسخهٔ خالی کپی '+code;
+      await page.getByLabel('نام BOM',{exact:true}).fill(bomName);
+      const [created]=await Promise.all([
+        page.waitForResponse(isCatalogResponse('POST')),
+        page.getByRole('button',{name:'ایجاد BOM',exact:true}).click(),
+      ]);
+      assert.equal(created.status(),201,created.ok()?undefined:await created.text());
+      await page.getByText('«'+bomName+'» ساخته شد و نسخه فعال محصول است.',{exact:true}).waitFor();
+      const row=sql.prepare('SELECT r.id,r.status FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.code=? AND r.bom_name=?').get(code,bomName);
+      assert.ok(row);
+      assert.equal(row.status,'active');
+      assert.equal(sql.prepare('SELECT count(*) n FROM bom_lines WHERE bom_revision_id=?').get(row.id).n,0);
+    }
+    assert.deepEqual(errors,[]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+    await page.screenshot({path:outputDirectory+'/editor-'+width+'.png',fullPage:true});
+    await page.close();
+  }
+}
+
+test('current normal BOM editor creates blank active revisions for all three approved product codes at 1440/390',{timeout:180000},async t=>{
+  await exerciseBomEditor(t,'output/stage2-ready-bom/synthetic',()=>{
+    const sql=new DatabaseSync(':memory:');
+    try {
+      seedSyntheticProductionDb(sql,{readFileSync,readdirSync,root:new URL('../',import.meta.url)});
+      return sql;
+    } catch (error) {
+      sql.close();
+      throw error;
+    }
+  });
+});
+
+test('historical normal BOM editor replay uses only the exact 0.22.68 archive',{timeout:180000},async t=>{
+  let before;
+  try {
+    before=hash(await readFile(backup));
+  } catch (error) {
+    if (explicitBackup!==undefined || error.code!=='ENOENT') throw error;
+    t.skip('Optional exact 0.22.68 archive not present; set BPA_READY_COPY_SOURCE for historical replay.');
+    return;
+  }
+  assert.equal(before,sourceHash,'Requires the unchanged 0.22.68 restored source');
+  const outputDirectory='output/stage2-ready-bom';
+  try {
+    await exerciseBomEditor(t,outputDirectory,async width=>{
+      const copy=outputDirectory+'/editor-copy-'+width+'.sqlite';
+      await copyFile(backup,copy);
+      const sql=new DatabaseSync(copy);
+      try {
+        // Replay the historical records through the current Catalog route with its additive migrations.
+        for (const migration of [
+          '0096_ready_product_bom_products.sql',
+          '0104_bom_display_labels.sql',
+          '0133_el009_policy.sql',
+          '0156_bom_revision_amendments.sql',
+        ]) {
+          sql.exec(await readFile('deployment/node-host/release-migrations/'+migration,'utf8'));
+        }
+        return sql;
+      } catch (error) {
+        sql.close();
+        throw error;
+      }
+    });
+  } finally {
+    assert.equal(hash(await readFile(backup)),before,'Historical source must remain immutable');
+  }
 });
