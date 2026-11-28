@@ -194,6 +194,66 @@ test('cancelling the stream aborts provider work', async t => {
 });
 
 
+test('a disconnect aborts model startup but waits for the in-flight local usage reservation before completion', async t => {
+  const { actualRoutes } = setup(t);
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let settled = false;
+  let cancelled = false;
+  let modelStarted = false;
+  let modelSignal;
+  const routes = actualRoutes({
+    async *respond({ beforeModelRequest, signal }) {
+      modelSignal = signal;
+      await beforeModelRequest();
+      modelStarted = true;
+      yield { type: 'delta', text: 'UNEXPECTED_MODEL_START' };
+    },
+  }, {
+    async reserve() {
+      started.resolve();
+      await release.promise;
+      settled = true;
+    },
+  });
+  const reader = (await routes.POST(request())).body.getReader();
+  const first = reader.read();
+  await started.promise;
+  const cancelledRead = reader.cancel().then(() => { cancelled = true; });
+  try {
+    await wait(25);
+    assert.equal(modelSignal.aborted, true);
+    assert.equal(cancelled, false);
+    assert.equal(modelStarted, false);
+  } finally {
+    release.resolve();
+    await cancelledRead;
+  }
+  assert.equal(settled, true);
+  assert.equal((await first).done, true);
+  assert.equal(modelStarted, false);
+});
+
+test('native report and private-area terms ground auto requests without equipping plain explanations', t => {
+  const { fixture } = setup(t);
+  const intent = fixture.load(new URL('../app/server/erp-assistant-intent.ts', import.meta.url));
+  for (const question of [
+    'وضعیت آخرین بازرسی کنترل کیفیت فورسپس ۲۳', 'نتیجه‌های کنترل کیفیت امروز',
+    'فهرست عدم انطباق‌ها', 'ارسال‌های استریل این هفته', 'نقش‌های عملیاتی',
+    'بچ‌های بسته‌بندی امروز', 'رهگیری لات', 'دفتر گردش حساب را نشان بده',
+    'تعاریف پایهٔ محصولات', 'مرخصی این ماه', 'گفت‌وگوی سازمانی من',
+  ]) assert.equal(intent.assistantNeedsExactReport(question), true, question);
+  for (const question of ['کنترل کیفیت چیست؟', 'گردش حساب یعنی چه؟', 'سلام، احوالت چطوره؟']) {
+    assert.equal(intent.assistantMayReadReport(question), false, question);
+  }
+  for (const question of ['همین گزارش رو PDF بده', 'اکسلش کن', 'همین گزارش رو PDF و اکسل بده', 'export the same report as PDF']) {
+    assert.equal(intent.assistantRequestsPreviousReport(question), true, question);
+  }
+  for (const question of ['اکسل موجودی انبار', 'همین گزارش رو برای انبار دیگر PDF بده', 'یه راهنما دربارهٔ این گزارش PDF بنویس']) {
+    assert.equal(intent.assistantRequestsPreviousReport(question), false, question);
+  }
+});
+
 function stockOnlyScope(fixture) {
   for(const view of ['warehouse','warehouse:stock']){
     fixture.sql.prepare(

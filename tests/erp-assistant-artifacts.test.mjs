@@ -6,7 +6,7 @@ import { erpAssistantFixture, finishedGoodsAssistantRole as role, seedAssistantF
 const origin = 'http://synthetic.invalid';
 const prompt = 'Mojoodie 10 e doghuloro excell va pdf kon bede ba tarikh tolidash';
 
-function fixture(t) {
+function fixture(t, provider) {
   const f = erpAssistantFixture({});
   t.after(() => f.close());
   seedAssistantFinishedGoods(f);
@@ -15,12 +15,17 @@ function fixture(t) {
   const { createErpAssistantRoutes } = load('app/server/erp-assistant-response.ts');
   let calls=0;
   const handlers = createErpAssistantRoutes({
-    async *respond({tools,allowGeneral,beforeModelRequest}) {
+    async *respond(input) {
+      const {tools,allowGeneral,beforeModelRequest}=input;
       calls++;
       await beforeModelRequest();
+      if (provider) {
+        yield* provider(input);
+        return;
+      }
       assert.equal(allowGeneral,false);
       assert.ok(tools.some(tool=>tool.name==='finished_goods_stock_snapshot'));
-      const actual = yield {type:'tool',name:'finished_goods_stock_snapshot',args:{product:'10 e doghulo'}};
+      const actual = yield {type:'tool',name:'finished_goods_stock_snapshot',args:{product:'۱۰ دوقلو'}};
       assert.equal(actual.data.productCode,'BPD-10');
       assert.equal(actual.data.total,9);
       assert.equal(actual.data.dateCounts.missing,1);
@@ -29,14 +34,15 @@ function fixture(t) {
     },
   }, {reserve:async()=>{}}, undefined, {
     begin:turns.beginAssistantTurn, complete:turns.completeAssistantTurn,
-    fail:turns.failAssistantTurn, readImage:async()=>null,
+    fail:turns.failAssistantTurn, readImage:async()=>null, previousReport:turns.readAssistantPreviousReport,
   });
   const request=(path,session='SYN-other',init={})=>new Request(origin+path,{
     ...init,headers:{Origin:origin,...(session?{Cookie:'bpa_session='+session}:{}),...init.headers},
   });
-  const post = (requestId=crypto.randomUUID()) => handlers.POST(request('/api/erp-assistant','SYN-other',{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId,question:prompt,mode:'auto'}),
-  }));
+  const post = (requestId=crypto.randomUUID(), question=prompt, {session='SYN-other',conversationId}={}) =>
+    handlers.POST(request('/api/erp-assistant',session,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId,question,mode:'auto',conversationId}),
+    }));
   return {...f,request,post,load,providerCalls:()=>calls};
 }
 
@@ -62,7 +68,10 @@ test('Finglish report delivers server-linked XLSX/PDF and restores only opaque p
   assert.equal(repeat.href,files[0].href);
   assert.equal(f.providerCalls(),1);
 
-  const {GET}=f.load('app/api/erp-assistant/export/route.ts');
+  const {GET,HEAD}=f.load('app/api/erp-assistant/export/route.ts');
+  const preflight=await HEAD(f.request(files[1].href,'SYN-other',{method:'HEAD'}));
+  assert.equal(preflight.status,204);
+  assert.equal(await preflight.text(),'');
   const ok=await GET(f.request(files[0].href));
   assert.equal(ok.status,200);
   assert.equal(ok.headers.get('content-type'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -106,4 +115,75 @@ test('changed stock or revoked delivery scope blocks old links and redacts the s
   assert.equal(revoked.artifacts?.length??0,0);
   assert.equal((await f.post(requestId)).status,403);
   assert.equal(f.providerCalls(),1);
+});
+
+
+test('same-thread export uses only the latest saved read spec without another model call',async t=>{
+  const f=fixture(t),conversationId=crypto.randomUUID();
+  const opts={conversationId};
+  const first=await frames(await f.post(crypto.randomUUID(),'موجودی تروکار ۱۰ دوقلو با تاریخ تولید',opts));
+  assert.equal(first.filter(frame=>frame.type==='artifact').length,0);
+  assert.deepEqual(first.at(-1),{type:'done',mode:'erp'});
+  const nextId=crypto.randomUUID();
+  const pdf=await frames(await f.post(nextId,'همین گزارش رو PDF بده',opts));
+  const uploads=pdf.filter(frame=>frame.type==='artifact').map(frame=>frame.artifact);
+  assert.deepEqual(uploads.map(file=>file.format),['pdf']);
+  assert.equal(new URL(uploads[0].href,origin).searchParams.get('turn'),nextId);
+  assert.deepEqual(pdf.at(-1),{type:'done',mode:'erp'});
+  assert.deepEqual(await frames(await f.post(nextId,'همین گزارش رو PDF بده',opts)),pdf);
+  const foreign=await frames(await f.post(crypto.randomUUID(),'اکسلش کن',{conversationId,session:'SYN-owner'}));
+  const separate=await frames(await f.post(crypto.randomUUID(),'اکسلش کن',{conversationId:crypto.randomUUID()}));
+  for (const denied of [foreign,separate]) {
+    assert.deepEqual(denied.map(frame=>frame.type),['delta','done']);
+    assert.match(denied[0].text,/نام گزارش/);
+  }
+  assert.equal(f.providerCalls(),1);
+
+  f.sql.exec("UPDATE inventory_items SET current_qty=10 WHERE id='FIN-ITEM'");
+  const outdated=await frames(await f.post(crypto.randomUUID(),'اکسلش کن',opts));
+  assert.deepEqual(outdated.map(frame=>frame.type),['delta','done']);
+  assert.match(outdated[0].text,/گزارش تازه/);
+  const {HEAD}=f.load('app/api/erp-assistant/export/route.ts');
+  const stale=await HEAD(f.request(uploads[0].href,'SYN-other',{method:'HEAD'}));
+  assert.equal(stale.status,409);
+  assert.equal(stale.headers.get('x-bpa-assistant-error'),'SNAPSHOT_CHANGED');
+  assert.equal(f.providerCalls(),1);
+});
+
+test('operational history rechecks identical selections against each turn digest',async t=>{
+  const f=fixture(t,async function* ({tools}) {
+    const permitted=tools.find(tool=>tool.name==='operational_report');
+    assert.ok(permitted.parameters.properties.resource.enum.includes('products'));
+    assert.ok(!permitted.parameters.properties.resource.enum.includes('purchase-requests'));
+    const report=yield {type:'tool',name:'operational_report',args:{resource:'products',filters:{productCode:'ERP-TEST-10'}}};
+    assert.equal(report.data.count,1);
+    const [{name}]=report.data.rows;
+    assert.doesNotMatch(JSON.stringify(report),/secretId|accountId|accessSpec|fingerprint/);
+    yield {type:'delta',text:name};
+  });
+  f.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1)').run('OP-ROLE',role,'bom');
+  f.sql.prepare("INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('role',?,'bom','export',1)").run(role);
+  f.sql.exec("INSERT INTO products(id,code,name) VALUES('secretId','ERP-TEST-10','محصول گزارش اول')");
+  const question='ساختار محصول ERP-TEST-10 را اکسل بده';
+  const workbooks=[];
+  for (const title of ['محصول گزارش اول','محصول گزارش دوم']) {
+    f.sql.prepare("UPDATE products SET name=? WHERE code='ERP-TEST-10'").run(title);
+    const result=await frames(await f.post(crypto.randomUUID(),question));
+    assert.equal(result.find(frame=>frame.type==='delta')?.text,title);
+    assert.equal(result.find(frame=>frame.type==='source')?.source.href,'/?view=bom');
+    workbooks.push(result.find(frame=>frame.type==='artifact')?.artifact);
+  }
+  const {GET:history}=f.load('app/api/erp-assistant/history/route.ts');
+  const {GET:download}=f.load('app/api/erp-assistant/export/route.ts');
+  const result=await (await history(f.request('/api/erp-assistant/history'))).json();
+  assert.equal(result.turns[0].redacted,true);
+  assert.equal(result.turns[0].answer,null);
+  assert.equal(result.turns[1].answer,'محصول گزارش دوم');
+  assert.deepEqual(result.turns[1].artifacts,[workbooks[1]]);
+  assert.equal((await download(f.request(workbooks[0].href))).status,409);
+  const current=await download(f.request(workbooks[1].href));
+  assert.equal(current.status,200);
+  const book=XLSX.read(await current.arrayBuffer(),{type:'array'});
+  const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
+  assert.equal(rows[1][rows[0].indexOf('نام')],'محصول گزارش دوم');
 });

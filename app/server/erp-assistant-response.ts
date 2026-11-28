@@ -6,13 +6,21 @@ import {
   type AssistantSource, type AssistantStoredTurn,
 } from '../lib/erp-assistant-protocol';
 import { assistantMayReadReport, assistantNeedsExactReport, assistantReportClarification,
-  assistantRequestedFormats, assistantRequestedProductionDates } from './erp-assistant-intent';
+  assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
 import { approvalTool, purchaseTool, taskTool, warehouseTool } from './erp-workspace-read-tools';
-import { assistantReportAccess, assistantReportFiles, assistantSavedReport, type AssistantSavedReport } from './erp-assistant-artifacts';
+import { assistantReportAccess, assistantReportFiles, assistantSavedReport, loadAssistantReport, type AssistantSavedReport } from './erp-assistant-artifacts';
 import { finishedGoodsStockTool, readFinishedGoodsStock } from './erp-finished-goods-stock';
 import { FinishedGoodsError } from './erp-finished-goods-data';
+import { additionalReportDefinitions, readAdditionalReportTool, sensitiveReportTool,
+  type AdditionalReportDefinition, type AdditionalReportTool } from './erp-assistant-report-tools';
+import { workspaceReportTool } from './erp-assistant-workspace-report';
+import { WorkspaceReportError } from './erp-assistant-workspace-data';
+import { AssistantSensitiveReadError } from './erp-assistant-sensitive-read';
+import { operationalReportTool } from './erp-operational-report';
+import { OperationalReportError } from './erp-operational-registry';
+import type { AssistantPriorReport } from './erp-assistant-history';
 
 import { assistantReadableSavedTaskIds, monthlyAssistantTool as monthly, resolveAssistantAccess, weeklyAssistantTool as weekly } from './erp-assistant-access';
 const noArguments = { type: 'object', properties: {}, additionalProperties: false };
@@ -62,13 +70,10 @@ const toolDefinitions = [
   { name: approvalTool, description: 'درخواست‌های خرید منتظر تصمیم فعلی شما در گردش تأیید.', parameters: noArguments },
 ] as const;
 
-type ToolDefinition = (typeof toolDefinitions)[number];
+type ToolDefinition = (typeof toolDefinitions)[number] | AdditionalReportDefinition;
 type ToolName = ToolDefinition['name'];
-type ToolOutput = Extract<Awaited<ReturnType<typeof runErpAssistantReadTool>>, { ok: true }>;
-type FinishedGoodsData = Omit<Awaited<ReturnType<typeof readFinishedGoodsStock>>['preview'], 'rows'>;
-type ProviderToolResult = Pick<ToolOutput, 'tool' | 'data'> | {
-  tool: typeof finishedGoodsStockTool; data: FinishedGoodsData;
-};
+type ProviderToolResult = { tool: ToolName; data: unknown };
+const isAdditionalReport = (name: ToolName): name is AdditionalReportTool => name === workspaceReportTool || name === sensitiveReportTool || name === operationalReportTool;
 type ProviderEvent =
   | { type: 'tool'; name: ToolName; args: unknown }
   | { type: 'delta'; text: string };
@@ -120,6 +125,7 @@ export type AssistantPersistence = {
     mode?: AssistantMode; reports?: AssistantSavedReport[] }) => Promise<boolean>;
   fail: (userId: string, requestId: string) => Promise<void>;
   readImage: (userId: string, imageId: string) => Promise<AssistantProviderImage | null>;
+  previousReport?: (userId: string, conversationId: string, accessFingerprint: string | null) => Promise<AssistantPriorReport>;
 };
 
 const headers = {
@@ -169,11 +175,12 @@ function refusal(code: AssistantCode) {
   return Response.json({ error }, { status: statusByCode[code] ?? 503, headers });
 }
 
-async function authorize(user: Awaited<ReturnType<typeof requireSessionUser>>, allowGeneralAccount: boolean) {
-  const access = await resolveAssistantAccess(user);
+async function authorize(user: Awaited<ReturnType<typeof requireSessionUser>>, allowGeneralAccount: boolean, mayReadReport: boolean) {
+  const additional = allowGeneralAccount && mayReadReport ? await additionalReportDefinitions(user) : [];
+  const access = await resolveAssistantAccess(user,additional.length > 0);
   if (!access && !allowGeneralAccount) throw new AssistantIssue('ACCESS_DENIED');
   const tools = toolDefinitions.filter(tool => tool.name === finishedGoodsStockTool ? access?.finishedGoods : access?.enabled[tool.name]);
-  return { userId: user.id, fingerprint: access?.fingerprint ?? null, tools };
+  return { userId:user.id, fingerprint:access?.fingerprint??null, tools:[...tools,...additional] };
 }
 
 type Authorization = Awaited<ReturnType<typeof authorize>>;
@@ -194,7 +201,7 @@ async function sameAccess(request: Request, expected: Authorization, signal: Abo
   signal.throwIfAborted();
   const user = await abortable(requireSessionUser(request), signal);
   if (user.id !== expected.userId) throw new AssistantIssue('ACCESS_DENIED');
-  if (requiresScope && (!expected.fingerprint || (await abortable(resolveAssistantAccess(user), signal))?.fingerprint !== expected.fingerprint)) {
+  if (requiresScope && (!expected.fingerprint || (await abortable(resolveAssistantAccess(user,true), signal))?.fingerprint !== expected.fingerprint)) {
     throw new AssistantIssue('ACCESS_DENIED');
   }
 }
@@ -311,6 +318,7 @@ async function* answerFrames(
   usage: AssistantUsage, signal: AbortSignal, taskIds: Set<string>, reports: AssistantSavedReport[],
 ): AsyncGenerator<AssistantFrame> {
   let response: ReturnType<ErpAssistantProvider['respond']> | undefined;
+  const usageWrites = new Set<Promise<void>>();
   try {
     const auto = turn.mode === 'auto';
     const tools = turn.mayReadReport ? access.tools : [];
@@ -331,7 +339,12 @@ async function* answerFrames(
       image: turn.image, allowGeneral,
       beforeModelRequest: async () => {
         await recheck();
-        await abortable(usage.reserve(access.userId, signal), signal);
+        signal.throwIfAborted();
+        const reservation = usage.reserve(access.userId, signal);
+        usageWrites.add(reservation);
+        const settled = () => { usageWrites.delete(reservation); };
+        void reservation.then(settled, settled);
+        await abortable(reservation, signal);
         await recheck();
       },
     });
@@ -372,7 +385,7 @@ async function* answerFrames(
         yield { type: 'delta', text: event.text };
         continue;
       }
-      if (event.type !== 'tool' || !toolDefinitions.some(tool => tool.name === event.name)) {
+      if (event.type !== 'tool' || (!isAdditionalReport(event.name) && !toolDefinitions.some(tool => tool.name === event.name))) {
         throw new AssistantIssue('TOOL_NOT_ALLOWED');
       }
       if (!turn.mayReadReport) throw new AssistantIssue('TOOL_NOT_ALLOWED');
@@ -400,6 +413,34 @@ async function* answerFrames(
           throw new AssistantIssue(error.status === 403 ? 'ACCESS_DENIED' : 'ERP_UNAVAILABLE');
         }
       }
+      if (isAdditionalReport(event.name)) {
+        try {
+          const result = await abortable(readAdditionalReportTool(currentRequest,event.name,event.args,turn.formats),signal);
+          reports.push(result.report);
+          grounded = true;
+          await recheck();
+          toolResult = result.output;
+          yield { type:'source',source:result.source };
+          continue;
+        } catch (error) {
+          if (!(error instanceof WorkspaceReportError) && !(error instanceof AssistantSensitiveReadError)
+            && !(error instanceof OperationalReportError)) throw error;
+          const clarifications: Record<string, string> = {
+            REPORT_TOO_LARGE: assistantMessages.REPORT_TOO_LARGE,
+            SELECTION_NOT_FOUND: 'ردیفی با کد یا مشخصات واردشده پیدا نشد. کد و بازه را بررسی کنید.',
+            SELECTION_AMBIGUOUS: 'این مشخصات به چند ردیف می‌خورد. کد دقیق موضوع یا انبار را بفرستید.',
+          };
+          const clarification = clarifications[error.code] ?? (['INVALID_ARGUMENTS', 'REQUIRED_FILTERS'].includes(error.code)
+            ? assistantReportClarification(turn.question) : undefined);
+          if (auto && !grounded && clarification) {
+            yield { type: 'delta', text: clarification };
+            yield completed();
+            return;
+          }
+          const code = error.status === 401 ? 'AUTH_REQUIRED' : error.status === 403 ? 'ACCESS_DENIED' : error.status === 409 ? 'DATA_CHANGED' : 'ERP_UNAVAILABLE';
+          throw new AssistantIssue(code);
+        }
+      }
       const result = await abortable(runErpAssistantReadTool(currentRequest, { name: event.name, args: event.args }), signal);
       if (!result.ok) {
         if (auto && !grounded && ['INVALID_ARGUMENTS', 'DATA_REQUIRED'].includes(result.error.code)) {
@@ -422,6 +463,8 @@ async function* answerFrames(
     if (!request.signal.aborted) yield errorFrame(errorCode(error));
   } finally {
     if (response) void response.return().catch(() => undefined);
+    // Cancellation can interrupt the provider while the process already owns a local counter write.
+    await Promise.allSettled(usageWrites);
   }
 }
 
@@ -478,6 +521,56 @@ async function* replay(
 }
 
 type Persisted = { owner: string; requestId: string; store: AssistantPersistence; taskIds: Set<string>; reports: AssistantSavedReport[] };
+
+async function* previousReportFrames(
+  request: Request, input: ConversationInput, access: Authorization, formats: AssistantFileFormat[], claim: Persisted, signal: AbortSignal,
+): AsyncGenerator<AssistantFrame> {
+  const conversationId = input.conversationId ?? 'default';
+  const clarification = 'برای تهیهٔ فایل، نام گزارش و کد یا بازهٔ آن را بفرستید تا همان گزارش را بخوانم.';
+  try {
+    const saved = await abortable(claim.store.previousReport?.(access.userId, conversationId, access.fingerprint)
+      ?? Promise.resolve({ status: 'missing' } as const), signal);
+    if (saved.status !== 'ready') {
+      yield { type: 'delta', text: saved.status === 'denied' ? assistantMessages.ACCESS_DENIED : clarification };
+      yield { type: 'done', mode: 'chat' };
+      return;
+    }
+    await sameAccess(request, access, signal, true);
+    const current = new Request(request.url, { headers: request.headers, signal });
+    const selected: AssistantFileFormat[] = [];
+    let changed = false;
+    for (const format of formats) {
+      try {
+        await abortable(loadAssistantReport(current, saved.report.access, format), signal);
+        selected.push(format);
+      } catch (error) {
+        if (!(error instanceof FinishedGoodsError) && !(error instanceof WorkspaceReportError)
+          && !(error instanceof AssistantSensitiveReadError) && !(error instanceof OperationalReportError)) throw error;
+        if (error.status === 403) continue;
+        if (error.status === 401) throw new AssistantIssue('AUTH_REQUIRED');
+        if (['SNAPSHOT_CHANGED', 'DATA_CHANGED'].includes(error.code)) changed = true;
+        else throw new AssistantIssue('ERP_UNAVAILABLE');
+      }
+    }
+    signal.throwIfAborted();
+    if (!selected.length) {
+      yield { type: 'delta', text: changed ? assistantMessages.SNAPSHOT_CHANGED : 'مجوز دریافت فایل برای همان گزارش در این حساب فعال نیست.' };
+      yield { type: 'done', mode: 'chat' };
+      return;
+    }
+    for (const id of saved.requiredTaskIds) claim.taskIds.add(id);
+    claim.reports.push({ ...saved.report, formats: selected });
+    await sameAccess(request, access, signal, true);
+    await sameTaskAccess(access.userId, saved.requiredTaskIds, signal);
+    await sameReportAccess(request, claim.reports, signal);
+    for (const source of saved.sources) yield { type: 'source', source };
+    yield { type: 'delta', text: selected.length === formats.length ? 'فایل از همان گزارش آماده است.'
+      : 'فایل دارای مجوز از همان گزارش آماده است. دریافت قالب دیگر برای این حساب در دسترس نیست.' };
+    yield { type: 'done', mode: 'erp' };
+  } catch (error) {
+    if (!signal.aborted) yield errorFrame(errorCode(error));
+  }
+}
 
 async function markFailed(claim: Persisted) {
   try {
@@ -562,9 +655,10 @@ export function createErpAssistantRoutes(
       try {
         const user = await abortable(requireSessionUser(request), signal);
         const input = await readQuestion(request, signal);
-        const access = await abortable(authorize(user, input.mode === 'auto'), signal);
+        const followUp = input.mode === 'auto' && !input.imageId && assistantRequestsPreviousReport(input.question);
         const requiresScope = input.mode === 'erp' || (input.mode === 'auto' && !input.imageId && assistantNeedsExactReport(input.question));
-        const mayReadReport = requiresScope || (input.mode === 'auto' && !input.imageId && assistantMayReadReport(input.question));
+        const mayReadReport = followUp || requiresScope || (input.mode === 'auto' && !input.imageId && assistantMayReadReport(input.question));
+        const access = await abortable(authorize(user,input.mode === 'auto',mayReadReport),signal);
         const formats = input.imageId || !history ? [] : assistantRequestedFormats(input.question);
         const turn: ProviderTurn = { question: input.question, mode: input.mode, requiresScope, mayReadReport, formats };
         if (history) {
@@ -592,8 +686,11 @@ export function createErpAssistantRoutes(
           return refusal('HISTORY_UNAVAILABLE');
         }
 
-        const frames = answerFrames(request, turn, access, provider, usage, signal, taskIds, reports);
         const persistence = claimed;
+        if (followUp && !persistence) return refusal('HISTORY_UNAVAILABLE');
+        const frames = followUp && persistence
+          ? previousReportFrames(request, input, access, formats, persistence, signal)
+          : answerFrames(request, turn, access, provider, usage, signal, taskIds, reports);
         return persistence
           ? ndjson(persistFrames(frames, persistence, request, signal), disconnected, () => markFailed(persistence))
           : ndjson(frames, disconnected);

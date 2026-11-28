@@ -315,13 +315,16 @@ test('the unified mobile composer downloads both actual report files from the sa
       providerCalls++;
       await beforeModelRequest();
       assert.ok(tools.some(tool=>tool.name==='finished_goods_stock_snapshot'));
-      const result=yield {type:'tool',name:'finished_goods_stock_snapshot',args:{product:'10 e doghulo'}};
+      const result=yield {type:'tool',name:'finished_goods_stock_snapshot',args:{product:'۱۰ دوقلو'}};
       assert.equal(result.data.productCode,'BPD-10');
       assert.equal(result.data.dateCounts.missing,1);
       yield {type:'delta',text:'موجودی نمونهٔ تروکار ۱۰ دوقلو ۹ عدد است.'};
     },
   };
-  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{provider,withHistory:true,withFinishedGoods:true},'dark');
+  let fixture;
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{
+    provider,withHistory:true,withFinishedGoods:true,seed:value=>{fixture=value;},
+  },'dark');
   await page.goto(server.origin+'/?demo=limited&mode=chat');
   const {panel,question}=await open(launcher,page);
   await submit(panel,question,'Mojoodie 10 e doghuloro excell va pdf kon bede ba tarikh tolidash');
@@ -340,4 +343,111 @@ test('the unified mobile composer downloads both actual report files from the sa
   assert.equal(providerCalls,1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await capture(page,'chat-reports-mobile-dark.png');
+
+  await page.evaluate(()=>Object.defineProperty(window,'BpaNativePush',{value:{},configurable:true}));
+  const preflight=page.waitForResponse(response=>response.url().includes('/api/erp-assistant/export?')&&response.request().method()==='HEAD');
+  const sameOriginDownload=page.waitForEvent('download');
+  await group.getByRole('link',{name:'دریافت PDF',exact:true}).click();
+  assert.equal((await preflight).status(),204);
+  const nativePath=await sameOriginDownload;
+  assert.ok(nativePath.url().startsWith(server.origin+'/api/erp-assistant/export?'));
+  assert.equal((await readFile(await nativePath.path())).subarray(0,5).toString(),'%PDF-');
+  await page.evaluate(()=>Reflect.deleteProperty(window,'BpaNativePush'));
+
+  fixture.sql.exec("UPDATE inventory_items SET current_qty=10 WHERE id='FIN-ITEM'");
+  let invalidDownloads=0;
+  page.on('download',()=>{invalidDownloads++;});
+  const changed=page.waitForResponse(response=>response.url().includes('/api/erp-assistant/export?')&&response.status()===409);
+  await group.getByRole('link',{name:'دریافت اکسل',exact:true}).click();
+  await changed;
+  await group.getByRole('alert').getByText(/گزارش تازه بگیرید/).waitFor();
+  assert.equal(invalidDownloads,0);
+  assert.equal(await panel.isVisible(),true);
+});
+
+
+test('authorized workspace, operational and sensitive citations survive history while withdrawn membership is redacted', {timeout:90000}, async t=>{
+  let fixture;
+  const provider={
+    async *respond({tools,question}) {
+      if (question.includes('پروژه')) {
+        assert.ok(tools.find(tool=>tool.name==='workspace_report')?.parameters.properties.resource.enum.includes('projects'));
+        const result=yield {type:'tool',name:'workspace_report',args:{resource:'projects'}};
+        assert.deepEqual(result.data.rows.map(row=>row.title),['پروژه مجاز نمونه']);
+        yield {type:'delta',text:result.data.rows[0].title};
+      } else if (question.includes('محصول')) {
+        assert.ok(tools.find(tool=>tool.name==='operational_report')?.parameters.properties.resource.enum.includes('products'));
+        const productCode=question.includes('ناشناخته')?'BROWSER-NONE-10':'BROWSER-ERP-10';
+        const result=yield {type:'tool',name:'operational_report',args:{resource:'products',filters:{productCode}}};
+        yield {type:'delta',text:result.data.rows[0]?.name??'ردیفی برای این کد پیدا نشد.'};
+      } else {
+        assert.ok(tools.find(tool=>tool.name==='sensitive_report')?.parameters.properties.dataset.enum.includes('organization_chat'));
+        const result=yield {type:'tool',name:'sensitive_report',args:{
+          dataset:'organization_chat',conversationId:'BROWSER-CHAT',from:'2026-11-27T00:00:00Z',to:'2026-11-29T00:00:00Z',
+        }};
+        assert.equal(result.data.rows.length,1);
+        assert.doesNotMatch(JSON.stringify(result),/PRIVATE-HIDDEN|PRIVATE-MESSAGE/);
+        yield {type:'delta',text:'یک پیام سازمانی نمونه در دامنهٔ شماست.'};
+      }
+    },
+  };
+  const seed=value=>{
+    fixture=value;
+    const grant=fixture.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1)
+      ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1`);
+    for(const scope of ['dashboard','dashboard:tasks','bom','chat']){
+      grant.run('ASSISTANT-MATRIX-'+scope,'نقش بدون مجوز برنامه',scope);
+    }
+    grant.run('ASSISTANT-MATRIX-CHAT-PLANNER','مسئول برنامه‌ریزی','chat');
+    fixture.sql.exec(`INSERT INTO task_projects(id,title,owner_user_id,created_by_user_id,created_by_name)
+      VALUES('BROWSER-PROJECT','پروژه مجاز نمونه','usr-milad-zamani','usr-milad-zamani','نمونه'),
+        ('PRIVATE-HIDDEN-PROJECT','PRIVATE-HIDDEN','usr-milad-zamani','usr-milad-zamani','نمونه');
+      INSERT INTO task_project_members(project_id,user_id,added_by_user_id)
+        VALUES('BROWSER-PROJECT','other','usr-milad-zamani');
+      INSERT INTO products(id,code,name) VALUES('BROWSER-REPORT-PRODUCT','BROWSER-ERP-10','محصول مجاز نمونه');
+      INSERT INTO conversations(id,type,title,created_by_user_id,created_by_name)
+        VALUES('BROWSER-CHAT','group','گفت‌وگوی مجاز نمونه','usr-milad-zamani','نمونه');
+      INSERT INTO conversation_members(id,conversation_id,user_id,role,last_read_at)
+        VALUES('BROWSER-MEMBER','BROWSER-CHAT','other','member','untouched');
+      INSERT INTO conversation_messages(id,conversation_id,sender_user_id,sender_name,body,deleted_at,created_at)
+        VALUES('PRIVATE-MESSAGE-ID','BROWSER-CHAT','other','آزمایشی','پیام مجاز نمونه','','2026-11-28 01:02:00'),
+          ('PRIVATE-MESSAGE-REMOVED','BROWSER-CHAT','other','آزمایشی','PRIVATE-HIDDEN','2026-11-28 01:04:00','2026-11-28 01:03:00');`);
+  };
+  const {server,page,launcher}=await browserFixture(t,{width:1440,height:920},{provider,withHistory:true,seed});
+  await page.goto(server.origin+'/?demo=limited&mode=chat');
+  let {panel,question}=await open(launcher,page);
+  const submitWithSource=async (prompt,answer,label,href)=>{
+    await submit(panel,question,prompt);
+    await panel.getByText(answer,{exact:true}).waitFor();
+    assert.equal(await panel.getByRole('link',{name:label,exact:true}).last().getAttribute('href'),href);
+    await question.waitFor();
+    await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+  };
+  await submitWithSource('پروژه‌های مجازم را بگو','پروژه مجاز نمونه','پروژه‌های مجاز','/?view=tasks');
+  await submitWithSource('اطلاعات ساختار محصول BROWSER-ERP-10 را بگو','محصول مجاز نمونه','محصولات','/?view=bom');
+  await submitWithSource('پیام‌های گفت‌وگوی سازمانی نمونه را بگو','یک پیام سازمانی نمونه در دامنهٔ شماست.','گفت‌وگوی سازمانی','/?view=chat');
+  await submitWithSource('ساختار محصول با کد ناشناخته را بخوان','ردیفی برای این کد پیدا نشد.','محصولات','/?view=bom');
+  await page.reload();
+  ({panel,question}=await open(launcher,page));
+  for(const [label,href] of [['پروژه‌های مجاز','/?view=tasks'],['محصولات','/?view=bom'],['گفت‌وگوی سازمانی','/?view=chat']]) {
+    const link=panel.getByRole('link',{name:label,exact:true}).last();
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),href);
+  }
+  assert.doesNotMatch(await panel.innerText(),/PRIVATE-HIDDEN|PRIVATE-MESSAGE/);
+  assert.equal(fixture.sql.prepare("SELECT last_read_at FROM conversation_members WHERE id='BROWSER-MEMBER'").get().last_read_at,'untouched');
+  await capture(page,'chat-authorized-reports-desktop-light.png');
+
+  await page.goto(server.origin+'/?demo=planner&mode=chat');
+  ({panel,question}=await open(launcher,page));
+  await submit(panel,question,'پیام‌های گفت‌وگوی سازمانی نمونه را بگو');
+  await panel.getByRole('alert').getByText('مجوز فعلی مشاهدهٔ این اطلاعات کافی نیست.').waitFor();
+  assert.equal(await panel.getByRole('link',{name:'گفت‌وگوی سازمانی',exact:true}).count(),0);
+
+  fixture.sql.exec("DELETE FROM conversation_members WHERE id='BROWSER-MEMBER'");
+  await page.goto(server.origin+'/?demo=limited&mode=chat');
+  ({panel}=await open(launcher,page));
+  await panel.getByRole('link',{name:'پروژه‌های مجاز',exact:true}).waitFor();
+  assert.equal(await panel.getByRole('link',{name:'گفت‌وگوی سازمانی',exact:true}).count(),0);
+  assert.equal(await panel.getByText('یک پیام سازمانی نمونه در دامنهٔ شماست.',{exact:true}).count(),0);
 });

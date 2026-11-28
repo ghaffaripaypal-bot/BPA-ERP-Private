@@ -19,6 +19,8 @@ export const assistantMessages = {
   TURN_FAILED: 'ارسال قبلی کامل نشد. پرسش را دوباره بفرستید.',
   ARTIFACT_NOT_FOUND: 'فایل این گزارش در دسترس نیست.',
   SNAPSHOT_CHANGED: 'موجودی یا مبنای گزارش تغییر کرده است. گزارش تازه بگیرید.',
+  PDF_RENDER_BUSY: 'ساخت PDF دیگری در حال انجام است. چند لحظه بعد دوباره تلاش کنید.',
+  REPORT_TOO_LARGE: 'تعداد ردیف‌ها برای یک فایل زیاد است. بازهٔ کوتاه‌تری را انتخاب کنید.',
   INVALID_IMAGE: 'تصویر معتبر و قابل‌خواندن نیست.',
   REQUEST_TOO_LARGE: 'پرسش طولانی است. آن را کوتاه‌تر کنید.',
   TOOL_NOT_ALLOWED: 'این گزارش در دستیار ERP در دسترس نیست.',
@@ -53,6 +55,10 @@ export type AssistantFrame =
 export type AssistantMode = 'erp' | 'chat';
 export type AssistantRequestMode = AssistantMode | 'auto';
 export type AssistantFileFormat = 'xlsx' | 'pdf';
+export const assistantFileMime: Record<AssistantFileFormat, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+};
 export type AssistantArtifact = { format: AssistantFileFormat; filename: string; href: string };
 export type AssistantImageRef = { id: string; contentType: string; href: string };
 export type AssistantStoredTurn = {

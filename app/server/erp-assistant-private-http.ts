@@ -17,6 +17,8 @@ const errors: Record<string, string> = {
   ASSISTANT_UNAVAILABLE: 'دستیار ERP فعلاً در دسترس نیست.',
   ARTIFACT_NOT_FOUND: 'فایل این گزارش در دسترس نیست.',
   SNAPSHOT_CHANGED: 'موجودی یا مبنای گزارش تغییر کرده است. گزارش تازه بگیرید.',
+  PDF_RENDER_BUSY: 'ساخت PDF دیگری در حال انجام است. چند لحظه بعد دوباره تلاش کنید.',
+  REPORT_TOO_LARGE: 'تعداد ردیف‌ها برای یک فایل زیاد است. بازهٔ کوتاه‌تری را انتخاب کنید.',
 };
 
 export function assistantPrivateJson(body: unknown, status = 200) {

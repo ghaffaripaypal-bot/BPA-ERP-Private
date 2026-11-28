@@ -11,6 +11,8 @@ type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts
   imageId: string | null; contentType: AssistantImageType | null; sources: string; accessFingerprint: string | null; requiredTaskIds: string;
 };
 export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean };
+export type AssistantPriorReport = { status: 'ready'; report: AssistantSavedReport; sources: AssistantSource[]; requiredTaskIds: string[] }
+  | { status: 'missing' | 'denied' };
 export type AssistantBegin =
   | { status: 'claimed'; history: AssistantPreviousTurn[] }
   | { status: 'replay'; turn: AssistantTurn; requiredTaskIds: string[]; reports?: AssistantSavedReport[] }
@@ -240,6 +242,18 @@ export async function readAssistantHistory(owner: string, conversationId: string
     turns: await visibleTurns(owner, latest.reverse(), currentFingerprint, request), conversations: page,
     nextConversationBefore: groups.results.length > conversationSize ? page.at(-1)?.id : null,
   };
+}
+
+export async function readAssistantPreviousReport(owner: string, conversationId: string, fingerprint: string | null): Promise<AssistantPriorReport> {
+  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status='complete'
+    ORDER BY t.turn_no DESC LIMIT 1`).bind(owner, conversationId).first<TurnRow>();
+  if (!row || row.mode !== 'erp') return { status: 'missing' };
+  const requiredTaskIds = requiredTasks(row, fingerprint);
+  const [visible] = await readableScopes(owner, [requiredTaskIds]);
+  if (!visible || !requiredTaskIds) return { status: 'denied' };
+  const evidence = turnEvidence(row);
+  if (!evidence || evidence.reports.length !== 1) return { status: 'missing' };
+  return { status: 'ready', report: evidence.reports[0], sources: evidence.sources, requiredTaskIds };
 }
 
 export async function readAssistantFile(owner: string, requestId: string, index: number, format: AssistantFileFormat, fingerprint: string | null) {

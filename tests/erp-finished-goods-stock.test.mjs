@@ -110,6 +110,9 @@ test('current finished stock ties both receipt modes to actual production date a
   const dates = Object.fromEntries(result.preview.rows.map(row => [row.lot, row.productionDate]));
   assert.deepEqual(dates, {'LOT-10-CARTON': '1405/08/02', 'LOT-10-RECEIPT': '1405/08/03', '=1+1': null});
   assert.doesNotMatch(JSON.stringify(result.preview), /PRIVATE|STOCK-|WORK-|1405\/08\/1[03]/);
+  for (const selection of ['۱۰ دوقلو','۱۰ دو قلو']) {
+    assert.equal((await f.read(selection)).preview.productCode,'BPD-10');
+  }
   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n, before);
 });
 

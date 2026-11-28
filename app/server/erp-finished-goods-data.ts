@@ -36,9 +36,10 @@ function productIdentitySql(column: string) {
 }
 
 function productNameQuery(value: string) {
-  const text = latinDigits(value).toLowerCase().trim();
+  const text = latinDigits(value).toLowerCase().replaceAll('\u200c',' ').trim();
   if (/^(?:تروکار\s*)?\d+$/.test(text)) throw new FinishedGoodsError('PRODUCT_AMBIGUOUS', 409);
-  const twin = /^(?:tro[ck]ar\s*)?(\d{1,2})\s*(?:e\s+)?(?:d|do\s*[gq]h[ou]l[ou]|d[gq]h[ou]l[ou])(?:ro)?$/.exec(text);
+  const twin = /^(?:tro[ck]ar\s*)?(\d{1,2})\s*(?:e\s+)?(?:d|do\s*[gq]h[ou]l[ou]|d[gq]h[ou]l[ou])(?:ro)?$/.exec(text)
+    ?? /^(?:تروکار\s*)?(\d{1,2})\s*دو\s*قلو$/.exec(text);
   return productIdentityText(twin ? `تروکار ${twin[1]} دوقلو` : text);
 }
 

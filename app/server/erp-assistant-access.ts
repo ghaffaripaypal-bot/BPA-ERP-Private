@@ -30,7 +30,7 @@ export async function assistantReadableSavedTaskIds(userId: string, ids: string[
   }
 }
 
-export async function resolveAssistantAccess(user: AuthUser) {
+export async function resolveAssistantAccess(user: AuthUser, allowReportOnly = false) {
   const has = (view: string, action: 'view' | 'record' | 'edit' | 'approve') => hasRolePermission(user, view, action);
   const [materials, warehouse, stock, purchasing, tasks] = await Promise.all([
     has('material-needs', 'view'), has('warehouse', 'view'), has('warehouse:stock', 'view'),
@@ -53,7 +53,7 @@ export async function resolveAssistantAccess(user: AuthUser) {
     [taskTool]: tasks,
     [approvalTool]: approvals,
   };
-  if (!Object.values(enabled).some(Boolean)) return null;
+  if (!allowReportOnly && !Object.values(enabled).some(Boolean)) return null;
 
   // Bind saved ERP results to the same effective read scope used on every live tool boundary.
   const warehouseScope = warehouses.map(({ id, code }) => ({ id, code }));
@@ -66,7 +66,7 @@ export async function resolveAssistantAccess(user: AuthUser) {
 
 export async function assistantAccessFingerprint(user: AuthUser): Promise<string | null> {
   try {
-    return (await resolveAssistantAccess(user))?.fingerprint ?? null;
+    return (await resolveAssistantAccess(user,true))?.fingerprint ?? null;
   } catch {
     return null;
   }

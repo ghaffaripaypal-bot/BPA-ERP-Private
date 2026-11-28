@@ -16,12 +16,16 @@ export class AssistantPdfBusyError extends Error {
   constructor() { super('PDF_RENDER_BUSY'); }
 }
 
+export function assertAssistantPdfIdle() {
+  if (rendering) throw new AssistantPdfBusyError();
+}
+
 export async function renderAssistantReportPdf(report: AssistantReport): Promise<Blob> {
   const instant = reportInstantIso(report.readAt);
   if (!instant || !report.columns.length || report.rows.length > 500) {
     throw new Error('INVALID_ASSISTANT_PDF_REPORT');
   }
-  if (rendering) throw new AssistantPdfBusyError();
+  assertAssistantPdfIdle();
 
   rendering = true;
   try {

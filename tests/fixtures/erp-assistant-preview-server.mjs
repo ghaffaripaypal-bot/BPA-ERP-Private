@@ -83,7 +83,7 @@ const sampleProvider = {
 };
 
 async function forwardAssistant(req, res, reqUrl, handlers) {
-  if (!['GET', 'POST'].includes(req.method) || !handlers[req.method]) return send(res, 405, invalid);
+  if (!['GET', 'HEAD', 'POST'].includes(req.method) || !handlers[req.method]) return send(res, 405, invalid);
   const disconnected = new AbortController();
   res.once('close', () => { if (!res.writableEnded) disconnected.abort(); });
   const headers = new Headers();
@@ -97,10 +97,11 @@ async function forwardAssistant(req, res, reqUrl, handlers) {
   const response = await handlers[req.method](request);
   if (res.destroyed) return;
   res.writeHead(response.status, Object.fromEntries(response.headers));
-  await pipeline(Readable.fromWeb(response.body), res);
+  if (response.body) await pipeline(Readable.fromWeb(response.body), res);
+  else res.end();
 }
 
-export async function startErpAssistantPreview({ provider = sampleProvider, withHistory = false, withFinishedGoods = false } = {}) {
+export async function startErpAssistantPreview({ provider = sampleProvider, withHistory = false, withFinishedGoods = false, seed } = {}) {
   const files = await bundlePreview();
   const temp = resolve(tmpdir());
   const folder = withHistory ? await mkdtemp(join(temp, 'bpa-assistant-preview-')) : null;
@@ -125,6 +126,7 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
     await bucket?.init();
     fixture = erpAssistantFixture(environment);
     if (withFinishedGoods) seedAssistantFinishedGoods(fixture);
+    seed?.(fixture);
     const refreshSession = fixture.sql.prepare("UPDATE app_sessions SET expires_at=datetime('now','+30 minutes') WHERE id=?");
     const { runErpReadTool } = fixture.load(new URL('../../app/server/erp-read-tools.ts', import.meta.url));
     const { createErpAssistantRoutes } = fixture.load(new URL('../../app/server/erp-assistant-response.ts', import.meta.url));
@@ -138,10 +140,11 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
         complete: history.completeAssistantTurn,
         fail: history.failAssistantTurn,
         readImage: images.readAssistantImage,
+        previousReport: history.readAssistantPreviousReport,
       };
       routes.set(chatPath + '/history', fixture.load(new URL('../../app/api/erp-assistant/history/route.ts', import.meta.url)));
       routes.set(chatPath + '/image', fixture.load(new URL('../../app/api/erp-assistant/image/route.ts', import.meta.url)));
-      if (withFinishedGoods) routes.set(chatPath + '/export', fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url)));
+      routes.set(chatPath + '/export', fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url)));
     }
     routes.set(chatPath, createErpAssistantRoutes(provider, { reserve: async () => {} }, undefined, persistence));
     let origin;

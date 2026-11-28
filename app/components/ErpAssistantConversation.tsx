@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import {
-  assistantMessages, assistantQuestionLimit, assistantResponseType,
+  assistantFileMime, assistantMessages, assistantQuestionLimit, assistantResponseType,
   type AssistantArtifact, type AssistantCode, type AssistantFrame, type AssistantHistoryListing, type AssistantImageRef,
   type AssistantMode, type AssistantRequestMode, type AssistantSource,
 } from '../lib/erp-assistant-protocol';
@@ -30,16 +30,33 @@ function requestError(error: { code?: unknown } | undefined, fallback: Assistant
   return new RequestIssue(code as AssistantCode, code !== 'TURN_IN_PROGRESS' && code !== 'HISTORY_UNAVAILABLE');
 }
 
+const assistantSourceViews = new Set([
+  'admin', 'backup', 'bom', 'chat', 'cleanroom-requests', 'consumption-variance', 'daily-reports', 'dashboard', 'forms',
+  'injection-materials', 'injection-plan', 'inventory-counts', 'leave', 'lot-traceability', 'master-definitions',
+  'module', 'monthly-closing', 'nonconformities', 'org-chart', 'packaging', 'payroll', 'qc-inspections',
+  'reports', 'shift-definitions', 'sterile-dispatch', 'tasks', 'transfer', 'work-orders',
+]);
+
 function sourceLink(source: AssistantSource) {
-  if (!source?.href?.startsWith('/?') || !source.label || !Number.isFinite(Date.parse(source.readAt))) {
-    return false;
-  }
+  if (typeof source?.href !== 'string' || !source.href.startsWith('/?') || source.href.length > 480
+    || source.href.includes('#') || !source.label || !Number.isFinite(Date.parse(source.readAt))) return false;
   const search = new URLSearchParams(source.href.slice(2));
-  const view = search.get('view');
-  return view === 'plan' || view === 'tasks'
-    || (view === 'material-needs' && search.get('planning') === 'suggestion')
-    || (view === 'purchase' && search.get('purchase') === 'requests')
-    || (view === 'warehouse' && search.get('section') === 'stock');
+  const keys = [...search.keys()];
+  const view = search.get('view') ?? '';
+  const only = (...allowed: string[]) => keys.length === allowed.length && allowed.every(key => search.getAll(key).length === 1);
+  const month = /^(?:1[2-5]\d{2}|1600)\/(?:0[1-9]|1[0-2])$/.test(search.get('planningMonth') ?? '');
+  if (assistantSourceViews.has(view)) return only('view');
+  if (view === 'plan') return only('view') || (month && only('view', 'planningMonth'));
+  if (view === 'material-needs') return only('view') || (search.get('planning') === 'suggestion'
+    && (only('view', 'planning') || (month && only('view', 'planning', 'planningMonth'))));
+  if (view === 'purchase') return only('view') || (only('view', 'purchase') && search.get('purchase') === 'requests');
+  if (view === 'finance') return only('view', 'finance') && ['ledger', 'tehran'].includes(search.get('finance') ?? '');
+  if (view !== 'warehouse') return false;
+  const section = search.get('section') ?? '';
+  return (only('view', 'section') && ['stock','catalog','history'].includes(section))
+    || (section === 'stock' && only('view','section','stockWarehouse','stockQuery')
+      && /^[\p{L}\p{N}_.:-]{1,120}$/u.test(search.get('stockWarehouse') ?? '')
+      && /^[a-z0-9][a-z0-9_.-]{0,63}$/i.test(search.get('stockQuery') ?? ''));
 }
 
 function imageLink(image: AssistantImageRef, endpoint: string) {
@@ -54,6 +71,61 @@ function fileLink(artifact: AssistantArtifact, endpoint: string) {
     && /^(?:0|1)$/.test(query.get('report') ?? '')
     && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(query.get('turn') ?? '')
     && /^[\p{L}\p{N}\p{M} _.\u200c-]{1,125}$/u.test(artifact.filename) && artifact.filename.endsWith('.' + artifact.format);
+}
+
+function ReportDownloads({ files }: { files: AssistantArtifact[] }) {
+  const [error,setError] = useState('');
+  const [waiting,setWaiting] = useState(false);
+  const pending = useRef(false);
+
+  async function save(event: MouseEvent<HTMLAnchorElement>, file: AssistantArtifact) {
+    event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
+    setError('');
+    setWaiting(true);
+    try {
+      const appWindow = window as Window & { BpaNativePush?: unknown; BpaSaveFile?: unknown };
+      const native = Boolean(appWindow.BpaNativePush || appWindow.BpaSaveFile || /\bwv\b/.test(navigator.userAgent));
+      const response = await fetch(file.href,{
+        method:native?'HEAD':'GET', credentials:'same-origin', cache:'no-store', redirect:'error',
+      });
+      if (!response.ok) {
+        const code = native ? response.headers.get('X-BPA-Assistant-Error')
+          : (await response.json().catch(()=>null))?.error?.code;
+        throw requestError({code},'ARTIFACT_NOT_FOUND');
+      }
+      if (!native && response.headers.get('content-type')?.split(';',1)[0] !== assistantFileMime[file.format]) {
+        throw new RequestIssue('ARTIFACT_NOT_FOUND');
+      }
+      const fileUrl = native ? file.href : URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = fileUrl;
+      link.download = file.filename;
+      document.body.append(link);
+      try { link.click(); }
+      finally {
+        link.remove();
+        if (!native) window.setTimeout(()=>URL.revokeObjectURL(fileUrl),1000);
+      }
+    } catch (failure) {
+      setError(failure instanceof RequestIssue ? failure.message : assistantMessages.ARTIFACT_NOT_FOUND);
+    } finally {
+      pending.current = false;
+      setWaiting(false);
+    }
+  }
+
+  return <div className="erp-assistant-artifacts" role="group" aria-label="فایل‌های گزارش">
+    {files.map(file => (
+      <a key={file.href} className="bpa-button bpa-button-secondary" href={file.href} download={file.filename}
+        title={file.filename} aria-disabled={waiting} onClick={event=>void save(event,file)}>
+        {file.format === 'xlsx' ? 'دریافت اکسل' : 'دریافت PDF'}
+      </a>
+    ))}
+    {waiting && <span className="erp-assistant-meta" role="status">در حال آماده‌کردن فایل</span>}
+    {error && <p className="erp-assistant-error" role="alert">{error}</p>}
+  </div>;
 }
 
 async function uploadImage(endpoint: string, file: File, requestId: string, signal: AbortSignal): Promise<AssistantImageRef> {
@@ -164,15 +236,7 @@ function Answer({
           <time dateTime={source.readAt}>خوانده شد {time.format(new Date(source.readAt))}</time>
         </footer>
       ))}
-      {downloads.length > 0 && (
-        <div className="erp-assistant-artifacts" role="group" aria-label="فایل‌های گزارش">
-          {downloads.map(file => (
-            <a key={file.href} className="bpa-button bpa-button-secondary" href={file.href} download={file.filename} title={file.filename}>
-              {file.format === 'xlsx' ? 'دریافت اکسل' : 'دریافت PDF'}
-            </a>
-          ))}
-        </div>
-      )}
+      {downloads.length > 0 && <ReportDownloads files={downloads} />}
     </>
   );
 }
