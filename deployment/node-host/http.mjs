@@ -11,6 +11,12 @@ import {eventTimeResponse} from './event-wire-time.mjs';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.webp':'image/webp','.avif':'image/avif','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.txt':'text/plain; charset=utf-8','.map':'application/json'};
 const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 const gzip=promisify(gzipCallback);
+const assistantPath='/api/erp-assistant';
+// Match the limits and error contract of the assistant JSON and raw image handlers.
+const assistantBodies=new Map([
+ [assistantPath,{limit:4096,code:'REQUEST_TOO_LARGE',message:'پرسش طولانی است. آن را کوتاه‌تر کنید.'}],
+ [assistantPath+'/image',{limit:4*1024*1024,code:'IMAGE_TOO_LARGE',message:'حجم تصویر باید حداکثر ۴ مگابایت باشد.'}],
+]);
 function acceptsGzip(header=''){
  const encodings=new Map(String(header).toLowerCase().split(',').map(value=>{const [name,...params]=value.trim().split(';');const q=params.find(p=>p.trim().startsWith('q='));const quality=q?Number(q.trim().slice(2)):1;return[name.trim(),Number.isFinite(quality)&&quality>=0&&quality<=1?quality:0];}));
  return (encodings.get('gzip')??encodings.get('*')??0)>0;
@@ -44,6 +50,28 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
   }
   await pipeline(Readable.fromWeb(response.body),res);
  };
+ const replyAssistant=async(res,handler,url,options)=>{
+  const disconnected=new AbortController();
+  const onClose=()=>{if(!res.writableFinished)disconnected.abort();};
+  res.once('close',onClose);
+  if(res.destroyed)onClose();
+  const operation=async()=>{
+   if(disconnected.signal.aborted)return;
+   const request=new Request(url,{...options,signal:disconnected.signal});
+   const response=await eventTimeResponse(await handler(request));
+   if(disconnected.signal.aborted){
+    await response.body?.cancel(disconnected.signal.reason);
+    return;
+   }
+   await reply(res,response,'POST');
+  };
+  try{
+   // Pulling or cancelling this response can still write history and usage.
+   await (barrier?barrier.run(operation):operation());
+  }catch(error){
+   if(!disconnected.signal.aborted)throw error;
+  }finally{res.off('close',onClose);}
+ };
  let active=0,activeFiles=0;
  const server=http.createServer(async(req,res)=>{
   let counted=false,countedFile=false;
@@ -60,12 +88,31 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    if(requestOrigin&&requestOrigin!==base.origin)return await reply(res,new Response('Origin rejected',{status:403}),method);
    let body;
    if(!['GET','HEAD'].includes(method)){
-    const weightEndpoint=url.pathname==='/api/injection-weight-standards',bodyLimit=weightEndpoint?1_400_000:52*1024*1024;
-    const rejectWeightBody=async()=>{res.setHeader('Connection','close');req.resume();await reply(res,Response.json({error:'حجم فایل بیش از حد مجاز است.'},{status:413}),method);};
-    if(Number(req.headers['content-length']||0)>bodyLimit){if(weightEndpoint)return await rejectWeightBody();throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});}
-    const chunks=[];let size=0;
-    const stream=weightEndpoint?req.iterator({destroyOnReturn:false}):req;
-    for await(const chunk of stream){size+=chunk.length;if(size>bodyLimit){if(weightEndpoint)return await rejectWeightBody();throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});}chunks.push(chunk);}
+    const assistantBody=method==='POST'?assistantBodies.get(url.pathname):undefined;
+    const weightEndpoint=url.pathname==='/api/injection-weight-standards';
+    const bounded=Boolean(assistantBody||weightEndpoint);
+    const bodyLimit=assistantBody?.limit??(weightEndpoint?1_400_000:52*1024*1024);
+    const rejectBoundedBody=async()=>{
+     res.setHeader('Connection','close');req.resume();
+     const error=assistantBody?{code:assistantBody.code,message:assistantBody.message}:'حجم فایل بیش از حد مجاز است.';
+     const headers=assistantBody?{'Cache-Control':'private, no-store','Vary':'Cookie','Cross-Origin-Resource-Policy':'same-origin'}:undefined;
+     await reply(res,Response.json({error},{status:413,headers}),method);
+    };
+    if(Number(req.headers['content-length']||0)>bodyLimit){
+     if(bounded)return await rejectBoundedBody();
+     throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});
+    }
+    const chunks=[];
+    let size=0;
+    const stream=bounded?req.iterator({destroyOnReturn:false}):req;
+    for await(const chunk of stream){
+     size+=chunk.length;
+     if(size>bodyLimit){
+      if(bounded)return await rejectBoundedBody();
+      throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});
+     }
+     chunks.push(chunk);
+    }
     body=Buffer.concat(chunks);
    }
    if(copy&&url.pathname==='/migration-access'){
@@ -89,7 +136,9 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
     // Exact routes retain method/priority semantics; only API v1 uses this catchall.
     const route=routes[url.pathname]||(url.pathname.startsWith('/api/v1/')?routes['/api/v1/[...resource]']:undefined),handler=route?.[method];
     if(!handler)return await reply(res,Response.json({error:route?'روش مجاز نیست.':'مسیر پیدا نشد.'},{status:route?405:404}),method);
-    const request=new Request(url,{method,headers:req.headers,...(body?{body}: {})});
+    const options={method,headers:req.headers,...(body?{body}: {})};
+    if(method==='POST'&&url.pathname===assistantPath)return await replyAssistant(res,handler,url,options);
+    const request=new Request(url,options);
     const response=await eventTimeResponse(await(barrier?barrier.run(()=>handler(request)):handler(request)));
     return await reply(res,method==='GET'?await avatarResponse(url,response):response,method,method==='GET'&&['/api/warehouses','/api/payroll'].includes(url.pathname)?req.headers['accept-encoding']||'':undefined);
    }
