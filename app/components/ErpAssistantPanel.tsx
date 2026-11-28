@@ -167,7 +167,7 @@ export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=fals
   useEffect(()=>{
     if(!open)return;
     function handleEscape(event: KeyboardEvent) {
-      if(event.key!=='Escape'||event.defaultPrevented)return;
+      if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||event.keyCode===229)return;
       const target=event.target;
       if(target instanceof HTMLElement&&target!==document.body
         &&target!==launcher.current&&!panel.current?.contains(target))return;

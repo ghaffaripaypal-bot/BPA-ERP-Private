@@ -15,7 +15,7 @@ export function shortageFixture(options){
   prepare(query){
    queries.push(query);
    const readonly=/^\s*(?:SELECT|PRAGMA)\b/i.test(query)||/^\s*WITH RECURSIVE kids AS \([\s\S]*\)\s*SELECT id FROM kids\s*$/i.test(query);
-   const ownAssistantWrite=assistantEnvironment&&/^\s*(?:UPDATE|INSERT(?: OR IGNORE)? INTO) erp_assistant_(?:turns|images)\b/i.test(query);
+   const ownAssistantWrite=assistantEnvironment&&/^\s*(?:UPDATE|INSERT(?: OR IGNORE)? INTO) erp_assistant_(?:turns|images|documents|document_turns)\b/i.test(query);
    if(!readonly&&!ownAssistantWrite)throw Error('GET_WRITE_SENTINEL: '+query.slice(0,40));
    let args=[];
    return {

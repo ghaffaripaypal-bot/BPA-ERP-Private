@@ -5,7 +5,8 @@ import {
   type AssistantCode, type AssistantFileFormat, type AssistantFrame, type AssistantMode, type AssistantRequestMode,
   type AssistantSource, type AssistantStoredTurn,
 } from '../lib/erp-assistant-protocol';
-import { assistantMayReadReport, assistantNeedsExactReport, assistantReportClarification,
+import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
+import { assistantNeedsExactReport, assistantReportClarification,
   assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
@@ -47,11 +48,12 @@ const toolDefinitions = [
   },
   {
     name: finishedGoodsStockTool,
-    description: 'موجودی فعلی محصول نهایی با نام، کد یا عنوان شناخته‌شدهٔ محصول؛ تاریخ تولید در صورت درخواست و مجوز آن.',
+    description: 'موجودی فعلی محصول نهایی. برای یک محصول، نام کامل یا کد آن را در product بده؛ ' +
+      'برای همهٔ اندازه‌ها و گونه‌های یک خانواده، نام خانواده را در family بده. تاریخ تولید فقط در صورت درخواست و مجوز آن.',
     parameters: {
       type: 'object',
-      properties: { product: { type: 'string' }, includeProductionDates: { type: 'boolean' } },
-      required: ['product'],
+      properties: { product: { type: 'string' }, family: { type: 'string' }, includeProductionDates: { type: 'boolean' } },
+      oneOf: [{ required: ['product'] }, { required: ['family'] }],
       additionalProperties: false,
     },
   },
@@ -78,7 +80,7 @@ type ProviderEvent =
   | { type: 'tool'; name: ToolName; args: unknown }
   | { type: 'delta'; text: string };
 
-export type AssistantProviderImage = { bytes: Uint8Array; contentType: 'image/jpeg' | 'image/png' | 'image/webp' };
+export type AssistantProviderImage = { bytes: Uint8Array; contentType: AssistantAttachmentMime; filename?: string };
 export type AssistantContextTurn = { question: string; answer?: string };
 
 export type ErpAssistantProvider = {
@@ -222,6 +224,7 @@ async function sameReportAccess(request: Request, reports: AssistantSavedReport[
 const finishedGoodsClarifications: Record<string, string> = {
   INVALID_ARGUMENTS: 'برای گزارش موجودی محصول نهایی، نام یا کد دقیق کالا را بفرستید.',
   PRODUCT_NOT_FOUND: 'محصول با این نام پیدا نشد. نام کامل یا کد کالا را بفرستید.',
+  FAMILY_NOT_FOUND: 'خانواده‌ای با این نام در فهرست فعال محصول پیدا نشد. نام ثبت‌شدهٔ خانواده را بفرستید.',
   PRODUCT_AMBIGUOUS: 'چند محصول با این عنوان مطابقت دارند. سایز، مدل یا کد دقیق را بفرستید.',
   STOCK_IDENTITY_AMBIGUOUS: 'هویت بعضی ردیف‌های موجودی قطعی نیست. می‌توانید کد دقیق کالا یا لات را بررسی کنید.',
   DATE_ACCESS_DENIED: 'حساب شما مجوز مشاهدهٔ تاریخ تولید این گزارش را ندارد. می‌توانید موجودی بدون تاریخ تولید را بخواهید.',
@@ -230,7 +233,7 @@ const finishedGoodsClarifications: Record<string, string> = {
 
 async function finishedGoodsResult(request: Request, turn: ProviderTurn, args: unknown) {
   const selection = args && typeof args === 'object' && !Array.isArray(args) ? args : null;
-  if (!selection || Object.keys(selection).some(key => !['product', 'includeProductionDates'].includes(key))) {
+  if (!selection || Object.keys(selection).some(key => !['product', 'family', 'includeProductionDates'].includes(key))) {
     throw new FinishedGoodsError('INVALID_ARGUMENTS', 400);
   }
   const wantsDates = assistantRequestedProductionDates(turn.question);
@@ -242,8 +245,9 @@ async function finishedGoodsResult(request: Request, turn: ProviderTurn, args: u
   });
   if (!report) throw new AssistantIssue('ERP_UNAVAILABLE');
   const { productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, stockState, readAt } = result.preview;
+  const family = 'products' in result.preview ? { familyName: result.preview.familyName, products: result.preview.products } : {};
   const output: ProviderToolResult = { tool: finishedGoodsStockTool,
-    data: { productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, stockState, readAt } };
+    data: { ...family, productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, stockState, readAt } };
   const { label, href } = result.source;
   return { output, source: { label, href, readAt }, report };
 }
@@ -304,10 +308,10 @@ type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   formats: AssistantFileFormat[];
 };
 
-function priorContext(history: HistoricContext[], mode: AssistantMode): AssistantContextTurn[] {
-  return history.filter(turn => !turn.hadImage && (turn.mode ?? 'erp') === mode
-    && (mode === 'erp' || !turn.hasSources)).slice(-4)
-    .map(({ question, answer }) => ({
+function priorContext(history: HistoricContext[], mode: AssistantRequestMode): AssistantContextTurn[] {
+  return history.filter(turn => !turn.hadImage && (mode === 'auto' || (turn.mode ?? 'erp') === mode)
+    && (turn.mode !== 'chat' || !turn.hasSources)).slice(-4)
+    .map(({ question, answer, mode }) => ({
       question: question.slice(0, 1200),
       ...(mode === 'chat' && { answer: answer.slice(0, 1600) }),
     }));
@@ -430,7 +434,9 @@ async function* answerFrames(
             SELECTION_NOT_FOUND: 'ردیفی با کد یا مشخصات واردشده پیدا نشد. کد و بازه را بررسی کنید.',
             SELECTION_AMBIGUOUS: 'این مشخصات به چند ردیف می‌خورد. کد دقیق موضوع یا انبار را بفرستید.',
           };
-          const clarification = clarifications[error.code] ?? (['INVALID_ARGUMENTS', 'REQUIRED_FILTERS'].includes(error.code)
+          const clarification = (error instanceof WorkspaceReportError && error.code === 'SELECTION_AMBIGUOUS'
+            ? 'این نام با چند نویسنده در گزارش‌های مجاز مطابقت دارد. نام کامل نویسنده را بفرستید.' : clarifications[error.code])
+            ?? (['INVALID_ARGUMENTS', 'REQUIRED_FILTERS'].includes(error.code)
             ? assistantReportClarification(turn.question) : undefined);
           if (auto && !grounded && clarification) {
             yield { type: 'delta', text: clarification };
@@ -657,9 +663,9 @@ export function createErpAssistantRoutes(
         const input = await readQuestion(request, signal);
         const followUp = input.mode === 'auto' && !input.imageId && assistantRequestsPreviousReport(input.question);
         const requiresScope = input.mode === 'erp' || (input.mode === 'auto' && !input.imageId && assistantNeedsExactReport(input.question));
-        const mayReadReport = followUp || requiresScope || (input.mode === 'auto' && !input.imageId && assistantMayReadReport(input.question));
-        const access = await abortable(authorize(user,input.mode === 'auto',mayReadReport),signal);
-        const formats = input.imageId || !history ? [] : assistantRequestedFormats(input.question);
+        const mayReadReport = input.mode !== 'chat';
+        const access = await abortable(authorize(user, input.mode === 'auto', mayReadReport), signal);
+        const formats = !history ? [] : assistantRequestedFormats(input.question);
         const turn: ProviderTurn = { question: input.question, mode: input.mode, requiresScope, mayReadReport, formats };
         if (history) {
           if (!input.requestId) return refusal('INVALID_ARGUMENTS');
@@ -676,7 +682,7 @@ export function createErpAssistantRoutes(
           if (claim.status !== 'claimed') return refusal(claimError(claim.status));
           claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds, reports };
           signal.throwIfAborted();
-          turn.context = priorContext(claim.history, requiresScope ? 'erp' : 'chat');
+          turn.context = priorContext(claim.history, input.mode);
           if (input.imageId) {
             const image = await abortable(history.readImage(access.userId, input.imageId), signal);
             if (!image) throw new AssistantIssue('IMAGE_NOT_FOUND');

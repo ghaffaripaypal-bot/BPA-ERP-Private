@@ -36,12 +36,18 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
   }
   if (workspaces.length) definitions.push({
     name:workspaceReportTool,
-    description:'گزارش مجاز وظایف، پروژه‌ها، کار روزانه، چارت سازمانی منتشرشده، بستن ماه، اعلان‌ها یا وضعیت سامانه.',
+    description:'گزارش مجاز وظایف، پروژه‌ها، کار روزانه، چارت سازمانی منتشرشده، بستن ماه، اعلان‌ها یا وضعیت سامانه. ' +
+      'برای گزارش کار یک نفر از daily-reports و author استفاده کن. برای خلاصهٔ محتوای گزارش‌ها includeBody را فعال کن.',
     parameters:{type:'object',properties:{
       resource:{type:'string',enum:workspaces},
       filters:{type:'object',properties:{
         scope:{type:'string',enum:['mine','accessible']},status:{type:'string',enum:['todo','doing','waiting','done']},
-        mode:{type:'string',enum:['mine','inbox']},from:{type:'string'},to:{type:'string'},month:{type:'string'},
+        mode:{type:'string',enum:['mine','inbox'],description:'گزارش‌های خودم یا صندوق گزارش‌های مجاز. پیش‌فرض با author صندوق گزارش‌هاست.'},
+        author:{type:'string',description:'نام یا نام خانوادگی نویسنده، همان‌طور که کاربر گفته است.'},
+        from:{type:'string',description:'ابتدای بازه، شمسی YYYY/MM/DD یا میلادی YYYY-MM-DD.'},
+        to:{type:'string',description:'پایان بازه، شمسی YYYY/MM/DD یا میلادی YYYY-MM-DD.'},
+        days:{type:'integer',minimum:1,maximum:31,description:'تعداد روزهای اخیر با احتساب امروز تهران. به‌جای from و to.'},
+        includeBody:{type:'boolean',description:'برای خلاصه یا تحلیل گزارش روزانه، شرح ثبت‌شده را هم بخوان.'},month:{type:'string'},
         unread:{type:'boolean'},includeArchived:{type:'boolean'},
       },additionalProperties:false},
     },required:['resource'],additionalProperties:false},

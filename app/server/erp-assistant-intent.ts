@@ -10,7 +10,6 @@ const reportVocabulary = [
 ];
 const explanatoryQuestion = /(?:چیست|یعنی\s*چه|توضیح\s*بده|^how\s*to\b|^what\s*is\b|^ch[iı]e\b)/i;
 const reportReference = /\b[A-Z]{2,}[-\s]?[A-Z0-9]*\d[A-Z0-9-]*\b|[0-9۰-۹]{4}[-/][0-9۰-۹]{1,2}|(?:امروز|دیروز|این هفته|ماه جاری|آخرین)/;
-const siteContext = /(?:توی|در|داخل)\s*(?:سامانه|سیستم|ERP)|(?:گزارش|سند|حواله)\s*(?:قبلی|همان)|آمار\s*کارخانه/i;
 
 function normalizedQuestion(question: string) {
   return question.normalize('NFKC').replace(/[\u200c\u200d]/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/أ/g, 'ا');
@@ -44,11 +43,6 @@ export function assistantNeedsExactReport(question: string) {
   const text = normalizedQuestion(question);
   return reportVocabulary.some(pattern => pattern.test(text))
     && (!explanatoryQuestion.test(text) || reportReference.test(text) || assistantRequestedFormats(text).length > 0);
-}
-
-export function assistantMayReadReport(question: string) {
-  const text = normalizedQuestion(question);
-  return assistantNeedsExactReport(text) || (!explanatoryQuestion.test(text) && siteContext.test(text));
 }
 
 export function assistantReportClarification(question: string) {

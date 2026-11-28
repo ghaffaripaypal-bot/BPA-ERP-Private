@@ -1,14 +1,16 @@
 import { assistantQuestionLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
   type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
-import { assistantImageRef, type AssistantImageType } from './erp-assistant-images';
+import { assistantImageRef } from './erp-assistant-images';
+import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { AssistantPrivateIssue, assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { assistantReportAccess, assistantReportFiles, assistantSavedReport, type AssistantReportAccessCheck,
   type AssistantSavedReport } from './erp-assistant-artifacts';
 
 export type AssistantTurn = AssistantStoredTurn;
 type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts'> & {
-  imageId: string | null; contentType: AssistantImageType | null; sources: string; accessFingerprint: string | null; requiredTaskIds: string;
+  imageId: string | null; contentType: AssistantAttachmentMime | null; filename: string | null;
+  sources: string; accessFingerprint: string | null; requiredTaskIds: string;
 };
 export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean };
 export type AssistantPriorReport = { status: 'ready'; report: AssistantSavedReport; sources: AssistantSource[]; requiredTaskIds: string[] }
@@ -27,8 +29,11 @@ const lastDay = "strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')";
 const now = "(unixepoch('now'))";
 const readTurn = `SELECT t.request_id AS requestId,t.conversation_id AS conversationId,t.mode,t.question,t.answer,t.access_fingerprint AS accessFingerprint,t.required_task_ids AS requiredTaskIds,
   CASE WHEN t.status='pending' AND t.lease_until<=${now} THEN 'failed' ELSE t.status END AS status,
-  t.created_at AS createdAt,t.sources,t.image_id AS imageId,i.content_type AS contentType
-  FROM erp_assistant_turns t LEFT JOIN erp_assistant_images i ON i.owner_user_id=t.owner_user_id AND i.image_id=t.image_id AND i.status='ready'`;
+  t.created_at AS createdAt,t.sources,COALESCE(t.image_id,d.document_id) AS imageId,
+  COALESCE(i.content_type,d.content_type) AS contentType,d.filename
+  FROM erp_assistant_turns t LEFT JOIN erp_assistant_images i ON i.owner_user_id=t.owner_user_id AND i.image_id=t.image_id AND i.status='ready'
+  LEFT JOIN erp_assistant_document_turns l ON l.owner_user_id=t.owner_user_id AND l.request_id=t.request_id
+  LEFT JOIN erp_assistant_documents d ON d.owner_user_id=l.owner_user_id AND d.document_id=l.request_id AND d.status='ready'`;
 
 function sourceRows(value: unknown): AssistantSource[] {
   if (!Array.isArray(value) || value.length > 8) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
@@ -119,7 +124,7 @@ function turn(row: TurnRow, evidence: TurnEvidence | null, artifacts: AssistantA
   const saved = { requestId, conversationId, mode, question, status, createdAt };
   if (!evidence) return { ...saved, answer: null, sources: [], image: null, redacted: true };
   return { ...saved, answer: row.answer, sources: evidence.sources, ...(artifacts.length > 0 && { artifacts }),
-    image: row.imageId && row.contentType ? assistantImageRef(row.imageId, row.contentType) : null };
+    image: row.imageId && row.contentType ? assistantImageRef(row.imageId, row.contentType, row.filename) : null };
 }
 
 export async function beginAssistantTurn(owner: string, input: {
@@ -134,31 +139,38 @@ export async function beginAssistantTurn(owner: string, input: {
       !['erp', 'chat', 'auto'].includes(requestedMode) || (input.imageId !== undefined && (imageId !== requestId || requestedMode === 'erp'))) {
     throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
   }
-  const accessFingerprint = requestedMode !== 'chat' && !imageId && validFingerprint(input.accessFingerprint) ? input.accessFingerprint : null;
+  const accessFingerprint = requestedMode !== 'chat' && validFingerprint(input.accessFingerprint) ? input.accessFingerprint : null;
   if (requestedMode === 'erp' && !accessFingerprint) return { status: 'access_changed' };
   // Auto claims start with the most restrictive scope they could use. Only successful,
   // entirely general responses release that scope when the turn is committed.
   const mode = accessFingerprint ? 'erp' : 'chat';
   const db = getRuntimeD1();
-  const imageReady = "SELECT 1 FROM erp_assistant_images WHERE owner_user_id=? AND image_id=? AND status='ready'";
+  const imageReady = "SELECT image_id FROM erp_assistant_images WHERE owner_user_id=? AND image_id=? AND status='ready'";
+  const documentReady = "SELECT document_id FROM erp_assistant_documents WHERE owner_user_id=? AND document_id=? AND status='ready'";
+  const attachmentReady = imageReady + ' UNION ALL ' + documentReady;
   const dailyCount = `SELECT COUNT(*) AS count FROM erp_assistant_turns WHERE owner_user_id=? AND created_at>=${lastDay}`;
-  const [ , inserted, existing, image, history, quota ] = await db.batch([
+  const [ , inserted, , existing, image, history, quota ] = await db.batch([
     db.prepare(`UPDATE erp_assistant_turns SET status='failed',lease_until=0
       WHERE owner_user_id=? AND conversation_id=? AND status='pending' AND lease_until<=${now}`).bind(owner, conversationId),
     db.prepare(`INSERT INTO erp_assistant_turns(owner_user_id,conversation_id,request_id,mode,question,image_id,access_fingerprint,lease_until)
-      SELECT ?,?,?,?,?,?,?,${now}+? WHERE NOT EXISTS (
+      SELECT ?,?,?,?,?,(${imageReady}),?,${now}+? WHERE NOT EXISTS (
         SELECT 1 FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND status='pending'
-      ) AND (? IS NULL OR EXISTS (${imageReady})) AND (${dailyCount})<?
+      ) AND (? IS NULL OR EXISTS (${attachmentReady})) AND (${dailyCount})<?
       ON CONFLICT(owner_user_id,request_id) DO NOTHING`)
-      .bind(owner, conversationId, requestId, mode, question, imageId, accessFingerprint ?? null,
-        leaseSeconds, owner, conversationId, imageId, owner, imageId, owner, freshTurnLimit),
+      .bind(owner, conversationId, requestId, mode, question, owner, imageId, accessFingerprint ?? null,
+        leaseSeconds, owner, conversationId, imageId, owner, imageId, owner, imageId, owner, freshTurnLimit),
+    // Link only a freshly inserted turn, so a retry or an unrelated upload cannot alter prior history.
+    db.prepare(`INSERT INTO erp_assistant_document_turns(owner_user_id,request_id)
+      SELECT ?,? WHERE changes()=1 AND EXISTS (${documentReady})`).bind(owner, requestId, owner, imageId),
     db.prepare(`${readTurn} WHERE t.owner_user_id=? AND t.request_id=?`).bind(owner, requestId),
-    db.prepare(imageReady).bind(owner, imageId),
+    db.prepare(attachmentReady).bind(owner, imageId, owner, imageId),
     db.prepare(`SELECT question,CASE WHEN mode='chat' THEN answer ELSE '' END AS answer,mode,
-      image_id IS NOT NULL AS hadImage,json_array_length(sources)>0 AS hasSources,required_task_ids AS requiredTaskIds
-      FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND status='complete' AND (?='auto' OR mode=?)
+      (image_id IS NOT NULL OR EXISTS (SELECT 1 FROM erp_assistant_document_turns l
+        WHERE l.owner_user_id=erp_assistant_turns.owner_user_id AND l.request_id=erp_assistant_turns.request_id)) AS hadImage,
+      json_array_length(sources)>0 AS hasSources,required_task_ids AS requiredTaskIds
+      FROM erp_assistant_turns WHERE owner_user_id=? AND (?='default' OR conversation_id=?) AND status='complete' AND (?='auto' OR mode=?)
       AND (mode='chat' OR access_fingerprint=?) ORDER BY turn_no DESC LIMIT ?`)
-      .bind(owner, conversationId, requestedMode, mode, accessFingerprint, contextSize),
+      .bind(owner, conversationId, conversationId, requestedMode, mode, accessFingerprint, contextSize),
     db.prepare(dailyCount).bind(owner),
   ]);
   const row = existing.results[0] as TurnRow | undefined;
@@ -223,12 +235,12 @@ export async function failAssistantTurn(owner: string, requestId: string) {
     WHERE owner_user_id=? AND request_id=? AND status='pending'`).bind(owner, id).run();
 }
 
-export async function readAssistantHistory(owner: string, conversationId: string, before: string | null,
+export async function readAssistantHistory(owner: string, conversationId: string | null, before: string | null,
   conversationBefore: string | null, currentFingerprint: string | null = null, request?: Request) {
   const db = getRuntimeD1();
-  const rows = db.prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND (? IS NULL OR t.turn_no<(
-    SELECT turn_no FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND request_id=?
-  )) ORDER BY t.turn_no DESC LIMIT ?`).bind(owner, conversationId, before, owner, conversationId, before, historySize + 1);
+  const rows = db.prepare(`${readTurn} WHERE t.owner_user_id=? AND (? IS NULL OR t.conversation_id=?) AND (? IS NULL OR t.turn_no<(
+    SELECT turn_no FROM erp_assistant_turns WHERE owner_user_id=? AND (? IS NULL OR conversation_id=?) AND request_id=?
+  )) ORDER BY t.turn_no DESC LIMIT ?`).bind(owner, conversationId, conversationId, before, owner, conversationId, conversationId, before, historySize + 1);
   const conversations = db.prepare(`SELECT conversation_id AS id,MAX(created_at) AS lastAt FROM erp_assistant_turns
     WHERE owner_user_id=? GROUP BY conversation_id HAVING ? IS NULL OR MAX(turn_no)<(
       SELECT MAX(turn_no) FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=?
@@ -237,7 +249,7 @@ export async function readAssistantHistory(owner: string, conversationId: string
   const latest = (saved.results as TurnRow[]).slice(0, historySize);
   const page = (groups.results as { id: string; lastAt: string }[]).slice(0, conversationSize);
   return {
-    conversationId, hasMore: saved.results.length > historySize,
+    conversationId: conversationId ?? 'default', hasMore: saved.results.length > historySize,
     nextBefore: saved.results.length > historySize ? latest.at(-1)?.requestId : null,
     turns: await visibleTurns(owner, latest.reverse(), currentFingerprint, request), conversations: page,
     nextConversationBefore: groups.results.length > conversationSize ? page.at(-1)?.id : null,
@@ -245,8 +257,8 @@ export async function readAssistantHistory(owner: string, conversationId: string
 }
 
 export async function readAssistantPreviousReport(owner: string, conversationId: string, fingerprint: string | null): Promise<AssistantPriorReport> {
-  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status='complete'
-    ORDER BY t.turn_no DESC LIMIT 1`).bind(owner, conversationId).first<TurnRow>();
+  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND (?='default' OR t.conversation_id=?) AND t.status='complete'
+    ORDER BY t.turn_no DESC LIMIT 1`).bind(owner, conversationId, conversationId).first<TurnRow>();
   if (!row || row.mode !== 'erp') return { status: 'missing' };
   const requiredTaskIds = requiredTasks(row, fingerprint);
   const [visible] = await readableScopes(owner, [requiredTaskIds]);

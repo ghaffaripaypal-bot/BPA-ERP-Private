@@ -6,6 +6,7 @@ import {warehouseStockViewScope} from '../lib/warehouse-settings.mjs';
 
 export const maximumStockRows = 500;
 export const maximumFinishedWarehouses = 100;
+export const maximumFinishedFamilyProducts = 30;
 const maximumDistinctDates = 4;
 
 export class FinishedGoodsError extends Error {
@@ -15,6 +16,7 @@ export class FinishedGoodsError extends Error {
 }
 
 export type FinishedProduct = { id: string; code: string; name: string };
+export type FinishedFamilyProduct = FinishedProduct & { family: string; variant: string };
 export type ProductionDateStatus = 'known' | 'missing' | 'ambiguous';
 export type FinishedStockRow = {
   id: string; warehouse: string; itemCode: string; lot: string; unit: string; quantity: number;
@@ -52,6 +54,15 @@ export async function resolveFinishedProduct(db: D1Database, value: string): Pro
   if (candidates.length > 1) throw new FinishedGoodsError('PRODUCT_AMBIGUOUS', 409);
   if (!candidates.length) throw new FinishedGoodsError('PRODUCT_NOT_FOUND', 404);
   return candidates[0];
+}
+
+export async function resolveFinishedFamily(db: D1Database, value: string): Promise<FinishedFamilyProduct[]> {
+  const {results} = await db.prepare(`SELECT id,code,name,family,variant FROM products
+    WHERE is_active=1 AND ${productIdentitySql('family')}=? ORDER BY code,id LIMIT ?`)
+    .bind(productIdentityText(value), maximumFinishedFamilyProducts + 1).all<FinishedFamilyProduct>();
+  if (results.length > maximumFinishedFamilyProducts) throw new FinishedGoodsError('REPORT_TOO_LARGE', 413);
+  if (!results.length) throw new FinishedGoodsError('FAMILY_NOT_FOUND', 404);
+  return results;
 }
 
 export async function readFinishedWarehouseIds(db: D1Database, user: AuthUser) {

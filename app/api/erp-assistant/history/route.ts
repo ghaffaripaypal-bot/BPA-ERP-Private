@@ -12,10 +12,11 @@ export async function GET(request: Request) {
     if (new Set(keys).size !== keys.length || keys.some(key => !['conversationId', 'before', 'conversationBefore'].includes(key))) {
       throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
     }
-    const conversation = conversationKey(params.get('conversationId') ?? undefined);
+    const conversation = params.has('conversationId') ? conversationKey(params.get('conversationId')) : null;
     const before = assistantUuid(params.get('before'));
     const conversationBefore = params.has('conversationBefore') ? conversationKey(params.get('conversationBefore')) : null;
-    if (!conversation || params.has('before') && !before || params.has('conversationBefore') && !conversationBefore) {
+    if ((params.has('conversationId') && !conversation) || (params.has('before') && !before)
+      || (params.has('conversationBefore') && !conversationBefore)) {
       throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
     }
     const fingerprint = await assistantAccessFingerprint(user);

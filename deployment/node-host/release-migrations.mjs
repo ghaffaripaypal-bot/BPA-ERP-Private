@@ -77,6 +77,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0157-bom-plan-cutovers',file:'0157_bom_plan_cutovers.sql',mode:'additive',atomicGroup:'bom-plan-amendments'},
  {id:'0158-injection-changeover-times',file:'0158_injection_changeover_times.sql',mode:'additive'},
  {id:'0159-erp-assistant-private-history',file:'0159_erp_assistant_private_history.sql',mode:'additive'},
+ {id:'0160-erp-assistant-documents',file:'0160_erp_assistant_documents.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -175,9 +176,14 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      erp_assistant_images:'table',erp_assistant_images_daily:'index',erp_assistant_turns:'table',
      erp_assistant_turns_conversation:'index',erp_assistant_turns_pending:'index',erp_assistant_turns_daily:'index',
     },assistantError):null;
+    const documentError='ERP_ASSISTANT_DOCUMENTS_SCHEMA_MISMATCH';
+    const documentDefinitions=migration.id==='0160-erp-assistant-documents'?additiveDefinitions(contents[index],{
+     erp_assistant_documents:'table',erp_assistant_documents_daily:'index',erp_assistant_document_turns:'table',
+    },documentError):null;
     if(installed[index]){
      if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
      if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
+     if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
      if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
@@ -281,6 +287,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
     if(changeoverDefinitions)verifyAdditiveSchema(database,changeoverDefinitions,changeoverError);
     if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
+    if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
     if(migration.id==='0155-android-push-category-preferences'){
       const code='ANDROID_PUSH_CATEGORY_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{android_push_category_preferences:'table'},code),code);

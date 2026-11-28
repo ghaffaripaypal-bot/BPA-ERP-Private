@@ -106,8 +106,7 @@
 
 .erp-assistant-form input,
 .erp-assistant-form textarea,
-.erp-assistant-form select,
-.erp-assistant-conversations select {
+.erp-assistant-form select {
   min-width: 0;
   min-height: 44px;
   padding: 9px 10px;
@@ -204,42 +203,28 @@
   opacity: 1;
 }
 
-.erp-assistant-conversations,
-.erp-assistant-selected-image {
+.erp-assistant-selected-file {
   display: flex;
-  align-items: end;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.erp-assistant-conversations {
-  margin-block-end: 12px;
-}
-
-.erp-assistant-conversations label {
-  display: grid;
-  flex: 1 1 160px;
-  gap: 4px;
-  min-width: 0;
-  font-size: 14px;
-}
-
-.erp-assistant-conversations select {
-  width: 100%;
-}
-
-.erp-assistant-selected-image {
-  align-items: center;
-}
-
-.erp-assistant-selected-image span {
+.erp-assistant-selected-file bdi {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
 
-.erp-assistant-image-link {
+.erp-assistant-attachment {
+  display: inline-block;
+  max-width: 100%;
+  margin-block-start: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
   color: var(--accent);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .erp-assistant-history {
@@ -267,8 +252,12 @@
 .erp-assistant-chat-question {
   background: var(--surface-soft);
   border-radius: 8px;
-  margin-block-start: 0;
   padding: 8px 10px;
+}
+
+.erp-assistant-chat-question p,
+.erp-assistant-conversation > .erp-assistant-form > .erp-assistant-error {
+  margin: 0;
 }
 
 .erp-assistant-panel:has(.erp-assistant-conversation) {
@@ -292,19 +281,6 @@
   min-height: 0;
 }
 
-.erp-assistant-conversation > .erp-assistant-conversations {
-  flex: none;
-  margin: 0;
-  padding: 10px 16px;
-  border-block-end: 1px solid var(--line);
-}
-
-.erp-assistant-conversation > .erp-assistant-more {
-  flex: none;
-  align-self: flex-start;
-  margin: 8px 16px 0;
-}
-
 .erp-assistant-transcript {
   flex: 1 1 auto;
   min-height: 0;
@@ -312,6 +288,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  overflow-anchor: none;
   overflow-wrap: anywhere;
 }
 
@@ -392,15 +369,9 @@
     block-size: clamp(72px, 12dvh, 96px);
   }
 
-  .erp-assistant-conversation > .erp-assistant-conversations,
   .erp-assistant-conversation > .erp-assistant-form,
   .erp-assistant-transcript {
     padding-inline: 12px;
-  }
-
-  .erp-assistant-panel[data-erp-keyboard-open] .erp-assistant-conversations,
-  .erp-assistant-panel[data-erp-keyboard-open] .erp-assistant-conversation > .erp-assistant-more {
-    display: none;
   }
 
   .erp-assistant-panel[data-erp-keyboard-open] .erp-assistant-conversation textarea {

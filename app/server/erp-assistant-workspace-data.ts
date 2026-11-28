@@ -27,13 +27,13 @@ export const workspaceReportDefinitions = {
 
 export type WorkspaceResource = keyof typeof workspaceReportDefinitions;
 export type WorkspaceFilters = { scope?: 'mine' | 'accessible'; status?: string; mode?: 'mine' | 'inbox'; from?: string; to?: string;
-  month?: string; unread?: boolean; includeArchived?: boolean };
+  month?: string; unread?: boolean; includeArchived?: boolean; author?: string; days?: number; includeBody?: boolean };
 export class WorkspaceReportError extends Error {
-  constructor(readonly code: 'ACCESS_DENIED' | 'INVALID_ARGUMENTS' | 'REPORT_UNAVAILABLE' | 'REPORT_TOO_LARGE' | 'SNAPSHOT_CHANGED', readonly status: number) {
+  constructor(readonly code: 'ACCESS_DENIED' | 'INVALID_ARGUMENTS' | 'SELECTION_AMBIGUOUS' | 'REPORT_UNAVAILABLE' | 'REPORT_TOO_LARGE' | 'SNAPSHOT_CHANGED', readonly status: number) {
     super(code);
   }
 }
-export type WorkspaceData = Pick<AssistantReport, 'columns' | 'rows'> & { refs: string[] };
+export type WorkspaceData = Pick<AssistantReport, 'columns' | 'rows'> & { refs: string[]; bodyTruncated?: boolean };
 
 type Column = AssistantReport['columns'][number];
 const textColumn = (key: string, label: string): Column => ({ key, label, type: 'text' });
@@ -54,6 +54,23 @@ function dailyScope(user: AuthUser, mode: WorkspaceFilters['mode']) {
   const access = dailyReportInboxAccess(user);
   if (!access.allowed) throw denied();
   return { where: access.where, args: access.args };
+}
+
+function normalizedAuthor(value: string) {
+  return value.normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c\u200d]+/g,' ').trim();
+}
+
+async function selectedDailyAuthor(db: D1Database, scope: ReturnType<typeof dailyScope>, filters: WorkspaceFilters) {
+  if (!filters.author) return null;
+  const author = normalizedAuthor(filters.author);
+  if (!author) throw new WorkspaceReportError('INVALID_ARGUMENTS', 400);
+  const names = ['author_name','(SELECT display_name FROM factory_users WHERE id=daily_work_reports.user_id)'].map(column =>
+    `instr(' ' || trim(replace(replace(replace(replace(replace(replace(${column},'ي','ی'),'ى','ی'),'ك','ک'),char(8204),' '),char(8205),' '),'  ',' ')) || ' ', ' ' || ? || ' ')>0`);
+  const match = await db.prepare(`SELECT DISTINCT user_id AS id FROM daily_work_reports WHERE ${scope.where}
+    AND report_date>=? AND report_date<=? AND (${names.join(' OR ')} OR user_id=?) ORDER BY id LIMIT 2`)
+    .bind(...scope.args, filters.from, filters.to, author, author, filters.author).all<{id:string}>();
+  if (match.results.length > 1) throw new WorkspaceReportError('SELECTION_AMBIGUOUS',409);
+  return match.results[0]?.id ?? '';
 }
 
 async function monthlyReport(db: D1Database, month: string) {
@@ -96,15 +113,21 @@ export async function readWorkspaceData(db: D1Database, user: AuthUser, resource
   }
   if (resource === 'daily-reports') {
     const scope = dailyScope(user, filters.mode);
+    const author = await selectedDailyAuthor(db, scope, filters);
+    const includeBody = filters.includeBody === true;
+    const maximumBody = 3000;
     const { results } = await db.prepare(`SELECT id,title,author_name AS author,report_date AS date,status
-      FROM daily_work_reports WHERE ${scope.where} AND report_date>=? AND report_date<=?
+      ${includeBody ? ',substr(body,1,?) AS body' : ''}
+      FROM daily_work_reports WHERE ${scope.where} AND report_date>=? AND report_date<=? AND (? IS NULL OR user_id=?)
       ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT ?`)
-      .bind(...scope.args, filters.from, filters.to, limit)
-      .all<{id:string;title:string;author:string;date:string;status:string}>();
-    return { columns: [dateColumn('date','تاریخ'),textColumn('author','نویسنده'),textColumn('title','عنوان'),textColumn('status','وضعیت')],
+      .bind(...(includeBody ? [maximumBody + 1] : []), ...scope.args, filters.from, filters.to, author, author, limit)
+      .all<{id:string;title:string;author:string;date:string;status:string;body?:string}>();
+    return { columns: [dateColumn('date','تاریخ'),textColumn('author','نویسنده'),textColumn('title','عنوان'),textColumn('status','وضعیت'),
+      ...(includeBody ? [textColumn('body','شرح گزارش')] : [])],
       rows: results.map(row => ({ date: row.date, author: displayText(row.author), title: displayText(row.title),
-        status: row.status === 'submitted' ? 'ارسال‌شده' : 'پیش‌نویس' })),
-      refs: results.map(row => row.id) };
+        status: row.status === 'submitted' ? 'ارسال‌شده' : 'پیش‌نویس',
+        ...(includeBody && { body: row.body?.slice(0, maximumBody) ?? '' }) })),
+      refs: results.map(row => row.id), bodyTruncated: results.some(row => (row.body?.length ?? 0) > maximumBody) };
   }
   if (resource === 'org-chart') {
     const published = await readChart(db, false);

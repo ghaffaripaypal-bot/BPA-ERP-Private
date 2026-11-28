@@ -8,11 +8,11 @@ export const assistantMessages = {
   ORIGIN_REQUIRED: 'مبدأ درخواست معتبر نیست.',
   JSON_REQUIRED: 'قالب درخواست معتبر نیست.',
   INVALID_ARGUMENTS: 'پرسش یا اطلاعات مورد نیاز آن معتبر نیست.',
-  IMAGE_NOT_FOUND: 'تصویر این پیام در دسترس نیست.',
-  IMAGE_CONFLICT: 'این شناسه برای تصویر دیگری استفاده شده است.',
-  IMAGE_FORMAT: 'یک تصویر معتبر PNG، JPEG یا WebP انتخاب کنید.',
-  IMAGE_TOO_LARGE: 'حجم تصویر باید حداکثر ۴ مگابایت باشد.',
-  IMAGE_QUOTA: 'سقف بارگذاری تصویر امروز پر شده است.',
+  IMAGE_NOT_FOUND: 'پیوست این پیام در دسترس نیست.',
+  IMAGE_CONFLICT: 'این شناسه قبلاً برای پیوست دیگری استفاده شده است.',
+  IMAGE_FORMAT: 'قالب پیوست شناخته نشد یا فایل معتبر نیست.',
+  IMAGE_TOO_LARGE: 'حجم پیوست باید حداکثر ۴ مگابایت باشد.',
+  IMAGE_QUOTA: 'سقف بارگذاری پیوست امروز پر شده است.',
   HISTORY_UNAVAILABLE: 'خواندن یا ذخیرهٔ سابقهٔ گفتگو انجام نشد.',
   TURN_IN_PROGRESS: 'پاسخ همین گفتگو هنوز در حال آماده‌شدن است.',
   TURN_CONFLICT: 'شناسهٔ ارسال با پیام دیگری استفاده شده است.',
@@ -21,7 +21,7 @@ export const assistantMessages = {
   SNAPSHOT_CHANGED: 'موجودی یا مبنای گزارش تغییر کرده است. گزارش تازه بگیرید.',
   PDF_RENDER_BUSY: 'ساخت PDF دیگری در حال انجام است. چند لحظه بعد دوباره تلاش کنید.',
   REPORT_TOO_LARGE: 'تعداد ردیف‌ها برای یک فایل زیاد است. بازهٔ کوتاه‌تری را انتخاب کنید.',
-  INVALID_IMAGE: 'تصویر معتبر و قابل‌خواندن نیست.',
+  INVALID_IMAGE: 'پیوست معتبر و قابل‌خواندن نیست.',
   REQUEST_TOO_LARGE: 'پرسش طولانی است. آن را کوتاه‌تر کنید.',
   TOOL_NOT_ALLOWED: 'این گزارش در دستیار ERP در دسترس نیست.',
   TOOL_LIMIT: 'برای این پرسش تعداد گزارش‌های بیشتری لازم است. آن را به چند پرسش کوچک‌تر تقسیم کنید.',
@@ -60,7 +60,7 @@ export const assistantFileMime: Record<AssistantFileFormat, string> = {
   pdf: 'application/pdf',
 };
 export type AssistantArtifact = { format: AssistantFileFormat; filename: string; href: string };
-export type AssistantImageRef = { id: string; contentType: string; href: string };
+export type AssistantImageRef = { id: string; contentType: string; href: string; filename?: string };
 export type AssistantStoredTurn = {
   requestId: string;
   conversationId: string;

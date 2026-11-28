@@ -105,7 +105,9 @@ test('one composer routes general chat and grounded ERP without trusting a user-
   for (const actor of ['limited','planner']) {
     const general = await frames(await handlers.POST(request({ actor, body: { mode: 'auto', question: 'سلام، خوبی؟' } })));
     assert.deepEqual(general, [{ type: 'delta', text: 'پاسخ نمونه' }, { type: 'done', mode: 'chat' }]);
-    assert.deepEqual(seen.at(-1), { question: 'سلام، خوبی؟', tools: [], allowGeneral: true });
+    assert.equal(seen.at(-1).question, 'سلام، خوبی؟');
+    assert.equal(seen.at(-1).allowGeneral, true);
+    assert.equal(seen.at(-1).tools.includes(planCall.name), actor === 'planner');
   }
   const report = await frames(await handlers.POST(request({ body: { mode: 'auto', question: 'کسری برنامه AP-DEMO-09 را بگو' } })));
   assert.deepEqual(report.map(frame => frame.type), ['source', 'delta', 'done']);

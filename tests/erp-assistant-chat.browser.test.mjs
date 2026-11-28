@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -120,7 +121,7 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
     }
     await submit(panel,question,'آزمون خطا');
     await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
-    assert.equal(await panel.locator('time').count(),0);
+    assert.equal(await panel.locator('.erp-assistant-answer').last().locator('time').count(),0);
     assert.equal(await panel.getByText(/SYNTHETIC_PRIVATE_ERROR/).count(),0);
     const errorContrast=await panelContrast(panel,['h2','textarea','[role="alert"]']);
     console.log('Assistant chat '+color+' '+width+' minimum contrast',Math.min(partialContrast,completedContrast,errorContrast).toFixed(2));
@@ -151,20 +152,35 @@ test('mobile users can stop and resend, and expired actors see no chat entry', {
   assert.equal(await launcher.evaluate(el=>el===document.activeElement),true);
 });
 
-test('real private history, eligible photo upload and ERP revocation on mobile', {timeout:90000}, async t=>{
+test('one chronological private history, keyboard, attachments and ERP revocation on mobile', {timeout:90000}, async t=>{
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAFElEQVR42mNkaGhgYGBgYmBgQFAAEtQBBul0G8oAAAAASUVORK5CYII=','base64');
+  const documentName='یادداشت نمونه.txt';
+  const documentBytes=Buffer.from('متن نمونه برای پیوست');
+  const legacyPrompt='پرسش از گفت‌وگوی قدیمی';
+  const legacyAnswer='پاسخ ذخیره‌شدهٔ گفت‌وگوی قدیمی';
   let seenPhoto;
   const provider={
-    async *respond({allowGeneral,tools,image,beforeModelRequest}) {
+    async *respond({allowGeneral,tools,image,question,beforeModelRequest}) {
       await beforeModelRequest();
-      if(allowGeneral){
-        assert.deepEqual(tools,[]);
-        assert.deepEqual(Buffer.from(image.bytes),png);
-        assert.equal(image.contentType,'image/png');
-        seenPhoto=true;
-        yield {type:'delta',text:'تصویر آزمایشی دریافت شد.'};
+      if(question===legacyPrompt){
+        yield {type:'delta',text:legacyAnswer};
         return;
       }
+      if(image){
+        assert.equal(allowGeneral,true);
+        if(image.contentType==='image/png'){
+          assert.deepEqual(Buffer.from(image.bytes),png);
+          seenPhoto=true;
+          yield {type:'delta',text:'تصویر آزمایشی دریافت شد.'};
+        }else{
+          assert.equal(image.contentType,'text/plain');
+          assert.equal(image.filename,documentName);
+          assert.deepEqual(Buffer.from(image.bytes),documentBytes);
+          yield {type:'delta',text:'فایل آزمایشی دریافت شد.'};
+        }
+        return;
+      }
+      assert.ok(tools.some(tool=>tool.name==='monthly_production_shortages'));
       const result=yield {type:'tool',name:'monthly_production_shortages',args:{planCode:'AP-DEMO-09'}};
       assert.equal(result.data.totalPlans,1);
       yield {type:'delta',text:'کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.'};
@@ -175,15 +191,21 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   const {panel,question}=await open(launcher,page);
   const answer='کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.';
   const monthlyPrompt='کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟';
-  await panel.getByText(/پیام، تصویر انتخابی و اطلاعات مجاز لازم/).waitFor();
+  await panel.getByText(/پیام، فایل انتخابی و اطلاعات مجاز لازم/).waitFor();
+  await question.press('Enter');
+  await panel.getByRole('alert').getByText('پیام خود را بنویسید یا یک فایل اضافه کنید.').waitFor();
+  await question.fill('سطر اول');
+  await question.press('Shift+Enter');
+  assert.equal(await question.inputValue(),'سطر اول\n');
+  await question.fill(monthlyPrompt);
   const erpRequest=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
-  await submit(panel,question,monthlyPrompt);
+  await question.press('Enter');
   const original=(await erpRequest).postDataJSON();
   assert.equal(original.mode,'auto');
   await panel.getByText(answer,{exact:true}).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
-  const history='/api/erp-assistant/history?conversationId=';
-  const monthly=(await (await page.request.get(server.origin+history+'default')).json()).turns;
+  const history='/api/erp-assistant/history';
+  const monthly=(await (await page.request.get(server.origin+history)).json()).turns;
   assert.equal(monthly.length,1);
   assert.equal(monthly[0].answer,answer);
   assert.equal(monthly[0].sources[0].href,'/?view=plan');
@@ -192,11 +214,9 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   });
   assert.equal(direct.status(),200);
   assert.match(await direct.text(),/یک ردیف بررسی‌نشده/);
-  await panel.getByRole('button',{name:'گفت‌وگوی تازه',exact:true}).click();
-  const thread=await panel.getByLabel('گفت‌وگوها').inputValue();
-  assert.match(thread,/^[a-f0-9-]{36}$/);
-  assert.equal(await panel.getByRole('button',{name:'افزودن تصویر',exact:true}).isVisible(),true);
-  await panel.getByLabel('انتخاب تصویر').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png});
+  assert.equal(await panel.getByLabel('گفت‌وگوها').count(),0);
+  assert.equal(await panel.getByRole('button',{name:'افزودن فایل',exact:true}).isVisible(),true);
+  await panel.getByLabel('انتخاب فایل').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png});
   assert.equal(seenPhoto,undefined);
   const sentPhoto=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant/image'));
   const sentQuestion=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
@@ -205,7 +225,7 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   const payload=(await sentQuestion).postDataJSON();
   assert.equal(payload.requestId,key);
   assert.equal(payload.imageId,key);
-  assert.equal(payload.conversationId,thread);
+  assert.equal(payload.conversationId,'default');
   assert.equal(payload.mode,'auto');
   await panel.getByText('تصویر آزمایشی دریافت شد.',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
@@ -216,6 +236,20 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   assert.deepEqual(await own.body(),png);
   await capture(page,'chat-image-mobile-dark.png');
 
+  await panel.getByLabel('انتخاب فایل').setInputFiles({name:documentName,mimeType:'text/plain',buffer:documentBytes});
+  await question.press('Enter');
+  await panel.getByText('فایل آزمایشی دریافت شد.',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+  const documentLink=await panel.getByRole('link',{name:documentName,exact:true}).getAttribute('href');
+  const document=await page.request.get(server.origin+documentLink);
+  assert.equal(document.status(),200);
+  assert.deepEqual(await document.body(),documentBytes);
+
+  const legacy=await page.request.post(server.origin+'/api/erp-assistant',{
+    data:{question:legacyPrompt,mode:'chat',conversationId:randomUUID(),requestId:randomUUID()},headers:{Origin:server.origin},
+  });
+  assert.equal(legacy.status(),200);
+  assert.match(await legacy.text(),/پاسخ ذخیره‌شده/);
   server.revokeMonthly();
   await page.reload();
   await open(launcher,page);
@@ -226,9 +260,10 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   });
   assert.equal(revoked.status(),403);
   assert.equal((await revoked.json()).error.code,'ACCESS_DENIED');
-  await panel.getByLabel('گفت‌وگوها').selectOption(thread);
-  await panel.getByText('تصویر آزمایشی دریافت شد.',{exact:true}).waitFor();
-  assert.equal(await panel.getByText(monthlyPrompt,{exact:true}).count(),0);
+  await panel.getByText(legacyAnswer,{exact:true}).waitFor();
+  assert.deepEqual(await panel.locator('.erp-assistant-chat-question > p').allTextContents(),[
+    monthlyPrompt,'تصویر را توضیح بده.','این فایل را بررسی کن.',legacyPrompt,
+  ]);
   await page.setViewportSize({width:390,height:568});
   await panel.getByRole('textbox',{name:'پیام',exact:true}).focus();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -237,7 +272,8 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
 
   await page.goto(server.origin+'/?demo=limited&mode=chat');
   assert.equal((await page.request.get(server.origin+photoLink)).status(),404);
-  assert.deepEqual((await (await page.request.get(server.origin+history+thread)).json()).turns,[]);
+  assert.equal((await page.request.get(server.origin+documentLink)).status(),404);
+  assert.deepEqual((await (await page.request.get(server.origin+history)).json()).turns,[]);
 });
 
 test('lost final frame recovers from saved history and an unchanged retry replays once', {timeout:90000}, async t=>{
@@ -306,9 +342,10 @@ test('lost final frame recovers from saved history and an unchanged retry replay
 
   const failure='آزمون خطای قطعی';
   await submit(panel,message,failure);
-  await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
+  const latest=panel.locator('.erp-assistant-answer').last();
+  await latest.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
   await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
-  await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
+  await latest.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
   const failed=posts.filter(post=>post.question===failure);
   assert.equal(failed.length,2);
   assert.notEqual(failed[0].requestId,failed[1].requestId);

@@ -1,8 +1,7 @@
 import type { AssistantArtifact, AssistantFileFormat } from '../lib/erp-assistant-protocol';
 import { erpWorkbookBytes } from '../lib/erp-workbook.mjs';
 import { authorizeOperationalReport, loadOperationalReport, parseOperationalReportSpec, type OperationalReportAccessSpec } from './erp-operational-report';
-import { maximumFinishedWarehouses } from './erp-finished-goods-data';
-import { authorizeFinishedGoodsSnapshot, loadFinishedGoodsReport, type FinishedGoodsAccessSpec } from './erp-finished-goods-stock';
+import { authorizeFinishedGoodsSnapshot, loadFinishedGoodsReport, parseFinishedGoodsSpec, type FinishedGoodsAccessSpec } from './erp-finished-goods-stock';
 import { loadAssistantSensitiveReport, parseSensitiveSpec, recheckSensitiveSpec, type SensitiveSpec } from './erp-assistant-sensitive-read';
 import { authorizeWorkspaceReport, loadWorkspaceReport, parseWorkspaceSpec, type WorkspaceReportAccessSpec } from './erp-assistant-workspace-report';
 import type { AssistantReport } from '../lib/erp-assistant-report';
@@ -19,25 +18,6 @@ type ReportAction = 'view' | 'export' | 'print';
 export type AssistantReportAccessCheck = (access: AssistantReportAccessSpec, action: ReportAction) => Promise<boolean>;
 export const isAssistantFileFormat = (value: unknown): value is AssistantFileFormat => value === 'xlsx' || value === 'pdf';
 export const assistantOutputAction = (format: AssistantFileFormat) => format === 'xlsx' ? 'export' : 'print';
-
-function validId(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 120 && value === value.trim()
-    && !Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-}
-
-function parseFinishedGoodsSpec(access: Partial<FinishedGoodsAccessSpec>): FinishedGoodsAccessSpec | null {
-  if (access.version !== 1 || access.kind !== 'finished-goods-stock'
-    || !validId(access.accountId) || !validId(access.productId) || !Array.isArray(access.warehouseIds)
-    || !access.warehouseIds.length || access.warehouseIds.length > maximumFinishedWarehouses || !access.warehouseIds.every(validId)
-    || new Set(access.warehouseIds).size !== access.warehouseIds.length || typeof access.includeProductionDates !== 'boolean'
-    || typeof access.readAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(access.readAt)
-    || !Number.isFinite(Date.parse(access.readAt)) || typeof access.fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(access.fingerprint)) return null;
-  return {
-    version: 1, kind: 'finished-goods-stock', accountId: access.accountId, productId: access.productId,
-    warehouseIds: [...access.warehouseIds], includeProductionDates: access.includeProductionDates,
-    readAt: access.readAt, fingerprint: access.fingerprint,
-  };
-}
 
 export function assistantSavedReport(value: unknown): AssistantSavedReport | null {
   if (!value || typeof value !== 'object') return null;

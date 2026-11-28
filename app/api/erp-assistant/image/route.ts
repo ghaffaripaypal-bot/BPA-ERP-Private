@@ -12,8 +12,11 @@ export async function GET(request: Request) {
     if (!id || [...params].length !== 1) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
     const image = await readAssistantImage(user.id, id);
     if (!image) throw new AssistantPrivateIssue('IMAGE_NOT_FOUND', 404);
+    const disposition = image.filename
+      ? "attachment; filename*=UTF-8''" + encodeURIComponent(image.filename).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))
+      : 'inline';
     return new Response(image.bytes, { headers: {
-      'Content-Type': image.contentType, 'Content-Disposition': 'inline',
+      'Content-Type': image.contentType, 'Content-Disposition': disposition,
       'Cache-Control': 'private, no-store', 'Vary': 'Cookie', 'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'none'; sandbox",
     } });

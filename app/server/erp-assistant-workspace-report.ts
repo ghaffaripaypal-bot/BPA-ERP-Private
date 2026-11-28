@@ -15,7 +15,7 @@ const statusValues = ['todo','doing','waiting','done'];
 const scopeValues = ['mine','accessible'];
 const reportModes = ['mine','inbox'];
 const filterNames: Partial<Record<WorkspaceResource, readonly string[]>> = {
-  tasks: ['scope','status'], projects: ['includeArchived'], 'daily-reports': ['mode','from','to'],
+  tasks: ['scope','status'], projects: ['includeArchived'], 'daily-reports': ['mode','from','to','author','days','includeBody'],
   'monthly-closing': ['month'], notifications: ['unread'],
 };
 
@@ -68,10 +68,18 @@ function parseQuery(input: unknown): WorkspaceReportQuery {
     if (filters.mode !== undefined && !reportModes.includes(filters.mode)) throw invalid();
     if ((filters.from !== undefined && (typeof filters.from !== 'string'||filters.from.length > 20))
       || (filters.to !== undefined && (typeof filters.to !== 'string'||filters.to.length > 20))) throw invalid();
-    const from = parseReportDate(filters.from ?? filters.to ?? tehranDay());
-    const to = parseReportDate(filters.to ?? filters.from ?? from);
+    if (filters.author !== undefined && (!validRef(filters.author) || filters.author.length > 100)
+      || filters.includeBody !== undefined && typeof filters.includeBody !== 'boolean') throw invalid();
+    if (filters.days !== undefined && (!Number.isInteger(filters.days) || filters.days < 1 || filters.days > 31
+      || filters.from !== undefined || filters.to !== undefined)) throw invalid();
+    const today = tehranDay();
+    const to = parseReportDate(filters.to ?? filters.from ?? today);
+    const start = filters.days === undefined ? to
+      : new Date(Date.parse(today + 'T00:00:00Z') - (filters.days - 1) * 86_400_000).toISOString().slice(0,10);
+    const from = parseReportDate(filters.from ?? start);
     if (!from || !to || from > to) throw invalid();
-    return { resource, filters: { mode: filters.mode ?? 'mine', from, to } };
+    return { resource, filters: { mode: filters.mode ?? (filters.author ? 'inbox' : 'mine'), from, to,
+      ...(filters.author && { author: filters.author }), ...(filters.includeBody && { includeBody: true }) } };
   }
   if (resource === 'monthly-closing') return { resource, filters:{ month: monthLabel(filters.month) } };
   if (resource === 'notifications') {
@@ -161,7 +169,9 @@ export async function readWorkspaceReport(request: Request, input: unknown) {
   const [canExport,canPrint] = await Promise.all(([ 'export','print' ] as const).map(action =>
     !truncated && reportOutputAllowed(current.user,resource,action)));
   const { view, label, scope } = definition;
-  return { preview:{ ...full, rows:full.rows.slice(0,previewLimit),truncated:truncated||full.rows.length>previewLimit },
+  const daily = resource === 'daily-reports' ? { from: filters.from, to: filters.to,
+    ...(filters.author && { author: filters.author }), ...(data.bodyTruncated && { bodyTruncated: true }) } : {};
+  return { preview:{ ...full, ...daily, rows:full.rows.slice(0,previewLimit),truncated:truncated||full.rows.length>previewLimit },
     source:{label,href:'/?view='+view,readAt,view,scope},accessSpec,canExport,canPrint,
     filename:`گزارش-${resource}.xlsx` };
 }
