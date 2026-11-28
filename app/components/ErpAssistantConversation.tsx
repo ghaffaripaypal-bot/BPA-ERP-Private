@@ -34,7 +34,7 @@ const assistantSourceViews = new Set([
   'admin', 'backup', 'bom', 'chat', 'cleanroom-requests', 'consumption-variance', 'daily-reports', 'dashboard', 'forms',
   'injection-materials', 'injection-plan', 'inventory-counts', 'leave', 'lot-traceability', 'master-definitions',
   'module', 'monthly-closing', 'nonconformities', 'org-chart', 'packaging', 'payroll', 'qc-inspections',
-  'reports', 'shift-definitions', 'sterile-dispatch', 'tasks', 'transfer', 'work-orders',
+  'reports', 'shift-definitions', 'sterile-dispatch', 'tasks', 'tehran-payments', 'transfer', 'work-orders',
 ]);
 
 function sourceLink(source: AssistantSource) {

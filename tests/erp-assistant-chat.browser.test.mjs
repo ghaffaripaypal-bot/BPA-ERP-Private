@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import '../scripts/browser-test-runtime.mjs';
 import { startErpAssistantPreview } from './fixtures/erp-assistant-preview-server.mjs';
+import { factoryManagerAccountId } from '../app/lib/factory-hr-approval.mjs';
+import { factoryManagerRole, factoryManagerScope } from '../app/lib/jk4-access-names.mjs';
 
 const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE || 'playwright');
 const output = process.env.BPA_BROWSER_ARTIFACT_ROOT || 'output/erp-assistant-preview';
@@ -380,6 +382,11 @@ test('authorized workspace, operational and sensitive citations survive history 
         const productCode=question.includes('ناشناخته')?'BROWSER-NONE-10':'BROWSER-ERP-10';
         const result=yield {type:'tool',name:'operational_report',args:{resource:'products',filters:{productCode}}};
         yield {type:'delta',text:result.data.rows[0]?.name??'ردیفی برای این کد پیدا نشد.'};
+      } else if (question.includes('تهران')) {
+        assert.ok(tools.find(tool=>tool.name==='sensitive_report')?.parameters.properties.dataset.enum.includes('tehran_payments'));
+        const result=yield {type:'tool',name:'sensitive_report',args:{dataset:'tehran_payments',from:'1405/08/01',to:'1405/08/30'}};
+        assert.deepEqual(result.data.rows.map(row=>row.credit),[125]);
+        yield {type:'delta',text:'یک پرداخت نمونهٔ تهران در این بازه ثبت شده است.'};
       } else {
         assert.ok(tools.find(tool=>tool.name==='sensitive_report')?.parameters.properties.dataset.enum.includes('organization_chat'));
         const result=yield {type:'tool',name:'sensitive_report',args:{
@@ -399,6 +406,7 @@ test('authorized workspace, operational and sensitive citations survive history 
       grant.run('ASSISTANT-MATRIX-'+scope,'نقش بدون مجوز برنامه',scope);
     }
     grant.run('ASSISTANT-MATRIX-CHAT-PLANNER','مسئول برنامه‌ریزی','chat');
+    fixture.sql.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,description,credit,entry_source,created_by_user_id,created_by_name) VALUES('BROWSER-TEHRAN','','1405/08/02','payment','نمونه',125,'tehran','usr-milad-zamani','نمونه')");
     fixture.sql.exec(`INSERT INTO task_projects(id,title,owner_user_id,created_by_user_id,created_by_name)
       VALUES('BROWSER-PROJECT','پروژه مجاز نمونه','usr-milad-zamani','usr-milad-zamani','نمونه'),
         ('PRIVATE-HIDDEN-PROJECT','PRIVATE-HIDDEN','usr-milad-zamani','usr-milad-zamani','نمونه');
@@ -450,4 +458,23 @@ test('authorized workspace, operational and sensitive citations survive history 
   await panel.getByRole('link',{name:'پروژه‌های مجاز',exact:true}).waitFor();
   assert.equal(await panel.getByRole('link',{name:'گفت‌وگوی سازمانی',exact:true}).count(),0);
   assert.equal(await panel.getByText('یک پیام سازمانی نمونه در دامنهٔ شماست.',{exact:true}).count(),0);
+
+  fixture.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)')
+    .run(factoryManagerAccountId,'browser-synthetic-manager','مدیر نمونه',factoryManagerRole);
+  fixture.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1')
+    .run('BROWSER-MANAGER-OVERVIEW',factoryManagerRole,factoryManagerScope);
+  fixture.sql.prepare("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES(?,'finance:tehran-payments',1,0,0,0,'usr-milad-zamani')")
+    .run(factoryManagerAccountId);
+  fixture.sql.prepare("INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('user',?,'finance:tehran-payments','export',1)")
+    .run(factoryManagerAccountId);
+  fixture.sql.prepare("UPDATE app_sessions SET user_id=? WHERE id='SYN-other'").run(factoryManagerAccountId);
+  await page.goto(server.origin+'/?demo=limited&mode=chat');
+  ({panel,question}=await open(launcher,page));
+  await submitWithSource('پرداخت‌های تهران در آبان را بگو','یک پرداخت نمونهٔ تهران در این بازه ثبت شده است.','پرداخت از تهران','/?view=tehran-payments');
+  await page.reload();
+  ({panel}=await open(launcher,page));
+  const managerSource=panel.getByRole('link',{name:'پرداخت از تهران',exact:true});
+  await managerSource.waitFor();
+  assert.equal(await managerSource.getAttribute('href'),'/?view=tehran-payments');
+  assert.equal(await panel.getByRole('link',{name:'پروژه‌های مجاز',exact:true}).count(),0);
 });

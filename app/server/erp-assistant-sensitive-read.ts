@@ -107,7 +107,7 @@ export function parseSensitiveSpec(value: unknown): SensitiveSpec | null {
 }
 
 type Scope = {
-  title: string; canExport: boolean; canPrint: boolean; stamp: string;
+  title: string; canExport: boolean; canPrint: boolean; stamp: string; sourceHref?: string;
   leaveAccess?: Awaited<ReturnType<typeof readLeaveAccess>>;
   includeAllLeave?: boolean; managerLeave?: boolean; supervisorLeave?: boolean; skipSelfCreated?: boolean;
 };
@@ -175,7 +175,8 @@ async function authorize(db: D1Database,user: AuthUser,query: SensitiveQuery): P
   }
   if (query.dataset === 'tehran_payments') {
     if (!await hasRolePermission(user,tehranPaymentsExportScope,'export')) throw denied();
-    return {title:'پرداخت از تهران',stamp:tehranPaymentsExportScope,canExport:true,canPrint:false};
+    const sourceHref = await hasRolePermission(user,'finance','view') ? description.tehran_payments.href : '/?view=tehran-payments';
+    return {title:'پرداخت از تهران',stamp:tehranPaymentsExportScope + '|' + sourceHref,sourceHref,canExport:true,canPrint:false};
   }
   if (query.dataset === 'finance_ledger') {
     if (!await hasRolePermission(user,'finance','view')) throw denied();
@@ -313,7 +314,7 @@ export async function readAssistantSensitiveDataset(request: Request,value: Sens
   const last=data.ordered[pageSize-1];
   const nextCursor=last&&data.rows.length>pageSize?[last.dayKey,last.timeKey,last.rowKey].join('|'):null;
   const complete=data.rows.length<=reportLimit;
-  return {preview,spec,source:{label:info.label,href:info.href,readAt},
+  return {preview,spec,source:{label:info.label,href:scope.sourceHref ?? info.href,readAt},
     canExport:complete&&scope.canExport,canPrint:complete&&scope.canPrint,nextCursor};
 }
 

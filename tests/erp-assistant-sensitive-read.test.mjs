@@ -4,6 +4,8 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { setup } from './helpers/production-supply-db.mjs';
+import { factoryManagerAccountId } from '../app/lib/factory-hr-approval.mjs';
+import { factoryManagerRole, factoryManagerScope } from '../app/lib/jk4-access-names.mjs';
 
 const require = createRequire(import.meta.url);
 const {build} = require(require.resolve('esbuild',{paths:[dirname(require.resolve('wrangler/package.json'))]}));
@@ -104,9 +106,24 @@ test('finance ledger enforces the current petty owner and Tehran export grants i
   const tehran=await api.readAssistantSensitiveDataset(request('a'),{dataset:'tehran_payments',...bounds});
   assert.deepEqual(tehran.preview.rows.map(row=>row.credit),[60]);
   assert.equal(tehran.canPrint,false);
+  assert.equal(tehran.source.href,'/?view=finance&finance=tehran');
   await assert.rejects(api.readAssistantSensitiveDataset(request('b'),{dataset:'tehran_payments',...bounds}),error=>permits(error,'ACCESS_DENIED'));
+  change(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('${factoryManagerAccountId}','report-manager','Synthetic manager','${factoryManagerRole}');
+    INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES('SYN-MANAGER-OVERVIEW','${factoryManagerRole}','${factoryManagerScope}',1)
+      ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1;
+    INSERT INTO app_sessions(id,user_id,expires_at) VALUES('tehran-only','${factoryManagerAccountId}','2099-01-01');
+    INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+      VALUES('${factoryManagerAccountId}','finance:tehran-payments',1,0,0,0,'A');
+    INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed)
+      VALUES('user','${factoryManagerAccountId}','finance:tehran-payments','export',1);`);
+  const dedicatedSession=request('tehran-only');
+  const dedicated=await api.readAssistantSensitiveDataset(dedicatedSession,{dataset:'tehran_payments',...bounds});
+  assert.equal(dedicated.source.href,'/?view=tehran-payments');
+  assert.deepEqual(dedicated.preview.rows,tehran.preview.rows);
+  await assert.rejects(api.readAssistantSensitiveDataset(dedicatedSession,{dataset:'finance_ledger',accountId:'CASH-A',...bounds}),error=>permits(error,'ACCESS_DENIED'));
+  assert.equal(await api.recheckSensitiveSpec(dedicatedSession,dedicated.spec,'export'),true);
   change("DELETE FROM access_operation_grants WHERE scope='finance:tehran-payments'");
-  assert.equal(await api.recheckSensitiveSpec(request('a'),tehran.spec,'export'),false);
+  assert.equal(await api.recheckSensitiveSpec(dedicatedSession,dedicated.spec,'export'),false);
 });
 
 test('real payroll grants, masked attendance and leave row membership stay separate',async t=>{
