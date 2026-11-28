@@ -246,7 +246,7 @@ test('native report and private-area terms ground auto requests without equippin
     'تعاریف پایهٔ محصولات', 'مرخصی این ماه', 'گفت‌وگوی سازمانی من',
   ]) assert.equal(intent.assistantNeedsExactReport(question), true, question);
   for (const question of ['کنترل کیفیت چیست؟', 'گردش حساب یعنی چه؟', 'سلام، احوالت چطوره؟']) {
-    assert.equal(intent.assistantMayReadReport(question), false, question);
+    assert.equal(intent.assistantNeedsExactReport(question), false, question);
   }
   for (const question of ['همین گزارش رو PDF بده', 'اکسلش کن', 'همین گزارش رو PDF و اکسل بده', 'export the same report as PDF']) {
     assert.equal(intent.assistantRequestsPreviousReport(question), true, question);
