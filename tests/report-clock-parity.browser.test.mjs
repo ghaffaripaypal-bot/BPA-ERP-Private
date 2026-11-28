@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import XLSX from 'xlsx-js-style';
+import ts from 'typescript';
 import {startDisplayClockFixture} from './fixtures/display-clock-server.mjs';
 import {rpt07Fixture} from './fixtures/rpt07-audit-api.mjs';
 import {performanceFixture} from './fixtures/report-performance-api.mjs';
@@ -15,6 +16,37 @@ const expected='۱۴۰۵/۰۸/۰۷ ۱۲:۳۰:۰۷',epoch=Date.parse(instant);
 const latin=value=>value.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
 function seconds(text){const m=latin(text).match(/(\d{2}):(\d{2})(?::(\d{2}))?/);assert.ok(m,'visible time: '+text);return Number(m[1])*3600+Number(m[2])*60+Number(m[3]||0);}
 function sheetTime(book,sheet,label){const rows=XLSX.utils.sheet_to_json(book.Sheets[sheet],{header:1});return rows.find(r=>r[0]===label)?.[1];}
+
+async function prepareFixtureDocument(document, entry) {
+ const fetchLocal=async(url,Accept)=>{
+  const response=await fetch(url,{headers:{Accept},redirect:'error',signal:AbortSignal.timeout(30000)});
+  assert.equal(response.status,200, 'fixture dependency '+url.pathname);
+  return response.text();
+ };
+ const origin=entry.origin;
+ const seen=new Set(),pending=[];
+ function queue(url) {
+  if (url.origin!==origin || seen.has(url.href)) return;
+  seen.add(url.href);
+  pending.push(url);
+ }
+ await fetchLocal(document,'text/html');
+ queue(entry);
+ queue(new URL('/@vite/client',entry));
+ while(pending.length) {
+  const batch=pending.splice(0,12);
+  const references=await Promise.all(batch.map(async url=>{
+   const source=await fetchLocal(url,'text/javascript');
+   const tree=ts.createSourceFile(url.pathname,source,ts.ScriptTarget.Latest,false,ts.ScriptKind.JS);
+   return tree.statements.flatMap(statement=>{
+    const specifier=(ts.isImportDeclaration(statement)||ts.isExportDeclaration(statement))&&statement.moduleSpecifier;
+    if(!specifier||!ts.isStringLiteral(specifier)||!/^[/.]/.test(specifier.text))return [];
+    return [new URL(specifier.text,url)];
+   });
+  }));
+  for(const url of references.flat())queue(url);
+ }
+}
 
 // Breaks if any production consumer returns to device time, local TZ, raw SQLite
 // parsing, or a workbook stamp unrelated to its captured report instant.
@@ -46,15 +78,20 @@ test('RPT01 full submitted timestamps align list/detail with the same header/rep
  }});
  const browser=await chromium.launch({channel:'msedge',headless:true});
  const out=process.env.BPA_CLOCK_PARITY_OUTPUT||'output/reports-local-followup-20261030/clock-parity/run-'+Date.now();
+ const parityPage=server.url+'/tests/fixtures/report-clock-parity.html?report=performance&skew=';
  const samples=[];
  try{
+  // Compile the dev modules before opening the measured viewports.
+  await prepareFixtureDocument(new URL(parityPage+'0'),new URL('/tests/fixtures/report-clock-parity-harness.tsx',server.url));
   await mkdir(out,{recursive:true});
   for(const timezoneId of ['UTC','Europe/Berlin','Asia/Tehran'])for(const width of [1440,390]){
    const skew=width===1440?-8*3600000:9*3600000;
    const page=await browser.newPage({viewport:{width,height:1000},timezoneId,acceptDownloads:true});const errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    try{
-    await page.goto(server.url+'/tests/fixtures/report-clock-parity.html?report=performance&skew='+skew,{waitUntil:'domcontentloaded'});
+    const navigation=await page.goto(parityPage+skew,{waitUntil:'commit'});
+    assert.equal(navigation?.status(),200);
+    await page.waitForFunction(()=>Boolean(window.clockParity&&document.querySelector('.top-date')));
     const management=page.locator('[data-clock-pane="management"]'),flowPane=page.locator('[data-clock-pane="flow"]'),auditPane=page.locator('[data-clock-pane="audit"]');
     await management.locator('.report-updated [data-clock-status="fresh"]').waitFor();
     await auditPane.locator('.report-updated [data-clock-status="fresh"]').waitFor();
