@@ -2,14 +2,20 @@ import { activeModuleRecordSql } from '../../lib/module-cancellation-state.mjs';
 import { canReadMonthlyPlan } from "../../lib/monthly-plan-policy.mjs";
 import { purchaseStageScopes } from "../../lib/access-policy.mjs";
 import { materialsKeeperRole } from "../../lib/jk4-access-names.mjs";
-import type { ApiPrincipal } from "../../../db/api-v1-auth";
-import type { Resource } from "./_phase1";
+import { injectionPublishedPlanFilter } from "../../lib/injection-workflow-policy.mjs";
+import type { Resource, ResourceReader } from "./_phase1";
+import { manager } from "./_report-sources";
 
-const manager = (user: ApiPrincipal) => user.userId === "usr-milad-zamani" || /مدیر تولید|مدیر کل|ادمین سیستم/.test(user.roleTitle);
-const planner = (user: ApiPrincipal) => manager(user) || /برنامه.?ریزی/.test(user.roleTitle);
+const planner = (user: ResourceReader) => manager(user) || (user.site?.planner ?? /برنامه.?ریزی/.test(user.roleTitle));
 
 /** Keep the bearer API's own lifecycle projection and apply explicit stage grants. */
-function purchaseScope(user: ApiPrincipal, values: unknown[], alias = "r") {
+function purchaseScope(user: ResourceReader, values: unknown[], alias: "r" | "pr" = "r") {
+  if (user.site) {
+    const site = user.site.purchase?.[alias];
+    if (!site) return "0 = 1";
+    values.push(...site.args);
+    return site.sql;
+  }
   values.push(user.userId,user.roleTitle);
   const manages = `EXISTS (SELECT 1 FROM role_permissions pm WHERE pm.role_title = ? AND pm.view_id = 'purchase'
     AND pm.can_view = 1 AND (pm.can_edit = 1 OR pm.can_approve = 1))`;
@@ -66,6 +72,13 @@ export const phase2Resources: Record<string, Resource> = {
     table: "workflow_records", fields: ["id", "form_type", "plan_id", "plan_code", "work_order_code", "product_name", "bom_revision_id", "bom_revision_no", "work_date", "shift", "module_name", "machine_code", "mold_code", "material_name", "color_name", "material_lot", "qc_stage", "planned_count", "total_count", "accepted_count", "repaired_count", "scrap_count", "rejected_count", "result", "created_at"],
     scope: "production:read", views: ["forms"],
     rowScope: (user, values) => {
+      if (user.site) {
+        const types = user.site.workflowTypes;
+        if (types === null) return "1 = 1";
+        if (!types.length) return "0 = 1";
+        values.push(...types);
+        return `r.form_type IN (${types.map(() => '?').join(',')})`;
+      }
       if (manager(user)) return "1 = 1";
       if (/تزریق/.test(user.roleTitle)) { values.push("injection"); return "r.form_type = ?"; }
       if (/QC/.test(user.roleTitle)) return "0 = 1";
@@ -79,7 +92,8 @@ export const phase2Resources: Record<string, Resource> = {
   },
   "injection-weekly-plans": {
     table: "injection_weekly_plans", fields: ["id", "week_label", "plan_id", "product_name", "target_count", "machine_code", "replacement_mold_code", "replacement_target_count", "replacement_material_name", "replacement_color_name", "mold_code", "part_name", "start_date", "end_date", "material_name", "color_name", "status", "created_at", "updated_at"],
-    scope: "production:read", views: ["injection-plan"], allow: (user) => manager(user) || user.userId === "usr-vahedi" || /تزریق/.test(user.roleTitle),
+    scope: "production:read", views: ["injection-plan"], allow: (user) => !!user.site || manager(user) || user.userId === "usr-vahedi" || /تزریق/.test(user.roleTitle),
+    rowScope: (user) => user.site && !user.site.seesInjectionPlanningQueue ? injectionPublishedPlanFilter : "1 = 1",
     filters: { status: "status", planId: "plan_id", machineCode: "machine_code", productName: "product_name" }, date: "start_date",
   },
   "injection-material-requests": {

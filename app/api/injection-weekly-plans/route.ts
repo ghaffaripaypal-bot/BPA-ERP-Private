@@ -4,7 +4,7 @@ import { getRuntimeD1 } from "../../../db/runtime-schema";
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {normalizeInjectionInput,injectionCapacity,injectionPlanDate} from '../../lib/injection-plan-input.mjs';
 import {parseReportDate} from '../../lib/daily-work-report.mjs';
-import {canSeeInjectionPlanningQueue,injectionReviewerGuard,injectionReviewerUserId,injectionExecutorUserId,injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from "../../lib/injection-workflow-policy.mjs";
+import {canSeeInjectionPlanningQueue,injectionPublishedPlanFilter,injectionReviewerGuard,injectionReviewerUserId,injectionExecutorUserId,injectionWorkflowCapabilities,legacyInjectionWorkflowStages} from "../../lib/injection-workflow-policy.mjs";
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 import {injectionSupplyStatements,injectionSourceOrderGuards,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {productionSupplyProjection} from '../../lib/production-supply.mjs';
@@ -106,7 +106,7 @@ export async function GET(request: Request) {
     }
     const requestedSize = Number(url.searchParams.get("pageSize") || 100);
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
-    const filters = canSeeInjectionPlanningQueue(capabilities) ? [] : ["status IN ('approved','in_progress','completed','superseded')"];
+    const filters = canSeeInjectionPlanningQueue(capabilities) ? [] : [injectionPublishedPlanFilter];
     const values: (string | number)[] = [];
     if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }
     const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";

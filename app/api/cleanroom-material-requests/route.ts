@@ -1,17 +1,15 @@
 import {warehouseGuardSql, withWarehouseDiagnostic} from '../../lib/warehouse-diagnostics.mjs';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
-import { activeCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
+import { activeCleanroomCustody, isCleanroomProductionSupervisor as isProductionSupervisor, mayReadCleanroomRequests } from "../../lib/cleanroom-custody.mjs";
 import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
 import { getD1 } from "../../../db";
 import { warehouseActionScope } from "../../../db/warehouse-access";
-import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import {cancelCleanroomRemainder,CleanroomResolutionError} from '../../lib/cleanroom-resolution.mjs';
 import {editCleanroomRequest,CleanroomEditError} from '../../lib/cleanroom-request-edit.mjs';
 import {assemblyPartReturnData,returnAssemblyPart,AssemblyPartReturnError,attachAssemblyPartReturns} from '../../lib/assembly-part-return.mjs';
-import { materialsKeeperRole } from "../../lib/jk4-access-names.mjs";
-import {isFactoryManager} from '../../lib/system-access.mjs';
 
 type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -25,14 +23,6 @@ const requestFields = `SELECT r.id, r.request_no as requestNo, r.production_orde
   COALESCE((SELECT o.status FROM production_orders o WHERE o.id=r.production_order_id),'') as productionOrderStatus,
   (SELECT count(*) FROM cleanroom_material_request_history h WHERE h.request_id=r.id) as revision
   FROM cleanroom_material_requests r`;
-
-function isProductionSupervisor(user: AuthUser) {
-  return /سرپرست تولید|کمک.?سرپرست تولید/.test(user.roleTitle) || isQaOwner(user);
-}
-
-function canView(user: AuthUser) {
-  return isProductionManager(user) || isProductionSupervisor(user) || user.roleTitle.includes("انبار کلین‌روم") || user.roleTitle.includes("سرپرست انبارها");
-}
 
 type CleanroomBomSource={id:string;section:string;itemName:string;itemCode:string;quantity:string;unit:string;catalogItemId?:string;catalogCode?:string;baseUnit?:string;productName?:string;el009LinePolicy?:string};
 function cleanroomBomQuantity(source: CleanroomBomSource, fromBom: boolean) {
@@ -196,9 +186,9 @@ export async function GET(request: Request) {
     await requireRolePermission(user,"cleanroom-requests","view");
     const d1 = getD1();
     const cleanroom = await activeCleanroomCustody(d1);
-    const hasScopedView = user.roleTitle === materialsKeeperRole && cleanroom &&
-      await warehouseActionScope(d1, user, cleanroom.id, "view");
-    if (!canView(user) && !isFactoryManager(user) && cleanroom?.keeperUserId !== user.id && !hasScopedView) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
+    if (!await mayReadCleanroomRequests(user, cleanroom, isProductionManager(user), (id: string) => warehouseActionScope(d1, user, id, "view"))) {
+      return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
+    }
     const url = new URL(request.url);
     if(url.searchParams.get('returnSources')==='1'){
       await requireRolePermission(user,'cleanroom-requests','approve');

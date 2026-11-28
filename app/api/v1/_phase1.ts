@@ -8,12 +8,22 @@ import { phase2Resources, purchaseHistory } from "./_phase2-resources";
 import { phase3Resources } from "./_phase3-resources";
 import { resourcePredicate } from "./_source-policy";
 import { materialNeedQuantity } from "../../lib/material-need-quantity.mjs";
+import { normalizeDateSql } from "../../lib/production-period.mjs";
+
+export type ResourceReader = Pick<ApiPrincipal, "userId" | "username" | "displayName" | "roleTitle" | "existingWarehouseReadIds"> & {
+  site?: {
+    managesWarehouses: boolean; manager: boolean; planner: boolean;
+    seesInjectionPlanningQueue: boolean; workflowTypes: string[] | null;
+    purchase?: Record<"r" | "pr", {sql: string; args: string[]}>;
+    dateWindows?: {from: string; to: string}[];
+  };
+};
 
 export type Resource = {
-  table: string | ((principal: ApiPrincipal, values: unknown[], url: URL) => string); fields: string[]; scope: ApiReadScope; views: string[];
+  table: string | ((principal: ResourceReader, values: unknown[], url: URL) => string); fields: string[]; scope: ApiReadScope; views: string[];
   warehouses?: string[]; filters?: Record<string, string>; date?: string; catalog?: boolean;
-  allow?: (principal: ApiPrincipal, access?: {id:string,roleTitle:string,permissions:unknown[],accessResolved?:boolean}) => boolean;
-  rowScope?: (principal: ApiPrincipal, values: unknown[]) => string;
+  allow?: (principal: ResourceReader, access?: {id:string,roleTitle:string,permissions:unknown[],accessResolved?:boolean}) => boolean;
+  rowScope?: (principal: ResourceReader, values: unknown[]) => string;
   project?: (row: Record<string, unknown>) => Record<string, unknown>;
   parentColumn?: string;
   expressions?: Record<string, string>;
@@ -35,8 +45,18 @@ const resources: Record<string, Resource> = {
 const bomLines: Resource = { table: "bom_lines", fields: ["id", "bom_revision_id", "section", "item_name", "item_code", "catalog_item_id", "quantity", "unit"], scope: "bom:read", views: ["bom"] };
 const camel = (column: string) => column.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(public status: number, public code: string) { super(code); }
+}
+
+export function mayReadV1Resource(
+  reader: ResourceReader,
+  access: {id: string; roleTitle: string; permissions: unknown[]; accessResolved?: boolean},
+  resource: Resource,
+) {
+  return [resource, ...(resource.sources ?? [])].every(source =>
+    source.views.every(view => permissionAllows(access, view, "view")) &&
+    (!source.allow || source.allow(reader, access)));
 }
 
 async function permit(principal: ApiPrincipal, resource: Resource) {
@@ -44,16 +64,12 @@ async function permit(principal: ApiPrincipal, resource: Resource) {
   for (const source of required) {
     if (!principal.scopes.includes(source.scope)) throw new ApiError(403, "SCOPE_DENIED");
   }
-  const views = [...new Set(required.flatMap((source) => source.views))];
   // Resolve once per request, using the same current grants and account policy
   // as session reads. A previously issued key loses access after a personal denial.
   const user = { id: principal.userId, displayName: principal.displayName, roleTitle: principal.roleTitle };
   const permissions = await permissionsForUser(user, undefined, true, false);
   const access = { ...user, permissions, accessResolved: true as const };
-  if (views.some((view) => !permissionAllows(access, view, "view"))) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
-  for (const source of required) {
-    if (source.allow && !source.allow(principal, access)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
-  }
+  if (!mayReadV1Resource(principal, access, resource)) throw new ApiError(403, "ROLE_PERMISSION_DENIED");
   return { ...principal, existingWarehouseReadIds: existingWarehouseReadIds(access) };
 }
 
@@ -79,7 +95,7 @@ function queryOptions(url: URL, resource: Resource, extra: string[] = []) {
   return { limit: Number(size), cursor: url.searchParams.get("cursor") };
 }
 
-async function readRows(url: URL, principal: ApiPrincipal, resource: Resource, id?: string, revisionId?: string, extra: string[] = []) {
+export async function readRows(url: URL, principal: ResourceReader, resource: Resource, id?: string, revisionId?: string, extra: string[] = []) {
   const { limit, cursor } = queryOptions(url, resource, extra);
   const values: unknown[] = [];
   const table = typeof resource.table === "function" ? resource.table(principal, values, url) : resource.table;
@@ -91,7 +107,14 @@ async function readRows(url: URL, principal: ApiPrincipal, resource: Resource, i
     const value = url.searchParams.get(key);
     if (value) { clauses.push(`${expression(column)} = ?`); values.push(value); }
   }
-  if (resource.date) {
+  const windows = principal.site?.dateWindows;
+  if (resource.date && windows?.length) {
+    const date = normalizeDateSql(`r.${resource.date}`);
+    clauses.push('(' + windows.map(window => {
+      values.push(window.from, window.to);
+      return `${date} BETWEEN ? AND ?`;
+    }).join(' OR ') + ')');
+  } else if (resource.date) {
     for (const [key, operator] of [["from", ">="], ["to", "<="]]) {
       const value = url.searchParams.get(key);
       if (value) { clauses.push(`substr(r.${resource.date}, 1, 10) ${operator} ?`); values.push(value); }
@@ -126,6 +149,59 @@ async function requireRevision(id: string) {
   if (!await getRuntimeD1().prepare("SELECT id FROM bom_revisions WHERE id = ?").bind(id).first()) throw new ApiError(404, "NOT_FOUND");
 }
 
+export type V1Selection = {
+  resource: Resource; mode: "list" | "lines" | "needs" | "history"; id?: string; parentId?: string;
+};
+
+/** Internal descriptor lookup. Neither a URL nor a database identity is accepted here. */
+export function v1ResourceSelection(key: string): V1Selection | undefined {
+  if (key === "bom-lines") return {resource: bomLines, mode: "lines"};
+  if (key === "material-needs") return {resource: {...bomLines, views: ["bom", "material-needs"]}, mode: "needs"};
+  if (key === "purchase-history") return {resource: purchaseHistory, mode: "history"};
+  if (Object.hasOwn(resources, key)) return {resource: resources[key], mode: "list"};
+  if (Object.hasOwn(phase3Resources, key)) return {resource: phase3Resources[key], mode: "list"};
+}
+
+async function readMaterialNeeds(url: URL, reader: ResourceReader) {
+  queryOptions(url, bomLines, ["bomRevisionId", "targetCount"]);
+  const revisionId = url.searchParams.get("bomRevisionId");
+  const targetCount = Number(url.searchParams.get("targetCount"));
+  if (!revisionId || !Number.isSafeInteger(targetCount) || targetCount <= 0 || targetCount > 1_000_000_000) throw new ApiError(400, "REVISION_AND_TARGET_REQUIRED");
+  await requireRevision(revisionId);
+  const body = await readRows(url, reader, bomLines, undefined, revisionId, ["bomRevisionId", "targetCount"]);
+  const needLines = body.data as Record<string, unknown>[];
+  const catalogIds = [...new Set(needLines.map((line) => String(line.catalogItemId || "")).filter(Boolean))];
+  const catalogCodes = [...new Set(needLines.map((line) => String(line.itemCode || "")).filter(Boolean))];
+  const catalogs = new Map<string, { id: string; code: string; name: string; baseUnit: string }>();
+  if (catalogIds.length || catalogCodes.length) {
+    const found = (await getRuntimeD1().prepare(`SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog
+      WHERE is_active = 1 AND (id IN (SELECT value FROM json_each(?)) OR upper(code) IN (SELECT upper(value) FROM json_each(?)))`)
+      .bind(JSON.stringify(catalogIds), JSON.stringify(catalogCodes)).all<{ id: string; code: string; name: string; baseUnit: string }>()).results;
+    for (const row of found) { catalogs.set(row.id, row); catalogs.set(String(row.code).toUpperCase(), row); }
+  }
+  return { ...body, data: needLines.map((line) => {
+    const catalog = catalogs.get(String(line.catalogItemId || "")) || catalogs.get(String(line.itemCode || "").toUpperCase());
+    const perUnitQty = catalog ? materialNeedQuantity(line, catalog) : bomQuantity(line.quantity, line.unit);
+    const reason = perUnitQty === null ? "INVALID_BOM_QUANTITY" : !String(line.unit ?? "").trim() ? "MISSING_UNIT" : null;
+    return { ...line, targetCount, perUnitQty, requiredQty: reason ? null : perUnitQty! * targetCount, reason, ...(catalog && perUnitQty !== null && catalog.baseUnit ? { unit: catalog.baseUnit } : {}) };
+  }) };
+}
+
+export async function readV1Selection(url: URL, reader: ResourceReader, selection: V1Selection) {
+  const {resource, mode, id, parentId} = selection;
+  if (mode === "needs") return readMaterialNeeds(url, reader);
+  if (mode === "history") {
+    queryOptions(url, resource);
+    if (!parentId) throw new ApiError(404, "NOT_FOUND");
+    const parentUrl = new URL(url);
+    parentUrl.search = "";
+    const parentReader = reader.site ? {...reader, site: {...reader.site, dateWindows: undefined}} : reader;
+    await readRows(parentUrl, parentReader, phase2Resources["purchase-requests"], parentId);
+  }
+  if (mode === "lines") await requireRevision(parentId ?? "");
+  return readRows(url, reader, resource, id, parentId);
+}
+
 export async function phase1Request(request: Request): Promise<Response> {
   const started = Date.now();
   const event: ApiRequestEvent = { requestId: crypto.randomUUID(), at: new Date().toISOString(), tokenId: null, method: request.method, route: "unknown", scope: null, status: 500, durationMs: 0 };
@@ -154,41 +230,11 @@ export async function phase1Request(request: Request): Promise<Response> {
       if (request.method !== "GET") throw new ApiError(405, "METHOD_NOT_ALLOWED");
       if (!resource) throw new ApiError(404, "NOT_FOUND");
       const reader = await permit(principal, isNeeds ? { ...resource, views: ["bom", "material-needs"] } : resource);
-      let body;
-      if (isNeeds) {
-        queryOptions(url, bomLines, ["bomRevisionId", "targetCount"]);
-        const revisionId = url.searchParams.get("bomRevisionId");
-        const targetCount = Number(url.searchParams.get("targetCount"));
-        if (!revisionId || !Number.isSafeInteger(targetCount) || targetCount <= 0 || targetCount > 1_000_000_000) throw new ApiError(400, "REVISION_AND_TARGET_REQUIRED");
-        await requireRevision(revisionId);
-        body = await readRows(url, reader, bomLines, undefined, revisionId, ["bomRevisionId", "targetCount"]);
-        const needLines = body.data as Record<string, unknown>[];
-        const catalogIds = [...new Set(needLines.map((line) => String(line.catalogItemId || "")).filter(Boolean))];
-        const catalogCodes = [...new Set(needLines.map((line) => String(line.itemCode || "")).filter(Boolean))];
-        const catalogs = new Map<string, { id: string; code: string; name: string; baseUnit: string }>();
-        if (catalogIds.length || catalogCodes.length) {
-          const found = (await getRuntimeD1().prepare(`SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog
-            WHERE is_active = 1 AND (id IN (SELECT value FROM json_each(?)) OR upper(code) IN (SELECT upper(value) FROM json_each(?)))`)
-            .bind(JSON.stringify(catalogIds), JSON.stringify(catalogCodes)).all<{ id: string; code: string; name: string; baseUnit: string }>()).results;
-          for (const row of found) { catalogs.set(row.id, row); catalogs.set(String(row.code).toUpperCase(), row); }
-        }
-        body = { ...body, data: needLines.map((line) => {
-          const catalog = catalogs.get(String(line.catalogItemId || "")) || catalogs.get(String(line.itemCode || "").toUpperCase());
-          const perUnitQty = catalog ? materialNeedQuantity(line, catalog) : bomQuantity(line.quantity, line.unit);
-          const reason = perUnitQty === null ? "INVALID_BOM_QUANTITY" : !String(line.unit ?? "").trim() ? "MISSING_UNIT" : null;
-          return { ...line, targetCount, perUnitQty, requiredQty: reason ? null : perUnitQty! * targetCount, reason, ...(catalog && perUnitQty !== null && catalog.baseUnit ? { unit: catalog.baseUnit } : {}) };
-        }) };
-      } else {
-        if (isHistory) {
-          queryOptions(url, resource);
-          const parentUrl = new URL(url);
-          parentUrl.search = "";
-          await readRows(parentUrl, reader, phase2Resources["purchase-requests"], parts[1]);
-        }
-        if (isLines) await requireRevision(parts[1]);
-        const id = section ? (isSettingsDetail ? parts[2] : undefined) : !isLines && parts.length === 2 ? parts[1] : undefined;
-        body = await readRows(url, reader, resource, id, isLines || isHistory ? parts[1] : undefined);
-      }
+      const id = section ? (isSettingsDetail ? parts[2] : undefined) : !isLines && parts.length === 2 ? parts[1] : undefined;
+      const body = await readV1Selection(url, reader, {
+        resource, id, parentId: isLines || isHistory ? parts[1] : undefined,
+        mode: isNeeds ? "needs" : isLines ? "lines" : isHistory ? "history" : "list",
+      });
       response = Response.json(body);
     }
   } catch (error) {

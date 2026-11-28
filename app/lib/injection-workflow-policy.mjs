@@ -87,6 +87,8 @@ export function canSeeInjectionPlanningQueue(flags){
   return flags.canManual||flags.canShortage||flags.canEditManual||flags.canEditShortage||flags.canReview||flags.canReviewShortage;
 }
 
+export const injectionPublishedPlanFilter="status IN ('approved','in_progress','completed','superseded')";
+
 export const injectionStatusLabels={draft:'پیش‌نویس',pending_approval:'در انتظار تأیید برنامه',approved:'تأییدشده',in_progress:'در حال اجرا',completed:'تکمیل‌شده',superseded:'جایگزین‌شده؛ سابقه محفوظ',announced:'اعلام قدیمی؛ نیازمند تأیید اجرا'};
 
 // Pending decisions are operational work, even after their planned dates pass.

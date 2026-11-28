@@ -1,11 +1,11 @@
-import type { ApiPrincipal } from "../../../db/api-v1-auth";
-import type { Resource } from "./_phase1";
+import type { Resource, ResourceReader } from "./_phase1";
 
-export function managesWarehouses(principal: ApiPrincipal) {
-  return principal.userId === "usr-milad-zamani" || /مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(principal.roleTitle);
+export function managesWarehouses(principal: ResourceReader) {
+  return principal.site?.managesWarehouses ??
+    (principal.userId === "usr-milad-zamani" || /مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(principal.roleTitle));
 }
 
-function warehouseClause(column: string, principal: ApiPrincipal, values: unknown[]) {
+function warehouseClause(column: string, principal: ResourceReader, values: unknown[]) {
   values.push(principal.userId, principal.userId);
   const historical = principal.existingWarehouseReadIds ?? [];
   values.push(...historical);
@@ -16,7 +16,7 @@ function warehouseClause(column: string, principal: ApiPrincipal, values: unknow
 }
 
 /** The same predicate is used by entity reads and all report source cohorts. */
-export function resourcePredicate(resource: Resource, principal: ApiPrincipal, values: unknown[]) {
+export function resourcePredicate(resource: Resource, principal: ResourceReader, values: unknown[]) {
   const clauses: string[] = [];
   if (resource.rowScope) clauses.push(`(${resource.rowScope(principal, values)})`);
   if (!managesWarehouses(principal)) {
