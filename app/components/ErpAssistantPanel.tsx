@@ -123,10 +123,12 @@ export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=fals
       const bottom=viewport?.scale===1?Math.max(0,document.documentElement.clientHeight-viewport.height-top):0;
       element.style.setProperty('--erp-sheet-viewport-top',top+'px');
       element.style.setProperty('--erp-sheet-viewport-bottom',bottom+'px');
-      if(!bottom)return;
       const input=document.activeElement;
+      const editing=!!input?.matches('textarea, input:not([type="file"])')&&element.contains(input);
+      element.toggleAttribute('data-erp-keyboard-open',editing&&bottom>=120);
+      if(!bottom||!editing||!input)return;
       const content=element.querySelector('.erp-assistant-content');
-      if(!(content instanceof HTMLElement)||!content.contains(input)||!input?.matches('textarea, input:not([type="file"])'))return;
+      if(!(content instanceof HTMLElement)||!content.contains(input))return;
       const submit=input.closest('form')?.querySelector('[type="submit"]');
       const area=content.getBoundingClientRect();
       const field=input.getBoundingClientRect();

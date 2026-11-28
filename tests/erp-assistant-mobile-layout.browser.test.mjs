@@ -46,8 +46,9 @@ for (const [width,height,colorScheme] of [[320,610,'light'],[390,844,'dark'],[57
     await launcher.click();
     const panel = page.getByRole('dialog',{name:'دستیار ERP',exact:true});
     const close = panel.getByRole('button',{name:'بستن دستیار',exact:true});
-    const composer = panel.locator('textarea');
-    const content = panel.locator('.erp-assistant-content');
+    const composer = panel.getByRole('textbox',{name:'پیام',exact:true});
+    const content = panel.getByRole('region',{name:'پیام‌های گفتگو',exact:true});
+    const editor = panel.locator('form');
     await composer.waitFor();
     assert.equal(await panel.evaluate(el=>getComputedStyle(el).direction),'rtl');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -56,12 +57,14 @@ for (const [width,height,colorScheme] of [[320,610,'light'],[390,844,'dark'],[57
       assert.equal(await launcher.isVisible(),true);
       const panelBox=await panel.boundingBox(),launcherBox=await launcher.boundingBox();
       assert.ok(panelBox.y+panelBox.height<launcherBox.y);
+      assert.ok(panelBox.width>=680&&panelBox.height>=620,`desktop workspace is ${panelBox.width}×${panelBox.height}`);
     } else {
       const nav = page.getByRole('navigation',{name:'دسترسی سریع موبایل',exact:true});
       const panelBox=await panel.boundingBox(),navBox=await nav.boundingBox();
       const gap=navBox.y-panelBox.y-panelBox.height;
       await page.screenshot({path:join(output,`assistant-${width}-open-${colorScheme}.png`)});
       assert.ok(gap>=4&&gap<=12,`sheet/navigation gap is ${gap}px`);
+      assert.ok(panelBox.y<=16,`mobile workspace starts at ${panelBox.y}px`);
       assert.equal(await launcher.isVisible(),false);
       assert.ok((await close.boundingBox()).height>=44);
       if(width===574) {
@@ -72,37 +75,41 @@ for (const [width,height,colorScheme] of [[320,610,'light'],[390,844,'dark'],[57
           return Math.abs(nav.getBoundingClientRect().top-panel.getBoundingClientRect().bottom-8)<1;
         });
       }
-      await composer.click();
-      assert.equal(await composer.evaluate(el=>el===document.activeElement),true);
-      await composer.fill('کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟');
-      await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
-      await panel.getByRole('region',{name:'پاسخ دستیار',exact:true}).getByText(new RegExp(lastLine)).waitFor();
-      await content.evaluate(el=>{el.scrollTop=0;});
-      const box=await content.boundingBox();
-      await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
-      await page.mouse.wheel(0,Math.ceil(box.height));
-      await page.waitForFunction(()=>document.querySelector('.erp-assistant-content').scrollTop>0);
-      assert.equal(await page.evaluate(()=>scrollY),0);
-      await close.waitFor();
+    }
 
-      if(width===390) {
-        await composer.click();
-        await page.evaluate(()=>{
-          const viewport=window.visualViewport;
-          Object.defineProperties(viewport,{height:{configurable:true,value:380},offsetTop:{configurable:true,value:35}});
-          viewport.dispatchEvent(new Event('resize'));
-        });
-        await page.waitForFunction(()=>{
-          const rect=document.querySelector('.erp-assistant-panel').getBoundingClientRect();
-          const input=document.querySelector('.erp-assistant-form textarea').getBoundingClientRect();
-          const send=document.querySelector('.erp-assistant-form [type="submit"]').getBoundingClientRect();
-          const scrollArea=document.querySelector('.erp-assistant-content').getBoundingClientRect();
-          return rect.top>=visualViewport.offsetTop && rect.bottom<=visualViewport.offsetTop+visualViewport.height
-            && input.top>=scrollArea.top && send.bottom<=scrollArea.bottom;
-        });
-        assert.equal(await composer.evaluate(el=>el===document.activeElement),true);
-        await page.screenshot({path:join(output,'assistant-390-keyboard-simulated.png')});
-      }
+    await composer.click();
+    assert.equal(await composer.evaluate(el=>el===document.activeElement),true);
+    await composer.fill('کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟');
+    await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+    await panel.getByRole('region',{name:'پاسخ دستیار',exact:true}).getByText(new RegExp(lastLine)).waitFor();
+    await page.waitForFunction(()=>document.querySelector('.erp-assistant-transcript').scrollHeight>document.querySelector('.erp-assistant-transcript').clientHeight);
+    await content.evaluate(el=>{el.scrollTop=0;});
+    const box=await content.boundingBox();
+    const before=await editor.boundingBox();
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.wheel(0,Math.ceil(box.height));
+    await page.waitForFunction(()=>document.querySelector('.erp-assistant-transcript').scrollTop>0);
+    assert.equal((await editor.boundingBox()).y,before.y);
+    assert.equal(await page.evaluate(()=>scrollY),0);
+    await close.waitFor();
+    await page.screenshot({path:join(output,`assistant-${width}-conversation-${colorScheme}.png`)});
+
+    if(width===390) {
+      await composer.click();
+      await page.evaluate(()=>{
+        const viewport=window.visualViewport;
+        Object.defineProperties(viewport,{height:{configurable:true,value:380},offsetTop:{configurable:true,value:35}});
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      await page.waitForFunction(()=>{
+        const rect=document.querySelector('.erp-assistant-panel').getBoundingClientRect();
+        const input=document.querySelector('.erp-assistant-form textarea').getBoundingClientRect();
+        const send=document.querySelector('.erp-assistant-form [type="submit"]').getBoundingClientRect();
+        return rect.top>=visualViewport.offsetTop && rect.bottom<=visualViewport.offsetTop+visualViewport.height
+          && input.top>=rect.top && send.bottom<=rect.bottom;
+      });
+      assert.equal(await composer.evaluate(el=>el===document.activeElement),true);
+      await page.screenshot({path:join(output,'assistant-390-keyboard-simulated.png')});
     }
     await close.click();
     await panel.waitFor({state:'hidden'});

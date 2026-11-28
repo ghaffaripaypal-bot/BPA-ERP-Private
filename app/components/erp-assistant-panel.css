@@ -271,6 +271,79 @@
   padding: 8px 10px;
 }
 
+.erp-assistant-panel:has(.erp-assistant-conversation) {
+  box-sizing: border-box;
+  width: min(820px, calc(100vw - 40px));
+  height: min(760px, calc(100dvh - var(--erp-bottom) - 76px));
+}
+
+.erp-assistant-content:has(> .erp-assistant-conversation) {
+  flex: 1 1 auto;
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.erp-assistant-conversation {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.erp-assistant-conversation > .erp-assistant-conversations {
+  flex: none;
+  margin: 0;
+  padding: 10px 16px;
+  border-block-end: 1px solid var(--line);
+}
+
+.erp-assistant-conversation > .erp-assistant-more {
+  flex: none;
+  align-self: flex-start;
+  margin: 8px 16px 0;
+}
+
+.erp-assistant-transcript {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+}
+
+.erp-assistant-transcript > .erp-assistant-answer:first-child {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.erp-assistant-conversation > .erp-assistant-form {
+  flex: none;
+  padding: 10px 16px;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.erp-assistant-conversation textarea {
+  width: 100%;
+  resize: none;
+}
+
+.erp-assistant-conversation .erp-assistant-disclosure {
+  margin: 0;
+}
+
+.erp-assistant-artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
 @media (max-width: 760px) {
   .app-shell .erp-assistant {
     --erp-assistant-nav-height: 70px;
@@ -287,11 +360,17 @@
   .erp-assistant-panel {
     --erp-sheet-nav-fallback: calc(var(--erp-assistant-nav-height, 0px) + env(safe-area-inset-bottom));
     --erp-sheet-bottom: calc(max(var(--erp-sheet-nav-height, var(--erp-sheet-nav-fallback)), var(--erp-sheet-viewport-bottom, 0px)) + 8px);
+    --erp-sheet-space: calc(100dvh - var(--erp-sheet-bottom) - var(--erp-sheet-viewport-top, 0px) - max(8px, env(safe-area-inset-top)));
     inset-block-end: var(--erp-sheet-bottom);
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
     width: auto;
-    max-height: calc(100dvh - var(--erp-sheet-bottom) - var(--erp-sheet-viewport-top, 0px) - max(8px, env(safe-area-inset-top)));
+    max-height: var(--erp-sheet-space);
+  }
+
+  .erp-assistant-panel:has(.erp-assistant-conversation) {
+    width: auto;
+    height: var(--erp-sheet-space);
   }
 
   .erp-assistant-header {
@@ -311,5 +390,20 @@
 
   .erp-assistant-form textarea {
     block-size: clamp(72px, 12dvh, 96px);
+  }
+
+  .erp-assistant-conversation > .erp-assistant-conversations,
+  .erp-assistant-conversation > .erp-assistant-form,
+  .erp-assistant-transcript {
+    padding-inline: 12px;
+  }
+
+  .erp-assistant-panel[data-erp-keyboard-open] .erp-assistant-conversations,
+  .erp-assistant-panel[data-erp-keyboard-open] .erp-assistant-conversation > .erp-assistant-more {
+    display: none;
+  }
+
+  .erp-assistant-panel[data-erp-keyboard-open] .erp-assistant-conversation textarea {
+    block-size: 64px;
   }
 }
