@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import {test} from 'node:test';
-import {fileURLToPath} from 'node:url';
-import {createServer as createViteServer} from 'vite';
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const diagnostics=[];
 async function eventually(read,label){const deadline=Date.now()+12000;while(Date.now()<deadline){if(await read())return;await new Promise(resolve=>setTimeout(resolve,40));}throw Error(`Timed out waiting for ${label}`);}
 async function evaluate(client,expression){const result=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||'Browser evaluation failed');return result.result.value;}
 
 test('finance ledger stays readable and searchable in desktop and phone widths',async t=>{
  let browser,context,client;
- const vite=await createViteServer({root,configFile:false,optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']},appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0}});
- t.after(async()=>{const errors=[];for(const cleanup of [()=>context?.close(),()=>browser?.close(),()=>vite.close()]){try{await cleanup();}catch(error){errors.push(error);}}if(errors.length)throw new AggregateError(errors,'Finance ledger fixture cleanup failed');});
- await vite.listen();await vite.transformRequest('/tests/fixtures/finance-ledger-harness.tsx');await vite.transformRequest('/app/page.tsx');const vitePort=vite.httpServer.address().port;
+ const server=await startPushFixtureServer({
+  dependencyEntries:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','xlsx-js-style','qrcode'],
+ });
+ t.after(async()=>{const errors=[];for(const cleanup of [()=>context?.close(),()=>browser?.close(),()=>server.close()]){try{await cleanup();}catch(error){errors.push(error);}}if(errors.length)throw new AggregateError(errors,'Finance ledger fixture cleanup failed');});
  const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
  browser=await chromium.launch({headless:true,channel:'chrome',args:['--no-first-run','--no-default-browser-check','--disable-extensions','--window-size=1280,900']});
  context=await browser.newContext();const page=await context.newPage();client=await context.newCDPSession(page);
@@ -21,7 +19,7 @@ test('finance ledger stays readable and searchable in desktop and phone widths',
  client.on('Network.loadingFailed',params=>diagnostics.push({failed:params.errorText}));
  client.on('Log.entryAdded',params=>diagnostics.push({log:params.entry.text}));
  await client.send('Runtime.enable');await client.send('Network.enable');await client.send('Log.enable');
- await page.goto(`http://127.0.0.1:${vitePort}/tests/fixtures/finance-ledger.html`);
+ await page.goto(server.url+'/tests/fixtures/finance-ledger.html');
  for(const width of [1280,390]){
   await client.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
   if(width===390)await evaluate(client,'location.reload()');

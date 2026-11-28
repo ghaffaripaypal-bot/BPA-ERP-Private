@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
-import { fileURLToPath } from 'node:url';
+import { startPushFixtureServer } from './fixtures/push-vite-server.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { DANESH_LABEL_HANDOFF_RULE } from '../app/lib/assembly-label-handoff.mjs';
 
@@ -9,13 +8,9 @@ const { chromium } = await import('file:///C:/Users/milad/.cache/codex-runtimes/
 const evidenceDirectory = 'output/stage1-assembly';
 
 test('daily form shows actual new versus historical Stapler custody and available products at both widths', { timeout: 150_000 }, async t => {
-  const server = await createServer({
-    root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
-    cacheDir: 'output/.vite-production-delivery', appType: 'spa', logLevel: 'error',
-    optimizeDeps: { entries: ['tests/fixtures/production-interaction.html'] },
-    server: { host: '127.0.0.1', port: 0 },
+  const server = await startPushFixtureServer({
+    dependencyEntries: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'xlsx-js-style', 'qrcode', 'xlsx'],
   });
-  await server.listen();
   t.after(() => server.close());
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   t.after(() => browser.close());
@@ -66,7 +61,7 @@ test('daily form shows actual new versus historical Stapler custody and availabl
     });
 
     try {
-      await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/tests/fixtures/production-interaction.html?view=forms&handoff&actor=usr-azizi', { waitUntil: 'commit', timeout: 30_000 });
+      await page.goto(server.url + '/tests/fixtures/production-interaction.html?view=forms&handoff&actor=usr-azizi', { waitUntil: 'commit', timeout: 30_000 });
       // Measured cold module loading takes about 18s. Wait for React's real
       // fixture mount before applying the shorter control-interaction deadline.
       await page.locator('[data-production-harness="forms"]').waitFor({ state: 'visible', timeout: 60_000 });
