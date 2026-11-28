@@ -46,3 +46,21 @@ test('invalid source time and reports over the accepted row limit fail without g
   await assert.rejects(renderAssistantReportPdf({...report,readAt:'invalid'}),/INVALID_ASSISTANT_PDF_REPORT/);
   await assert.rejects(renderAssistantReportPdf({...report,rows:Array(501).fill(report.rows[0])}),/INVALID_ASSISTANT_PDF_REPORT/);
 });
+
+test('a concurrent PDF gets a retryable busy error and normal completion releases the renderer',async () => {
+  const small={...report,rows:report.rows.slice(0,1)};
+  const active=renderAssistantReportPdf(small);
+  try {
+    await assert.rejects(renderAssistantReportPdf(small),error=>
+      error instanceof Error && error.code==='PDF_RENDER_BUSY' && error.status===429 && error.retryAfter===3);
+  } finally {
+    assert.equal((await active).type,'application/pdf');
+  }
+  assert.equal((await renderAssistantReportPdf(small)).type,'application/pdf');
+});
+
+test('an internal rendering failure also releases the renderer',async () => {
+  const failing={...report,rows:report.rows.slice(0,1),get title(){throw Error('FIXTURE_PDF_RENDER_FAILED');}};
+  await assert.rejects(renderAssistantReportPdf(failing),/FIXTURE_PDF_RENDER_FAILED/);
+  assert.equal((await renderAssistantReportPdf({...report,rows:report.rows.slice(0,1)})).type,'application/pdf');
+});

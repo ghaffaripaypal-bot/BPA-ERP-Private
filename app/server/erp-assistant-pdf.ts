@@ -6,13 +6,32 @@ import type { AssistantReport } from '../lib/erp-assistant-report';
 
 const family = 'BPAReportVazirmatn';
 const quantity = new Intl.NumberFormat('fa-IR', { maximumSignificantDigits: 21 });
+let rendering = false;
+
+export class AssistantPdfBusyError extends Error {
+  readonly code = 'PDF_RENDER_BUSY';
+  readonly status = 429;
+  readonly retryAfter = 3;
+
+  constructor() { super('PDF_RENDER_BUSY'); }
+}
 
 export async function renderAssistantReportPdf(report: AssistantReport): Promise<Blob> {
   const instant = reportInstantIso(report.readAt);
   if (!instant || !report.columns.length || report.rows.length > 500) {
     throw new Error('INVALID_ASSISTANT_PDF_REPORT');
   }
+  if (rendering) throw new AssistantPdfBusyError();
 
+  rendering = true;
+  try {
+    return await renderPdf(report, instant);
+  } finally {
+    rendering = false;
+  }
+}
+
+async function renderPdf(report: AssistantReport, instant: string): Promise<Blob> {
   const { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } = await import('@react-pdf/renderer');
   if (!Font.getRegisteredFontFamilies().includes(family)) {
     Font.register({ family, src: resolve('public/fonts/Vazirmatn-Regular.ttf') });
