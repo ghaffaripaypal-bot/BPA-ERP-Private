@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {createServer as createViteServer} from 'vite';
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const chromePath='C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
@@ -18,14 +18,25 @@ async function evaluate(client,expression){const result=await client.send('Runti
 
 
 test('invoice receipt: persistence, rejection, role, mobile and complete Excel status without changing balances',async t=>{
- let chrome,client,profileDirectory;
+ let chrome,client,profileDirectory,downloadDir;
  const out=path.join(root,'output/finance06-cancellation/invoice-regression');await mkdir(out,{recursive:true});
- const downloadDir=await mkdtemp(path.join(tmpdir(),'bpa-finance-invoices-'));
- const vite=await createViteServer({root,configFile:false,appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0}});
- t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}for(const dir of [profileDirectory,downloadDir])if(dir){const resolved=path.resolve(dir);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-finance-invoices-'))throw Error('Unsafe fixture cleanup');await rm(resolved,{recursive:true,force:true,maxRetries:8,retryDelay:150});}await vite.close();});
- await vite.listen();await vite.transformRequest('/tests/fixtures/finance-ledger-harness.tsx');await vite.transformRequest('/app/page.tsx');const port=vite.httpServer.address().port;
+ const server=await startPushFixtureServer({
+  dependencyEntries:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','xlsx-js-style','qrcode'],
+ });
+ t.after(async()=>{
+  try{
+   client?.close();
+   if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}
+   for(const dir of [profileDirectory,downloadDir])if(dir){
+    const resolved=path.resolve(dir);
+    if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-finance-invoices-'))throw Error('Unsafe fixture cleanup');
+    await rm(resolved,{recursive:true,force:true,maxRetries:8,retryDelay:150});
+   }
+  }finally{await server.close();}
+ });
+ downloadDir=await mkdtemp(path.join(tmpdir(),'bpa-finance-invoices-'));
  profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-finance-invoices-'));const debugPort=await reservePort();
- chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${debugPort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--disable-extensions',`http://127.0.0.1:${port}/tests/fixtures/finance-ledger.html`],{stdio:'ignore',windowsHide:true});
+ chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${debugPort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--disable-extensions',server.url+'/tests/fixtures/finance-ledger.html'],{stdio:'ignore',windowsHide:true});
  let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find(r=>r.type==='page');return !!target;}catch{return false}},'local Chrome');client=connect(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');await client.send('Page.enable');
  await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloadDir});
  await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:downloadDir});
