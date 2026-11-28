@@ -1,7 +1,7 @@
 import {setup} from '../helpers/production-supply-db.mjs';
 import {readFileSync,existsSync} from 'node:fs';import {fileURLToPath} from 'node:url';import {resolve,dirname} from 'node:path';import {createRequire} from 'node:module';import ts from 'typescript';
-export function shortageFixture(){
- const {sql}=setup(),root=new URL('../../',import.meta.url),queries=[],cache=new Map();let afterStockRead=null,beforeRecheck=null,sessionReads=0;
+export function shortageFixture(options){
+ const {sql}=setup(options),root=new URL('../../',import.meta.url),queries=[],cache=new Map();let afterStockRead=null,beforeRecheck=null,sessionReads=0;
  for(const name of ['mobile','avatar_key'])if(!sql.prepare('PRAGMA table_info(factory_users)').all().some(c=>c.name===name))sql.exec(`ALTER TABLE factory_users ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
  sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-milad-zamani','synthetic-owner','مالک آزمایشی','ممیز جامع سامانه',1),('usr-abdoli','synthetic-planner','برنامه‌ریز آزمایشی','مسئول برنامه‌ریزی',1),('other','synthetic-other','کاربر آزمایشی','نقش بدون مجوز برنامه',1);
  INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('P1','ممیز جامع سامانه','plan',1,1,1,1),('P2','ممیز جامع سامانه','material-needs',1,0,0,0),('P3','مسئول برنامه‌ریزی','plan',1,0,0,0),('P4','مسئول برنامه‌ریزی','material-needs',1,0,0,0)
@@ -13,5 +13,5 @@ export function shortageFixture(){
  function load(file){const absolute=typeof file==='string'?file:fileURLToPath(file);if(cache.has(absolute))return cache.get(absolute).exports;const mod={exports:{}};cache.set(absolute,mod);const native=createRequire(absolute),req=name=>{const target=resolve(dirname(absolute),name);if(name.startsWith('.')&&target===fileURLToPath(new URL('db',root)))return {getD1:()=>db};if(name.startsWith('.')&&existsSync(target+'.ts'))return load(target+'.ts');return native(name);};new Function('require','module','exports',ts.transpileModule(readFileSync(absolute,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(req,mod,mod.exports);return mod.exports;}
  const route=load(new URL('app/api/production-plan-shortages/route.ts',root));
  const request=(pathname,session='SYN-owner')=>new Request('http://synthetic.invalid'+pathname,{headers:session?{Cookie:'bpa_session='+session}:{}});
- return {sql,queries,route,get:(session='SYN-owner')=>route.GET(request('/api/production-plan-shortages',session)),afterStockRead:hook=>{afterStockRead=hook;},beforeRecheck:hook=>{sessionReads=0;beforeRecheck=hook;},getPlans:()=>load(new URL('app/api/production-plans/route.ts',root)).GET(request('/api/production-plans')),close:()=>sql.close()};
+ return {sql,queries,route,load,request,get:(session='SYN-owner')=>route.GET(request('/api/production-plan-shortages',session)),afterStockRead:hook=>{afterStockRead=hook;},beforeRecheck:hook=>{sessionReads=0;beforeRecheck=hook;},getPlans:()=>load(new URL('app/api/production-plans/route.ts',root)).GET(request('/api/production-plans')),close:()=>sql.close()};
 }
