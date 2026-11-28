@@ -4,6 +4,8 @@ import { planningScopeFromUrl } from '../lib/planning-workspace.mjs';
 import { latinDigits } from '../lib/production-period.mjs';
 import { productionPlanShortageResponse, type MonthlyShortageSelection, type MonthlyShortageSummary } from './production-plan-shortage-response';
 
+import { approvalTool, purchaseTool, readWorkspacePurchases, readWorkspaceStock, readWorkspaceTasks, taskTool, warehouseTool, type WorkspaceTool } from './erp-workspace-read-tools';
+
 const weeklyTool = 'injection_weekly_holds';
 const monthlyTool = 'monthly_production_shortages';
 const holdLimit = 20;
@@ -11,7 +13,7 @@ const internalOrigin = 'https://erp-tools.invalid';
 
 const errors = {
   TOOL_NOT_ALLOWED: 'این ابزار در نمونهٔ خواندنی ERP تعریف نشده است.',
-  INVALID_ARGUMENTS: 'ورودی ابزار با تاریخ، ماه یا کد معتبر سازگار نیست.',
+  INVALID_ARGUMENTS: 'ورودی ابزار با قالب مجاز سازگار نیست.',
   AUTH_REQUIRED: 'نشست فعال سامانه لازم است.',
   ACCESS_DENIED: 'مجوز فعلی مشاهدهٔ این اطلاعات کافی نیست.',
   DATA_CHANGED: 'اطلاعات مبنا تغییر کرد. خواندن را دوباره انجام دهید.',
@@ -73,7 +75,7 @@ function readRequest(sessionRequest: Request, path: string, query?: URLSearchPar
   return new Request(url, { headers: cookie ? { cookie } : {}, signal: sessionRequest.signal });
 }
 
-function success<T>(tool: typeof weeklyTool | typeof monthlyTool, label: string, link: URLSearchParams, data: T) {
+function success<N extends typeof weeklyTool | typeof monthlyTool | WorkspaceTool, T>(tool: N, label: string, link: URLSearchParams, data: T) {
   return { ok: true as const, tool, source: { label, href: '/?' + link.toString(), readAt: new Date().toISOString() }, data };
 }
 
@@ -129,6 +131,49 @@ export async function runErpReadTool(sessionRequest: Request, call: unknown) {
     const selection = monthlyArgs(call.args);
     return selection ? await readMonthlyTool(sessionRequest, selection) : failure('INVALID_ARGUMENTS');
   } catch {
+    return failure('ERP_UNAVAILABLE');
+  }
+}
+
+function stockArgs(args: Record<string, unknown>) {
+  if (Object.keys(args).length !== 2 || !Object.hasOwn(args, 'warehouseCode') || !Object.hasOwn(args, 'itemCode')) return null;
+  function code(value: unknown) {
+    if (typeof value !== 'string' || value.length > 64) return '';
+    const normalized = latinDigits(value).trim();
+    return /^[a-z0-9][a-z0-9_.-]*$/i.test(normalized) ? normalized.toUpperCase() : '';
+  }
+  const warehouseCode = code(args.warehouseCode), itemCode = code(args.itemCode);
+  return warehouseCode && itemCode ? { warehouseCode, itemCode } : null;
+}
+
+/** Conversational assistant entry point, including the original production readers. */
+export async function runErpAssistantReadTool(sessionRequest: Request, call: unknown) {
+  if (!object(call) || Object.keys(call).length !== 2 || !Object.hasOwn(call, 'args') || !Object.hasOwn(call, 'name')) {
+    return failure('INVALID_ARGUMENTS');
+  }
+  const { name, args } = call;
+  if (name === weeklyTool || name === monthlyTool) return runErpReadTool(sessionRequest, call);
+  if (name !== warehouseTool && name !== purchaseTool && name !== taskTool && name !== approvalTool) return failure('TOOL_NOT_ALLOWED');
+  if (!object(args)) return failure('INVALID_ARGUMENTS');
+  try {
+    if (name === warehouseTool) {
+      const scope = stockArgs(args);
+      if (!scope) return failure('INVALID_ARGUMENTS');
+      const result = await readWorkspaceStock(readRequest(sessionRequest, '/api/warehouses', new URLSearchParams({ section: 'stock' })), scope);
+      return result.source ? success(name, result.source.label, result.source.link, result.data) : readFailed(result.status);
+    }
+    if (Object.keys(args).length !== 0) return failure('INVALID_ARGUMENTS');
+    if (name === taskTool) {
+      const result = await readWorkspaceTasks(readRequest(sessionRequest, '/api/tasks'));
+      return result.source ? success(name, result.source.label, result.source.link, result.data) : readFailed(result.status);
+    }
+    const result = await readWorkspacePurchases(readRequest(sessionRequest, '/api/purchase-requests'), name === approvalTool);
+    return result.source ? success(name, result.source.label, result.source.link, result.data) : readFailed(result.status);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'AUTH_REQUIRED') return failure('AUTH_REQUIRED');
+    if ((error instanceof Error && error.message === 'ROLE_PERMISSION_DENIED') || (error as { code?: string })?.code === 'ACCESS_OPERATION_DENIED') {
+      return failure('ACCESS_DENIED');
+    }
     return failure('ERP_UNAVAILABLE');
   }
 }
