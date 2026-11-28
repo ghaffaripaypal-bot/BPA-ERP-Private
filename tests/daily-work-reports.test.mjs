@@ -1,4 +1,4 @@
-import {seedReviewedBomSchema} from './helpers/host-migration-fixture.mjs';
+import {seedVerifiedHostSchema} from './helpers/host-migration-fixture.mjs';
 import * as localeFormat from '../app/lib/locale-format.mjs';
 import * as reportTime from '../app/lib/report-time.mjs';
 import * as performance from '../app/lib/report-performance.mjs';
@@ -618,7 +618,7 @@ test('fresh schema and an upgrade from the previous migration both create report
   for(const name of tables.filter(name=>name!=='user_notifications'&&name!=='audit_events'))assert.equal(prior.prepare('SELECT name FROM sqlite_schema WHERE name=?').get(name),undefined,name);
   prior.exec("CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
   const mark=prior.prepare('INSERT INTO host_schema_updates(id) VALUES(?)');
-  seedReviewedBomSchema(prior);
+  seedVerifiedHostSchema(prior);
   for(const migration of releaseMigrations)if(migration.id!==id)mark.run(migration.id);
   prior.exec('PRAGMA foreign_keys=ON');
   const first=await applyAdditiveReleaseMigrations(prior,{sqlDirectory:new URL('drizzle/',root)});

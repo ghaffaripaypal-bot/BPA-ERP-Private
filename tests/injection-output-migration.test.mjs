@@ -1,4 +1,4 @@
-import {seedReviewedBomSchema} from './helpers/host-migration-fixture.mjs';
+import {seedVerifiedHostSchema} from './helpers/host-migration-fixture.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import{readFileSync,readdirSync,mkdtempSync,copyFileSync,mkdirSync,existsSync}from'node:fs';import{join}from'node:path';
 import{releaseMigrations,applyPublisherReleaseMigrations,applyAdditiveReleaseMigrations}from'../deployment/node-host/release-migrations.mjs';
 import{seed0420AdditiveFixture}from'./helpers/host-migration-fixture.mjs';
@@ -16,7 +16,7 @@ function fixture(){const db=new DatabaseSync(':memory:');for(const f of readdirS
  CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
  db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));
  seed0420AdditiveFixture(db);
- seedReviewedBomSchema(db);
+ seedVerifiedHostSchema(db);
  for(const m of releaseMigrations.filter(m=>m.id!==id))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);return db;}
 const snapshot=db=>({stocks:db.prepare('SELECT * FROM inventory_items').all(),releases:db.prepare('SELECT * FROM quality_releases').all(),movements:db.prepare('SELECT * FROM inventory_movements').all()});
 test('120 is publisher-only and packages identical SQL; installs exact Vahedi custody with Arefnia view-only, no historical stock changes',async()=>{const db=fixture();try{

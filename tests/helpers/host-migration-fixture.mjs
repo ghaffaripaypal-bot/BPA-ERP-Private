@@ -24,7 +24,9 @@ export function seed0420AdditiveFixture(database) {
 
 // These fixtures intentionally mark later migrations as installed; use their
 // reviewed SQL so the marker agrees with sqlite_schema on publisher replay.
-export function seedReviewedBomSchema(database) {
-  for (const file of ['0156_bom_revision_amendments.sql', '0157_bom_plan_cutovers.sql'])
+export function seedVerifiedHostSchema(database) {
+  for (const file of [
+    '0156_bom_revision_amendments.sql', '0157_bom_plan_cutovers.sql', '0159_erp_assistant_private_history.sql',
+  ])
     database.exec(readFileSync(new URL(file, drizzle), 'utf8'));
 }
