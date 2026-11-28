@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   assistantMessages, assistantQuestionLimit, assistantResponseType,
-  type AssistantFrame, type AssistantHistoryListing, type AssistantImageRef, type AssistantMode, type AssistantSource,
+  type AssistantCode, type AssistantFrame, type AssistantHistoryListing, type AssistantImageRef, type AssistantMode, type AssistantSource,
 } from '../lib/erp-assistant-protocol';
 
 const time = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
@@ -15,11 +15,18 @@ const allowedImages = ['image/jpeg', 'image/png', 'image/webp'];
 
 type Prompt = { question: string; mode: AssistantMode; requestId: string; conversationId: string; imageId?: string };
 
-function knownError(error: { code?: unknown } | undefined) {
+type Submission = { prompt: Prompt; file: File | null };
+
+class RequestIssue extends Error {
+  constructor(code: AssistantCode, readonly settled = false) {
+    super(assistantMessages[code]);
+  }
+}
+
+function requestError(error: { code?: unknown } | undefined, fallback: AssistantCode = 'ASSISTANT_UNAVAILABLE') {
   const code = error?.code;
-  return typeof code === 'string' && Object.hasOwn(assistantMessages, code)
-    ? assistantMessages[code as keyof typeof assistantMessages]
-    : assistantMessages.ASSISTANT_UNAVAILABLE;
+  if (typeof code !== 'string' || !Object.hasOwn(assistantMessages, code)) return new RequestIssue(fallback);
+  return new RequestIssue(code as AssistantCode, code !== 'TURN_IN_PROGRESS' && code !== 'HISTORY_UNAVAILABLE');
 }
 
 function sourceLink(source: AssistantSource) {
@@ -47,7 +54,7 @@ async function uploadImage(endpoint: string, file: File, requestId: string, sign
   const json = await response.json().catch(() => null);
   const image = json?.image;
   if (!response.ok || image?.id !== requestId || !imageLink(image, endpoint)) {
-    throw new Error(json?.error ? knownError(json.error) : assistantMessages.INVALID_IMAGE);
+    throw requestError(json?.error, 'INVALID_IMAGE');
   }
   return image;
 }
@@ -63,7 +70,7 @@ async function ask(
   });
   if (!response.ok) {
     const failed = await response.json().catch(() => null);
-    throw new Error(knownError(failed?.error));
+    throw requestError(failed?.error);
   }
   if (!response.body || !response.headers.get('content-type')?.startsWith(assistantResponseType)) {
     throw new Error(assistantMessages.ASSISTANT_UNAVAILABLE);
@@ -84,7 +91,7 @@ async function ask(
         if (!line) continue;
         const frame = JSON.parse(line) as AssistantFrame;
         if (frame.type === 'done') return;
-        if (frame.type === 'error') throw new Error(knownError(frame.error));
+        if (frame.type === 'error') throw requestError(frame.error);
         if (frame.type === 'delta' && typeof frame.text === 'string') publish(frame);
         if (frame.type === 'source' && sourceLink(frame.source)) publish(frame);
       }
@@ -168,7 +175,15 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
   const fileInput = useRef<HTMLInputElement>(null);
   const active = useRef<AbortController | null>(null);
   const pagination = useRef<AbortController | null>(null);
+  const retry = useRef<Submission | null>(null);
   const waiting = turn?.status === 'waiting';
+
+  const clearSubmittedDraft = useCallback(({ prompt, file }: Submission) => {
+    setQuestion(current => current.trim() === prompt.question ? '' : current);
+    setAttachment(current => current === file ? null : current);
+    const picker = fileInput.current;
+    if (picker && picker.files?.[0] === file) picker.value = '';
+  }, []);
 
   useEffect(() => {
     input.current?.focus();
@@ -184,6 +199,17 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
         if (!controller.signal.aborted) {
           setListing(data);
           setHistoryError(false);
+          const pending = retry.current;
+          const saved = pending && data.turns.find(row => row.requestId === pending.prompt.requestId);
+          if (!active.current && pending && saved && saved.status !== 'pending') {
+            retry.current = null;
+            if (saved.status === 'complete') clearSubmittedDraft(pending);
+          }
+          setTurn(current => {
+            if (!current || current.status === 'waiting') return current;
+            const recorded = data.turns.find(row => row.requestId === current.requestId);
+            return recorded?.status === 'complete' ? null : current;
+          });
         }
       } catch {
         if (!controller.signal.aborted) setHistoryError(true);
@@ -191,7 +217,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     }
     void initialPage();
     return () => controller.abort();
-  }, [conversationId, endpoint, historyEnabled, refresh]);
+  }, [clearSubmittedDraft, conversationId, endpoint, historyEnabled, refresh]);
 
   function clearAttachment() {
     setAttachment(null);
@@ -215,6 +241,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     active.current?.abort();
     active.current = null;
     setTurn(current => current && { ...current, text: '', sources: [], status: 'stopped' });
+    setRefresh(current => current + 1);
     input.current?.focus();
   }
 
@@ -222,6 +249,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     if (id === conversationId) return;
     active.current?.abort();
     active.current = null;
+    retry.current = null;
     pagination.current?.abort();
     pagination.current = null;
     setLoadingMore(false);
@@ -266,8 +294,13 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     const text = question.trim();
     if ((!text && !(mode === 'chat' && attachment)) || active.current) return;
     const controller = new AbortController();
-    const requestId = crypto.randomUUID();
+    const pending = retry.current;
+    const sameInput = pending && pending.prompt.question === text && pending.prompt.mode === mode
+      && pending.prompt.conversationId === conversationId && pending.file === attachment;
+    const requestId = sameInput ? pending.prompt.requestId : crypto.randomUUID();
     const prompt: Prompt = { question: text, mode, requestId, conversationId };
+    const submission = { prompt, file: attachment };
+    retry.current = historyEnabled ? submission : null;
     active.current = controller;
     setTurn({
       requestId, question: text || 'تصویر را توضیح بده.', mode,
@@ -288,16 +321,18 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
         });
       });
       if (!controller.signal.aborted) {
+        retry.current = null;
         setTurn(current => current && { ...current, status: 'complete' });
-        setQuestion(current => current.trim() === text ? '' : current);
-        clearAttachment();
+        clearSubmittedDraft(submission);
       }
     } catch (failure) {
-      if (!controller.signal.aborted) setTurn(current => current && {
-        ...current, text: '', sources: [], status: 'error',
-        message: failure instanceof Error && Object.values(assistantMessages).includes(failure.message)
-          ? failure.message : assistantMessages.ASSISTANT_UNAVAILABLE,
-      });
+      if (!controller.signal.aborted) {
+        if (failure instanceof RequestIssue && failure.settled) retry.current = null;
+        setTurn(current => current && {
+          ...current, text: '', sources: [], status: 'error',
+          message: failure instanceof RequestIssue ? failure.message : assistantMessages.ASSISTANT_UNAVAILABLE,
+        });
+      }
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -355,9 +390,9 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
           )}
           {waiting && <button className="bpa-button bpa-button-secondary" type="button" onClick={stop}>توقف پاسخ</button>}
         </div>
-        {historyEnabled && mode === 'chat' && (
-          <p className="erp-assistant-meta">تصویر انتخابی برای پاسخ به OpenAI فرستاده می‌شود.</p>
-        )}
+        <p className="erp-assistant-meta erp-assistant-disclosure">{mode === 'erp'
+          ? 'پرسش و اطلاعات مجازِ لازم برای پاسخ به OpenAI فرستاده می‌شوند.'
+          : 'پیام و تصویر انتخابی برای پاسخ به OpenAI فرستاده می‌شوند.'}</p>
         {attachment && (
           <div className="erp-assistant-selected-image">
             <span>{attachment.name}</span>

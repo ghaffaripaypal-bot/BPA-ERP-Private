@@ -91,7 +91,7 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
     await panel.getByText('برنامهٔ نمونه 1 ردیف دارد.',{exact:true}).waitFor();
     assert.equal(await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).isVisible(),true);
     assert.equal(await panel.getByText(/نسخهٔ دقیق BOM/).count(),0);
-    const readable=['h2','textarea','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
+    const readable=['h2','textarea','.erp-assistant-disclosure','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
     const partialContrast=await panelContrast(panel,readable);
     finish();
     await panel.getByText(/نسخهٔ دقیق BOM ثبت نشده/).waitFor();
@@ -165,6 +165,7 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   const {panel,question}=await open(launcher,page);
   const answer='کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.';
   const monthlyPrompt='کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟';
+  await panel.getByText('پرسش و اطلاعات مجازِ لازم برای پاسخ به OpenAI فرستاده می‌شوند.',{exact:true}).waitFor();
   const erpRequest=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
   await submit(panel,question,monthlyPrompt);
   const original=(await erpRequest).postDataJSON();
@@ -184,7 +185,7 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   const thread=await panel.getByLabel('گفت‌وگوها').inputValue();
   assert.match(thread,/^[a-f0-9-]{36}$/);
   await panel.getByRole('button',{name:'گفت‌وگو',exact:true}).click();
-  await panel.getByText('تصویر انتخابی برای پاسخ به OpenAI فرستاده می‌شود.',{exact:true}).waitFor();
+  await panel.getByText('پیام و تصویر انتخابی برای پاسخ به OpenAI فرستاده می‌شوند.',{exact:true}).waitFor();
   await panel.getByLabel('انتخاب تصویر').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png});
   assert.equal(seenPhoto,undefined);
   const sentPhoto=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant/image'));
@@ -226,4 +227,81 @@ test('real private history, eligible photo upload and ERP revocation on mobile',
   await page.goto(server.origin+'/?demo=limited&mode=chat');
   assert.equal((await page.request.get(server.origin+photoLink)).status(),404);
   assert.deepEqual((await (await page.request.get(server.origin+history+thread)).json()).turns,[]);
+});
+
+test('lost final frame recovers from saved history and an unchanged retry replays once', {timeout:90000}, async t=>{
+  const questions=[];
+  const provider={
+    async *respond({allowGeneral,question,beforeModelRequest}) {
+      assert.equal(allowGeneral,true);
+      await beforeModelRequest();
+      questions.push(question);
+      if(question==='آزمون خطای قطعی')throw Error('SYNTHETIC_DEFINITE_ERROR');
+      yield {type:'delta',text:'پاسخ ثبت‌شدهٔ نمونه برای '+question};
+    },
+  };
+  const {server,page,launcher}=await browserFixture(t,{width:1440,height:950},{provider,withHistory:true});
+  const posts=[];
+  const truncated=new Set();
+  let holdHistory=false;
+  let resumeHistory;
+  const pausedHistory=new Promise(resolve=>{resumeHistory=resolve;});
+  t.after(()=>resumeHistory());
+  await page.route(url=>url.pathname==='/api/erp-assistant/history',async route=>{
+    if(holdHistory)await pausedHistory;
+    await route.continue().catch(()=>undefined);
+  });
+  await page.route(url=>url.pathname==='/api/erp-assistant',async route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    const payload=route.request().postDataJSON();
+    posts.push(payload);
+    if(payload.question==='آزمون خطای قطعی'||truncated.has(payload.requestId))return route.continue();
+    const response=await route.fetch();
+    const content=await response.text();
+    assert.match(content,/"type":"done"/);
+    truncated.add(payload.requestId);
+    const body=content.split('\n').filter(line=>!line.includes('"type":"done"')).join('\n');
+    await route.fulfill({response,body});
+  });
+  await page.goto(server.origin+'/'+entry);
+  const initial=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/erp-assistant/history');
+  const {panel}=await open(launcher,page);
+  await initial;
+  await panel.getByRole('button',{name:'گفت‌وگو',exact:true}).click();
+  const message=panel.getByRole('textbox',{name:'پیام',exact:true});
+  const saved=panel.getByRole('region',{name:'سابقهٔ گفتگو',exact:true});
+  const first='پیام با دریافت سابقه';
+  await submit(panel,message,first);
+  await saved.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+first,{exact:true}).waitFor();
+  assert.equal(await message.inputValue(),'');
+  assert.equal(await panel.getByRole('alert').count(),0);
+  assert.deepEqual(questions,[first]);
+
+  holdHistory=true;
+  const second='پیام با تلاش دوباره';
+  await submit(panel,message,second);
+  await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
+  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  await panel.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+  holdHistory=false;
+  resumeHistory();
+  await saved.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).waitFor();
+  assert.equal(await panel.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).count(),1);
+  assert.deepEqual(questions,[first,second]);
+  assert.equal(posts.filter(post=>post.question===second).length,2);
+  assert.equal(posts[1].requestId,posts[2].requestId);
+  assert.notEqual(posts[0].requestId,posts[1].requestId);
+
+  const failure='آزمون خطای قطعی';
+  await submit(panel,message,failure);
+  await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
+  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
+  const failed=posts.filter(post=>post.question===failure);
+  assert.equal(failed.length,2);
+  assert.notEqual(failed[0].requestId,failed[1].requestId);
+  assert.deepEqual(questions,[first,second,failure,failure]);
+  const history=await (await page.request.get(server.origin+'/api/erp-assistant/history')).json();
+  assert.deepEqual(history.turns.map(turn=>turn.status),['complete','complete','failed','failed']);
 });
