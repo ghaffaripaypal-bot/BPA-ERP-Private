@@ -6,14 +6,16 @@ import "./appearance.css";
 import "./form-review.css";
 import "./design-system.css";
 
+const browserFavicon = "/favicon-evotec-76fca67a.png";
+
 export const metadata: Metadata = {
   title: "BPA ERP | سامانه یکپارچه کارخانه",
   description: "سامانه مدیریت تولید، کیفیت، انبار و گزارش کارخانه BPA",
   manifest: "/site.webmanifest",
   appleWebApp: { capable: true, title: "BPA ERP", statusBarStyle: "default" },
   icons: {
-    icon: "/app-icon-192.png",
-    shortcut: "/app-icon-192.png",
+    icon: [{ url: browserFavicon, sizes: "256x256", type: "image/png" }],
+    shortcut: browserFavicon,
     apple: [{url:"/apple-touch-icon.png",sizes:"180x180",type:"image/png"}],
   },
 };
