@@ -111,6 +111,40 @@ test('assigned EW061 can be requested without a lot, and delivery binds a real s
  assert.deepEqual(db.prepare("SELECT item_id,quantity,lot_number FROM inventory_movements WHERE movement_type='out'").all().map(row=>[row.item_id,row.quantity,row.lot_number]),[['real-raw',3,'LOT-PPA2-A']]);
 });
 
+test('a first count with an unassigned lot cannot be selected or delivered by raw stock ID',async()=>{
+ const api=await setup();
+ db.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','M1','قالب آزمون'),('MASTER-PPA2','material','PPA2','PPA2');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PPA2','EW061','PPA2','کیلوگرم');
+  INSERT INTO warehouse_catalog_assignments(warehouse_id,catalog_item_id) VALUES('raw','PPA2');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
+   VALUES('unassigned-opening','raw','PPA2','PPA2','کیلوگرم','',10);
+  INSERT INTO inventory_counts(id,count_no,warehouse_id,warehouse_name,count_date,status,created_by_user_id,created_by_name)
+   VALUES('opening-count','OPENING-NO','raw','مواد','1405/07/30','approved','tester','آزمون');
+  INSERT INTO inventory_count_history(id,count_id,action,detail,created_by_user_id,created_by_name)
+   VALUES('opening-history','opening-count','manual_adjustment','{"firstStock":true,"itemId":"unassigned-opening","lotNumber":""}','tester','آزمون');
+  INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+   VALUES('opening-movement','count_adjustment_in','raw','unassigned-opening','PPA2','کیلوگرم',10,'','1405/07/30','OPENING-NO','tester','آزمون');`);
+ const list=await api.GET(new Request('http://test/api'));
+ assert.equal(list.status,200,await list.clone().text());
+ const {materials,assignedMaterials}=await list.json();
+ assert.ok(materials.some(row=>row.id==='mat'));
+ assert.ok(!materials.some(row=>row.id==='unassigned-opening'));
+ assert.ok(assignedMaterials.some(row=>row.id==='PPA2'));
+
+ globalThis.__delivery.user={id:'usr-arefnia',displayName:'عامل آزمون تزریق',roleTitle:'سرپرست تزریق'};
+ const direct=await post(api,{action:'create',machineCode:'M',moldCode:'M1',materialItemId:'unassigned-opening',requestedKg:5,requestDate:'1405/07/30'});
+ assert.equal(direct.status,400,await direct.clone().text());
+ globalThis.__delivery.user=warehouseUser;
+ const attemptedColor=await post(api,{...payload,colorItemId:'unassigned-opening'});
+ assert.equal(attemptedColor.status,400,await attemptedColor.clone().text());
+ db.exec("UPDATE injection_material_requests SET material_item_id='unassigned-opening',material_name='PPA2' WHERE id='req'");
+ const legacyDelivery=await post(api,{...payload,colorItemId:'',deliveredColorGrams:0});
+ assert.equal(legacyDelivery.status,400,await legacyDelivery.clone().text());
+ assert.equal(qty('unassigned-opening'),10);
+ assert.equal(qty('mat'),10000);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='out'").get().n,0);
+});
+
 test('actual material kg and color grams persist separately and convert to actual stock units',async()=>{const api=await setup();const res=await post(api);assert.equal(res.status,201,await res.clone().text());assert.equal(qty('mat'),8000);assert.equal(qty('color'),1.75);const r=(await res.json()).requests[0];assert.equal(r.deliveredColorGrams,250);assert.equal(r.colorWeightKg,0.8);assert.equal(r.deliveredColorItemId,'color');assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);});
 test('paged historical injection delivery request report stays readable',async()=>{
  const api=await setup();

@@ -39,8 +39,9 @@ function normalize(payload){
  if(!['increase','decrease'].includes(request.direction)||!Number.isFinite(quantity)||quantity<=0||quantity>Number.MAX_SAFE_INTEGER)fail('مقدار افزایش یا کاهش باید عدد مثبت و معتبر باشد.');
  if(!request.reason||request.reason.length>2000)fail('دلیل اصلاح الزامی است و باید حداکثر ۲۰۰۰ حرف باشد.');
  if(firstStock){
-  const lotNumber=typeof payload.lotNumber==='string'?payload.lotNumber.trim():'';
-  if(request.itemId||request.direction!=='increase'||!lotNumber)fail('برای ثبت اولین مانده، مقدار افزایشی و شمارهٔ Lot واقعی را وارد کنید.');
+  if(request.itemId||request.direction!=='increase')fail('برای ثبت اولین مانده، مقدار افزایشی وارد کنید.');
+  if(payload.lotNumber!==undefined&&typeof payload.lotNumber!=='string')fail('شمارهٔ Lot معتبر نیست.');
+  const lotNumber=payload.lotNumber?.trim()??'';
   return {...request,quantity,firstStock,lotNumber};
  }
  return {...request,quantity};

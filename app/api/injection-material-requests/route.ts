@@ -3,7 +3,7 @@ import {voidInjectionDelivery} from '../../lib/injection-material-void.mjs';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {confirmInjectionReportReturn,injectionReturnDeclarations} from '../../lib/injection-report-return.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
-import { deliverInjectionMaterial, stockQuantity, shiftMass, softenerCatalogPredicate, rawAssignedCatalog } from "../../lib/injection-material-delivery.mjs";
+import { deliverInjectionMaterial, stockQuantity, shiftMass, softenerCatalogPredicate, rawAssignedCatalog, unassignedOpeningLotSql } from "../../lib/injection-material-delivery.mjs";
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
 import {injectionRequestColor} from '../../lib/injection-request-color.mjs';
 import {injectionOutputOptions} from '../../lib/injection-output-options.mjs';
@@ -59,7 +59,7 @@ async function data(d1: D1Database,user: SessionUser) {
       c.code, c.base_unit AS catalogUnit,
       EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=i.catalog_item_id AND ${softenerCatalogPredicate}) AS isSoftener,
       i.unit, i.supplier ${includeOrigins?", (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=i.id) AS returnOriginId":""} FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
-      WHERE w.code = 'WH-RAW' AND w.is_active = 1 ORDER BY i.item_name, i.lot_number`).all(),
+      WHERE w.code = 'WH-RAW' AND w.is_active = 1 AND NOT (${unassignedOpeningLotSql}) ORDER BY i.item_name, i.lot_number`).all(),
     d1.prepare(`SELECT c.id,c.code,c.name AS itemName,c.base_unit AS unit ${rawAssignedCatalog} ORDER BY c.code,c.id`).all(),
   ]);
   const programs=await d1.prepare(`SELECT p.id,p.machine_code AS machineCode,p.mold_code AS moldCode,p.part_name AS partName,p.material_name AS materialName,p.start_date AS startDate,p.end_date AS endDate,
@@ -123,10 +123,11 @@ export async function POST(request: Request) {
         ? await d1.prepare(`SELECT c.name AS itemName,c.base_unit AS unit ${rawAssignedCatalog} AND c.id=?`).bind(materialCatalogId).first<{itemName:string;unit:string}>()
         : null;
       const stock=materialItemId
-        ? await d1.prepare(`SELECT i.item_name AS itemName,i.lot_number AS lotNumber FROM inventory_items i
-          JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND w.code='WH-RAW'`).bind(materialItemId).first<{itemName:string;lotNumber:string}>()
+        ? await d1.prepare(`SELECT i.item_name AS itemName,i.lot_number AS lotNumber,${unassignedOpeningLotSql} AS unassignedOpeningLot FROM inventory_items i
+          JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND w.code='WH-RAW'`).bind(materialItemId).first<{itemName:string;lotNumber:string;unassignedOpeningLot:number}>()
         : null;
       if(!stock&&!assigned)return Response.json({error:'ردیف موجودی یا شناسنامهٔ فعالِ تخصیص‌یافته در انبار مواد اولیه پیدا نشد.'},{status:400});
+      if(stock?.unassignedOpeningLot)return Response.json({error:'برای درخواست ماده با ماندهٔ اولیهٔ بدون Lot، شناسنامهٔ کالا را انتخاب کنید.'},{status:400});
       if(assigned&&program&&program.materialCatalogId!==materialCatalogId)return Response.json({error:'شناسنامهٔ ماده باید با مادهٔ تعریف‌شده در برنامهٔ تزریق یکسان باشد.'},{status:409});
       const assignedGuards=assigned?[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 ${rawAssignedCatalog}
         AND c.id=? AND c.name=? AND c.base_unit=?) THEN 1 ELSE json('INJECTION_CATALOG_CONFLICT') END`)

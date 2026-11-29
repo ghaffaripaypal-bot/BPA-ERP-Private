@@ -30,7 +30,7 @@ test('only authorized raw assignments can receive a first manual balance under a
  f.sql.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_approve) VALUES('TEST-APPROVE','TEST-RAW','scoped',1,0,1)");
  const scopedApprover=await get('scoped'),beforePreview=changes();
  assert.deepEqual(scopedApprover.unstockedCatalog,[{...assignment,canOpenFirstReceipt:false,canAdjustFirstStock:true}]);
- for(const input of [{lotNumber:''},{itemId:'TEST-ITEM'},{direction:'decrease'}]){
+ for(const input of [{lotNumber:{}},{itemId:'TEST-ITEM'},{direction:'decrease'}]){
   assert.equal((await f.post('manager',{...firstStock,...input,action:'preview'})).status,422);
  }
  for(const input of [{catalogItemId:'TEST-UNASSIGNED'},{catalogItemId:'TEST-INACTIVE'},{catalogItemId:'TEST-NONRAW',warehouseId:'TEST-WH'}]){
@@ -64,6 +64,41 @@ test('only authorized raw assignments can receive a first manual balance under a
  assert.deepEqual(stocked.unstockedCatalog,[]);
  assert.equal(stocked.items.find(row=>row.catalogItemId==='TEST-PPA2').id,receipt.itemId);
  assert.equal((await f.post('manager',{...noStock,action:'preview',itemId:receipt.itemId})).status,200);
+});
+test('first physical count without a known lot records only stock and an approved count',async t=>{
+ const f=adjustmentApiFixture();t.after(f.close);
+ f.sql.exec(`INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('TEST-RAW','WH-RAW','انبار مواد اولیه آزمون','raw');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST-PPA2','EW061','PPA2','کیلوگرم');
+  INSERT INTO warehouse_catalog_assignments VALUES('TEST-RAW','TEST-PPA2');`);
+ const input={...payload,warehouseId:'TEST-RAW',catalogItemId:'TEST-PPA2',itemId:'',direction:'increase',firstStock:true,quantity:'۲٫۱۲۵'};
+ const changes=()=>f.sql.prepare('SELECT total_changes() n').get().n;
+ const before=changes();
+ const previewResponse=await f.post('manager',{...input,action:'preview'});
+ assert.equal(previewResponse.status,200,await previewResponse.clone().text());
+ const {preview}=await previewResponse.json();
+ assert.deepEqual([preview.beforeQuantity,preview.afterQuantity,preview.lotNumber],[0,2.125,'']);
+ assert.equal(changes(),before);
+ const body={...input,action:'apply',lotNumber:'  ',previewToken:preview.previewToken};
+ const changedLot=await f.post('manager',{...body,lotNumber:'DIFFERENT-TEST-LOT'},'changed-opening-lot-test');
+ assert.equal(changedLot.status,409);
+ assert.equal(changes(),before);
+ const apply=await f.post('manager',body);
+ assert.equal(apply.status,201,await apply.clone().text());
+ const {receipt}=await apply.json();
+ assert.equal(receipt.lotNumber,'');
+ assert.deepEqual({...f.sql.prepare('SELECT current_qty,lot_number,supplier FROM inventory_items WHERE id=?').get(receipt.itemId)},{current_qty:2.125,lot_number:'',supplier:''});
+ assert.deepEqual({...f.sql.prepare('SELECT status,approval_comment FROM inventory_counts WHERE id=?').get(receipt.id)},{status:'approved',approval_comment:input.reason});
+ assert.deepEqual({...f.sql.prepare('SELECT system_qty,actual_qty,lot_number FROM inventory_count_lines WHERE count_id=?').get(receipt.id)},{system_qty:0,actual_qty:2.125,lot_number:''});
+ assert.deepEqual({...f.sql.prepare('SELECT movement_type,lot_number,supplier,reference_no FROM inventory_movements').get()},{movement_type:'count_adjustment_in',lot_number:'',supplier:'',reference_no:receipt.countNo});
+ assert.equal(JSON.parse(f.sql.prepare('SELECT after_data FROM audit_events').get().after_data).lotNumber,'');
+ const after=changes();
+ const replay=await f.post('manager',body);
+ assert.equal(replay.status,200);
+ assert.deepEqual((await replay.json()).receipt,receipt);
+ assert.equal(changes(),after);
+ const read=await (await f.get('manager')).json();
+ assert.deepEqual(read.unstockedCatalog,[]);
+ assert.deepEqual(read.items.find(row=>row.id===receipt.itemId),{id:receipt.itemId,warehouseId:'TEST-RAW',catalogItemId:'TEST-PPA2',code:'EW061',itemName:'PPA2',unit:'کیلوگرم',currentQuantity:2.125,lotNumber:'',supplier:''});
 });
 test('actual route authenticates and checks current approval and warehouse scope; GET and preview never write',async t=>{const f=adjustmentApiFixture();t.after(f.close);const before=f.sql.prepare('SELECT total_changes() n').get().n;assert.equal((await f.get(null)).status,401);assert.equal((await f.post('reader',{action:'preview',...payload})).status,403);assert.equal((await f.post('scoped',{action:'preview',...payload})).status,403);const read=await f.get('manager');assert.equal(read.status,200,await read.clone().text());assert.equal((await read.json()).items[0].code,'TEST-CODE');const preview=await f.post('manager',{action:'preview',...payload});assert.equal(preview.status,200,await preview.clone().text());assert.equal((await preview.json()).preview.beforeQuantity,10);assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);});
 test('actual apply commits audit + document + movement once; replay is frozen and changed-key payload/stale-preview are409',async t=>{const f=adjustmentApiFixture();t.after(f.close);const previewResponse=await f.post('manager',{action:'preview',...payload});assert.equal(previewResponse.status,200,await previewResponse.clone().text());const {preview}=await previewResponse.json(),body={action:'apply',...payload,previewToken:preview.previewToken};const applied=await f.post('manager',body);assert.equal(applied.status,201,await applied.clone().text());const receipt=(await applied.json()).receipt;assert.equal(receipt.afterQuantity,8);const before=f.sql.prepare('SELECT total_changes() n').get().n;const replay=await f.post('manager',body);assert.equal(replay.status,200);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');assert.deepEqual((await replay.json()).receipt,receipt);assert.equal((await f.post('manager',{...body,quantity:1})).status,409);const stale=await f.post('manager',body,'test-adjustment-key-0002');assert.equal(stale.status,409);assert.equal(stale.headers.get('Idempotency-Status'),'rejected');assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='manual_adjustment'").get().n,1);f.sql.exec("UPDATE role_permissions SET can_approve=0 WHERE role_title='مدیر تولید آزمون'");assert.equal((await f.post('manager',body)).status,403);});

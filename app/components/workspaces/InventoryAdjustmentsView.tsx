@@ -21,10 +21,10 @@ export function InventoryAdjustmentsView({userId,onFirstReceipt}:{userId:string;
  const rows=items.filter(i=>i.catalogItemId===draft.catalogItemId),item=rows.find(i=>i.id===draft.itemId);
  const unstocked=rows.length===0?assignments.find(i=>i.catalogItemId===draft.catalogItemId):undefined;
  const firstStock=Boolean(unstocked?.canAdjustFirstStock&&warehouse?.canAdjust);
- const numeric=canonicalNumericText(draft.quantity),valid=Boolean((item||firstStock&&draft.firstStockLot?.trim())&&warehouse?.canAdjust&&numeric&&Number(numeric)>0&&draft.reason.trim());
+ const numeric=canonicalNumericText(draft.quantity),valid=Boolean((item||firstStock)&&warehouse?.canAdjust&&numeric&&Number(numeric)>0&&draft.reason.trim());
  function adjustmentBody(action:'preview'|'apply'){
   const {firstStockLot,...fields}=draft;
-  return firstStock?{action,...fields,itemId:'',direction:'increase',firstStock:true,lotNumber:firstStockLot}:{action,...fields};
+  return firstStock?{action,...fields,itemId:'',direction:'increase',firstStock:true,lotNumber:firstStockLot?.trim()??''}:{action,...fields};
  }
  function change(patch:Partial<Draft>){const next={...draft,...patch};try{persist(next,pending);setDraft(next);setPreview(null);setError('');setNotice('');}catch{setError('ذخیره پیش‌نویس روی این دستگاه ممکن نیست.');}}
  async function showPreview(){if(!valid)return;setBusy(true);setError('');setPreview(null);try{const response=await fetch('/api/inventory-adjustments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(adjustmentBody('preview'))}),body=await response.json();if(!response.ok)throw Error(body.error||'پیش‌نمایش انجام نشد.');if(!body.preview?.previewToken||!Number.isFinite(body.preview.afterQuantity))throw Error('پیش‌نمایش معتبر دریافت نشد.');setPreview(body.preview);}catch(e){setError(e instanceof Error?e.message:'پیش‌نمایش انجام نشد.');}finally{setBusy(false);}}
@@ -37,15 +37,16 @@ export function InventoryAdjustmentsView({userId,onFirstReceipt}:{userId:string;
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,260px),1fr))',gap:16}}>
    <label>انبار<select aria-label="انبار" disabled={disabled} value={draft.warehouseId} onChange={e=>change({warehouseId:e.target.value,catalogItemId:'',itemId:'',firstStockLot:''})}><option value="">انتخاب انبار</option>{data.warehouses.map(w=><option key={w.id} value={w.id}>{w.name}{w.canAdjust?'':' — فقط مشاهده'}</option>)}</select></label>
    <label>کالای کددار<select aria-label="کالای کددار" disabled={disabled||!warehouse} value={draft.catalogItemId} onChange={e=>change({catalogItemId:e.target.value,itemId:'',firstStockLot:''})}><option value="">انتخاب کالا</option>{catalog.map(i=><option key={i.catalogItemId} value={i.catalogItemId}>{i.code} — {i.itemName}</option>)}</select></label>
-   {firstStock?<label>شمارهٔ واقعی Lot<input aria-label="شمارهٔ واقعی Lot" disabled={disabled} value={draft.firstStockLot??''} onChange={e=>change({firstStockLot:e.target.value})}/></label>
+   {firstStock?<label>شمارهٔ واقعی Lot (اختیاری)<input aria-describedby="first-stock-lot-hint" disabled={disabled} value={draft.firstStockLot??''} onChange={e=>change({firstStockLot:e.target.value})}/></label>
     :<label>ردیف دقیق موجودی<select aria-label="ردیف دقیق موجودی" disabled={disabled||!rows.length} value={draft.itemId} onChange={e=>change({itemId:e.target.value})}><option value="">انتخاب ردیف برای اصلاح</option>{rows.map(i=><option key={i.id} value={i.id}>{i.lotNumber||'بدون Lot'} · {i.supplier||'بدون تأمین‌کننده'} · {formatLocalNumber(i.currentQuantity)} {i.unit} · {i.id}</option>)}</select></label>}
    <label>نوع اصلاح<select aria-label="نوع اصلاح" disabled={disabled||Boolean(unstocked)} value={firstStock?'increase':draft.direction} onChange={e=>change({direction:e.target.value})}><option value="decrease">کاهش</option><option value="increase">افزایش</option></select></label>
    <label>{firstStock?`ماندهٔ واقعی (${unstocked?.unit})`:'مقدار اصلاح'}<input aria-label={firstStock?'ماندهٔ واقعی':'مقدار اصلاح'} inputMode="decimal" disabled={detailsDisabled} value={draft.quantity} onChange={e=>change({quantity:e.target.value})}/></label>
    <label>دلیل اصلاح<textarea aria-label="دلیل اصلاح" maxLength={2000} disabled={detailsDisabled} value={draft.reason} onChange={e=>change({reason:e.target.value})}/></label>
   </div>
   {item&&<p>مانده فعلی ردیف: {formatLocalNumber(item.currentQuantity)} {item.unit} · کد: {item.code} · Lot: {item.lotNumber||'ثبت نشده'}</p>}
-  {unstocked&&<div role="status"><p>{firstStock?'ماندهٔ ثبت‌شده صفر است. برای ثبت موجودی فیزیکی، شمارهٔ Lot، ماندهٔ واقعی و دلیل اصلاح را وارد کنید.':'هنوز ردیف موجودی برای این کالا ثبت نشده است. پس از ثبت اولین ورود واقعی، می‌توانید ردیف را برای اصلاح انتخاب کنید.'}</p>
-   {unstocked.canOpenFirstReceipt&&onFirstReceipt&&<button type="button" className="secondary" disabled={disabled} onClick={()=>onFirstReceipt({warehouseId:unstocked.warehouseId,catalogItemId:unstocked.catalogItemId})}>ثبت اولین موجودی</button>}
+  {unstocked&&<div role="status"><p>{firstStock?'ماندهٔ ثبت‌شده صفر است. ماندهٔ واقعی شمارش‌شده و دلیل ثبت را وارد کنید.':'هنوز ردیف موجودی برای این کالا ثبت نشده است. پس از ثبت اولین ورود واقعی، می‌توانید ردیف را برای اصلاح انتخاب کنید.'}</p>
+   {firstStock&&<p id="first-stock-lot-hint">اگر شمارهٔ واقعی را ندارید، فیلد را خالی بگذارید. مانده با وضعیت «Lot ثبت نشده» در انبار دیده می‌شود و برای تحویل مواد تزریق قابل انتخاب نیست.</p>}
+   {unstocked.canOpenFirstReceipt&&onFirstReceipt&&<button type="button" className="secondary" disabled={disabled} onClick={()=>onFirstReceipt({warehouseId:unstocked.warehouseId,catalogItemId:unstocked.catalogItemId})}>{firstStock?'ثبت ورود انبار با Lot واقعی':'ثبت اولین موجودی'}</button>}
   </div>}
   {warehouse&&!warehouse.canAdjust&&<p>مجوز تأیید اصلاح این انبار برای شما فعال نیست.</p>}
   {preview&&!pending&&<div style={{marginTop:20}}><h3>بررسی پیش از ثبت</h3><p>{preview.code} — {preview.itemName} · Lot: {preview.lotNumber||'ثبت نشده'}</p><p>مانده پیش از اصلاح: {formatLocalNumber(preview.beforeQuantity)} {preview.unit}</p><p>مانده پس از اصلاح: {formatLocalNumber(preview.afterQuantity)} {preview.unit}</p><p>رزرو این ردیف: {formatLocalNumber(preview.reservedQuantity)} {preview.unit}</p><p>دلیل: {draft.reason}</p></div>}

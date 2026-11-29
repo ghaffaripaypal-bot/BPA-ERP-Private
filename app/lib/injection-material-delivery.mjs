@@ -3,6 +3,17 @@ import {compareExactQuantity,exactQuantityDifference} from './purchase-receipts.
 // Raw-warehouse master codes for Z20PE and ABS softeners, in their catalog unit.
 export const softenerCatalogPredicate = "c.is_active=1 AND c.code IN ('EAS110','EM030')";
 
+// A blank opening count records physical stock. Keep it out of delivery without
+// treating unrelated legacy or production-return rows with a blank lot as counts.
+export const unassignedOpeningLotSql = `CASE WHEN trim(i.lot_number)='' THEN EXISTS (
+ SELECT 1 FROM inventory_count_history h JOIN inventory_counts n ON n.id=h.count_id
+ JOIN inventory_movements m ON m.reference_no=n.count_no AND m.warehouse_id=n.warehouse_id
+ WHERE h.action='manual_adjustment' AND n.status='approved' AND m.movement_type='count_adjustment_in'
+  AND m.warehouse_id=i.warehouse_id AND m.item_id=i.id AND m.lot_number=''
+  AND CASE WHEN json_valid(h.detail) THEN json_extract(h.detail,'$.firstStock')=1
+   AND json_extract(h.detail,'$.itemId')=i.id ELSE 0 END
+ ) ELSE 0 END`;
+
 export const rawAssignedCatalog = `FROM warehouse_catalog_assignments a JOIN warehouses w ON w.id=a.warehouse_id
  JOIN inventory_catalog c ON c.id=a.catalog_item_id
  WHERE w.code='WH-RAW' AND w.is_active=1 AND c.is_active=1 AND trim(c.code)<>''
@@ -47,7 +58,8 @@ export async function deliverInjectionMaterial(d1,current,payload,user,key){
  if(!materialId||!sameMaterial)invalid('ردیف واقعی موجودی ماده برای همین درخواست را انتخاب کنید.');
  if(Number(current.softenerWeightGrams)>0&&!hasSoftener)invalid('وزن واقعی نرم‌کننده را به گرم وارد کنید؛ برای تحویل بدون نرم‌کننده صفر بزنید.');
  const hasReturnOrigins=Boolean(await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_return_stock_origins'").first());
- const readStock=id=>d1.prepare(`SELECT i.id,i.item_name as itemName,i.lot_number as lotNumber,i.current_qty as currentQty,i.warehouse_id as warehouseId,i.unit,i.catalog_item_id as catalogItemId, EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=i.catalog_item_id AND ${softenerCatalogPredicate}) AS isSoftener
+ const readStock=id=>d1.prepare(`SELECT i.id,i.item_name as itemName,i.lot_number as lotNumber,i.current_qty as currentQty,i.warehouse_id as warehouseId,i.unit,i.catalog_item_id as catalogItemId, EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=i.catalog_item_id AND ${softenerCatalogPredicate}) AS isSoftener,
+ ${unassignedOpeningLotSql} AS unassignedOpeningLot
  ${hasReturnOrigins?', (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=i.id) AS returnOriginId':''}
  FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND w.code='WH-RAW' AND w.is_active=1`).bind(id).first();
  const material=await readStock(materialId),color=grams>0?await readStock(colorId):null;
@@ -62,6 +74,7 @@ export async function deliverInjectionMaterial(d1,current,payload,user,key){
  const softener=softenerGrams>0?await readStock(softenerId):null;
  if(softenerGrams>0&&!softener?.isSoftener)invalid('ردیف فعال نرم‌کننده در انبار مواد اولیه پیدا نشد.');
  if(softener)rows.push({stock:softener,quantity:stockQuantity(softenerGrams,softener.unit),label:'تحویل نرم‌کننده برای برنامه تزریق'});
+ if(rows.some(({stock})=>stock.unassignedOpeningLot))invalid('برای تحویل از ماندهٔ اولیه، ردیف دارای Lot واقعی را انتخاب کنید.');
  const exactBalances=new Map();
  for(const {stock,quantity} of rows){
   if(quantity>Number(stock.currentQty))invalid('موجودی ردیف انتخابی برای تحویل کافی نیست.');
@@ -80,7 +93,7 @@ export async function deliverInjectionMaterial(d1,current,payload,user,key){
   )
  ) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(requestedCatalogId,material.id));
 
- for(const {stock,quantity} of rows)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND i.current_qty>=? AND i.unit=? AND i.warehouse_id=? AND i.item_name=? AND i.lot_number=? AND w.code='WH-RAW' AND w.is_active=1) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(stock.id,quantity,stock.unit,stock.warehouseId,stock.itemName,stock.lotNumber));
+ for(const {stock,quantity} of rows)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND i.current_qty>=? AND i.unit=? AND i.warehouse_id=? AND i.item_name=? AND i.lot_number=? AND w.code='WH-RAW' AND w.is_active=1 AND NOT (${unassignedOpeningLotSql})) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(stock.id,quantity,stock.unit,stock.warehouseId,stock.itemName,stock.lotNumber));
  if(softener)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE i.id=? AND c.id=? AND ${softenerCatalogPredicate}) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(softenerId,softener.catalogItemId));
  if(hasSoftener)statements.push(d1.prepare('INSERT INTO injection_softener_deliveries(request_id,grams,stock_item_id,item_name,lot_number) VALUES(?,?,?,?,?)')
    .bind(current.id,softenerGrams,softener?.id??null,softener?.itemName??'',softener?.lotNumber??''));
