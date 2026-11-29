@@ -4,7 +4,7 @@ import {getRuntimeD1} from '../../db/runtime-schema';
 import {supportedOperation} from '../lib/access-operations.mjs';
 import {erpWorkbookBytes} from '../lib/erp-workbook.mjs';
 import {
-  FinishedGoodsError, maximumFinishedFamilyProducts, maximumFinishedWarehouses, maximumStockRows,
+  discoverFinishedStockSelection, FinishedGoodsError, maximumFinishedFamilyProducts, maximumFinishedWarehouses, maximumStockRows,
   readFinishedStockRows, readFinishedWarehouseIds, resolveFinishedFamily, resolveFinishedProduct,
   type FinishedFamilyProduct, type FinishedProduct,
 } from './erp-finished-goods-data';
@@ -185,7 +185,7 @@ function familyPreview(family: string, snapshots: FamilySnapshot, dateAccess: Da
     rows: summary.rows.map((row,index) => ({...row,productCode:previewText(productCodes[index])}))};
 }
 
-export async function readFinishedGoodsStock(request: Request, args: unknown) {
+export async function readFinishedGoodsStock(request: Request, args: unknown, question?: string) {
   if (!args || typeof args !== 'object' || Array.isArray(args) ||
       Object.keys(args).some(key => !['product', 'family', 'includeProductionDates'].includes(key))) throw invalid();
   const {product: selection, family, includeProductionDates: requestedDates} = args as {
@@ -205,8 +205,20 @@ export async function readFinishedGoodsStock(request: Request, args: unknown) {
   const readAt = new Date().toISOString();
   const source = {scope: stockScope, view: 'warehouse', href: sourceHref, label: sourceLabel, readAt};
   const specCommon = {version:1, kind:snapshotKind, accountId:user.id, warehouseIds, includeProductionDates, readAt} as const;
-  if (family != null) {
-    const products = await resolveFinishedFamily(db, value);
+  let products: FinishedFamilyProduct[] | undefined;
+  let product: FinishedProduct | undefined;
+  try {
+    if (family != null) products = await resolveFinishedFamily(db, value);
+    else product = await resolveFinishedProduct(db, value);
+  } catch (error) {
+    if (!question || !(error instanceof FinishedGoodsError) || !['PRODUCT_NOT_FOUND', 'FAMILY_NOT_FOUND'].includes(error.code)) throw error;
+    const found = await discoverFinishedStockSelection(db, user, warehouseIds, question, value);
+    if (found?.product) product = found.product;
+    else if (found?.family) products = await resolveFinishedFamily(db, found.family);
+    else if (found?.choices.length) throw new FinishedGoodsError(error.code, error.status, found.choices);
+    else throw error;
+  }
+  if (products) {
     const familyName = products[0].family.trim();
     const stock = await readFamilyStock(db, user, products, warehouseIds, includeProductionDates);
     const accessSpec: FinishedGoodsAccessSpec = {...specCommon, family: familyName, familyProductIds: products.map(product => product.id),
@@ -218,7 +230,7 @@ export async function readFinishedGoodsStock(request: Request, args: unknown) {
     return {preview: familyPreview(familyName, stock, dateAccess, readAt), source, accessSpec, canExport, canPrint,
       filename: familyFileBase(familyName) + '.xlsx', mediaType: xlsxMediaType};
   }
-  const product = await resolveFinishedProduct(db, value);
+  if (!product) throw invalid();
   const stock = await readFinishedStockRows(db, user, product, warehouseIds, includeProductionDates);
   const accessSpec: FinishedGoodsAccessSpec = {
     ...specCommon, productId: product.id, fingerprint: await fingerprint(product, stock),

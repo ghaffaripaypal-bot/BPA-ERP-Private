@@ -8,9 +8,10 @@ export const maximumStockRows = 500;
 export const maximumFinishedWarehouses = 100;
 export const maximumFinishedFamilyProducts = 30;
 const maximumDistinctDates = 4;
+const maximumLookupCandidates = 8;
 
 export class FinishedGoodsError extends Error {
-  constructor(readonly code: string, readonly status: number) {
+  constructor(readonly code: string, readonly status: number, readonly choices: readonly FinishedProduct[] = []) {
     super(code);
   }
 }
@@ -63,6 +64,44 @@ export async function resolveFinishedFamily(db: D1Database, value: string): Prom
   if (results.length > maximumFinishedFamilyProducts) throw new FinishedGoodsError('REPORT_TOO_LARGE', 413);
   if (!results.length) throw new FinishedGoodsError('FAMILY_NOT_FOUND', 404);
   return results;
+}
+
+function lookupText(value: string) {
+  return latinDigits(value.normalize('NFKC')).toLowerCase().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[^\p{L}\p{N}-]+/gu, ' ').replace(/دو\s+قلو/g, 'دوقلو').trim();
+}
+
+export async function discoverFinishedStockSelection(
+  db: D1Database, user: AuthUser, warehouseIds: string[], question: string, value: string,
+) {
+  const query = lookupText(question);
+  const hint = lookupText(value).replaceAll(' ', '');
+  const compactQuestion = query.replaceAll(' ', '');
+  const matched = (text: string) => Boolean(text) && ` ${query} `.includes(` ${lookupText(text)} `);
+  const name = productIdentitySql('name'), familyName = productIdentitySql('family');
+  const {results} = await db.prepare(`SELECT id,code,name,family,variant FROM products
+    CROSS JOIN (SELECT ? AS hint, ? AS question) query WHERE is_active=1 AND (
+      (length(trim(name))>0 AND (instr(query.question,${name})>0 OR (length(query.hint)>=3 AND instr(${name},query.hint)>0))) OR
+      (length(trim(family))>0 AND (instr(query.question,${familyName})>0 OR (length(query.hint)>=3 AND instr(${familyName},query.hint)>0))) OR
+      (length(trim(code))>=3 AND instr(query.question,lower(trim(code)))>0)
+    ) ORDER BY code,id LIMIT ?`).bind(hint, compactQuestion, maximumLookupCandidates + 1).all<FinishedFamilyProduct>();
+  if (results.length > maximumLookupCandidates) return null;
+
+  // A catalog entry is a suggestion only when this account can identify stock for it.
+  const matches = await Promise.all(results.map(async product => {
+    try {
+      return (await readFinishedStockRows(db, user, product, warehouseIds, false)).hasStockIdentity ? product : null;
+    } catch (error) {
+      if (error instanceof FinishedGoodsError && ['STOCK_IDENTITY_AMBIGUOUS', 'REPORT_TOO_LARGE'].includes(error.code)) return null;
+      throw error;
+    }
+  }));
+  const choices = matches.filter((product): product is FinishedFamilyProduct => product !== null);
+  const exactProducts = choices.filter(product => matched(product.name) || matched(product.code));
+  const exactFamilies = [...new Set(choices.map(product => product.family?.trim()).filter(matched))];
+  if (exactProducts.length === 1) return {product: exactProducts[0], choices};
+  if (exactProducts.length === 0 && exactFamilies.length === 1) return {family: exactFamilies[0], choices};
+  return {choices};
 }
 
 export async function readFinishedWarehouseIds(db: D1Database, user: AuthUser) {

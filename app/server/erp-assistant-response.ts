@@ -48,8 +48,9 @@ const toolDefinitions = [
   },
   {
     name: finishedGoodsStockTool,
-    description: 'موجودی فعلی محصول نهایی. برای یک محصول، نام کامل یا کد آن را در product بده؛ ' +
-      'برای همهٔ اندازه‌ها و گونه‌های یک خانواده، نام خانواده را در family بده. تاریخ تولید فقط در صورت درخواست و مجوز آن.',
+    description: 'موجودی فعلی یک محصول نهایی مشخص یا یک خانوادهٔ مشخص. برای محصول، نام یا کد گفته‌شده را در product و ' +
+      'برای همهٔ گونه‌های خانواده، نام مشخص را در family بده. نام یا کد حدس نزن. برای موجودی کلی از گزارش عملیاتی موجودی استفاده کن. ' +
+      'تاریخ تولید فقط در صورت درخواست و مجوز آن.',
     parameters: {
       type: 'object',
       properties: { product: { type: 'string' }, family: { type: 'string' }, includeProductionDates: { type: 'boolean' } },
@@ -237,7 +238,7 @@ async function finishedGoodsResult(request: Request, turn: ProviderTurn, args: u
     throw new FinishedGoodsError('INVALID_ARGUMENTS', 400);
   }
   const wantsDates = assistantRequestedProductionDates(turn.question);
-  const result = await readFinishedGoodsStock(request, wantsDates ? { ...selection, includeProductionDates: true } : selection);
+  const result = await readFinishedGoodsStock(request, wantsDates ? { ...selection, includeProductionDates: true } : selection, turn.question);
   const formats = turn.formats.filter(format => format === 'xlsx' ? result.canExport : result.canPrint);
   const report = assistantSavedReport({
     kind: 'finished-goods-stock', access: result.accessSpec, formats,
@@ -408,8 +409,16 @@ async function* answerFrames(
           continue;
         } catch (error) {
           if (!(error instanceof FinishedGoodsError)) throw error;
-          const clarification = finishedGoodsClarifications[error.code];
+          const registeredChoices = error.choices.slice(0, 5).map(({name, code}) =>
+            `«${name.slice(0, 160)}» (${code.slice(0, 120)})`);
+          const clarification = registeredChoices.length
+            ? 'کد یکی از این کالاهای ثبت‌شده را بفرستید. ' + registeredChoices.join('، ')
+            : finishedGoodsClarifications[error.code];
           if (auto && clarification && !grounded) {
+            if (registeredChoices.length) {
+              await recheck(true);
+              grounded = true;
+            }
             yield { type: 'delta', text: clarification };
             yield completed();
             return;

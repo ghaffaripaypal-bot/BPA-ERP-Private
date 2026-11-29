@@ -158,6 +158,45 @@ test('different actual production dates for one stock Lot stay ambiguous and pro
   await assert.rejects(f.read(product), {code: 'PRODUCT_AMBIGUOUS'});
 });
 
+test('assistant recovers a mistaken stock selector from the question and offers only visible catalog matches', async t => {
+  const f = fixture(t);
+  f.sql.exec(`
+    UPDATE products SET family='تروکار آزمون' WHERE id IN ('P','P12');
+    INSERT INTO products(id,code,name,family) VALUES('FG-SECRET','FG-SECRET','تروکار مخفی','تروکار محرمانه');
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('FG-SECRET','FG-SECRET','تروکار مخفی','عدد');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
+      VALUES('STOCK-SECRET','fin-hidden','FG-SECRET','تروکار مخفی','عدد','LOT-SECRET',80);
+  `);
+  const {createErpAssistantRoutes}=f.load(new URL('../app/server/erp-assistant-response.ts', import.meta.url));
+  const cases = [
+    {question:'موجودی تروکار ۱۰ دوقلو را بده؟', args:{family:'محصولات تمام‌شده'}, expected:'BPD-10'},
+    {question:'BPD-10', args:{product:'تروکار ده دوقلو'}, expected:'BPD-10'},
+    {question:'موجودی تروکار آزمون را بده؟', args:{product:'تروکار'}, expected:'تروکار آزمون'},
+    {question:'موجودی تروکار رو بده؟', args:{product:'تروکار'}, choices:['BPD-10','BPD-12']},
+  ];
+  for (const {question, args, expected, choices} of cases) {
+    const handler=createErpAssistantRoutes({async *respond() {
+      const report=yield {type:'tool', name:'finished_goods_stock_snapshot', args};
+      assert.equal(report.data.productCode || report.data.familyName, expected);
+      yield {type:'delta',text:'پاسخ بر اساس موجودی ثبت‌شده'};
+    }},{reserve:async()=>{}});
+    const url='http://synthetic.invalid/api/erp-assistant';
+    const response=await handler.POST(new Request(url,{method:'POST',headers:{
+      Origin:new URL(url).origin,'Content-Type':'application/json',Cookie:'bpa_session=SYN-other',
+    },body:JSON.stringify({mode:'auto',question})}));
+    const frames=(await response.text()).trim().split('\n').map(line=>JSON.parse(line));
+    if (expected) {
+      assert.equal(frames[0].type,'source',JSON.stringify(frames));
+      assert.deepEqual(frames.at(-1),{type:'done',mode:'erp'});
+    } else {
+      const text=frames.filter(frame=>frame.type==='delta').map(frame=>frame.text).join('');
+      for (const choice of choices) assert.ok(text.includes(choice));
+      assert.doesNotMatch(text,/FG-SECRET|مخفی|محرمانه/);
+      assert.deepEqual(frames.at(-1),{type:'done',mode:'erp'});
+    }
+  }
+});
+
 test('read/export permissions are current, format-specific, and bound to the same owned snapshot', async t => {
   const f = fixture(t);
   const {accessSpec} = await f.read();
