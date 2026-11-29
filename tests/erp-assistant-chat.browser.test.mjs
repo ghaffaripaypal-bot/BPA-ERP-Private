@@ -165,7 +165,7 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
     await panel.getByText('برنامهٔ نمونه 1 ردیف دارد.',{exact:true}).waitFor();
     assert.equal(await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).isVisible(),true);
     assert.equal(await panel.getByText(/نسخهٔ دقیق BOM/).count(),0);
-    const readable=['h2','textarea','.erp-assistant-disclosure','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
+    const readable=['h2','textarea','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
     const partialContrast=await panelContrast(panel,readable);
     finish();
     await panel.getByText(/نسخهٔ دقیق BOM ثبت نشده/).waitFor();
@@ -252,7 +252,6 @@ test('one chronological private history, keyboard, attachments and ERP revocatio
   const {panel,question}=await open(launcher,page);
   const answer='کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.';
   const monthlyPrompt='کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟';
-  await panel.getByText(/پیام، فایل انتخابی و اطلاعات مجاز لازم/).waitFor();
   await question.press('Enter');
   await panel.getByRole('alert').getByText('پیام خود را بنویسید یا یک فایل اضافه کنید.').waitFor();
   await question.fill('سطر اول');

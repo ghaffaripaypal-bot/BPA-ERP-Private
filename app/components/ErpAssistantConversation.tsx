@@ -457,7 +457,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     } catch (failure) {
       if (!controller.signal.aborted) {
         updateTurn(id, current => ({
-          ...current, text: '', sources: [], artifacts: [], status: 'error',
+          ...current, status: 'error',
           reuseRequest: !(failure instanceof RequestIssue && failure.settled),
           message: failure instanceof RequestIssue ? failure.message : assistantMessages.ASSISTANT_UNAVAILABLE,
         }));
@@ -515,9 +515,12 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
         )}
         {!savedTurns.length && !localTurns.length && (
           <div className="erp-assistant-empty">
-            <span className="erp-assistant-symbol"><ErpAssistantIcon name="sparkles" /></span>
-            <h3>چه چیزی را بررسی کنیم؟</h3>
-            <p>{historyEnabled ? 'دربارهٔ ERP بپرسید یا فایلی برای بررسی بفرستید.' : 'سؤال خود را بنویسید.'}</p>
+            <h3>چطور کمک کنم؟</h3>
+            <div className="erp-assistant-suggestions">
+              {['موجودی یک کالا را بگو', 'کسری برنامهٔ این ماه چیست؟', 'برنامهٔ تزریق این هفته چیست؟'].map(prompt => (
+                <button key={prompt} type="button" onClick={() => { setQuestion(prompt); input.current?.focus(); }}>{prompt}</button>
+              ))}
+            </div>
           </div>
         )}
         {savedTurns.map(row => {
@@ -568,19 +571,16 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
               <button className="bpa-button erp-assistant-icon-button" type="button" aria-label="افزودن فایل" title="افزودن فایل"
                 onClick={() => fileInput.current?.click()}><ErpAssistantIcon name="attach" /></button>
             </>}
-            <p className="erp-assistant-key-hint"><span>ارسال <kbd dir="ltr">Enter</kbd></span>
-              <span>سطر تازه <kbd dir="ltr">Shift + Enter</kbd></span></p>
             {waiting
               ? <button key="stop" className="bpa-button bpa-button-secondary erp-assistant-send" type="button" aria-label="توقف پاسخ" title="توقف پاسخ" onClick={stop}>
-                  <ErpAssistantIcon name="stop" /> توقف
+                  <ErpAssistantIcon name="stop" />
                 </button>
               : <button key="send" className="bpa-button bpa-button-primary erp-assistant-send" type="submit" aria-label="ارسال پرسش" title="ارسال پرسش">
-                  <ErpAssistantIcon name="send" /> ارسال
+                  <ErpAssistantIcon name="send" />
                 </button>}
           </div>
         </div>
         {composeError && <p id={composeErrorId} className="erp-assistant-error" role="alert">{composeError}</p>}
-        <p className="erp-assistant-meta erp-assistant-disclosure">پیام، فایل انتخابی و اطلاعات مجاز لازم برای پاسخ به <bdi dir="ltr">OpenAI</bdi> فرستاده می‌شوند.</p>
       </form>
     </div>
   );
