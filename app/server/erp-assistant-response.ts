@@ -101,7 +101,8 @@ const maxBytes = 4096;
 const acceptedFields = new Set(['question', 'requestId', 'conversationId', 'mode', 'imageId']);
 const maxToolCalls = 2;
 const maxOutput = 9000;
-const maxFrames = 256;
+const maxProviderEvents = maxOutput + maxToolCalls + 256;
+const deltaBatchLength = 128;
 const timeoutMs = 30000;
 const permissionRecheckMs = 1000;
 
@@ -356,13 +357,20 @@ async function* answerFrames(
     let toolResult: ProviderToolResult | undefined;
     let toolCalls = 0;
     let outputLength = 0;
-    for (let events = 0; events < maxFrames; events++) {
+    let bufferedText = '';
+    function takeDelta(): AssistantFrame {
+      const text = bufferedText;
+      bufferedText = '';
+      return { type: 'delta', text };
+    }
+    for (let events = 0; events < maxProviderEvents; events++) {
       signal.throwIfAborted();
       if (toolResult) await recheck();
       const next = await abortable(response.next(toolResult), signal);
       toolResult = undefined;
       if (next.done || performance.now() - lastChecked >= permissionRecheckMs) await recheck();
       if (next.done) {
+        if (bufferedText) yield takeDelta();
         if (!outputLength) {
           if (!auto || !turn.requiresScope || grounded) throw new AssistantIssue('DATA_REQUIRED');
           yield { type: 'delta', text: assistantReportClarification(turn.question) };
@@ -385,9 +393,12 @@ async function* answerFrames(
           return;
         }
         if (typeof event.text !== 'string' || !event.text) continue;
+        const firstText = outputLength === 0;
         outputLength += event.text.length;
         if (outputLength > maxOutput) throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
-        yield { type: 'delta', text: event.text };
+        bufferedText += event.text;
+        // Keep the first update immediate and bound the NDJSON overhead of provider fragments.
+        if (firstText || bufferedText.length >= deltaBatchLength) yield takeDelta();
         continue;
       }
       if (event.type !== 'tool' || (!isAdditionalReport(event.name) && !toolDefinitions.some(tool => tool.name === event.name))) {
@@ -397,6 +408,7 @@ async function* answerFrames(
       if (!tools.some(tool => tool.name === event.name)) throw new AssistantIssue('ACCESS_DENIED');
       if (++toolCalls > maxToolCalls) throw new AssistantIssue('TOOL_LIMIT');
       await recheck(true);
+      if (bufferedText) yield takeDelta();
       const currentRequest = new Request(request.url, { headers: request.headers, signal });
       if (event.name === finishedGoodsStockTool) {
         try {

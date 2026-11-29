@@ -89,6 +89,24 @@ test('stream reads both current ERP tools and keeps provider text and authentic 
   assert.ok(fixture.queries.every(query => /^\s*(SELECT|PRAGMA)\b/i.test(query)));
 });
 
+test('a bounded report completes even when the provider splits it into many text fragments', async t => {
+  const {createErpAssistantRoutes}=setup(t);
+  const fragment='گزارش؛ ';
+  const count=1000;
+  const handlers=createErpAssistantRoutes({async *respond() {
+    const report=yield {type:'tool',...planCall};
+    assert.equal(report.data.totalPlans,1);
+    for(let index=0;index<count;index++)yield {type:'delta',text:fragment};
+  }});
+  const response=await handlers.POST(request({body:{mode:'auto',question:'گزارش کسری برنامه AP-DEMO-09 را بگو'}}));
+  const body=await response.text();
+  const result=body.trim().split('\n').map(line=>JSON.parse(line));
+  assert.deepEqual(result.at(-1),{type:'done',mode:'erp'});
+  assert.equal(result[0].type,'source');
+  assert.equal(result.filter(frame=>frame.type==='delta').map(frame=>frame.text).join(''),fragment.repeat(count));
+  assert.ok(Buffer.byteLength(body)<64*1024);
+});
+
 test('one composer routes general chat and grounded ERP without trusting a user-selected scope', async t => {
   const { createErpAssistantRoutes } = setup(t);
   const seen = [];
