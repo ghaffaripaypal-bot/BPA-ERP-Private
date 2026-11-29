@@ -124,6 +124,7 @@ const directFields: Record<string, string> = {
   order_code: 'orderCode', batch_no: 'batchNo', dispatch_no: 'dispatchNo', reference_no: 'referenceNo',
   inspection_no: 'inspectionNo', ncr_no: 'ncrNo', release_no: 'releaseNo', transfer_no: 'transferNo', request_no: 'requestNo',
   count_no: 'countNo', item_name: 'itemName',
+  mold_code: 'moldCode', part_name: 'partName', material_name: 'materialName',
 };
 
 function sessionTransfers(resource: Resource): Resource {
@@ -161,6 +162,7 @@ export function operationalDefinition(resource: string) {
   if (key === 'products') filters.productCode = 'code';
   if (key === 'warehouses') filters.warehouseCode = 'code';
   if (key === 'inventory-catalog') filters.itemCode = 'code';
+  if (key === 'settings/master-definitions') filters.definitionCode = 'code';
   const publicFilters = Object.fromEntries(Object.entries(filters).flatMap(([native, column]) =>
     native.endsWith('Id') && !publicIds[native] ? [] : [[publicIds[native] ?? native, {native, column}]]));
   const selectors = new Set(Object.keys(publicFilters));

@@ -81,6 +81,67 @@ async function panelContrast(panel, selectors) {
   return Math.min(...samples);
 }
 
+test('global assistant preview serves the same verified content on desktop and mobile', {timeout:90000}, async t=>{
+  const desktop = await browserFixture(t, {width:1440,height:990}, {withHistory:true,withGlobalRead:true}, 'dark');
+  const mobile = await browserFixture(t, {width:390,height:844}, {withHistory:true,withGlobalRead:true}, 'light');
+  const artifacts = process.env.BPA_BROWSER_ARTIFACT_ROOT || 'output/erp-assistant-global-preview';
+  await mkdir(artifacts,{recursive:true});
+  const result = [];
+  for (const [screen,name] of [[desktop,'desktop-dark'],[mobile,'mobile-light']]) {
+    const {server,page,launcher} = screen;
+    await page.goto(server.origin+'/?demo=stock&mode=chat');
+    const {panel,question} = await open(launcher,page);
+    const prompt = 'در ERP، ‏10e2ghulu به چه محصولی اشاره می‌کند؟';
+    await question.fill(prompt);
+    await question.press('Enter');
+    assert.equal(await question.inputValue(),'');
+    await panel.getByRole('status').getByText('در حال بررسی درخواست…',{exact:true}).waitFor();
+    await panel.getByText('۱۰ دوقلو به «تروکار ۱۰ دوقلو» با کد BPD-10 اشاره می‌کند.',{exact:true}).waitFor();
+    await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+    await question.fill('از فورسپس ۲۳ چقدر فله و محصول نهایی در انبارهای مجاز دارم؟');
+    await question.press('Enter');
+    await panel.getByText(/فله در انبار بسته‌بندی نمونه، ۱۶ عدد/).waitFor();
+    await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+    assert.equal(await question.inputValue(),'');
+    assert.equal(await panel.getByRole('link',{name:'محصولات و ساختار محصول',exact:true}).last().getAttribute('href'),'/?view=bom');
+    const source = panel.getByRole('link',{name:'ماندهٔ فیزیکی انبارهای مجاز',exact:true});
+    assert.equal(await source.getAttribute('href'),'/?view=warehouse&section=stock');
+    result.push(await panel.locator('.erp-assistant-chat-text').allTextContents());
+    await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
+    assert.equal(await page.evaluate(()=>document.fonts.check('15px BPA-Vazir')),true);
+    await page.screenshot({path:join(artifacts,name+'.png'),fullPage:true,animations:'disabled',caret:'hide'});
+
+    if (name==='desktop-dark') {
+      await panel.getByRole('button',{name:'نام‌های مستعار',exact:true}).click();
+      const aliases=panel.getByRole('region',{name:'مدیریت نام‌های مستعار',exact:true});
+      await aliases.getByText('10e2ghulu',{exact:true}).waitFor();
+      await aliases.getByRole('textbox',{name:'نام مستعار',exact:true}).fill('فورسپس ویژه');
+      await aliases.getByRole('textbox',{name:'کد دقیق رکورد',exact:true}).fill('PA-BF-23');
+      await aliases.getByRole('button',{name:'بازبینی ثبت',exact:true}).click();
+      const list=aliases.getByRole('list');
+      assert.equal(await list.getByText('فورسپس ویژه',{exact:true}).count(),0);
+      await aliases.getByRole('button',{name:'تأیید ثبت',exact:true}).click();
+      await list.getByText('فورسپس ویژه',{exact:true}).waitFor();
+      await aliases.getByRole('button',{name:'حذف نام مستعار فورسپس ویژه',exact:true}).click();
+      assert.equal(await list.getByText('فورسپس ویژه',{exact:true}).count(),1);
+      await aliases.getByRole('button',{name:'تأیید حذف',exact:true}).click();
+      await list.getByText('فورسپس ویژه',{exact:true}).waitFor({state:'hidden'});
+      await panel.getByRole('button',{name:'نام‌های مستعار',exact:true}).focus();
+      await page.keyboard.press('Escape');
+      await aliases.waitFor({state:'hidden'});
+      assert.equal(await panel.isVisible(),true);
+    }
+
+    await source.click();
+    await page.waitForURL(server.origin+'/?view=warehouse&section=stock');
+    await page.getByRole('heading',{name:'ماندهٔ انبار',exact:true}).waitFor();
+    assert.deepEqual(await page.getByRole('table').getByRole('cell').allTextContents(),[
+      'انبار محصول نهایی نمونه','۱۰ عدد','انبار بسته‌بندی نمونه','۱۶ عدد',
+    ]);
+  }
+  assert.deepEqual(result[0],result[1]);
+});
+
 for(const color of ['light','dark'])for(const width of [1440,390]){
   test('ERP shell readable streaming, sources and error on ' + color + ' at ' + width,{timeout:90000},async t=>{
     let finish;
@@ -141,7 +202,7 @@ test('mobile users can stop and resend, and expired actors see no chat entry', {
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).click();
   await panel.getByText('دریافت پاسخ متوقف شد.',{exact:true}).waitFor();
   assert.equal(await panel.locator('time').count(),0);
-  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  await panel.getByRole('button',{name:'تلاش دوباره',exact:true}).click();
   await panel.getByText(/قالب فعال و تطبیق‌یافته/).waitFor();
   const nav=page.getByRole('navigation',{name:'دسترسی سریع موبایل',exact:true});
   const boxes=await Promise.all([panel.boundingBox(),nav.boundingBox()]);
@@ -198,8 +259,13 @@ test('one chronological private history, keyboard, attachments and ERP revocatio
   await question.press('Shift+Enter');
   assert.equal(await question.inputValue(),'سطر اول\n');
   await question.fill(monthlyPrompt);
+  await question.evaluate(input=>input.dispatchEvent(new KeyboardEvent('keydown',{
+    key:'Enter', isComposing:true, bubbles:true, cancelable:true,
+  })));
+  assert.equal(await question.inputValue(),monthlyPrompt);
   const erpRequest=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
   await question.press('Enter');
+  assert.equal(await question.inputValue(),'');
   const original=(await erpRequest).postDataJSON();
   assert.equal(original.mode,'auto');
   await panel.getByText(answer,{exact:true}).waitFor();
@@ -221,6 +287,7 @@ test('one chronological private history, keyboard, attachments and ERP revocatio
   const sentPhoto=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant/image'));
   const sentQuestion=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
   await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  assert.equal(await panel.getByLabel('انتخاب فایل').evaluate(input=>input.files.length),0);
   const key=(await sentPhoto).headers()['idempotency-key'];
   const payload=(await sentQuestion).postDataJSON();
   assert.equal(payload.requestId,key);
@@ -326,13 +393,17 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   holdHistory=true;
   const second='پیام با تلاش دوباره';
   await submit(panel,message,second);
+  assert.equal(await message.inputValue(),'');
+  await panel.getByText(second,{exact:true}).waitFor();
+  await message.fill('پیش‌نویس پیام بعدی');
   await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
-  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  await panel.getByRole('button',{name:'تلاش دوباره',exact:true}).click();
   await panel.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
   holdHistory=false;
   resumeHistory();
   await saved.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).waitFor();
+  assert.equal(await message.inputValue(),'پیش‌نویس پیام بعدی');
   assert.equal(await panel.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).count(),1);
   assert.deepEqual(questions,[first,second]);
   assert.equal(posts.filter(post=>post.question===second).length,2);
@@ -344,12 +415,13 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   await submit(panel,message,failure);
   const latest=panel.locator('.erp-assistant-answer').last();
   await latest.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
-  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
+  await latest.getByRole('button',{name:'تلاش دوباره',exact:true}).click();
   await latest.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
   const failed=posts.filter(post=>post.question===failure);
   assert.equal(failed.length,2);
   assert.notEqual(failed[0].requestId,failed[1].requestId);
   assert.deepEqual(questions,[first,second,failure,failure]);
+  assert.equal(await panel.getByText(failure,{exact:true}).count(),1);
   const history=await (await page.request.get(server.origin+'/api/erp-assistant/history')).json();
   assert.deepEqual(history.turns.map(turn=>turn.status),['complete','complete','failed','failed']);
 });

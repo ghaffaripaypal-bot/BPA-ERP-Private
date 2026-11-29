@@ -21,7 +21,8 @@ import { WorkspaceReportError } from './erp-assistant-workspace-data';
 import { AssistantSensitiveReadError } from './erp-assistant-sensitive-read';
 import { operationalReportTool } from './erp-operational-report';
 import { OperationalReportError } from './erp-operational-registry';
-import type { AssistantPriorReport } from './erp-assistant-history';
+import { assistantReadBudget, type AssistantPriorReport } from './erp-assistant-history';
+import { assistantGlobalEvidenceKind, assistantSearchTool, assistantStockSummaryTool, AssistantGlobalReadError, readAssistantGlobalTool } from './erp-assistant-global-read';
 
 import { assistantReadableSavedTaskIds, monthlyAssistantTool as monthly, resolveAssistantAccess, weeklyAssistantTool as weekly } from './erp-assistant-access';
 const noArguments = { type: 'object', properties: {}, additionalProperties: false };
@@ -77,6 +78,7 @@ type ToolDefinition = (typeof toolDefinitions)[number] | AdditionalReportDefinit
 type ToolName = ToolDefinition['name'];
 type ProviderToolResult = { tool: ToolName; data: unknown };
 const isAdditionalReport = (name: ToolName): name is AdditionalReportTool => name === workspaceReportTool || name === sensitiveReportTool || name === operationalReportTool;
+const isGlobalRead = (name: ToolName) => name === assistantSearchTool || name === assistantStockSummaryTool;
 type ProviderEvent =
   | { type: 'tool'; name: ToolName; args: unknown }
   | { type: 'delta'; text: string };
@@ -93,15 +95,16 @@ export type ErpAssistantProvider = {
     context?: readonly AssistantContextTurn[];
     image?: AssistantProviderImage;
     allowGeneral?: boolean;
+    toolBudget?: number;
   }):
     AsyncGenerator<ProviderEvent, void, ProviderToolResult | undefined>;
 };
 
 const maxBytes = 4096;
 const acceptedFields = new Set(['question', 'requestId', 'conversationId', 'mode', 'imageId']);
-const maxToolCalls = 2;
+const legacyToolCalls = 2;
 const maxOutput = 9000;
-const maxProviderEvents = maxOutput + maxToolCalls + 256;
+const maxProviderEvents = maxOutput + assistantReadBudget + 256;
 const deltaBatchLength = 128;
 const timeoutMs = 30000;
 const permissionRecheckMs = 1000;
@@ -180,7 +183,7 @@ function refusal(code: AssistantCode) {
 }
 
 async function authorize(user: Awaited<ReturnType<typeof requireSessionUser>>, allowGeneralAccount: boolean, mayReadReport: boolean) {
-  const additional = allowGeneralAccount && mayReadReport ? await additionalReportDefinitions(user) : [];
+  const additional = mayReadReport ? await additionalReportDefinitions(user) : [];
   const access = await resolveAssistantAccess(user,additional.length > 0);
   if (!access && !allowGeneralAccount) throw new AssistantIssue('ACCESS_DENIED');
   const tools = toolDefinitions.filter(tool => tool.name === finishedGoodsStockTool ? access?.finishedGoods : access?.enabled[tool.name]);
@@ -328,6 +331,8 @@ async function* answerFrames(
   try {
     const auto = turn.mode === 'auto';
     const tools = turn.mayReadReport ? access.tools : [];
+    const canDiscover = tools.some(tool => isGlobalRead(tool.name));
+    const toolBudget = canDiscover ? assistantReadBudget : legacyToolCalls;
     const allowGeneral = !turn.requiresScope;
     let grounded = false;
     let lastChecked = 0;
@@ -342,7 +347,7 @@ async function* answerFrames(
     await recheck();
     response = provider.respond({
       question: turn.question, tools, signal, context: turn.context,
-      image: turn.image, allowGeneral,
+      image: turn.image, allowGeneral, toolBudget,
       beforeModelRequest: async () => {
         await recheck();
         signal.throwIfAborted();
@@ -375,8 +380,9 @@ async function* answerFrames(
           if (!auto || !turn.requiresScope || grounded) throw new AssistantIssue('DATA_REQUIRED');
           yield { type: 'delta', text: assistantReportClarification(turn.question) };
         }
-        if (grounded && turn.formats.length && reports.length) {
-          const missing = turn.formats.filter(format => !reports.some(report => report.formats.includes(format)));
+        const downloadableReports = reports.filter(report => report.kind !== assistantGlobalEvidenceKind);
+        if (grounded && turn.formats.length && downloadableReports.length) {
+          const missing = turn.formats.filter(format => !downloadableReports.some(report => report.formats.includes(format)));
           if (missing.length) yield { type: 'delta', text: '\nمجوز دریافت ' + missing.map(format => format === 'xlsx' ? 'اکسل' : 'PDF').join(' و ') + ' برای این گزارش در این حساب فعال نیست.' };
         } else if (grounded && turn.formats.length) {
           yield { type: 'delta', text: '\nخروجی فایل برای این گزارش هنوز در دستیار در دسترس نیست.' };
@@ -401,15 +407,35 @@ async function* answerFrames(
         if (firstText || bufferedText.length >= deltaBatchLength) yield takeDelta();
         continue;
       }
-      if (event.type !== 'tool' || (!isAdditionalReport(event.name) && !toolDefinitions.some(tool => tool.name === event.name))) {
+      if (event.type !== 'tool' || (!isGlobalRead(event.name) && !isAdditionalReport(event.name) && !toolDefinitions.some(tool => tool.name === event.name))) {
         throw new AssistantIssue('TOOL_NOT_ALLOWED');
       }
       if (!turn.mayReadReport) throw new AssistantIssue('TOOL_NOT_ALLOWED');
       if (!tools.some(tool => tool.name === event.name)) throw new AssistantIssue('ACCESS_DENIED');
-      if (++toolCalls > maxToolCalls) throw new AssistantIssue('TOOL_LIMIT');
+      if (++toolCalls > toolBudget) throw new AssistantIssue('TOOL_LIMIT');
       await recheck(true);
       if (bufferedText) yield takeDelta();
       const currentRequest = new Request(request.url, { headers: request.headers, signal });
+      if (isGlobalRead(event.name)) {
+        try {
+          const result = await abortable(readAssistantGlobalTool(currentRequest,event.name,event.args),signal);
+          const proof = assistantSavedReport({kind:assistantGlobalEvidenceKind,access:result.access,formats:[],fileBase:'شواهد خواندن ERP'});
+          if (!proof) throw new AssistantIssue('ERP_UNAVAILABLE');
+          reports.push(proof);
+          grounded = true;
+          await recheck();
+          toolResult = result.output;
+          for (const source of result.sourceList) yield {type:'source',source};
+          continue;
+        } catch (error) {
+          if (!(error instanceof AssistantGlobalReadError) && !(error instanceof FinishedGoodsError)) throw error;
+          if (error.status === 401) throw new AssistantIssue('AUTH_REQUIRED');
+          if (error.status === 403) throw new AssistantIssue('ACCESS_DENIED');
+          if (![400,404,409,413].includes(error.status)) throw new AssistantIssue('ERP_UNAVAILABLE');
+          toolResult = {tool:event.name,data:{status:error.code,retry:true}};
+          continue;
+        }
+      }
       if (event.name === finishedGoodsStockTool) {
         try {
           const result = await abortable(finishedGoodsResult(currentRequest, turn, event.args), signal);
@@ -426,6 +452,10 @@ async function* answerFrames(
           const clarification = registeredChoices.length
             ? 'کد یکی از این کالاهای ثبت‌شده را بفرستید. ' + registeredChoices.join('، ')
             : finishedGoodsClarifications[error.code];
+          if (canDiscover && !registeredChoices.length && ['PRODUCT_NOT_FOUND','FAMILY_NOT_FOUND','INVALID_ARGUMENTS'].includes(error.code)) {
+            toolResult = {tool:event.name,data:{status:error.code,retry:true}};
+            continue;
+          }
           if (auto && clarification && !grounded) {
             if (registeredChoices.length) {
               await recheck(true);
@@ -459,6 +489,10 @@ async function* answerFrames(
             ? 'این نام با چند نویسنده در گزارش‌های مجاز مطابقت دارد. نام کامل نویسنده را بفرستید.' : clarifications[error.code])
             ?? (['INVALID_ARGUMENTS', 'REQUIRED_FILTERS'].includes(error.code)
             ? assistantReportClarification(turn.question) : undefined);
+          if (canDiscover && clarification) {
+            toolResult = {tool:event.name,data:{status:error.code,retry:true}};
+            continue;
+          }
           if (auto && !grounded && clarification) {
             yield { type: 'delta', text: clarification };
             yield completed();
@@ -470,6 +504,10 @@ async function* answerFrames(
       }
       const result = await abortable(runErpAssistantReadTool(currentRequest, { name: event.name, args: event.args }), signal);
       if (!result.ok) {
+        if (canDiscover && ['INVALID_ARGUMENTS', 'DATA_REQUIRED'].includes(result.error.code)) {
+          toolResult = {tool:event.name,data:{status:result.error.code,retry:true}};
+          continue;
+        }
         if (auto && !grounded && ['INVALID_ARGUMENTS', 'DATA_REQUIRED'].includes(result.error.code)) {
           yield { type: 'delta', text: assistantReportClarification(turn.question) };
           yield completed();
@@ -563,6 +601,7 @@ async function* previousReportFrames(
       return;
     }
     await sameAccess(request, access, signal, true);
+    await sameReportAccess(request, saved.evidence ?? [], signal);
     const current = new Request(request.url, { headers: request.headers, signal });
     const selected: AssistantFileFormat[] = [];
     let changed = false;
@@ -586,7 +625,7 @@ async function* previousReportFrames(
       return;
     }
     for (const id of saved.requiredTaskIds) claim.taskIds.add(id);
-    claim.reports.push({ ...saved.report, formats: selected });
+    claim.reports.push({ ...saved.report, formats: selected },...(saved.evidence ?? []));
     await sameAccess(request, access, signal, true);
     await sameTaskAccess(access.userId, saved.requiredTaskIds, signal);
     await sameReportAccess(request, claim.reports, signal);
@@ -620,7 +659,7 @@ async function* persistFrames(
       if (frame.type === 'done') {
         signal.throwIfAborted();
         saved = await claim.store.complete(claim.owner, claim.requestId, {
-          answer, sources: [...sources.values()], requiredTaskIds: [...claim.taskIds],
+          answer, sources: [...sources.values()].slice(-12), requiredTaskIds: [...claim.taskIds],
           ...(frame.mode && { mode: frame.mode }),
           ...(claim.reports.length > 0 && { reports: claim.reports }),
         });

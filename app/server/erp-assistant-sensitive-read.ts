@@ -150,6 +150,21 @@ const description = {
   },
 };
 
+export async function sensitiveReportCapabilities(user: AuthUser) {
+  const [finance,tehran,payroll,leave,payrollRecord,chat] = await Promise.all([
+    hasRolePermission(user,'finance','view'),hasRolePermission(user,tehranPaymentsExportScope,'export'),
+    hasRolePermission(user,'payroll','view'),hasRolePermission(user,'leave','view'),hasRolePermission(user,'payroll','record'),
+    hasRolePermission(user,'chat','view'),
+  ]);
+  const datasets: SensitiveQuery['dataset'][] = [];
+  if (finance) datasets.push('finance_ledger');
+  if (tehran) datasets.push('tehran_payments');
+  if (payroll) datasets.push('payroll_period','attendance_window');
+  if (payroll || leave || payrollRecord) datasets.push('leave_window');
+  if (chat) datasets.push('organization_chat');
+  return datasets.map(dataset => ({dataset,label:description[dataset].label}));
+}
+
 async function currentUser(request: Request) {
   try { return await requireSessionUser(request); }
   catch (error) {

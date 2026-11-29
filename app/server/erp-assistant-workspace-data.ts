@@ -11,6 +11,9 @@ import { readChart } from '../lib/org-chart-publication.mjs';
 import { normalizeTextSql } from '../lib/production-period.mjs';
 import { isFactoryManager, isSystemOwner } from '../lib/system-access.mjs';
 import { listProjects, listTasks, readableTaskIds, taskContext } from '../lib/task-store.mjs';
+import {parseTehranMonth} from '../lib/tehran-monthly-cardex.mjs';
+import {readTehranMonthlyCardex} from '../lib/tehran-monthly-cardex-data.server.mjs';
+import {massReferences} from '../lib/tehran-monthly-mass.server.mjs';
 
 export const workspaceReportDefinitions = {
   tasks: { label: 'وظایف مجاز', view: 'tasks', scope: 'dashboard:tasks', output: false },
@@ -18,6 +21,7 @@ export const workspaceReportDefinitions = {
   'daily-reports': { label: 'گزارش کار روزانه', view: 'daily-reports', scope: 'daily-reports', output: true },
   'org-chart': { label: 'چارت سازمانی منتشرشده', view: 'org-chart', scope: 'org-chart', output: false },
   'monthly-closing': { label: 'بستن ماه و گزارش تولید', view: 'monthly-closing', scope: 'monthly-closing', output: true },
+  'tehran-monthly-cardex': {label:'خلاصهٔ کاردکس ماهانهٔ تهران',view:'reports',scope:'reports',output:false},
   notifications: { label: 'اعلان‌های من در نمای کلی', view: 'dashboard', scope: 'dashboard', output: false },
   'owner-dashboard': { label: 'کارتابل شخصی مدیر', view: 'dashboard', scope: 'dashboard', output: false },
   'backup-health': { label: 'وضعیت پشتیبان‌گیری', view: 'backup', scope: 'backup', output: false },
@@ -146,6 +150,22 @@ export async function readWorkspaceData(db: D1Database, user: AuthUser, resource
         target: quantity(row.target), production: quantity(row.production), packed: quantity(row.packed),
         received: quantity(row.finalReceived) })),
       refs: [] };
+  }
+  if (resource === 'tehran-monthly-cardex') {
+    // Same signed reports scope and calculation as the native report. Send only aggregate cells.
+    const month = parseTehranMonth(new URLSearchParams({month:filters.month ?? ''}));
+    const {totals, sourceStatus, definitions} = await readTehranMonthlyCardex(db,month,massReferences);
+    const columns = [textColumn('material','ماده'),numberColumn('production','وزن فرمولی تولید (کیلوگرم)'),
+      numberColumn('dailyWasteKnown','ضایعات روزانهٔ معلوم (کیلوگرم)'),numberColumn('monthlyWaste','ضایعات نهایی ماه (کیلوگرم)'),
+      numberColumn('consumptionKnown','زیرجمع حسابداری معلوم (کیلوگرم)'),numberColumn('consumptionFinal','مصرف حسابداری نهایی (کیلوگرم)'),
+      textColumn('monthlyQc','وضعیت QC ماهانه'),textColumn('limits','مبنای محاسبه')];
+    return {columns, rows:['PC','ABS'].map(material => ({
+      material, production:quantity(totals.production[material]?.totalKg),
+      dailyWasteKnown:quantity(totals.dailyWasteSubtotal[material]?.knownKg),monthlyWaste:quantity(totals.wasteTotal[material]?.totalKg),
+      consumptionKnown:quantity(totals.accountingConsumption[material]?.knownKg),
+      consumptionFinal:quantity(totals.accountingConsumption[material]?.totalKg),
+      monthlyQc:sourceStatus.monthlyQC,limits:definitions.scrap,
+    })),refs:[]};
   }
   if (resource === 'notifications') {
     const rows = (await notificationList(db, user)).filter(row => !filters.unread || !row.isRead).slice(0, limit);

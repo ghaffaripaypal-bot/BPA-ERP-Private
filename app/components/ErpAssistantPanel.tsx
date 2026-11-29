@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { runErpReadTool } from '../server/erp-read-tools';
 import ErpAssistantConversation from './ErpAssistantConversation';
+import ErpAssistantIcon from './ErpAssistantIcon';
+import ErpAssistantAliases from './ErpAssistantAliases';
 import './erp-assistant-panel.css';
 
 export type ErpAssistantCall =
@@ -204,12 +206,20 @@ export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=fals
       <button
         type="button" ref={launcher} className="bpa-button bpa-button-primary erp-assistant-launcher"
         aria-controls={id} aria-expanded={open} onClick={()=>open?close():setOpen(true)}
-      >دستیار ERP</button>
+      ><ErpAssistantIcon name="sparkles" /><span>دستیار <bdi dir="ltr">ERP</bdi></span></button>
       {open && (
         <section ref={panel} id={id} className="erp-assistant-panel" role="dialog" aria-labelledby={id+'-title'}>
           <header className="erp-assistant-header">
-            <h2 id={id+'-title'}>دستیار ERP</h2>
-            <button type="button" className="bpa-button bpa-button-secondary erp-assistant-close" aria-label="بستن دستیار" onClick={close}>×</button>
+            <div className="erp-assistant-heading">
+              <span className="erp-assistant-symbol"><ErpAssistantIcon name="sparkles" /></span>
+              <h2 id={id+'-title'}>دستیار <bdi dir="ltr">ERP</bdi></h2>
+            </div>
+            <div className="erp-assistant-header-actions">
+              {endpoint && <ErpAssistantAliases endpoint={endpoint} />}
+              <button type="button" className="bpa-button erp-assistant-icon-button erp-assistant-close" aria-label="بستن دستیار" title="بستن دستیار" onClick={close}>
+                <ErpAssistantIcon name="close" />
+              </button>
+            </div>
           </header>
           <div className="erp-assistant-content">
             {endpoint ? <ErpAssistantConversation endpoint={endpoint} historyEnabled={historyEnabled} /> : <>

@@ -78,6 +78,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0158-injection-changeover-times',file:'0158_injection_changeover_times.sql',mode:'additive'},
  {id:'0159-erp-assistant-private-history',file:'0159_erp_assistant_private_history.sql',mode:'additive'},
  {id:'0160-erp-assistant-documents',file:'0160_erp_assistant_documents.sql',mode:'additive'},
+ {id:'0161-erp-assistant-aliases',file:'0161_erp_assistant_aliases.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -180,10 +181,18 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const documentDefinitions=migration.id==='0160-erp-assistant-documents'?additiveDefinitions(contents[index],{
      erp_assistant_documents:'table',erp_assistant_documents_daily:'index',erp_assistant_document_turns:'table',
     },documentError):null;
+    const aliasError='ERP_ASSISTANT_ALIASES_SCHEMA_MISMATCH';
+    let aliasDefinitions=null;
+    if(migration.id==='0161-erp-assistant-aliases'){
+     const source=contents[index].replaceAll('\r\n','\n');
+     if(createHash('sha256').update(source).digest('hex')!=='65f41ae6d96ba7dd0ddc99c21e669aa6c3a4662195ec00e03ea8f90251c0f19c')throw Error(aliasError);
+     aliasDefinitions=additiveDefinitions(source,{erp_assistant_aliases:'table'},aliasError);
+    }
     if(installed[index]){
      if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
      if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
      if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
+     if(aliasDefinitions)verifyAdditiveSchema(database,aliasDefinitions,aliasError);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
      if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
@@ -288,6 +297,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     if(changeoverDefinitions)verifyAdditiveSchema(database,changeoverDefinitions,changeoverError);
     if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
     if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
+    if(aliasDefinitions)verifyAdditiveSchema(database,aliasDefinitions,aliasError);
     if(migration.id==='0155-android-push-category-preferences'){
       const code='ANDROID_PUSH_CATEGORY_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{android_push_category_preferences:'table'},code),code);

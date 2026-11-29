@@ -10,11 +10,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { FileBucket } from '../../deployment/node-host/files.mjs';
-import { erpAssistantFixture, assistantDemoActors as actors, seedAssistantFinishedGoods } from './erp-assistant-data.mjs';
+import { erpAssistantFixture, assistantDemoActors as actors, seedAssistantFinishedGoods, seedAssistantGlobalRead } from './erp-assistant-data.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const previewEntry = 'tests/fixtures/erp-assistant-preview.html';
 const runPath = '/__erp-assistant-preview/run';
+const stockPath = '/__erp-assistant-preview/stock';
 const chatPath = '/api/erp-assistant';
 const maxBodyBytes = 4096;
 const statuses = { AUTH_REQUIRED: 401, ACCESS_DENIED: 403, DATA_CHANGED: 409, ERP_UNAVAILABLE: 503 };
@@ -82,8 +83,35 @@ const sampleProvider = {
   },
 };
 
+const globalSampleProvider = {
+  async *respond(args) {
+    const { question, signal } = args;
+    if (!question.includes('10e2ghulu') && !question.includes('فورسپس')) return yield* sampleProvider.respond(args);
+    const stock = question.includes('فورسپس');
+    await wait(350, undefined, { signal });
+    const discovery = yield { type: 'tool', name: 'erp_search', args: {
+      query: stock ? 'فورسپس ۲۳' : '10e2ghulu', kinds: ['products'],
+    } };
+    const match = discovery?.data?.matches?.[0];
+    if (!match || discovery.data.matches.length !== 1) throw Error('Expected one authorized preview entity');
+    await wait(500, undefined, { signal });
+    if (!stock) {
+      yield { type: 'delta', text: `۱۰ دوقلو به «${match.name}» با کد ${match.code} اشاره می‌کند.` };
+      return;
+    }
+    const report = yield { type: 'tool', name: 'warehouse_stock_summary', args: { kind: match.kind, code: match.code } };
+    const counts = new Intl.NumberFormat('fa-IR');
+    const names = { finished: 'محصول نهایی', bulk: 'فله' };
+    if (report?.data?.rows?.length !== 2) throw Error('Expected two authorized preview stock rows');
+    const rows = report.data.rows.map(row => `• ${names[row.stage] ?? row.stage} در ${row.warehouseName}، ${counts.format(row.quantity)} ${row.unit}`);
+    yield { type: 'delta', text: `ماندهٔ فیزیکی «${match.name}» در انبارهای مجاز نمونه:\n` };
+    await wait(350, undefined, { signal });
+    yield { type: 'delta', text: rows.join('\n') };
+  },
+};
+
 async function forwardAssistant(req, res, reqUrl, handlers) {
-  if (!['GET', 'HEAD', 'POST'].includes(req.method) || !handlers[req.method]) return send(res, 405, invalid);
+  if (!['GET', 'HEAD', 'POST', 'DELETE'].includes(req.method) || !handlers[req.method]) return send(res, 405, invalid);
   const disconnected = new AbortController();
   res.once('close', () => { if (!res.writableEnded) disconnected.abort(); });
   const headers = new Headers();
@@ -92,7 +120,7 @@ async function forwardAssistant(req, res, reqUrl, handlers) {
   }
   const request = new Request(reqUrl, {
     method: req.method, headers, signal: disconnected.signal,
-    ...(req.method === 'POST' && { body: Readable.toWeb(req), duplex: 'half' }),
+    ...((req.method === 'POST' || req.method === 'DELETE') && { body: Readable.toWeb(req), duplex: 'half' }),
   });
   const response = await handlers[req.method](request);
   if (res.destroyed) return;
@@ -101,7 +129,7 @@ async function forwardAssistant(req, res, reqUrl, handlers) {
   else res.end();
 }
 
-export async function startErpAssistantPreview({ provider = sampleProvider, withHistory = false, withFinishedGoods = false, seed } = {}) {
+export async function startErpAssistantPreview({ provider, withHistory = false, withFinishedGoods = false, withGlobalRead = false, seed } = {}) {
   const files = await bundlePreview();
   const temp = resolve(tmpdir());
   const folder = withHistory ? await mkdtemp(join(temp, 'bpa-assistant-preview-')) : null;
@@ -125,11 +153,13 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
   try {
     await bucket?.init();
     fixture = erpAssistantFixture(environment);
-    if (withFinishedGoods) seedAssistantFinishedGoods(fixture);
+    if (withGlobalRead) seedAssistantGlobalRead(fixture);
+    else if (withFinishedGoods) seedAssistantFinishedGoods(fixture);
     seed?.(fixture);
     const refreshSession = fixture.sql.prepare("UPDATE app_sessions SET expires_at=datetime('now','+30 minutes') WHERE id=?");
     const { runErpReadTool } = fixture.load(new URL('../../app/server/erp-read-tools.ts', import.meta.url));
     const { createErpAssistantRoutes } = fixture.load(new URL('../../app/server/erp-assistant-response.ts', import.meta.url));
+    const globalRead = withGlobalRead && fixture.load(new URL('../../app/server/erp-assistant-global-read.ts', import.meta.url));
     const routes = new Map();
     let persistence;
     if (withHistory) {
@@ -145,8 +175,9 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
       routes.set(chatPath + '/history', fixture.load(new URL('../../app/api/erp-assistant/history/route.ts', import.meta.url)));
       routes.set(chatPath + '/image', fixture.load(new URL('../../app/api/erp-assistant/image/route.ts', import.meta.url)));
       routes.set(chatPath + '/export', fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url)));
+      routes.set(chatPath + '/aliases', fixture.load(new URL('../../app/api/erp-assistant/aliases/route.ts', import.meta.url)));
     }
-    routes.set(chatPath, createErpAssistantRoutes(provider, { reserve: async () => {} }, undefined, persistence));
+    routes.set(chatPath, createErpAssistantRoutes(provider ?? (withGlobalRead ? globalSampleProvider : sampleProvider), { reserve: async () => {} }, undefined, persistence));
     let origin;
     const listener = createServer(async (req, res) => {
       if (!origin || req.headers.host !== new URL(origin).host) return send(res, 403, invalid);
@@ -166,6 +197,12 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
           return send(res, 200, files.get(htmlPath), mime.get('.html'));
         }
         if (routes.has(url.pathname)) return await forwardAssistant(req, res, url, routes.get(url.pathname));
+        if (globalRead && url.pathname === stockPath) {
+          if (req.method !== 'GET') return send(res, 405, invalid);
+          const request = new Request(url, { headers: { cookie: req.headers.cookie || '' } });
+          const result = await globalRead.readAssistantGlobalTool(request, 'warehouse_stock_summary', { kind: 'products', code: 'PA-BF-23' });
+          return send(res, 200, result.output.data);
+        }
         if (url.pathname !== runPath) {
           const contentType = mime.get(extname(url.pathname));
           if (!contentType || !files.has(url.pathname) || url.pathname === '/' + previewEntry) return send(res, 404, invalid);
@@ -213,8 +250,8 @@ export async function startErpAssistantPreview({ provider = sampleProvider, with
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const preview = await startErpAssistantPreview({ withHistory: true });
-  console.log(preview.origin + '/?demo=planner&mode=chat');
+  const preview = await startErpAssistantPreview({ withHistory: true, withGlobalRead: true });
+  console.log(preview.origin + '/?demo=stock&mode=chat');
   async function close() { await preview.close(); }
   process.once('SIGINT', close);
   process.once('SIGTERM', close);

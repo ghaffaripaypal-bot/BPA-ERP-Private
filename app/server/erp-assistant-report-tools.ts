@@ -1,24 +1,22 @@
-import { hasRolePermission, type AuthUser } from '../../db/auth';
-import { tehranPaymentsExportScope } from '../lib/access-operations.mjs';
+import type { AuthUser } from '../../db/auth';
 import type { AssistantFileFormat, AssistantSource } from '../lib/erp-assistant-protocol';
 import { assistantSavedReport } from './erp-assistant-artifacts';
 import { operationalReportCapabilities, operationalReportTool, readOperationalReport } from './erp-operational-report';
 import { OperationalReportError } from './erp-operational-registry';
-import { AssistantSensitiveReadError, parseAssistantSensitiveQuery, readAssistantSensitiveDataset } from './erp-assistant-sensitive-read';
+import { AssistantSensitiveReadError, parseAssistantSensitiveQuery, readAssistantSensitiveDataset, sensitiveReportCapabilities } from './erp-assistant-sensitive-read';
 import { readWorkspaceReport, workspaceReportCapabilities, workspaceReportTool } from './erp-assistant-workspace-report';
 import { WorkspaceReportError } from './erp-assistant-workspace-data';
+import { assistantGlobalDefinitions, type AssistantGlobalTool } from './erp-assistant-global-read';
 
 export const sensitiveReportTool = 'sensitive_report';
 export type AdditionalReportTool = typeof workspaceReportTool | typeof sensitiveReportTool | typeof operationalReportTool;
-export type AdditionalReportDefinition = { name: AdditionalReportTool; description: string; parameters: Record<string, unknown> };
+export type AdditionalReportDefinition = { name: AdditionalReportTool | AssistantGlobalTool; description: string; parameters: Record<string, unknown> };
 
 export async function additionalReportDefinitions(user: AuthUser): Promise<AdditionalReportDefinition[]> {
-  const [workspaces, finance, tehran, payroll, leave, payrollRecord, chat] = await Promise.all([
-    workspaceReportCapabilities(user), hasRolePermission(user,'finance','view'), hasRolePermission(user,tehranPaymentsExportScope,'export'),
-    hasRolePermission(user,'payroll','view'), hasRolePermission(user,'leave','view'), hasRolePermission(user,'payroll','record'),
-    hasRolePermission(user,'chat','view'),
+  const [workspaces, datasets, global] = await Promise.all([
+    workspaceReportCapabilities(user), sensitiveReportCapabilities(user), assistantGlobalDefinitions(user),
   ]);
-  const definitions: AdditionalReportDefinition[] = [];
+  const definitions: AdditionalReportDefinition[] = [...global];
   const operational = operationalReportCapabilities(user);
   if (operational.length) {
     const availableFilters = [...new Set(operational.flatMap(({filters}) => filters))];
@@ -26,7 +24,7 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
       [key, {type: ['revision', 'targetCount'].includes(key) ? 'integer' : 'string'}]));
     definitions.push({
       name: operationalReportTool,
-      description: 'گزارش عملیاتی همان حساب با موضوع و فیلترهای مجاز. فقط از کدهای واقعی در پرسش استفاده کن. ' +
+      description: 'گزارش عملیاتی همان حساب با موضوع و فیلترهای مجاز. از کد ثبت‌شده در جست‌وجو یا کد دقیق در پرسش استفاده کن. ' +
         operational.map(({resource, label, filters}) => resource + ' (' + label + '): ' + filters.join(', ')).join(' | '),
       parameters: {type: 'object', properties: {
         resource: {type: 'string', enum: operational.map(({resource}) => resource)},
@@ -37,6 +35,7 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
   if (workspaces.length) definitions.push({
     name:workspaceReportTool,
     description:'گزارش مجاز وظایف، پروژه‌ها، کار روزانه، چارت سازمانی منتشرشده، بستن ماه، اعلان‌ها یا وضعیت سامانه. ' +
+      'برای خلاصهٔ کاردکس مصرف و ضایعات ماهانهٔ تهران از tehran-monthly-cardex با ماه YYYY/MM شمسی استفاده کن. ' +
       'برای گزارش کار یک نفر از daily-reports و author استفاده کن. برای خلاصهٔ محتوای گزارش‌ها includeBody را فعال کن.',
     parameters:{type:'object',properties:{
       resource:{type:'string',enum:workspaces},
@@ -52,15 +51,12 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
       },additionalProperties:false},
     },required:['resource'],additionalProperties:false},
   });
-  const datasets = [
-    ...(finance?['finance_ledger']:[]),...(tehran?['tehran_payments']:[]),...(payroll?['payroll_period','attendance_window']:[]),
-    ...(payroll||leave||payrollRecord?['leave_window']:[]),...(chat?['organization_chat']:[]),
-  ];
   if (datasets.length) definitions.push({
     name:sensitiveReportTool,
-    description:'گزارش مجاز بخش‌های مالی، پرداخت از تهران، حقوق، حضور و غیاب، مرخصی یا متن گفت‌وگوی سازمانی عضو. شناسهٔ موضوع و تاریخ را از کاربر بگیر و حدس نزن.',
+    description:'گزارش مجاز دفتر مالی، پرداخت از تهران، حقوق، حضور و غیاب، مرخصی یا متن گفت‌وگوی سازمانی عضو. ' +
+      'شناسه، نام دستهٔ مالی یا گفت‌وگو را از جست‌وجوی مجاز بگیر و تاریخ یا دوره را از پرسش تعیین کن. شناسه را حدس نزن.',
     parameters:{type:'object',properties:{
-      dataset:{type:'string',enum:datasets},accountId:{type:'string'},personnelId:{type:'string'},conversationId:{type:'string'},
+      dataset:{type:'string',enum:datasets.map(({dataset})=>dataset)},accountId:{type:'string'},personnelId:{type:'string'},conversationId:{type:'string'},
       from:{type:'string',description:'ابتدای بازه با تاریخ شمسی YYYY/MM/DD. برای گفت‌وگوی سازمانی زمان کامل ISO با منطقهٔ زمانی.'},
       to:{type:'string',description:'پایان بازه با تاریخ شمسی YYYY/MM/DD. برای گفت‌وگوی سازمانی زمان کامل ISO با منطقهٔ زمانی.'},
       period:{type:'string',description:'دورهٔ حقوق به صورت YYYY/MM شمسی.'},category:{type:'string'},

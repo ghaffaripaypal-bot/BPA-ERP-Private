@@ -42,7 +42,6 @@ test('real auth, same-origin and closed input prevent provider start before a va
   for (const [options, status] of [
     [{ actor: null }, 401],
     [{ actor: 'expired' }, 401],
-    [{ actor: 'limited' }, 403],
     [{ requestOrigin: 'http://external.invalid' }, 403],
     [{ body: { question: 'برنامه؟', userId: 'planner' } }, 400],
     [{ body: { question: ' ' } }, 400],
@@ -55,6 +54,11 @@ test('real auth, same-origin and closed input prevent provider start before a va
   assert.deepEqual(await (await handlers.GET(request({ method: 'GET', actor:'limited' }))).json(), { available:true });
   assert.deepEqual(await (await handlers.GET(request({ method: 'GET' }))).json(), { available:true });
   assert.equal(starts, 0);
+  const restricted = createErpAssistantRoutes({async *respond({tools}) {
+    assert.ok(!tools.some(tool=>tool.name===planCall.name));
+    yield {type:'tool',...planCall};
+  }});
+  assert.equal((await frames(await restricted.POST(request({actor:'limited'})))).at(-1).error.code,'ACCESS_DENIED');
 });
 
 test('stream reads both current ERP tools and keeps provider text and authentic sources separate', async t => {
@@ -63,7 +67,8 @@ test('stream reads both current ERP tools and keeps provider text and authentic 
   const handled = createErpAssistantRoutes({
     async *respond({ question, tools }) {
       assert.equal(question, 'کسری برنامهٔ آزمایشی چیست؟');
-      assert.deepEqual(tools.map(tool => tool.name).sort(), [weeklyCall.name, planCall.name].sort());
+      assert.ok([weeklyCall.name,planCall.name].every(name=>tools.some(tool=>tool.name===name)));
+      assert.ok(!tools.find(tool=>tool.name==='sensitive_report')?.parameters.properties.dataset.enum.includes('finance_ledger'));
       const weekly = yield { type: 'tool', ...weeklyCall };
       assert.equal(weekly.data.totalHeld, 1);
       assert.equal(weekly.data.held[0].partName, 'قطعهٔ نمونه');
@@ -162,7 +167,9 @@ test('a revoked grant during response stops output, and bogus model results neve
   assert.deepEqual(result.map(frame => frame.type), ['source','error']);
   assert.equal(result.at(-1).error.code,'ACCESS_DENIED');
   assert.ok(!JSON.stringify(result).includes('LATE_PRIVATE_RESULT'));
-  assert.equal((await handler.POST(request())).status,403);
+  const subsequent=await handler.POST(request());
+  if (subsequent.status===200) assert.equal((await frames(subsequent)).at(-1).error.code,'ACCESS_DENIED');
+  else assert.equal(subsequent.status,403);
 });
 
 test('unlisted tool, unsupported answer and provider failure close safely without raw errors', async t => {
@@ -180,19 +187,20 @@ test('unlisted tool, unsupported answer and provider failure close safely withou
   }
 });
 
-test('the generator performs at most two real reads per question', async t => {
+test('the generator performs at most five real reads with discovery enabled', async t => {
   const { createErpAssistantRoutes } = setup(t);
   let received = 0;
   const handler = createErpAssistantRoutes({
-    async *respond() {
-      for (let i=0;i<3;i++) {
+    async *respond({toolBudget}) {
+      assert.equal(toolBudget,5);
+      for (let i=0;i<6;i++) {
         yield { type:'tool',...planCall };
         received++;
       }
     },
   });
   const result=await frames(await handler.POST(request()));
-  assert.equal(received,2);
+  assert.equal(received,5);
   assert.equal(result.at(-1).error.code,'TOOL_LIMIT');
 });
 
@@ -296,7 +304,11 @@ test('warehouse-only users run a real read without exposing private lot data', a
   stockOnlyScope(fixture);
   const gateway=createErpAssistantRoutes({
     async *respond({tools}) {
-      assert.deepEqual(tools.map(tool=>tool.name),[stockCall.name]);
+      assert.ok([stockCall.name,'erp_search','warehouse_stock_summary'].every(name=>tools.some(tool=>tool.name===name)));
+      const search=tools.find(tool=>tool.name==='erp_search');
+      const kinds=search.parameters.properties.kinds.items.enum;
+      assert.ok(['stock-items','warehouses'].every(kind=>kinds.includes(kind)));
+      assert.ok(!kinds.includes('products') && !kinds.includes('finance-accounts'));
       const result=yield {type:'tool',...stockCall};
       assert.equal(result.data.onHand,9);
       assert.doesNotMatch(JSON.stringify(result),/PRIVATE-SYNTHETIC-LOT/);

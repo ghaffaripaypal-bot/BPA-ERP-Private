@@ -80,6 +80,13 @@ function mayOutput(user: AuthUser, def: Definition, action: 'export' | 'print') 
     (accessParent(scope) !== 'plan' || monthlyPlanPermission(current, action)) && permissionAllows(current, scope, action));
 }
 
+export function operationalDiscoverySource(user: AuthUser, resource: OperationalResource) {
+  if (!user.accessResolved) return null;
+  const reader = readerFor(user);
+  const definition = operationalDefinition(resource);
+  return mayView(user, reader, definition) ? {reader, resource:definition.selection.resource} : null;
+}
+
 /** Capability metadata only; the selected report still performs its row checks. */
 export function operationalReportCapabilities(user: AuthUser) {
   if (!user.accessResolved) return [];

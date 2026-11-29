@@ -11,6 +11,12 @@ export const readyProducts=Object.freeze([
  // instead of creating a duplicate or adopting the unused EFC02 definition.
  {code:'PA-BF-23',name:'فورسپس سایز ۲۳',bulkCodes:['PA-BF-23','ITM-E72434FC'],outputCode:'PA-BF-23',outputCodes:['PA-BF-23','ITM-E72434FC'],legacyCatalogId:'CAT-FD96CD1D-2',modules:[]},
 ].map(p=>Object.freeze(p)));
+export function uniqueReadyProductCatalog(rows,codes,legacyId){
+ const found=rows.filter(row=>codes.includes(legacyId?String(row.code).toUpperCase():row.code));
+ if(found.length!==1||!found[0].is_active||!codes.includes(found[0].code))return null;
+ if(found[0].code==='ITM-E72434FC'&&found[0].id!==legacyId)return null;
+ return found[0];
+}
 const integer=n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
 export function readyBomPlan(code,count,bom,catalogItems=[]){
  const product=readyProducts.find(p=>p.code===code);

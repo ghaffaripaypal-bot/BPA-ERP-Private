@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import ErpAssistantIcon from './ErpAssistantIcon';
 import { assistantAttachmentAccept, assistantAttachmentLimit, assistantAttachmentMime, isAssistantImageMime } from '../lib/erp-assistant-attachment';
 import {
   assistantFileMime, assistantMessages, assistantQuestionLimit, assistantResponseType,
@@ -15,7 +16,7 @@ const maxResponseBytes = 64 * 1024;
 
 type Prompt = { question: string; mode: AssistantRequestMode; requestId: string; conversationId: string; imageId?: string };
 
-type Submission = { prompt: Prompt; draft: string; file: File | null };
+type Submission = { prompt: Prompt; file: File | null };
 
 class RequestIssue extends Error {
   constructor(code: AssistantCode, readonly settled = false) {
@@ -33,7 +34,7 @@ const assistantSourceViews = new Set([
   'admin', 'backup', 'bom', 'chat', 'cleanroom-requests', 'consumption-variance', 'daily-reports', 'dashboard', 'forms',
   'injection-materials', 'injection-plan', 'inventory-counts', 'leave', 'lot-traceability', 'master-definitions',
   'module', 'monthly-closing', 'nonconformities', 'org-chart', 'packaging', 'payroll', 'qc-inspections',
-  'reports', 'shift-definitions', 'sterile-dispatch', 'tasks', 'tehran-payments', 'transfer', 'work-orders',
+  'shift-definitions', 'sterile-dispatch', 'tasks', 'tehran-payments', 'transfer', 'work-orders',
 ]);
 
 function sourceLink(source: AssistantSource) {
@@ -44,6 +45,7 @@ function sourceLink(source: AssistantSource) {
   const view = search.get('view') ?? '';
   const only = (...allowed: string[]) => keys.length === allowed.length && allowed.every(key => search.getAll(key).length === 1);
   const month = /^(?:1[2-5]\d{2}|1600)\/(?:0[1-9]|1[0-2])$/.test(search.get('planningMonth') ?? '');
+  if (view === 'reports') return only('view') || (only('view', 'report') && search.get('report') === 'tehran');
   if (assistantSourceViews.has(view)) return only('view');
   if (view === 'plan') return only('view') || (month && only('view', 'planningMonth'));
   if (view === 'material-needs') return only('view') || (search.get('planning') === 'suggestion'
@@ -202,14 +204,16 @@ async function readHistory(endpoint: string, signal: AbortSignal, before?: strin
 }
 
 type Turn = {
-  requestId: string;
-  question: string;
+  id: string;
+  submission: Submission;
+  previousRequests: string[];
+  reuseRequest: boolean;
   mode: AssistantMode | null;
   text: string;
   sources: AssistantSource[];
   artifacts: AssistantArtifact[];
   image: AssistantImageRef | null;
-  filename?: string;
+  uploading: boolean;
   status: 'waiting' | 'complete' | 'stopped' | 'error';
   message?: string;
 };
@@ -231,6 +235,7 @@ function Answer({
   endpoint: string; artifacts?: AssistantArtifact[]; live?: boolean;
 }) {
   const downloads = artifacts.filter(artifact => fileLink(artifact, endpoint));
+  const links = sources.filter(sourceLink);
   return (
     <>
       {text && (
@@ -239,12 +244,13 @@ function Answer({
           <p className="erp-assistant-chat-text" aria-live={live ? 'polite' : undefined}>{text}</p>
         </>
       )}
-      {sources.filter(sourceLink).map(source => (
-        <footer key={source.href} className="erp-assistant-source">
+      {links.length > 0 && <footer className="erp-assistant-sources" aria-label="منابع پاسخ">
+        <p className="erp-assistant-meta">منابع پاسخ</p>
+        {links.map(source => <div key={source.href} className="erp-assistant-source">
           <a href={source.href}>{source.label}</a>
-          <time dateTime={source.readAt}>خوانده شد {time.format(new Date(source.readAt))}</time>
-        </footer>
-      ))}
+          <time dateTime={source.readAt}>{time.format(new Date(source.readAt))}</time>
+        </div>)}
+      </footer>}
       {downloads.length > 0 && <ReportDownloads files={downloads} />}
     </>
   );
@@ -265,18 +271,9 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
   const transcript = useRef<HTMLDivElement>(null);
   const followOutput = useRef(true);
   const beforePrepend = useRef<{ top: number; height: number } | null>(null);
-  const active = useRef<AbortController | null>(null);
+  const active = useRef<{ id: string; controller: AbortController } | null>(null);
   const pagination = useRef<AbortController | null>(null);
-  const retry = useRef<Submission | null>(null);
-  const turn = localTurns.at(-1);
-  const waiting = turn?.status === 'waiting';
-
-  const clearSubmittedDraft = useCallback(({ draft, file }: Submission) => {
-    setQuestion(current => current.trim() === draft ? '' : current);
-    setAttachment(current => current === file ? null : current);
-    const picker = fileInput.current;
-    if (picker && picker.files?.[0] === file) picker.value = '';
-  }, []);
+  const waiting = localTurns.some(item => item.status === 'waiting');
 
   useEffect(() => {
     input.current?.focus();
@@ -287,7 +284,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     if (area) size?.observe(area);
     return () => {
       size?.disconnect();
-      active.current?.abort();
+      active.current?.controller.abort();
       pagination.current?.abort();
     };
   }, []);
@@ -301,14 +298,17 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
         if (!controller.signal.aborted) {
           setListing(data);
           setHistoryError(false);
-          const pending = retry.current;
-          const saved = pending && data.turns.find(row => row.requestId === pending.prompt.requestId);
-          if (!active.current && pending && saved && saved.status !== 'pending') {
-            retry.current = null;
-            if (saved.status === 'complete') clearSubmittedDraft(pending);
-          }
-          const completed = new Set(data.turns.filter(row => row.status === 'complete').map(row => row.requestId));
-          setLocalTurns(current => current.filter(item => item.status === 'waiting' || !completed.has(item.requestId)));
+          const savedStatus = new Map(data.turns.map(row => [row.requestId, row.status]));
+          setLocalTurns(current => current.flatMap(item => {
+            if (item.status === 'waiting') return [item];
+            const status = savedStatus.get(item.submission.prompt.requestId);
+            if (status === 'complete') {
+              // Keep only the keys needed to group retries at the position of the original message.
+              return item.previousRequests.length ? [{ ...item, status: 'complete', reuseRequest: false,
+                submission: { ...item.submission, file: null }, image: null, text: '', sources: [], artifacts: [] }] : [];
+            }
+            return [status === 'failed' && item.reuseRequest ? { ...item, reuseRequest: false } : item];
+          }));
         }
       } catch {
         if (!controller.signal.aborted) setHistoryError(true);
@@ -316,7 +316,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     }
     void initialPage();
     return () => controller.abort();
-  }, [clearSubmittedDraft, endpoint, historyEnabled, refresh]);
+  }, [endpoint, historyEnabled, refresh]);
 
   useLayoutEffect(() => {
     const area = transcript.current;
@@ -347,15 +347,16 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     setAttachment(file);
   }
 
-  function updateTurn(requestId: string, update: (current: Turn) => Turn) {
-    setLocalTurns(current => current.map(item => item.requestId === requestId ? update(item) : item));
+  function updateTurn(id: string, update: (current: Turn) => Turn) {
+    setLocalTurns(current => current.map(item => item.id === id ? update(item) : item));
   }
 
   function stop() {
-    if (!turn) return;
-    active.current?.abort();
+    const request = active.current;
+    if (!request) return;
+    request.controller.abort();
     active.current = null;
-    updateTurn(turn.requestId, current => ({ ...current, text: '', sources: [], artifacts: [], status: 'stopped' }));
+    updateTurn(request.id, current => ({ ...current, text: '', sources: [], artifacts: [], status: 'stopped' }));
     setRefresh(current => current + 1);
     input.current?.focus();
   }
@@ -388,7 +389,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     }
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = question.trim();
     if (active.current) return;
@@ -397,51 +398,72 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
       input.current?.focus({ preventScroll: true });
       return;
     }
-    setComposeError('');
-    const controller = new AbortController();
-    const pending = retry.current;
-    const sameInput = pending && pending.draft === text && pending.file === attachment;
-    const requestId = sameInput ? pending.prompt.requestId : crypto.randomUUID();
     const contentType = attachment && assistantAttachmentMime(attachment.name);
     const displayQuestion = text || (contentType && isAssistantImageMime(contentType) ? 'تصویر را توضیح بده.' : 'این فایل را بررسی کن.');
-    const prompt: Prompt = { question: displayQuestion, mode: 'auto', requestId, conversationId: 'default' };
-    const submission = { prompt, draft: text, file: attachment };
-    retry.current = historyEnabled ? submission : null;
-    active.current = controller;
+    const prompt: Prompt = { question: displayQuestion, mode: 'auto', requestId: crypto.randomUUID(), conversationId: 'default' };
+    const submission = { prompt, file: attachment };
+    setQuestion('');
+    clearAttachment();
+    input.current?.focus({ preventScroll: true });
     followOutput.current = true;
-    setLocalTurns(current => [...current.filter(item => item.requestId !== requestId), {
-      requestId, question: displayQuestion, mode: null,
-      text: '', sources: [], artifacts: [], image: null, filename: attachment?.name, status: 'waiting',
-    }]);
+    void run(submission);
+  }
+
+  function retry(item: Turn) {
+    if (active.current) return;
+    const { prompt, file } = item.submission;
+    const next = item.reuseRequest ? prompt : {
+      question: prompt.question, mode: prompt.mode, conversationId: prompt.conversationId, requestId: crypto.randomUUID(),
+    };
+    void run({ prompt: next, file }, item);
+  }
+
+  async function run(submission: Submission, previous?: Turn) {
+    const { prompt, file } = submission;
+    const { requestId } = prompt;
+    const id = previous?.id ?? requestId;
+    const previousRequests = previous
+      ? [...previous.previousRequests, ...(requestId === previous.submission.prompt.requestId ? [] : [previous.submission.prompt.requestId])]
+      : [];
+    const controller = new AbortController();
+    const request = { id, controller };
+    active.current = request;
+    const turn: Turn = {
+      id, submission, previousRequests, reuseRequest: true, mode: null, text: '', sources: [], artifacts: [],
+      image: prompt.imageId ? previous?.image ?? null : null, uploading: Boolean(file && !prompt.imageId), status: 'waiting',
+    };
+    if (previous) updateTurn(id, () => turn);
+    else setLocalTurns(current => [...current, turn]);
     try {
-      if (attachment) {
-        const image = await uploadAttachment(endpoint, attachment, requestId, controller.signal);
-        prompt.imageId = image.id;
-        if (!controller.signal.aborted) updateTurn(requestId, current => ({ ...current, image }));
+      let sentPrompt = prompt;
+      if (file && !prompt.imageId) {
+        const image = await uploadAttachment(endpoint, file, requestId, controller.signal);
+        controller.signal.throwIfAborted();
+        sentPrompt = { ...prompt, imageId: image.id };
+        updateTurn(id, current => ({ ...current, image, uploading: false, submission: { prompt: sentPrompt, file } }));
       }
-      const effectiveMode = await ask(endpoint, prompt, controller.signal, frame => {
+      const effectiveMode = await ask(endpoint, sentPrompt, controller.signal, frame => {
         if (controller.signal.aborted) return;
-        updateTurn(requestId, current => {
+        updateTurn(id, current => {
           if (frame.type === 'delta') return { ...current, text: current.text + frame.text };
           if (frame.type === 'artifact') return { ...current, artifacts: [...current.artifacts.filter(file => file.href !== frame.artifact.href), frame.artifact] };
           return { ...current, mode: 'erp', sources: [...current.sources.filter(source => source.href !== frame.source.href), frame.source] };
         });
       });
       if (!controller.signal.aborted) {
-        retry.current = null;
-        updateTurn(requestId, current => ({ ...current, status: 'complete', mode: effectiveMode ?? current.mode }));
-        clearSubmittedDraft(submission);
+        updateTurn(id, current => ({ ...current, status: 'complete', mode: effectiveMode ?? current.mode,
+          submission: { prompt: sentPrompt, file: null } }));
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
-        if (failure instanceof RequestIssue && failure.settled) retry.current = null;
-        updateTurn(requestId, current => ({
+        updateTurn(id, current => ({
           ...current, text: '', sources: [], artifacts: [], status: 'error',
+          reuseRequest: !(failure instanceof RequestIssue && failure.settled),
           message: failure instanceof RequestIssue ? failure.message : assistantMessages.ASSISTANT_UNAVAILABLE,
         }));
       }
     } finally {
-      if (active.current === controller) {
+      if (active.current === request) {
         active.current = null;
         setRefresh(current => current + 1);
       }
@@ -449,21 +471,33 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
   }
 
   const savedTurns = listing?.turns ?? [];
-  const localById = new Map(localTurns.map(item => [item.requestId, item]));
-  const savedIds = new Set(savedTurns.map(item => item.requestId));
+  const savedById = new Map(savedTurns.map(item => [item.requestId, item]));
+  const localByAttempt = new Map(localTurns.flatMap(item =>
+    [...item.previousRequests, item.submission.prompt.requestId].map(id => [id, item] as const)));
+  const rendered = new Set<string>();
   const olderCursor = listing?.nextBefore;
 
   function renderLocal(item: Turn) {
     return (
-      <section key={item.requestId} className="erp-assistant-answer" aria-label="پاسخ دستیار">
+      <section key={item.id} className="erp-assistant-answer" aria-label="پاسخ دستیار">
         <div className="erp-assistant-chat-question">
-          <p>{item.question}</p>
-          <Attachment file={item.image} filename={item.filename} endpoint={endpoint} />
+          <p>{item.submission.prompt.question}</p>
+          <Attachment file={item.image} filename={item.submission.file?.name} endpoint={endpoint} />
         </div>
-        {item.status === 'waiting' && !item.text && <p role="status">در حال آماده‌کردن پاسخ</p>}
-        <Answer text={item.text} sources={item.sources} artifacts={item.artifacts} mode={item.mode} endpoint={endpoint} live={item.status === 'complete'} />
-        {item.status === 'stopped' && <p role="status">دریافت پاسخ متوقف شد.</p>}
-        {item.status === 'error' && <p className="erp-assistant-error" role="alert">{item.message}</p>}
+        <div className="erp-assistant-reply">
+          <Answer text={item.text} sources={item.sources} artifacts={item.artifacts} mode={item.mode} endpoint={endpoint} live={item.status === 'complete'} />
+          {item.status === 'waiting' && <p className="erp-assistant-progress" role="status">
+            <span className="erp-assistant-progress-dot" aria-hidden="true" />
+            {item.uploading ? 'در حال فرستادن فایل…' : item.text ? 'در حال تکمیل پاسخ…'
+              : item.sources.length ? 'منابع پیدا شدند. پاسخ در حال آماده‌شدن است…' : 'در حال بررسی درخواست…'}
+          </p>}
+          {item.status === 'stopped' && <p role="status">دریافت پاسخ متوقف شد.</p>}
+          {item.status === 'error' && <p className="erp-assistant-error" role="alert">{item.message}</p>}
+          {(item.status === 'error' || item.status === 'stopped') && (
+            <button type="button" className="bpa-button bpa-button-secondary erp-assistant-retry" disabled={waiting}
+              onClick={() => retry(item)}>تلاش دوباره</button>
+          )}
+        </div>
       </section>
     );
   }
@@ -480,31 +514,39 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
             onClick={() => void loadMore(olderCursor)}>پیام‌های قدیمی‌تر</button>
         )}
         {!savedTurns.length && !localTurns.length && (
-          <p className="erp-assistant-meta">{historyEnabled
-            ? 'سؤال خود را بپرسید یا فایل بفرستید. برای گزارش‌های ERP می‌توانید اکسل یا PDF بخواهید.'
-            : 'سؤال خود را بپرسید.'}</p>
+          <div className="erp-assistant-empty">
+            <span className="erp-assistant-symbol"><ErpAssistantIcon name="sparkles" /></span>
+            <h3>چه چیزی را بررسی کنیم؟</h3>
+            <p>{historyEnabled ? 'دربارهٔ ERP بپرسید یا فایلی برای بررسی بفرستید.' : 'سؤال خود را بنویسید.'}</p>
+          </div>
         )}
-        {savedTurns.map(saved => {
-          const local = localById.get(saved.requestId);
-          if (local) return local === turn && waiting ? null : renderLocal(local);
+        {savedTurns.map(row => {
+          const local = localByAttempt.get(row.requestId);
+          if (local && rendered.has(local.id)) return null;
+          if (local) rendered.add(local.id);
+          const saved = local ? savedById.get(local.submission.prompt.requestId) : row;
+          if (local && (local.status === 'waiting' || !saved || saved.status !== 'complete')) return renderLocal(local);
+          if (!saved) return null;
           return (
-            <article key={saved.requestId} className="erp-assistant-answer">
+            <article key={local?.id ?? saved.requestId} className="erp-assistant-answer">
               <div className="erp-assistant-chat-question">
                 <p>{saved.question}</p>
                 <Attachment file={saved.image} endpoint={endpoint} />
               </div>
-              <Answer text={saved.answer ?? ''} sources={saved.sources} artifacts={saved.artifacts} mode={saved.mode} endpoint={endpoint} />
-              {saved.redacted && <p className="erp-assistant-meta">پاسخ با دسترسی فعلی قابل مشاهده نیست.</p>}
-              {saved.status === 'pending' && <p role="status">پاسخ در حال آماده‌شدن است.</p>}
-              {saved.status === 'failed' && <p className="erp-assistant-meta">پاسخ کامل نشد.</p>}
+              <div className="erp-assistant-reply">
+                <Answer text={saved.answer ?? ''} sources={saved.sources} artifacts={saved.artifacts} mode={saved.mode} endpoint={endpoint} />
+                {saved.redacted && <p className="erp-assistant-meta">پاسخ با دسترسی فعلی قابل مشاهده نیست.</p>}
+                {saved.status === 'pending' && <p role="status">پاسخ در حال آماده‌شدن است.</p>}
+                {saved.status === 'failed' && <p className="erp-assistant-meta">پاسخ کامل نشد.</p>}
+              </div>
             </article>
           );
         })}
-        {localTurns.filter(item => !savedIds.has(item.requestId) || (item === turn && waiting)).map(renderLocal)}
+        {localTurns.filter(item => !rendered.has(item.id)).map(renderLocal)}
         {historyError && <p className="erp-assistant-error" role="alert">{assistantMessages.HISTORY_UNAVAILABLE}</p>}
       </div>
-      <form className="erp-assistant-form" onSubmit={submit}>
-        <label>پیام
+      <form className="erp-assistant-form erp-assistant-composer" onSubmit={submit}>
+        <div className="erp-assistant-compose-box">
           <textarea ref={input} value={question} onChange={event => {
             setQuestion(event.target.value);
             if (composeError) setComposeError('');
@@ -512,30 +554,33 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
             if (!event.repeat) event.currentTarget.form?.requestSubmit();
-          }} placeholder="پیام خود را بنویسید…" rows={3} maxLength={assistantQuestionLimit} enterKeyHint="send"
+          }} aria-label="پیام" placeholder="پیام خود را بنویسید…" rows={2} maxLength={assistantQuestionLimit} enterKeyHint="send"
             aria-describedby={composeError ? composeErrorId : undefined} />
-        </label>
-        <div className="erp-assistant-chat-actions">
-          <button className="bpa-button bpa-button-primary" type="submit" disabled={waiting}>ارسال پرسش</button>
-          {historyEnabled && (
-            <>
+          {attachment && <div className="erp-assistant-selected-file">
+              <ErpAssistantIcon name="attach" /><bdi>{attachment.name}</bdi>
+              <button type="button" className="bpa-button erp-assistant-icon-button" aria-label="حذف فایل" title="حذف فایل"
+                onClick={clearAttachment}><ErpAssistantIcon name="close" /></button>
+            </div>}
+          <div className="erp-assistant-chat-actions">
+            {historyEnabled && <>
               <input ref={fileInput} type="file" accept={assistantAttachmentAccept} aria-label="انتخاب فایل" hidden
                 onChange={event => chooseFile(event.target.files?.[0] ?? null)} />
-              <button className="bpa-button bpa-button-secondary" type="button" disabled={waiting}
-                onClick={() => fileInput.current?.click()}>افزودن فایل</button>
-            </>
-          )}
-          {waiting && <button className="bpa-button bpa-button-secondary" type="button" onClick={stop}>توقف پاسخ</button>}
-        </div>
-        <p className="erp-assistant-meta erp-assistant-disclosure">پیام، فایل انتخابی و اطلاعات مجاز لازم برای پاسخ به OpenAI فرستاده می‌شوند.</p>
-        {attachment && (
-          <div className="erp-assistant-selected-file">
-            <bdi>{attachment.name}</bdi>
-            <button type="button" className="bpa-button bpa-button-secondary" disabled={waiting}
-              onClick={clearAttachment}>حذف فایل</button>
+              <button className="bpa-button erp-assistant-icon-button" type="button" aria-label="افزودن فایل" title="افزودن فایل"
+                onClick={() => fileInput.current?.click()}><ErpAssistantIcon name="attach" /></button>
+            </>}
+            <p className="erp-assistant-key-hint"><span>ارسال <kbd dir="ltr">Enter</kbd></span>
+              <span>سطر تازه <kbd dir="ltr">Shift + Enter</kbd></span></p>
+            {waiting
+              ? <button key="stop" className="bpa-button bpa-button-secondary erp-assistant-send" type="button" aria-label="توقف پاسخ" title="توقف پاسخ" onClick={stop}>
+                  <ErpAssistantIcon name="stop" /> توقف
+                </button>
+              : <button key="send" className="bpa-button bpa-button-primary erp-assistant-send" type="submit" aria-label="ارسال پرسش" title="ارسال پرسش">
+                  <ErpAssistantIcon name="send" /> ارسال
+                </button>}
           </div>
-        )}
+        </div>
         {composeError && <p id={composeErrorId} className="erp-assistant-error" role="alert">{composeError}</p>}
+        <p className="erp-assistant-meta erp-assistant-disclosure">پیام، فایل انتخابی و اطلاعات مجاز لازم برای پاسخ به <bdi dir="ltr">OpenAI</bdi> فرستاده می‌شوند.</p>
       </form>
     </div>
   );

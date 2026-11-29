@@ -4,9 +4,10 @@ import { authorizeOperationalReport, loadOperationalReport, parseOperationalRepo
 import { authorizeFinishedGoodsSnapshot, loadFinishedGoodsReport, parseFinishedGoodsSpec, type FinishedGoodsAccessSpec } from './erp-finished-goods-stock';
 import { loadAssistantSensitiveReport, parseSensitiveSpec, recheckSensitiveSpec, type SensitiveSpec } from './erp-assistant-sensitive-read';
 import { authorizeWorkspaceReport, loadWorkspaceReport, parseWorkspaceSpec, type WorkspaceReportAccessSpec } from './erp-assistant-workspace-report';
+import { assistantGlobalEvidenceKind, parseAssistantGlobalSpec, recheckAssistantGlobalSpec, type AssistantGlobalSpec } from './erp-assistant-global-read';
 import type { AssistantReport } from '../lib/erp-assistant-report';
 
-export type AssistantReportAccessSpec = FinishedGoodsAccessSpec | OperationalReportAccessSpec | SensitiveSpec | WorkspaceReportAccessSpec;
+export type AssistantReportAccessSpec = FinishedGoodsAccessSpec | OperationalReportAccessSpec | SensitiveSpec | WorkspaceReportAccessSpec | AssistantGlobalSpec;
 export type AssistantSavedReport = {
   kind: AssistantReportAccessSpec['kind'];
   access: AssistantReportAccessSpec;
@@ -29,7 +30,9 @@ export function assistantSavedReport(value: unknown): AssistantSavedReport | nul
     const access = report.access.kind === 'finished-goods-stock' ? parseFinishedGoodsSpec(report.access)
       : report.access.kind === 'workspace-report' ? parseWorkspaceSpec(report.access)
       : report.access.kind === 'operational-report' ? parseOperationalReportSpec(report.access)
+      : report.access.kind === assistantGlobalEvidenceKind ? parseAssistantGlobalSpec(report.access)
       : parseSensitiveSpec(report.access);
+    if (access?.kind === assistantGlobalEvidenceKind && report.formats.length) return null;
     return access ? { kind: access.kind, access, formats: [...new Set(report.formats)], fileBase: report.fileBase } : null;
   } catch {
     return null;
@@ -46,12 +49,13 @@ export function assistantReportAccess(request?: Request): AssistantReportAccessC
   return function check(access, action) {
     if (!request) return Promise.resolve(false);
     const { readAt:_readAt, fingerprint, ...scope } = access;
-    const verifiesSnapshot = access.kind === 'sensitive-report' || access.kind === 'operational-report';
+    const verifiesSnapshot = access.kind === 'sensitive-report' || access.kind === 'operational-report' || access.kind === assistantGlobalEvidenceKind;
     const key = JSON.stringify([action, scope, verifiesSnapshot ? fingerprint : null]);
     let found = withinRead.get(key);
     if (!found) {
       found = (async () => {
         try {
+          if (access.kind === assistantGlobalEvidenceKind) return action === 'view' && await recheckAssistantGlobalSpec(request, access);
           if (access.kind === 'sensitive-report') return await recheckSensitiveSpec(request,access,action);
           if (access.kind === 'workspace-report') await authorizeWorkspaceReport(request, access, action);
           else if (access.kind === 'operational-report') await authorizeOperationalReport(request, access, action);
@@ -66,6 +70,7 @@ export function assistantReportAccess(request?: Request): AssistantReportAccessC
 }
 
 export async function loadAssistantReport(request: Request, spec: AssistantReportAccessSpec, format: AssistantFileFormat): Promise<AssistantReport> {
+  if (spec.kind === assistantGlobalEvidenceKind) throw new Error('ASSISTANT_FILE_UNAVAILABLE');
   if (spec.kind === 'finished-goods-stock') return loadFinishedGoodsReport(request, spec, format);
   if (spec.kind === 'workspace-report') return loadWorkspaceReport(request, spec, format);
   if (spec.kind === 'operational-report') return loadOperationalReport(request, spec, format);

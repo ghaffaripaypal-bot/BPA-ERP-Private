@@ -7,6 +7,7 @@ import {createHost} from '../deployment/node-host/http.mjs';
 
 const assistant = '/api/erp-assistant';
 const image = assistant + '/image';
+const aliases = assistant + '/aliases';
 
 async function openHost(t, routes, barrier = new OperationBarrier()) {
   const server = createHost({
@@ -21,9 +22,9 @@ async function openHost(t, routes, barrier = new OperationBarrier()) {
   return server.address().port;
 }
 
-function send(port, path, body, headers) {
+function send(port, path, body, headers, method = 'POST') {
   return new Promise((resolve, reject) => {
-    const request = http.request({port, host: '127.0.0.1', path, method: 'POST', headers}, response => {
+    const request = http.request({port, host: '127.0.0.1', path, method, headers}, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
       response.on('error', reject);
@@ -51,24 +52,26 @@ test('host enforces exact assistant intake limits before sending to the route', 
     seen.push(length);
     return Response.json({length});
   }};
-  const port = await openHost(t, {[assistant]: handler, [image]: handler, '/api/other': handler});
-  for (const [path, limit, code] of [
-    [assistant, 4096, 'REQUEST_TOO_LARGE'],
-    [image, 4 * 1024 * 1024, 'IMAGE_TOO_LARGE'],
+  const port = await openHost(t, {[assistant]: handler, [image]: handler, [aliases]: {...handler, DELETE: handler.POST}, '/api/other': handler});
+  for (const [path, limit, code, method] of [
+    [assistant, 4096, 'REQUEST_TOO_LARGE', 'POST'],
+    [image, 4 * 1024 * 1024, 'IMAGE_TOO_LARGE', 'POST'],
+    [aliases, 1024, 'ALIAS_BODY_TOO_LARGE', 'POST'],
+    [aliases, 1024, 'ALIAS_BODY_TOO_LARGE', 'DELETE'],
   ]) {
-    const fixed = await send(port, path, Buffer.alloc(limit), {'content-length': limit});
+    const fixed = await send(port, path, Buffer.alloc(limit), {'content-length': limit}, method);
     assert.deepEqual(fixed, {status: 200, body: {length: limit}});
-    const chunked = await send(port, path, Buffer.alloc(limit), {'transfer-encoding': 'chunked'});
+    const chunked = await send(port, path, Buffer.alloc(limit), {'transfer-encoding': 'chunked'}, method);
     assert.deepEqual(chunked, fixed);
-    const declared = await send(port, path, undefined, {'content-length': limit + 1});
+    const declared = await send(port, path, undefined, {'content-length': limit + 1}, method);
     assert.equal(declared.status, 413);
     assert.equal(declared.body.error.code, code);
-    const over = await send(port, path, Buffer.alloc(limit + 1), {'transfer-encoding': 'chunked'});
+    const over = await send(port, path, Buffer.alloc(limit + 1), {'transfer-encoding': 'chunked'}, method);
     assert.equal(over.status, 413);
     assert.equal(over.body.error.code, code);
   }
   assert.equal((await send(port, '/api/other', Buffer.alloc(4 * 1024 * 1024 + 1))).status, 200);
-  assert.deepEqual(seen, [4096, 4096, 4194304, 4194304, 4194305]);
+  assert.deepEqual(seen, [4096, 4096, 4194304, 4194304, 1024, 1024, 1024, 1024, 4194305]);
 });
 
 function deferred() {

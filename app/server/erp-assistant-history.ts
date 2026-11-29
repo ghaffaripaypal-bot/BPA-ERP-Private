@@ -6,6 +6,7 @@ import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { AssistantPrivateIssue, assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { assistantReportAccess, assistantReportFiles, assistantSavedReport, type AssistantReportAccessCheck,
   type AssistantSavedReport } from './erp-assistant-artifacts';
+import { assistantGlobalEvidenceKind } from './erp-assistant-global-read';
 
 export type AssistantTurn = AssistantStoredTurn;
 type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts'> & {
@@ -13,7 +14,7 @@ type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts
   sources: string; accessFingerprint: string | null; requiredTaskIds: string;
 };
 export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean };
-export type AssistantPriorReport = { status: 'ready'; report: AssistantSavedReport; sources: AssistantSource[]; requiredTaskIds: string[] }
+export type AssistantPriorReport = { status: 'ready'; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
   | { status: 'missing' | 'denied' };
 export type AssistantBegin =
   | { status: 'claimed'; history: AssistantPreviousTurn[] }
@@ -21,6 +22,9 @@ export type AssistantBegin =
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
 const historySize = 40;
+export const assistantReadBudget = 5;
+const maximumEvidence = 17;
+const maximumSources = maximumEvidence - assistantReadBudget;
 const conversationSize = 20;
 const contextSize = 6;
 const leaseSeconds = 180;
@@ -36,7 +40,7 @@ const readTurn = `SELECT t.request_id AS requestId,t.conversation_id AS conversa
   LEFT JOIN erp_assistant_documents d ON d.owner_user_id=l.owner_user_id AND d.document_id=l.request_id AND d.status='ready'`;
 
 function sourceRows(value: unknown): AssistantSource[] {
-  if (!Array.isArray(value) || value.length > 8) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
+  if (!Array.isArray(value) || value.length > maximumSources) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
   return value.map(row => {
     if (!row || typeof row !== 'object' || typeof row.label !== 'string' || !row.label.trim() || row.label.length > 160 ||
         typeof row.href !== 'string' || !row.href.startsWith('/?') || row.href.length > 480 ||
@@ -51,7 +55,7 @@ type TurnEvidence = { sources: AssistantSource[]; reports: AssistantSavedReport[
 function turnEvidence(row: TurnRow): TurnEvidence | null {
   try {
     const stored: unknown = JSON.parse(row.sources);
-    if (!Array.isArray(stored) || stored.length > 8) return null;
+    if (!Array.isArray(stored) || stored.length > maximumEvidence) return null;
     const sources: unknown[] = [];
     const reports: AssistantSavedReport[] = [];
     for (const entry of stored) {
@@ -61,7 +65,7 @@ function turnEvidence(row: TurnRow): TurnEvidence | null {
         reports.push(checked);
       } else sources.push(entry);
     }
-    return reports.length <= 2 && (!reports.length || row.mode === 'erp') ? { sources: sourceRows(sources), reports } : null;
+    return reports.length <= assistantReadBudget && (!reports.length || row.mode === 'erp') ? { sources: sourceRows(sources), reports } : null;
   } catch {
     return null;
   }
@@ -211,9 +215,9 @@ export async function completeAssistantTurn(owner: string, requestId: string, ou
   const required = taskIds(output.requiredTaskIds ?? []);
   if (!id || !answer || answer.length > 16_000 || !required) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
   const reports = (output.reports ?? []).map(assistantSavedReport);
-  if (reports.length > 2 || reports.some(report => !report || report.access.accountId !== owner)) return false;
+  if (reports.length > assistantReadBudget || reports.some(report => !report || report.access.accountId !== owner)) return false;
   const evidence = [...sourceRows(output.sources), ...reports];
-  if (evidence.length > 8) return false;
+  if (evidence.length > maximumEvidence) return false;
   const sources = JSON.stringify(evidence);
   if (sources.length > 8192) return false;
   const general = output.mode === 'chat';
@@ -264,8 +268,10 @@ export async function readAssistantPreviousReport(owner: string, conversationId:
   const [visible] = await readableScopes(owner, [requiredTaskIds]);
   if (!visible || !requiredTaskIds) return { status: 'denied' };
   const evidence = turnEvidence(row);
-  if (!evidence || evidence.reports.length !== 1) return { status: 'missing' };
-  return { status: 'ready', report: evidence.reports[0], sources: evidence.sources, requiredTaskIds };
+  const reports = evidence?.reports.filter(report => report.kind !== assistantGlobalEvidenceKind);
+  if (!evidence || reports?.length !== 1) return { status: 'missing' };
+  return { status: 'ready', report: reports[0], evidence:evidence.reports.filter(report => report.kind === assistantGlobalEvidenceKind),
+    sources: evidence.sources, requiredTaskIds };
 }
 
 export async function readAssistantFile(owner: string, requestId: string, index: number, format: AssistantFileFormat, fingerprint: string | null) {

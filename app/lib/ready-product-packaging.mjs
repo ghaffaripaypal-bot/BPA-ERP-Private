@@ -3,7 +3,7 @@ import {inheritedPackagingLot} from './packaging-lot.mjs';
 import {packagingMaterialKind} from './packaging-consumption.mjs';
 import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging,packagingFreeStockGuard,validateDeferredPackagingLines} from './physical-packaging-policy.mjs';
 import {cartonStageInsert} from './physical-packaging.mjs';
-import {readyProducts,readyBomPlan,READY_BOM_VERSION} from './ready-product-packaging-policy.mjs';
+import {readyProducts,readyBomPlan,READY_BOM_VERSION,uniqueReadyProductCatalog} from './ready-product-packaging-policy.mjs';
 import {actualDateError,productionDateKey} from './factory-integrity.mjs';
 import {qcStockMovementGuard} from './qc-receipt-policy.mjs';
 import {beginOperation} from './operation-guard.mjs';
@@ -17,12 +17,6 @@ export const READY_PACKING_SCHEMA=`CREATE TABLE IF NOT EXISTS ready_packaging_ev
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`;
 export async function ensureReadyPackingSchema(db){await db.prepare(READY_PACKING_SCHEMA).run();}
 const placeholders=values=>values.map(()=>'?').join(',');
-const uniqueCatalog=(rows,codes,legacyId)=>{
- const found=rows.filter(r=>codes.includes(legacyId?String(r.code).toUpperCase():r.code));
- if(found.length!==1||!found[0].is_active||!codes.includes(found[0].code))return null;
- if(found[0].code==='ITM-E72434FC'&&found[0].id!==legacyId)return null;
- return found[0];
-};
 const dateValue=(value,start='')=>{
  if(typeof value!=='string')fail('تاریخ ثبت واقعی را انتخاب کنید.');
  const invalid=actualDateError(value,start);if(invalid)fail(invalid);
@@ -47,7 +41,7 @@ async function context(db){
  return{catalog,pack,final,items,masters,revisions,bomLines};
 }
 function identities(ctx,definition){
- const bulk=uniqueCatalog(ctx.catalog,definition.bulkCodes,definition.legacyCatalogId),output=uniqueCatalog(ctx.catalog,definition.outputCodes||[definition.outputCode],definition.legacyCatalogId);
+ const bulk=uniqueReadyProductCatalog(ctx.catalog,definition.bulkCodes,definition.legacyCatalogId),output=uniqueReadyProductCatalog(ctx.catalog,definition.outputCodes||[definition.outputCode],definition.legacyCatalogId);
  const errors=[];if(!ctx.pack)errors.push('انبار بسته‌بندی فعال و یکتا نیست.');if(!ctx.final)errors.push('انبار محصول نهایی فعال و یکتا نیست.');
  if(!bulk||bulk.base_unit!=='عدد')errors.push('کالای ورودی آماده، واحد عدد و نگاشت یکتای معتبر ندارد.');
  if(!output||output.base_unit!=='عدد')errors.push('کالای خروجی نهایی، واحد عدد و نگاشت یکتای معتبر ندارد.');

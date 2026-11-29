@@ -3,6 +3,7 @@ import { shortageFixture } from './production-plan-shortages-api.mjs';
 export const assistantDemoActors = {
   planner: 'SYN-planner',
   limited: 'SYN-other',
+  stock: 'SYN-other',
   expired: 'SYN-preview-expired',
 };
 
@@ -22,6 +23,26 @@ export function seedAssistantFinishedGoods(fixture) {
     INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('FIN-CATALOG','BPD-10','تروکار 10 دوقلو','عدد');
     INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
     VALUES('FIN-ITEM','FIN','FIN-CATALOG','تروکار 10 دوقلو','عدد','LOT-SYNTHETIC-FILE',9);`);
+}
+
+export function seedAssistantGlobalRead(fixture) {
+  seedAssistantFinishedGoods(fixture);
+  const grant = fixture.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view)
+    VALUES(?,?,?,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1`);
+  for (const view of ['bom', 'warehouse:catalog']) grant.run('ASSISTANT-GLOBAL-PREVIEW-'+view, finishedGoodsAssistantRole, view);
+  fixture.sql.exec(`
+    UPDATE products SET name='تروکار ۱۰ دوقلو' WHERE id='P';
+    UPDATE warehouses SET name='انبار محصول نهایی نمونه' WHERE id='FIN';
+    INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('PACK-PREVIEW','WH-PACK','انبار بسته‌بندی نمونه','packaging');
+    INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view) VALUES('PACK-PREVIEW-OTHER','PACK-PREVIEW','other',1);
+    INSERT INTO products(id,code,name,family,variant)
+    VALUES('FORCEPS-ERP-DEMO','PA-BF-23','فورسپس سایز ۲۳','فورسپس','۲۳');
+    INSERT INTO inventory_catalog(id,code,name,base_unit)
+    VALUES('CAT-FD96CD1D-2','PA-BF-23','فورسپس سایز ۲۳','عدد');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
+    VALUES('FORCEPS-FIN-DEMO','FIN','CAT-FD96CD1D-2','فورسپس سایز ۲۳','عدد','LOT-FIN-DEMO',10),
+      ('FORCEPS-PACK-DEMO','PACK-PREVIEW','CAT-FD96CD1D-2','فورسپس سایز ۲۳','عدد','LOT-PACK-DEMO',16);
+  `);
 }
 
 export function erpAssistantFixture(assistantEnvironment) {

@@ -14,8 +14,14 @@ export function shortageFixture(options){
  const db={
   prepare(query){
    queries.push(query);
-   const readonly=/^\s*(?:SELECT|PRAGMA)\b/i.test(query)||/^\s*WITH RECURSIVE kids AS \([\s\S]*\)\s*SELECT id FROM kids\s*$/i.test(query);
-   const ownAssistantWrite=assistantEnvironment&&/^\s*(?:UPDATE|INSERT(?: OR IGNORE)? INTO) erp_assistant_(?:turns|images|documents|document_turns)\b/i.test(query);
+   const readCte=/^\s*WITH (?:candidates AS|catalog AS|stock AS|request\(product_id,)\b/i.test(query)&&
+    !/\b(?:INSERT\s+INTO|REPLACE\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:ALTER|DROP|CREATE)\s+TABLE)\b/i.test(query);
+   const readonly=/^\s*(?:SELECT|PRAGMA)\b/i.test(query)||readCte||/^\s*WITH RECURSIVE kids AS \([\s\S]*\)\s*SELECT id FROM kids\s*$/i.test(query);
+   const ownAssistantWrite=assistantEnvironment&&(
+    /^\s*(?:UPDATE|INSERT(?: OR IGNORE)? INTO) erp_assistant_(?:turns|images|documents|document_turns|aliases)\b/i.test(query) ||
+    /^\s*DELETE FROM erp_assistant_aliases\b/i.test(query) ||
+    /^\s*INSERT INTO audit_events\b[\s\S]*SELECT \?,'erp-assistant','(?:confirm|forget)','assistant-alias',/i.test(query)
+   );
    if(!readonly&&!ownAssistantWrite)throw Error('GET_WRITE_SENTINEL: '+query.slice(0,40));
    let args=[];
    return {

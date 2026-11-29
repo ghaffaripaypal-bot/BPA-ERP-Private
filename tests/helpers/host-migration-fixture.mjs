@@ -27,7 +27,7 @@ export function seed0420AdditiveFixture(database) {
 export function seedVerifiedHostSchema(database) {
   for (const file of [
     '0156_bom_revision_amendments.sql', '0157_bom_plan_cutovers.sql', '0159_erp_assistant_private_history.sql',
-    '0160_erp_assistant_documents.sql',
+    '0160_erp_assistant_documents.sql', '0161_erp_assistant_aliases.sql',
   ])
     database.exec(readFileSync(new URL(file, drizzle), 'utf8'));
 }

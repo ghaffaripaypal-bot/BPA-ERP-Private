@@ -144,20 +144,21 @@ function lotProductionDate(row: StockWireRow): {productionDate: string | null; d
 
 export async function readFinishedStockRows(
   db: D1Database, user: AuthUser, product: FinishedProduct, warehouseIds: string[], includeDates: boolean,
+  {allowLegacyName = true}: {allowLegacyName?: boolean} = {},
 ): Promise<{rows: FinishedStockRow[]; hasStockIdentity: boolean}> {
   const scope = stockScope(user);
   // Infer identity only from a coded catalogue, the approved mapping, or a
   // persisted receipt. Never treat another SKU with the same size as this product.
   const query = `SELECT * FROM (
-    WITH request(product_id,product_code,product_name,warehouse_ids,include_dates) AS (VALUES(?,?,?,?,?)),
+    WITH request(product_id,product_code,product_name,warehouse_ids,include_dates,allow_legacy_name) AS (VALUES(?,?,?,?,?,?)),
     stock AS (
       SELECT i.id,i.warehouse_id,w.name AS warehouse,w.code AS warehouse_code,i.lot_number AS lot,
         i.unit,i.current_qty AS quantity,COALESCE(c.code,'') AS itemCode,
         (SELECT e.product_id FROM catalog_identity_events e WHERE e.catalog_item_id=i.catalog_item_id
           ORDER BY e.revision DESC LIMIT 1) AS mapped_product,
         CASE WHEN c.is_active=1 AND c.base_unit=i.unit AND upper(c.code)=r.product_code THEN 1
-          WHEN (c.id IS NULL AND trim(COALESCE(i.catalog_item_id,''))='') OR
-            (c.is_active=1 AND c.base_unit=i.unit AND ${productIdentitySql('c.name')}=r.product_name)
+          WHEN r.allow_legacy_name=1 AND ((c.id IS NULL AND trim(COALESCE(i.catalog_item_id,''))='') OR
+            (c.is_active=1 AND c.base_unit=i.unit AND ${productIdentitySql('c.name')}=r.product_name))
           THEN ${productIdentitySql('i.item_name')}=r.product_name ELSE 0 END AS exact_identity
       FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id
       CROSS JOIN request r LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id
@@ -211,7 +212,7 @@ export async function readFinishedStockRows(
     ORDER BY s.warehouse_code,s.warehouse_id,s.lot,s.id LIMIT ?
   )`;
   const {results} = await db.prepare(query).bind(product.id, product.code.toUpperCase(), productIdentityText(product.name),
-    JSON.stringify(warehouseIds), Number(includeDates), ...scope.args, maximumStockRows + 1).all<StockWireRow>();
+    JSON.stringify(warehouseIds), Number(includeDates), Number(allowLegacyName), ...scope.args, maximumStockRows + 1).all<StockWireRow>();
   if (results.length > maximumStockRows) throw new FinishedGoodsError('REPORT_TOO_LARGE', 413);
   if (results.some(row => row.identityConflict || !Number.isFinite(row.quantity) || row.quantity < 0 || !row.unit.trim())) {
     throw new FinishedGoodsError('STOCK_IDENTITY_AMBIGUOUS', 409);

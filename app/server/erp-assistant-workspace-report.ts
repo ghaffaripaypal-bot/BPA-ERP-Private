@@ -4,6 +4,7 @@ import { supportedOperation } from '../lib/access-operations.mjs';
 import { parseReportDate, tehranDay } from '../lib/daily-work-report.mjs';
 import type { AssistantReport } from '../lib/erp-assistant-report';
 import { jalaliMonths, latinDigits, productionPeriod } from '../lib/production-period.mjs';
+import {parseTehranMonth} from '../lib/tehran-monthly-cardex.mjs';
 import { readWorkspaceData, workspaceReportDefinitions, workspaceRowsStillVisible, workspaceViewAllowed,
   WorkspaceReportError, type WorkspaceData, type WorkspaceFilters, type WorkspaceResource } from './erp-assistant-workspace-data';
 
@@ -16,7 +17,7 @@ const scopeValues = ['mine','accessible'];
 const reportModes = ['mine','inbox'];
 const filterNames: Partial<Record<WorkspaceResource, readonly string[]>> = {
   tasks: ['scope','status'], projects: ['includeArchived'], 'daily-reports': ['mode','from','to','author','days','includeBody'],
-  'monthly-closing': ['month'], notifications: ['unread'],
+  'monthly-closing': ['month'], 'tehran-monthly-cardex':['month'], notifications: ['unread'],
 };
 
 export type WorkspaceReportQuery = { resource: WorkspaceResource; filters: WorkspaceFilters };
@@ -82,6 +83,11 @@ function parseQuery(input: unknown): WorkspaceReportQuery {
       ...(filters.author && { author: filters.author }), ...(filters.includeBody && { includeBody: true }) } };
   }
   if (resource === 'monthly-closing') return { resource, filters:{ month: monthLabel(filters.month) } };
+  if (resource === 'tehran-monthly-cardex') {
+    if (typeof filters.month !== 'string') throw invalid();
+    try { return {resource,filters:{month:parseTehranMonth(new URLSearchParams({month:filters.month})).month}}; }
+    catch { throw invalid(); }
+  }
   if (resource === 'notifications') {
     if (filters.unread !== undefined && typeof filters.unread !== 'boolean') throw invalid();
     return { resource, filters:{ unread: filters.unread ?? false } };
@@ -172,7 +178,7 @@ export async function readWorkspaceReport(request: Request, input: unknown) {
   const daily = resource === 'daily-reports' ? { from: filters.from, to: filters.to,
     ...(filters.author && { author: filters.author }), ...(data.bodyTruncated && { bodyTruncated: true }) } : {};
   return { preview:{ ...full, ...daily, rows:full.rows.slice(0,previewLimit),truncated:truncated||full.rows.length>previewLimit },
-    source:{label,href:'/?view='+view,readAt,view,scope},accessSpec,canExport,canPrint,
+    source:{label,href:'/?view='+view+(resource==='tehran-monthly-cardex'?'&report=tehran':''),readAt,view,scope},accessSpec,canExport,canPrint,
     filename:`گزارش-${resource}.xlsx` };
 }
 

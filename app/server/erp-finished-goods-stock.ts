@@ -3,6 +3,7 @@ import {hasRolePermission, requireSessionUser} from '../../db/auth';
 import {getRuntimeD1} from '../../db/runtime-schema';
 import {supportedOperation} from '../lib/access-operations.mjs';
 import {erpWorkbookBytes} from '../lib/erp-workbook.mjs';
+import {findAssistantAliasRefs, matchesAssistantAliasTarget} from './erp-assistant-aliases';
 import {
   discoverFinishedStockSelection, FinishedGoodsError, maximumFinishedFamilyProducts, maximumFinishedWarehouses, maximumStockRows,
   readFinishedStockRows, readFinishedWarehouseIds, resolveFinishedFamily, resolveFinishedProduct,
@@ -185,6 +186,23 @@ function familyPreview(family: string, snapshots: FamilySnapshot, dateAccess: Da
     rows: summary.rows.map((row,index) => ({...row,productCode:previewText(productCodes[index])}))};
 }
 
+async function finishedStockAlias(db: D1Database, user: AuthUser, warehouseIds: string[], phrase: string) {
+  const refs = (await findAssistantAliasRefs(user.id,phrase)).filter(ref => ref.kind === 'products');
+  const matches = new Map<string,FinishedProduct>();
+  for (const ref of refs) {
+    const selector = ref.targetId !== undefined ? 'id' : 'upper(trim(code))';
+    const {results} = await db.prepare(`SELECT id,code,name FROM products WHERE is_active=1 AND ${selector}=? LIMIT 2`)
+      .bind(ref.targetId ?? ref.targetCode).all<FinishedProduct>();
+    const candidate = results[0];
+    if (results.length === 1 && matchesAssistantAliasTarget(ref,candidate) && !matches.has(candidate.id) &&
+        (await readFinishedStockRows(db,user,candidate,warehouseIds,false)).hasStockIdentity) {
+      matches.set(candidate.id,candidate);
+      if (matches.size > 1) return undefined;
+    }
+  }
+  return matches.values().next().value;
+}
+
 export async function readFinishedGoodsStock(request: Request, args: unknown, question?: string) {
   if (!args || typeof args !== 'object' || Array.isArray(args) ||
       Object.keys(args).some(key => !['product', 'family', 'includeProductionDates'].includes(key))) throw invalid();
@@ -211,12 +229,16 @@ export async function readFinishedGoodsStock(request: Request, args: unknown, qu
     if (family != null) products = await resolveFinishedFamily(db, value);
     else product = await resolveFinishedProduct(db, value);
   } catch (error) {
-    if (!question || !(error instanceof FinishedGoodsError) || !['PRODUCT_NOT_FOUND', 'FAMILY_NOT_FOUND'].includes(error.code)) throw error;
-    const found = await discoverFinishedStockSelection(db, user, warehouseIds, question, value);
-    if (found?.product) product = found.product;
-    else if (found?.family) products = await resolveFinishedFamily(db, found.family);
-    else if (found?.choices.length) throw new FinishedGoodsError(error.code, error.status, found.choices);
-    else throw error;
+    if (!(error instanceof FinishedGoodsError) || !['PRODUCT_NOT_FOUND', 'FAMILY_NOT_FOUND'].includes(error.code)) throw error;
+    if (family == null) product = await finishedStockAlias(db,user,warehouseIds,question ?? value);
+    if (!product) {
+      if (!question) throw error;
+      const found = await discoverFinishedStockSelection(db, user, warehouseIds, question, value);
+      if (found?.product) product = found.product;
+      else if (found?.family) products = await resolveFinishedFamily(db, found.family);
+      else if (found?.choices.length) throw new FinishedGoodsError(error.code, error.status, found.choices);
+      else throw error;
+    }
   }
   if (products) {
     const familyName = products[0].family.trim();

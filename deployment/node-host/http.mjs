@@ -16,6 +16,7 @@ const assistantPath='/api/erp-assistant';
 const assistantBodies=new Map([
  [assistantPath,{limit:4096,code:'REQUEST_TOO_LARGE',message:'پرسش طولانی است. آن را کوتاه‌تر کنید.'}],
  [assistantPath+'/image',{limit:4*1024*1024,code:'IMAGE_TOO_LARGE',message:'حجم تصویر باید حداکثر ۴ مگابایت باشد.'}],
+ [assistantPath+'/aliases',{limit:1024,code:'ALIAS_BODY_TOO_LARGE',message:'ورودی نام مستعار بیش از حد طولانی است.'}],
 ]);
 function acceptsGzip(header=''){
  const encodings=new Map(String(header).toLowerCase().split(',').map(value=>{const [name,...params]=value.trim().split(';');const q=params.find(p=>p.trim().startsWith('q='));const quality=q?Number(q.trim().slice(2)):1;return[name.trim(),Number.isFinite(quality)&&quality>=0&&quality<=1?quality:0];}));
@@ -88,7 +89,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    if(requestOrigin&&requestOrigin!==base.origin)return await reply(res,new Response('Origin rejected',{status:403}),method);
    let body;
    if(!['GET','HEAD'].includes(method)){
-    const assistantBody=method==='POST'?assistantBodies.get(url.pathname):undefined;
+    const assistantBody=method==='POST'||(method==='DELETE'&&url.pathname===assistantPath+'/aliases')?assistantBodies.get(url.pathname):undefined;
     const weightEndpoint=url.pathname==='/api/injection-weight-standards';
     const bounded=Boolean(assistantBody||weightEndpoint);
     const bodyLimit=assistantBody?.limit??(weightEndpoint?1_400_000:52*1024*1024);

@@ -91,6 +91,16 @@ function fixture(t) {
   };
 }
 
+test('approved wording resolves to canonical finished goods only inside the current stock scope', async t => {
+  const f = fixture(t);
+  for (const alias of ['10e2ghulu', '۱۰ e ٢ GHULU']) {
+    assert.equal((await f.read(alias)).preview.productCode,'BPD-10');
+  }
+  await assert.rejects(f.readFinishedGoodsStock(f.request('SYN-planner'),{product:'10e2ghulu'}), {code:'ACCESS_DENIED'});
+  f.sql.exec("UPDATE warehouse_user_access SET can_view=0 WHERE user_id='other' AND warehouse_id IN ('fin','fin-old')");
+  await assert.rejects(f.read('10e2ghulu'),{code:'ACCESS_DENIED'});
+});
+
 test('current finished stock ties both receipt modes to actual production date and preserves unknown dates', async t => {
   const f = fixture(t);
   const before = f.sql.prepare('SELECT total_changes() n').get().n;
