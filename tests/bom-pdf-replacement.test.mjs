@@ -104,7 +104,7 @@ test('the reproducible packaged migration stays publisher-only and ordinary star
  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0119_bom_pdf_replacement.sql',root),'utf8'),migration);
  assert.equal(releaseMigrations.find(m=>m.id==='0119-bom-pdf-replacement').mode,'publisher');
  const db=fixture();db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT DEFAULT CURRENT_TIMESTAMP)');
- seed0420AdditiveFixture(db);
+ seed0420AdditiveFixture(db);for(const file of ['0160_erp_assistant_documents.sql','0161_erp_assistant_aliases.sql'])db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
  // Install the reviewed BOM structures at startup, then exercise publisher replay.
  const pending = new Set([
   '0118-bom-revision-source-columns','0119-bom-pdf-replacement','0156-bom-revision-amendments',
