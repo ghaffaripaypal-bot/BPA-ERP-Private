@@ -951,7 +951,7 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
       assert.match(route, /export async function GET\(request: Request\)\s*\{\s*return routes\(\)\.GET\(request\);\s*\}/);
       assert.match(route, /export async function POST\(request: Request\)\s*\{\s*return routes\(\)\.POST\(request\);\s*\}/);
       assert.match(delegate, /async GET\(request: Request\)\s*\{\s*if \(provider && usage\)\s*\{\s*try\s*\{\s*await requireSessionUser\(request\);\s*return Response\.json\(\{ available: true,/);
-      assert.match(delegate, /async POST\(request: Request\)\s*\{[\s\S]*?try\s*\{\s*const user = await abortable\(requireSessionUser\(request\), signal\);\s*const input = await readQuestion\(request, signal\);[\s\S]*?const access = await abortable\(authorize\(user,/);
+      assert.match(delegate, /async POST\(request: Request\)\s*\{[\s\S]*?try\s*\{\s*const user = await abortable\(requireSessionUser\(request\), signal\);\s*const input = await readQuestion\(request, signal\);[\s\S]*?const access = await abortable\(authorize\(user\),\s*signal\);/);
       return;
     }
     assert.match(route, /requireSessionUser|getSessionUser|apiUser|phase1Request/, `گارد هویت در ${entry} وجود ندارد`);
