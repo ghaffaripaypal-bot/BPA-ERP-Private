@@ -7,17 +7,28 @@ import { startErpAssistantPreview } from './fixtures/erp-assistant-preview-serve
 
 const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE || 'playwright');
 const output = process.env.BPA_BROWSER_ARTIFACT_ROOT || 'output/erp-assistant-mobile-layout';
-const lastLine = 'پایان پاسخ طولانی آزمایشی';
+const lastRowCode = 'AP-DEMO-09-R8';
+const unverifiedText = 'این جمله از مدل می‌آید و در گزارش سامانه ثبت نشده است.';
 let server, browser;
 
 test.before(async () => {
   const provider = {
     async *respond() {
-      yield { type: 'tool', name: 'monthly_production_shortages', args: { planCode: 'AP-DEMO-09' } };
-      yield { type: 'delta', text: Array.from({length:24},()=> 'این سطر فقط برای آزمون پیمایش پاسخ دستیار است.').join('\n') + '\n' + lastLine };
+      const report = yield { type: 'tool', name: 'monthly_production_shortages', args: { planCode: 'AP-DEMO-09' } };
+      assert.equal(report.data.plans.length,8);
+      yield { type: 'delta', text: unverifiedText };
     },
   };
-  server = await startErpAssistantPreview({provider,withHistory:true});
+  server = await startErpAssistantPreview({provider,withHistory:true,seed:({sql})=>{
+    // Populate a complete report in the authorized SQLite fixture. The assistant
+    // builds the long answer from these rows, while provider text is discarded.
+    const add = sql.prepare(`INSERT INTO production_plans(id,plan_code,plan_batch_code,plan_month,product_name,product_id,target_count,start_date,due_date,created_by_user_id,created_by_name)
+      SELECT ?,?,plan_batch_code,plan_month,?,product_id,target_count,start_date,due_date,created_by_user_id,created_by_name FROM production_plans WHERE id='PLAN'`);
+    for(let i=2;i<=8;i++) {
+      const name = `تروکار ۱۰ دوقلو، برنامهٔ نمونهٔ بسته‌بندی و کنترل کیفیت برای ردیف ${i} در نوبت پایانی گزارش تولید ماهانهٔ آزمایشی`;
+      add.run('PLAN-LAYOUT-'+i,'AP-DEMO-09-R'+i,name);
+    }
+  }});
   browser = await chromium.launch({headless:true});
   await mkdir(output,{recursive:true});
 });
@@ -83,7 +94,9 @@ for (const [width,height,colorScheme] of [[320,610,'light'],[390,844,'dark'],[57
     await composer.fill(prompt);
     await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
     const savedAnswer = content.getByRole('article').filter({has:page.getByText(prompt,{exact:true})});
-    await savedAnswer.getByText(new RegExp(lastLine)).waitFor();
+    const answerText = savedAnswer.locator('.erp-assistant-chat-text');
+    await answerText.getByText(new RegExp(lastRowCode)).waitFor();
+    assert.doesNotMatch(await answerText.innerText(),new RegExp(unverifiedText));
     await page.waitForFunction(()=>document.querySelector('.erp-assistant-transcript').scrollHeight>document.querySelector('.erp-assistant-transcript').clientHeight);
     await content.evaluate(el=>{el.scrollTop=0;});
     const box=await content.boundingBox();
