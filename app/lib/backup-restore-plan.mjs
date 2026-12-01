@@ -138,7 +138,7 @@ function validateReceiptSnapshot(data,lotExemptions){
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
   for (const table of ['payroll_overtime_sources','warehouse_catalog_assignments','injection_softener_deliveries',
-    'goods_requests','goods_request_purchases','goods_request_deliveries']) {
+    'personnel_supervision_overrides','goods_requests','goods_request_purchases','goods_request_deliveries']) {
     if (allowed.includes(table) && Array.isArray(target?.tables) && target.data &&
         !target.tables.includes(table) && !Object.hasOwn(target.data,table) &&
         Array.isArray(current?.data?.[table]) && current.data[table].length===0) {

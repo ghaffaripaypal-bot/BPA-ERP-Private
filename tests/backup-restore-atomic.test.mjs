@@ -378,6 +378,18 @@ test('an older backup can omit warehouse assignments only before the first assig
  await prepareBackupRestore(d1,assigned,assigned,assigned.tables);
 });
 
+test('pre-supervision snapshots are accepted only while supervision is empty',async()=>{
+ const d1=setup();
+ database.exec("CREATE TABLE personnel(id TEXT PRIMARY KEY); INSERT INTO personnel VALUES('worker')");
+ const legacy=await engine.createBackupSnapshot(d1,'test');
+ database.exec(readFileSync(new URL('drizzle/0162_personnel_supervision_overrides.sql',root),'utf8'));
+ const empty=await engine.createBackupSnapshot(d1,'test');
+ await prepareBackupRestore(d1,legacy,empty,empty.tables);
+ database.exec("INSERT INTO personnel_supervision_overrides(personnel_id,direct_supervisor_user_id,revision,updated_by_user_id) VALUES('worker','KEEP',1,'KEEP')");
+ const assigned=await engine.createBackupSnapshot(d1,'test');
+ await assert.rejects(prepareBackupRestore(d1,legacy,assigned,assigned.tables),BackupValidationError);
+});
+
 test('restoring a snapshot from before physical softener tracking preserves recorded deliveries',async()=>{
  const d1=setup();
  database.exec('CREATE TABLE injection_softener_deliveries(request_id TEXT PRIMARY KEY, grams REAL NOT NULL)');
