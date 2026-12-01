@@ -78,6 +78,31 @@ export function restartAfterRuntimeRepair(resumeFrom, selected, failedCases) {
     rerunUnit: selected.unit, refreshAllSelectedUnits: true};
 }
 
+export function onlyCiTimeoutChanged(before, after) {
+  const timeout = /^    timeout-minutes: [1-9]\d*$/gm;
+  return before !== after && (before.match(timeout) || []).length === 1 && (after.match(timeout) || []).length === 1 &&
+    before.replace(timeout, '    timeout-minutes: <bound>') === after.replace(timeout, '    timeout-minutes: <bound>');
+}
+
+export function privateBrowserHarness(repo, resumeFrom, name, changed, selected) {
+  const slug = /^tests\/fixtures\/([a-z0-9]+(?:-[a-z0-9]+)*)-harness\.tsx$/.exec(name)?.[1];
+  if (!slug) return null;
+  const test = slug + '.browser.test.mjs';
+  const page = 'tests/fixtures/' + slug + '.html';
+  if (!selected.includes(test) || !changed.includes('tests/' + test)) return null;
+  const exclusivelyReferences = (revision, term, source) => {
+    try {
+      // Deployment evidence archives mention filenames but never execute the fixture.
+      const files = git(repo, 'grep', '-Il', '-F', '-e', term, revision, '--', '.', ':(exclude)output/**').trim().split(/\r?\n/);
+      return files.length === 1 && files[0] === revision + ':' + source;
+    } catch { return false; }
+  };
+  for (const rev of [resumeFrom, 'HEAD']) {
+    if (!exclusivelyReferences(rev, slug + '-harness', page) || !exclusivelyReferences(rev, slug + '.html', 'tests/' + test)) return null;
+  }
+  return test;
+}
+
 function addCounts(left, right) {
   return {
     tests: left.tests + right.tests,
@@ -124,6 +149,7 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
   const changedBrowser = new Set();
   const rerunUnit = new Set();
   const changedUnit = [];
+  const fixtureBrowsers = new Set();
   let runtimeRepair = false;
   for (const name of changed) {
     const unitMatch = name.match(/^tests\/([^/]+\.test\.mjs)$/);
@@ -131,6 +157,13 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
     const match = name.match(/^tests\/([^/]+\.browser\.test\.mjs)$/);
     if (match && browserSet.has(match[1])) { changedBrowser.add(match[1]); continue; }
     if (gatePathAllowed(name)) continue;
+    if (name === '.github/workflows/ci.yml' && onlyCiTimeoutChanged(git(repo, 'show', resumeFrom + ':' + name), git(repo, 'show', 'HEAD:' + name))) continue;
+    if (name.startsWith('tests/fixtures/')) {
+      const file = privateBrowserHarness(repo, resumeFrom, name, changed, selected.browser);
+      if (!file) throw Error('RESUME_SHARED_OR_UNKNOWN_FIXTURE');
+      fixtureBrowsers.add(file);
+      continue;
+    }
     if (/^app\/(?:sections|lib)\/[^/]+\.(?:[cm]?ts|tsx|[cm]?js)$/.test(name)) {
       runtimeRepair = true;
       continue;
@@ -164,6 +197,11 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
     if (error.code !== 'ENOENT' || !failedCases.length) throw error;
   }
   if (JSON.stringify([...(summary.files || [])].sort()) !== JSON.stringify([...previous.browser].sort())) throw Error('RESUME_BROWSER_SELECTION_CHANGED');
+  for (const file of fixtureBrowsers) {
+    const previousRows = summary.tests.filter(row => row.file === file);
+    if (previousRows.length !== 1 || previousRows[0].passed !== false) throw Error('RESUME_HARNESS_REQUIRES_FAILED_BROWSER');
+    changedBrowser.add(file);
+  }
   const kept = [];
   for (const row of summary.tests || []) {
     if (!row.passed || changedBrowser.has(row.file) || !browserSet.has(row.file)) continue;

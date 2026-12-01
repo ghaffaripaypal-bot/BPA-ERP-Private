@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {readdirSync} from 'node:fs';
 import {selectFocusedTests, keysForChangedPath, pickLiveReleaseTag} from '../scripts/release/lib/focused-tests.mjs';
@@ -141,7 +142,7 @@ test('resume requires the exact failed unit to pass and rejects skipped or incom
   assert.throws(()=>verifyRecoveredCases(fixed.replace('workbook limit','workbook limit # SKIP'),failures),/NOT_VERIFIED/);
 });
 
-test('a runtime repair before the browser phase requires fresh results for the entire focused candidate',async()=>{
+test('a runtime repair before the browser phase requires fresh results for the entire focused candidate',async t=>{
   const {restartAfterRuntimeRepair}=await import('../scripts/release/verify-release.mjs');
   const selected={unit:['boundary.test.mjs','related.test.mjs'],browser:['edit.browser.test.mjs']};
   const failures=[{file:'boundary.test.mjs',name:'private workbook stays on the server'}];
@@ -153,4 +154,30 @@ test('a runtime repair before the browser phase requires fresh results for the e
   assert.deepEqual(resume.rerun,selected.browser);
   assert.throws(()=>restartAfterRuntimeRepair('0'.repeat(40),selected,[]),/REQUIRES_FAILED_UNIT/);
   assert.throws(()=>restartAfterRuntimeRepair('0'.repeat(40),selected,[{file:'missing.test.mjs'}]),/REQUIRES_FAILED_UNIT/);
+  await checkFixtureAndCiResumeBoundaries(t);
 });
+
+async function checkFixtureAndCiResumeBoundaries(t) {
+  const {privateBrowserHarness,onlyCiTimeoutChanged}=await import('../scripts/release/verify-release.mjs');
+  const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const repo=mkdtempSync(path.join(tmpdir(),'bpa-gate-harness-'));
+  t.after(()=>rmSync(repo,{recursive:true,force:true}));
+  const git=(...args)=>execFileSync('git',args,{cwd:repo,stdio:'pipe'}).toString().trim();
+  const put=(file,text)=>writeFileSync(path.join(repo,file),text);
+  git('init','-q'); git('config','user.name','Local Gate');git('config','user.email','fixture@example.invalid');
+  mkdirSync(path.join(repo,'tests','fixtures'),{recursive:true});
+  const harness='tests/fixtures/flow-handoff-harness.tsx',testFile='flow-handoff.browser.test.mjs';
+  put(harness,'before');put('tests/fixtures/flow-handoff.html','<script src="./flow-handoff-harness.tsx"></script>');
+  put('tests/'+testFile,'open("/tests/fixtures/flow-handoff.html")');git('add','.');git('commit','-qm','before');
+  const base=git('rev-parse','HEAD');put(harness,'after');git('add','.');git('commit','-qm','after');
+  const owner=()=>privateBrowserHarness(repo,base,harness,['tests/'+testFile,harness],[testFile]);
+  assert.equal(owner(),testFile);
+  assert.equal(privateBrowserHarness(repo,base,harness,[harness],[testFile]),null);
+  put('tests/other.browser.test.mjs','open("/tests/fixtures/flow-handoff.html")');git('add','.');git('commit','-qm','shared');
+  assert.equal(owner(),null);
+  const ci='  verify:\n    timeout-minutes: 45\n    steps:\n      - run: test';
+  assert.ok(onlyCiTimeoutChanged(ci,ci.replace('45','65')));
+  assert.equal(onlyCiTimeoutChanged(ci,ci.replace('45','65').replace('run: test','run: echo')),false);
+  assert.equal(onlyCiTimeoutChanged(ci,ci.replace('45','65\n')),false);
+}
