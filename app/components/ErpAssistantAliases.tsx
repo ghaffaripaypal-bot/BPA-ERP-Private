@@ -177,7 +177,7 @@ export default function ErpAssistantAliases({ endpoint }: { endpoint: string }) 
     toggle.current?.focus();
   }
 
-  return <div onKeyDown={handleEscape}>
+  return <div role="presentation" onKeyDown={handleEscape}>
     <button ref={toggle} type="button" className="bpa-button erp-assistant-icon-button" aria-label="نام‌های مستعار" title="نام‌های مستعار"
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(value => !value)}>
       <ErpAssistantIcon name="tag" />

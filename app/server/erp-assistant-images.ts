@@ -67,11 +67,19 @@ async function readUpload(request: Request) {
   return bytes.subarray(0, total);
 }
 
+function containsC0Control(value: string, allowTextWhitespace = false) {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code < 32 && !(allowTextWhitespace && code >= 9 && code <= 13)) return true;
+  }
+  return false;
+}
+
 function documentFilename(value: string | null) {
   try {
     if (!value || value.length > 2160) throw invalidFormat();
     const filename = decodeURIComponent(value).normalize('NFC').trim();
-    if (!filename || filename.length > 180 || /^[. ]|[. ]$|[\x00-\x1f\x7f/\\<>:"|?*\u202a-\u202e\u2066-\u2069]/u.test(filename)) throw invalidFormat();
+    if (!filename || filename.length > 180 || containsC0Control(filename) || /^[. ]|[. ]$|[\x7f/\\<>:"|?*\u202a-\u202e\u2066-\u2069]/u.test(filename)) throw invalidFormat();
     return filename;
   } catch {
     throw invalidFormat();
@@ -93,7 +101,7 @@ function documentBytesMatch(bytes: Uint8Array, type: string, filename: string) {
     const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le'
       : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
     const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
-    return !/[\x00-\x08\x0e-\x1f]/.test(text);
+    return !containsC0Control(text, true);
   } catch {
     return false;
   }
