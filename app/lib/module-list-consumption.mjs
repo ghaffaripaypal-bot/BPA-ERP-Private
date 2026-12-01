@@ -1,4 +1,5 @@
 import {moduleSchemaReady} from './assembly-module-store.mjs';
+import {canCorrectDirectModuleIdentity} from './assembly-module-eligibility.mjs';
 
 const inList = 'IN (SELECT value FROM json_each(?))';
 
@@ -32,7 +33,7 @@ export async function readModuleListConsumptions(db, records){
    AND r.revision_no=(SELECT MAX(revision_no) FROM assembly_module_receipts r2 WHERE r2.record_id=r.record_id)`).bind(JSON.stringify(pending)).all()).results;
   for(const row of rows){
    const definition=JSON.parse(row.definition_json),receipt=JSON.parse(row.receipt_json);
-   map.set(row.record_id,{receiptId:row.id,revision:row.revision_no,status:receipt.status==='cancelled'?'reversed':definition.kind==='qc'?'not_required':'applied',sourceKind:'assembly_direct',sourceId:row.record_id,authorityVersion:row.definition_revision_id,message:definition.kind==='qc'?'آزمون بدون گردش موجودی':'مصرف مستقیم و خروجی نیمه‌ساخته ثبت شد',allocations:receipt.allocations||[],outputs:receipt.outputs||[],history:[],at:row.created_at});
+   map.set(row.record_id,{receiptId:row.id,revision:row.revision_no,status:receipt.status==='cancelled'?'reversed':definition.kind==='qc'?'not_required':'applied',sourceKind:'assembly_direct',sourceId:row.record_id,authorityVersion:row.definition_revision_id,canCorrectIdentity:canCorrectDirectModuleIdentity(definition,receipt),message:definition.kind==='qc'?'آزمون بدون گردش موجودی':'مصرف مستقیم و خروجی نیمه‌ساخته ثبت شد',allocations:receipt.allocations||[],outputs:receipt.outputs||[],history:[],at:row.created_at});
   }
  }
  const leftover=ids.filter(id=>!map.get(id));

@@ -5,6 +5,41 @@ import {STAPLER_STAGES} from '../app/lib/stapler-pilot.mjs';
 
 const setup=t=>{const fixture=assemblyRuntimeFixture();t.after(()=>fixture.close());return fixture;};
 const success=async(response,status=201)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
+test('authorized correction reclassifies a pristine direct receipt without erasing stock history',async t=>{
+ const f=setup(t);f.pushers();
+ const original=await f.payload(),{record}=await success(await f.post(original));
+ const old=f.sql.prepare('SELECT * FROM assembly_module_receipts WHERE record_id=?').get(record.id);
+ const {productName,moduleName,partName,definitionRevisionId}=await f.correctionTarget();
+ const edit={...original,action:'update',id:record.id,expectedRevision:0,productName,moduleName,definitionRevisionId,reason:'اصلاح مرحله اشتباه'};
+ const key=crypto.randomUUID();
+ const denied=await f.post(edit,{actor:'test-denied'});assert.equal(denied.status,403);
+ await success(await f.post(edit,{key}),200);
+ await success(await f.post(edit,{key}),200);
+ assert.deepEqual([f.qty('کارتریج استپلر'),f.qty('پوشر زرد'),f.qty('پوشر نارنجی'),f.qty('ربات پوشر'),f.qty(partName),f.qty(moduleName)],[10,150,150,0,0,10]);
+ const receipts=f.sql.prepare('SELECT * FROM assembly_module_receipts WHERE record_id=? ORDER BY revision_no').all(record.id);
+ assert.equal(receipts.length,2);assert.deepEqual(receipts[0],old);assert.equal(receipts[1].definition_revision_id,definitionRevisionId);
+ const linked=JSON.parse(receipts[1].receipt_json).identityCorrection;assert.equal(linked.previousReceiptId,old.id);assert.equal(linked.compensationAllocations.reduce((sum,row)=>sum+row.quantity,0),310);assert.equal(linked.compensationOutputs[0].quantity,10);
+ const audit=f.sql.prepare('SELECT * FROM production_record_revisions WHERE source_id=?').all(record.id);
+ assert.equal(audit.length,1);assert.equal(JSON.parse(audit[0].before_data).module_name,original.moduleName);assert.equal(JSON.parse(audit[0].after_data).module_name,moduleName);assert.equal(JSON.parse(audit[0].after_data).product_name,productName);assert.equal(audit[0].reason,edit.reason);
+});
+test('identity correction cannot consume its own retiring output or use a stale definition',async t=>{
+ const f=setup(t);f.pushers();const original=await f.payload(),{record}=await success(await f.post(original));
+ const target=await f.correctionTarget({fromPreviousOutput:true});
+ const edit={...original,...target,action:'update',id:record.id,expectedRevision:0,reason:'اصلاح هویت ثبت آزمایشی'};
+ const snapshot=()=>f.sql.prepare('SELECT id,current_qty FROM inventory_items ORDER BY id').all(),before=snapshot();
+ const stale=await f.post({...edit,definitionRevisionId:original.definitionRevisionId});assert.equal(stale.status,409,await stale.clone().text());assert.equal((await stale.json()).code,'MODULE_REVISION_CONFLICT');
+ const shortage=await f.post(edit);assert.equal(shortage.status,422,await shortage.clone().text());const error=await shortage.json();assert.equal(error.code,'INSUFFICIENT_STOCK');assert.equal(error.shortages[0].available,0);
+ assert.deepEqual(snapshot(),before);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM production_record_revisions').get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM assembly_module_receipts').get().n,1);
+});
+test('identity correction rolls back when the old output picks up a downstream wash',async t=>{
+ const f=setup(t);f.pushers();const original=await f.payload(),{record}=await success(await f.post(original));
+ const target=await f.correctionTarget(),item=f.sql.prepare("SELECT item_id AS id FROM assembly_module_output_links WHERE output_name='ربات پوشر'").get();
+ const edit={...original,...target,action:'update',id:record.id,expectedRevision:0,reason:'اصلاح هویت با رقابت شست‌وشو'};
+ f.raceNextWrite(()=>f.sql.prepare(`INSERT INTO assembly_module_washes(id,item_id,source_quantity,good,scrap,source_product,source_module,source_work_date,work_date,reason,actor_id,actor_name) VALUES('wash-race',?,10,10,0,?,?,?,?, 'شست‌وشوی آزمون','test','آزمون')`).run(item.id,original.productName,original.moduleName,original.workDate,original.workDate),queries=>queries.includes('UPDATE module_records SET'));
+ const raced=await f.post(edit);assert.equal(raced.status,409,await raced.clone().text());
+ const held=await f.post(edit);assert.equal(held.status,409,await held.clone().text());assert.equal((await held.json()).code,'MODULE_OUTPUT_IN_USE');
+ assert.equal(f.qty(original.moduleName),10);assert.equal(f.qty(target.moduleName),0);assert.equal(f.qty(target.partName),20);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM production_record_revisions').get().n,0);
+});
 test('separate and combined operational lock opening and tube pressing persist different operators and never double-consume material',async t=>{
  const f=setup(t);
  f.sql.exec(`INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-azizi','local-activity','آزمون','کمک‌سرپرست تولید',1);

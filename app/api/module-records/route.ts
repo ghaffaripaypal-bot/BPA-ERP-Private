@@ -351,8 +351,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  const recordMode=isStatisticsRecord(before)?RECORD_MODE_STATISTICS:'operational';
  const readyContext=recordMode===RECORD_MODE_STATISTICS?await readyModuleStatisticsContext(d1,productName):null;
  const strictReceipt=await readModuleReceipt(d1,before.id);
- if(strictReceipt&&identityChanged)throw new ProductionRevisionError('هویت ثبت دارای رسید مصرف مستقیم قابل تغییر نیست.',409);
- const flow=strictReceipt?{active:true,strictModules:true,routes:[{label:before.module_name,title:before.module_name,parts:strictReceipt.definition.inputs.map(i=>i.name),group:'main'}]}:await moduleFlowOptions(d1,productName,recordMode,{includeRetired:!identityChanged&&!isAssemblyStatisticsObservation(productName,moduleName)});
+ const flow=strictReceipt&&!identityChanged?{active:true,strictModules:true,routes:[{label:before.module_name,title:before.module_name,parts:strictReceipt.definition.inputs.map(i=>i.name),group:'main'}]}:await moduleFlowOptions(d1,productName,recordMode,{includeRetired:!identityChanged&&!isAssemblyStatisticsObservation(productName,moduleName)});
  const modules=await approvedModuleContext(d1,productName,flow,lines,recordMode),selected=modules.find((m:any)=>m.label===moduleName);
  if(activityType==='production'&&identityChanged&&!selected)throw new ProductionRevisionError('ماژول باید متعلق به محصول انتخاب‌شده باشد.');
  let operatorId=String(input.operatorPersonnelId??input.operatorUserId??before.operator_user_id).trim(),operatorName=before.operator_name;
@@ -366,9 +365,10 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
    if(!p||!selected||(isSharedTrocar(productName)&&/بسته.?بندی/.test(moduleName)))throw new ProductionRevisionError('محصول تولیدی و ماژول معتبر را انتخاب کنید.');
   }
  }
- if(workOrder!==before.work_order&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
+ if((workOrder!==before.work_order||productName!==before.product_name)&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
  const oldParts=decodeModuleDetails(before.scrap_details),standard=performanceStandards.find(r=>r.moduleName===moduleName||r.moduleName===selected?.title||(moduleName==='QC مرحلهٔ نهایی'&&r.moduleName==='QC نهایی'));
- return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},printingParts:selected?.printingParts||[],wasteParts:readyContext?[]:[...moduleWasteParts(productName,moduleName,modules),...(!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
+ const activeProductGuard=activityType==='production'&&identityChanged?d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?))) THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(JSON.stringify(names)):undefined;
+ return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},activeProductGuard,printingParts:selected?.printingParts||[],wasteParts:readyContext?[]:[...moduleWasteParts(productName,moduleName,modules),...(!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
 }
 
 async function ensureSchema() {

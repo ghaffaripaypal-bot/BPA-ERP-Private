@@ -2,7 +2,7 @@ import {requireSideRivetCatalog,sideRivetCatalogFence,sideRivetCode,sideRivetSta
 import {externalReuseSql} from './holder-custody-ledger.mjs';
 import {dependentLockQcSql} from './stapler-lock-qc.mjs';
 import {readModuleDefinitions,moduleSchemaReady,definitionRevisionGuard,AssemblyModuleError} from './assembly-module-store.mjs';
-import {eligibleAssemblyModules} from './assembly-module-eligibility.mjs';
+import {canCorrectDirectModuleIdentity,eligibleAssemblyModules} from './assembly-module-eligibility.mjs';
 import {directModuleRequirements,validateAssemblyModuleDefinitions} from './assembly-module-definitions.mjs';
 import {reservationStock} from './production-supply.mjs';
 import {stockTransactionGuard,stockResultGuard} from './stock-transaction-guard.mjs';
@@ -41,17 +41,20 @@ export async function reusableModuleSources(db){
 function movement(db,user,p,item,quantity,type,note,id='AMMV-'+crypto.randomUUID()){return db.prepare('INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,type,item.warehouse_id,item.id,item.item_name,item.unit,quantity,item.lot_number||'',p.workDate,p.recordId,note,user.id,user.displayName);}
 /** Plan only: the caller commits these statements atomically with the form and audit. */
 export async function planModuleExecution(db,user,p,internal={}){
- const frozen=internal.previous;
+ const previous=internal.previous,identityCorrection=internal.identityCorrection;
+ const frozen=identityCorrection?null:previous;
  const state=frozen?{revisionId:frozen.definition_revision_id,modules:frozen.receipt.definitionsSnapshot,aliases:frozen.receipt.aliasesSnapshot,schemaReady:true}:await readModuleDefinitions(db);
  if(!state.schemaReady)fail('ساختار ثبت مصرف مستقیم ماژول نصب نشده است.',503,'MODULE_SCHEMA_REQUIRED');
  if(p.definitionRevisionId!==state.revisionId)fail('نسخه تعریف ماژول تغییر کرده یا ارسال نشده است؛ فهرست را تازه و فرم را بازبینی کنید.',409,'MODULE_REVISION_CONFLICT');
  const definition=eligibleAssemblyModules(state.modules,p.productName).find(m=>(m.displayName||m.name)===p.moduleName);
  if(!definition)fail('ماژول انتخاب‌شده متعلق به محصول و سایز انتخاب‌شده نیست.');
+ if(identityCorrection&&(definition.kind!=='module'||definition.reusePredecessor))fail('برای ثبت این مرحله با مرجع، از فرم ثبت جدید استفاده کنید.',409,'MODULE_IDENTITY_REQUIRES_NEW_RECORD');
  validateAssemblyModuleDefinitions(state.modules);
  if(!Number.isSafeInteger(p.totalCount)||p.totalCount<=0||!Number.isSafeInteger(p.healthyCount)||p.healthyCount<0||p.healthyCount>p.totalCount)fail('تعداد کل مثبت و تعداد سالم صحیح و معتبر لازم است.');
  if(p.repairPendingCount!==undefined&&(!Number.isSafeInteger(p.repairPendingCount)||p.repairPendingCount<0||p.totalCount!==p.healthyCount+p.repairPendingCount))fail('جمع سالم و تعمیری باید برابر تعداد کل باشد؛ ضایعات جزء تعمیری محسوب نمی‌شود.');
  const receiptId='AMRC-'+crypto.randomUUID(),allocations=[],outputs=[],claims=[],previewInputs=[],statements=frozen?[receiptGuard(db,frozen)]:[definitionRevisionGuard(db,state.revisionId)];
  const receipt={version:1,recordId:p.recordId,productName:p.productName,definitionId:definition.id,totalCount:p.totalCount,healthyCount:p.healthyCount,repairPendingCount:p.totalCount-p.healthyCount,allocations,outputs,referenceSources:[],scrapReferences:definition.scrapReferences||[],definitionsSnapshot:state.modules,aliasesSnapshot:state.aliases,wasteRows:p.wasteRows||[],reusableHolderItemId:p.reusableHolderItemId||''};
+ if(identityCorrection)receipt.identityCorrection=identityCorrection;
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)fail('انبار مونتاژ فعال پیدا نشد.');
  if(definition.kind==='qc'){
   if((p.wasteRows||[]).length)fail('آزمون کنترل کیفیت مصرف یا ضایعات انباری ثبت نمی‌کند.');
@@ -76,7 +79,9 @@ export async function planModuleExecution(db,user,p,internal={}){
   const needed=directModuleRequirements(definition,p.totalCount);
   if(definition.reusePredecessor){if(!p.reusableHolderItemId)fail('هولدر برگشتی از دمونتاژ را انتخاب کنید؛ ضریب ماده خام همچنان صفر است.');needed.push({name:'هولدر برگشتی از دمونتاژ',quantity:p.totalCount,unit:'عدد',reuseSource:p.reusableHolderItemId});}
   for(const waste of p.wasteRows||[]){const line=needed.find(r=>r.name===waste.part);if(!line||!Number.isSafeInteger(waste.count)||waste.count<=0||!Number.isSafeInteger(line.quantity+waste.count))fail('ضایعات باید از ورودی مستقیم همین ماژول و صحیح مثبت باشد.');line.quantity+=waste.count;}
-  const stocks=(await reservationStock(db)).filter(s=>s.warehouse_id===assembly.id).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
+  // The old output is about to be reversed. It cannot supply its own replacement.
+  const retiringOutputs=new Set((previous?.receipt.outputs||[]).map(output=>output.itemId));
+  const stocks=(await reservationStock(db)).filter(s=>s.warehouse_id===assembly.id&&!retiringOutputs.has(s.id)).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
   const catalog=await all(db,'SELECT id,code,name,base_unit,is_active FROM inventory_catalog'),countIdentities=await countedBaselineIdentities(db),countCustody=definition.family==='stapler'&&definition.reusePredecessor==='دمونتاژ کارتریج'?await countedHolderSources(db,{recordId:p.recordId,restoringMovementIds:internal.restoringMovementIds||[]}):[];
   const flowVersion=!frozen?await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first():null;
   const shortages=[];
@@ -164,23 +169,27 @@ export async function planModuleExecution(db,user,p,internal={}){
   }
  }
  const trace=await planAssemblyTraceUse(db,p,definition,receipt,receiptId);if(!Array.isArray(trace)){statements.splice(1,0,...trace.before);statements.push(...trace.after);}
- statements.splice(1,0,db.prepare('INSERT INTO assembly_module_receipts(id,record_id,revision_no,definition_revision_id,definition_json,receipt_json) VALUES(?,?,?,?,?,?)').bind(receiptId,p.recordId,frozen?frozen.revision_no+1:1,state.revisionId,JSON.stringify(definition),JSON.stringify(receipt)));
+ statements.splice(1,0,db.prepare('INSERT INTO assembly_module_receipts(id,record_id,revision_no,definition_revision_id,definition_json,receipt_json) VALUES(?,?,?,?,?,?)').bind(receiptId,p.recordId,previous?previous.revision_no+1:1,state.revisionId,JSON.stringify(definition),JSON.stringify(receipt)));
  for(const o of outputs)statements.push(db.prepare('INSERT INTO assembly_module_output_links(item_id,receipt_id,family,module_id,output_name,disposition) VALUES(?,?,?,?,?,?)').bind(o.itemId,receiptId,definition.family,definition.id,o.name,o.disposition));
  return {statements,receipt,definition,revisionId:state.revisionId,previewInputs};
 }
 const receiptGuard=(db,before)=>db.prepare("SELECT CASE WHEN (SELECT id FROM assembly_module_receipts WHERE record_id=? ORDER BY revision_no DESC LIMIT 1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(before.record_id,before.id);
-/** Historic receipt is the sole authority for corrections, never today's recipe. */
-export async function reviseModuleExecution(db,user,beforeRecord,afterRecord,wasteRows,{cancel=false}={}){
+/** Quantity corrections use the historical recipe. A different module uses its reviewed current definition. */
+export async function reviseModuleExecution(db,user,beforeRecord,afterRecord,wasteRows,{cancel=false,definitionRevisionId}={}){
  const before=await readModuleReceipt(db,beforeRecord.id);if(!before)return null;
  if(before.receipt.status==='cancelled')fail('ثبت ماژول ابطال شده است.',409);
- if(['module_name','product_name','activity_type','record_mode'].some(k=>beforeRecord[k]!==afterRecord[k]))fail('هویت ثبت دارای رسید مصرف مستقیم قابل تغییر نیست؛ سند وابسته را اصلاح کنید.',409);
- const changed=cancel||beforeRecord.total_count!==afterRecord.total_count||beforeRecord.healthy_count!==afterRecord.healthy_count||JSON.stringify(before.receipt.wasteRows)!==JSON.stringify(wasteRows);
+ const identityChanged=['module_name','product_name','activity_type','record_mode'].some(k=>beforeRecord[k]!==afterRecord[k]);
+ if(identityChanged&&(afterRecord.activity_type!=='production'||beforeRecord.record_mode!==afterRecord.record_mode||!canCorrectDirectModuleIdentity(before.definition,before.receipt)))fail('تغییر محصول یا ماژول برای این رسید نیازمند تعیین تکلیف مرجع یا ردیابی است. امکان ابطال مستند و ثبت مجدد را بررسی کنید.',409,'MODULE_IDENTITY_REQUIRES_NEW_RECORD');
+ const changed=cancel||identityChanged||beforeRecord.total_count!==afterRecord.total_count||beforeRecord.healthy_count!==afterRecord.healthy_count||JSON.stringify(before.receipt.wasteRows)!==JSON.stringify(wasteRows);
  if(!changed)return [receiptGuard(db,before)];
  const dependentSql="SELECT 1 FROM assembly_module_receipts r,json_each(r.receipt_json,'$.referenceSources') s WHERE json_extract(s.value,'$.recordId')=? LIMIT 1";
  if(await db.prepare(dependentSql).bind(beforeRecord.id).first())fail('این آزمون یا ماژول مرجع مرحله بعد است؛ ابتدا سند وابسته را اصلاح کنید.',409,'MODULE_OUTPUT_IN_USE');
  const protectOperationalLock=before.definition.family==='stapler'&&before.definition.name==='ماژول فایر';
  if(protectOperationalLock&&await db.prepare(dependentLockQcSql).bind(beforeRecord.id).first())fail('این فایر مرجع آزمون قفل است؛ ابتدا سند وابسته را تعیین تکلیف کنید.',409,'MODULE_OUTPUT_IN_USE');
- const statements=[receiptGuard(db,before)],restored=new Map(),compensationAllocations=[],p={recordId:beforeRecord.id,workDate:afterRecord.work_date};
+ const statements=[receiptGuard(db,before)],restored=new Map(),compensationAllocations=[],compensationOutputs=[],p={recordId:beforeRecord.id,workDate:afterRecord.work_date};
+ const stockRevision=identityChanged?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null;
+ const editableStock=identityChanged?new Map((await reservationStock(db)).map(item=>[item.id,item.available])):null;
+ if(stockRevision)statements.push(db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(stockRevision.revision));
  if(protectOperationalLock)statements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS(${dependentLockQcSql}) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(beforeRecord.id));
  statements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS(${dependentSql}) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(beforeRecord.id));
  for(const output of before.receipt.outputs){
@@ -188,16 +197,24 @@ export async function reviseModuleExecution(db,user,beforeRecord,afterRecord,was
   const downstream=await db.prepare('SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>? LIMIT 1').bind(output.itemId,beforeRecord.id).first();
   const tested=await db.prepare("SELECT 1 FROM assembly_module_receipts r,json_each(r.receipt_json,'$.referenceSources') s WHERE json_extract(s.value,'$.recordId')=? OR json_extract(s.value,'$.itemId')=? LIMIT 1").bind(beforeRecord.id,output.itemId).first();
   if(!item||item.current_qty!==output.quantity||downstream||tested)fail('خروجی این آمار مصرف، منتقل یا مرجع آزمون شده است؛ ابتدا سند وابسته را اصلاح کنید.',409,'MODULE_OUTPUT_IN_USE');
-  statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>?) AND NOT EXISTS(SELECT 1 FROM assembly_module_receipts r,json_each(r.receipt_json,'$.referenceSources') s WHERE json_extract(s.value,'$.recordId')=? OR json_extract(s.value,'$.itemId')=?) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(output.itemId,beforeRecord.id,beforeRecord.id,output.itemId),stockTransactionGuard(db,item.id,item.warehouse_id,output.quantity),stockResultGuard(db,item.id,item.warehouse_id,-output.quantity),db.prepare('UPDATE inventory_items SET current_qty=current_qty-? WHERE id=? AND current_qty=?').bind(output.quantity,item.id,output.quantity),guard(db),movement(db,user,p,item,-output.quantity,'adjust','برگشت خروجی رسید ماژول برای اصلاح/ابطال'));
+  if(identityChanged){
+   if(item.warehouse_id!==output.warehouseId||item.unit!==output.unit||item.item_name!==(output.itemName||output.name)||(item.catalog_item_id||'')!==(output.catalogItemId||'')||item.lot_number)fail('مشخصات انباری خروجی از زمان ثبت تغییر کرده است. ابتدا مشخصات و سند مرتبط را تطبیق دهید.',409,'MODULE_OUTPUT_IN_USE');
+   if((editableStock.get(output.itemId)||0)<output.quantity)fail('تمام خروجی این آمار در انبار آزاد نیست. ابتدا رزرو یا سند وابسته را تعیین تکلیف کنید.',409,'MODULE_OUTPUT_IN_USE');
+   const dependentOutputSql='SELECT 1 FROM assembly_module_washes WHERE item_id=? UNION ALL SELECT 1 FROM assembly_module_trace_positions WHERE item_id=?';
+   if(await db.prepare(dependentOutputSql).bind(output.itemId,output.itemId).first())fail('خروجی شست‌وشو یا ردیابی شده است؛ ابتدا سند وابسته را تعیین تکلیف کنید.',409,'MODULE_OUTPUT_IN_USE');
+   statements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS(${dependentOutputSql}) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(output.itemId,output.itemId));
+  }
+  const movementId='AMMV-'+crypto.randomUUID();compensationOutputs.push({itemId:item.id,movementId,quantity:output.quantity});
+  statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>?) AND NOT EXISTS(SELECT 1 FROM assembly_module_receipts r,json_each(r.receipt_json,'$.referenceSources') s WHERE json_extract(s.value,'$.recordId')=? OR json_extract(s.value,'$.itemId')=?) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(output.itemId,beforeRecord.id,beforeRecord.id,output.itemId),stockTransactionGuard(db,item.id,item.warehouse_id,output.quantity),stockResultGuard(db,item.id,item.warehouse_id,-output.quantity),db.prepare('UPDATE inventory_items SET current_qty=current_qty-? WHERE id=? AND current_qty=?').bind(output.quantity,item.id,output.quantity),guard(db),movement(db,user,p,item,-output.quantity,'adjust','برگشت خروجی رسید ماژول برای اصلاح/ابطال',movementId));
  }
- for(const a of before.receipt.allocations){const item=await db.prepare('SELECT * FROM inventory_items WHERE id=?').bind(a.itemId).first();if(!item||item.warehouse_id!==a.warehouseId||item.unit!==a.unit||item.item_name!==a.itemName||(item.catalog_item_id||'')!==a.catalogItemId)fail('هویت موجودی مصرف‌شده تغییر کرده است؛ اصلاح متوقف شد.',409);restored.set(item.id,(restored.get(item.id)||0)+a.quantity);
+ for(const a of before.receipt.allocations){const item=await db.prepare('SELECT * FROM inventory_items WHERE id=?').bind(a.itemId).first();if(!item||item.warehouse_id!==a.warehouseId||item.unit!==a.unit||item.item_name!==a.itemName||(item.catalog_item_id||'')!==a.catalogItemId||String(item.lot_number||'')!==String(a.lot||''))fail('هویت موجودی مصرف‌شده تغییر کرده است؛ اصلاح متوقف شد.',409);restored.set(item.id,(restored.get(item.id)||0)+a.quantity);
   const movementId='AMMV-'+crypto.randomUUID();
   compensationAllocations.push({itemId:a.itemId,movementId,quantity:a.quantity,warehouseId:a.warehouseId,itemName:a.itemName,unit:a.unit});
-  statements.push(stockResultGuard(db,item.id,item.warehouse_id,a.quantity),db.prepare('UPDATE inventory_items SET current_qty=current_qty+? WHERE id=? AND warehouse_id=? AND unit=? AND item_name=? AND catalog_item_id=?').bind(a.quantity,item.id,a.warehouseId,a.unit,a.itemName,a.catalogItemId),guard(db),movement(db,user,p,item,a.quantity,'adjust','برگشت مصرف رسید ماژول برای اصلاح/ابطال',movementId));
+  statements.push(stockResultGuard(db,item.id,item.warehouse_id,a.quantity),db.prepare('UPDATE inventory_items SET current_qty=current_qty+? WHERE id=? AND warehouse_id=? AND unit=? AND item_name=? AND catalog_item_id=? AND lot_number=?').bind(a.quantity,item.id,a.warehouseId,a.unit,a.itemName,a.catalogItemId,String(a.lot||'')),guard(db),movement(db,user,p,item,a.quantity,'adjust','برگشت مصرف رسید ماژول برای اصلاح/ابطال',movementId));
   if(a.kind==='reuse_custody')statements.push(db.prepare('INSERT INTO assembly_module_reuse_claims(id,item_id,source_receipt_id,record_id,execution_receipt_id,movement_id,quantity) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),a.itemId,a.sourceReceiptId,beforeRecord.id,before.id,movementId,-a.quantity));
  }
  const traceReversal=await reverseAssemblyTraceUse(db,before,{cancel,compensationAllocations});
  if(cancel){const receipt={...before.receipt,status:'cancelled',allocations:[],outputs:[],cancelledReceiptId:before.id,compensationAllocations,traceSourceRefreshes:traceReversal.sourceRefreshes};statements.push(db.prepare('INSERT INTO assembly_module_receipts(id,record_id,revision_no,definition_revision_id,definition_json,receipt_json) VALUES(?,?,?,?,?,?)').bind('AMRC-'+crypto.randomUUID(),before.record_id,before.revision_no+1,before.definition_revision_id,JSON.stringify(before.definition),JSON.stringify(receipt)));}
- else{const next=await planModuleExecution(db,user,{recordId:beforeRecord.id,productName:afterRecord.product_name,moduleName:afterRecord.module_name,totalCount:afterRecord.total_count,healthyCount:afterRecord.healthy_count,workDate:afterRecord.work_date,definitionRevisionId:before.definition_revision_id,wasteRows,referenceSources:before.receipt.referenceSources,reusableHolderItemId:before.receipt.reusableHolderItemId},{previous:before,restored,restoringMovementIds:compensationAllocations.map(a=>a.movementId)});statements.push(...next.statements);}
+ else{const next=await planModuleExecution(db,user,{recordId:beforeRecord.id,productName:afterRecord.product_name,moduleName:afterRecord.module_name,totalCount:afterRecord.total_count,healthyCount:afterRecord.healthy_count,workDate:afterRecord.work_date,definitionRevisionId:identityChanged?definitionRevisionId:before.definition_revision_id,wasteRows,referenceSources:before.receipt.referenceSources,reusableHolderItemId:before.receipt.reusableHolderItemId},{previous:before,restored,restoringMovementIds:compensationAllocations.map(a=>a.movementId),...(identityChanged?{identityCorrection:{previousReceiptId:before.id,compensationAllocations,compensationOutputs}}:{})});statements.push(...next.statements);}
  statements.push(...traceReversal.statements);return statements;
 }

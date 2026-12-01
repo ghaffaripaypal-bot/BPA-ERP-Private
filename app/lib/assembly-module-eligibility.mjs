@@ -1,6 +1,10 @@
 import source from '../data/assembly-module-source.json' with {type:'json'};
 const norm=value=>String(value||'').replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[يى]/g,'ی').replace(/ك/g,'ک').trim().replace(/[\s‌]+/g,' ').toLowerCase();
 export function assemblyModuleFamily(product){const name=norm(product);if(/jnj|تیتان/.test(name))return '';if(/استپلر|stapler/.test(name)&&/60\s*p/.test(name))return 'stapler';if(/تروکار|trocar/.test(name))return 'trocar';if(/کلیپس|hemoclip/.test(name))return 'clips';return '';}
+export const usesAssemblyMarking=(product,module)=>assemblyModuleFamily(product)==='stapler'&&['لیزر لوله','لیزر کارتریج','لیزر فک فلزی'].includes(module);
+export function canCorrectDirectModuleIdentity(definition,receipt){
+ return definition.kind==='module'&&!definition.reusePredecessor&&!receipt.referenceSources?.length&&!receipt.tracePairIds?.length;
+}
 const size=n=>/(?:^|\D)(5|10|12)(?:\D|$)/.exec(norm(n))?.[1]||'';
 const clipSize=value=>{const n=norm(value);return /ایکس|xlarge|\bxl\b/.test(n)?'xl':/مدیوم|medium|\bm\b/.test(n)?'m':/لارج|large|\bl\b/.test(n)?'l':'';};
 const optical=n=>/اپتیک|optic/.test(norm(n));
