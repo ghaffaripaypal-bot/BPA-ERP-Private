@@ -126,8 +126,9 @@ function turn(row: TurnRow, evidence: TurnEvidence | null, artifacts: AssistantA
   const { requestId, conversationId, mode, question, status, createdAt } = row;
   const saved = { requestId, conversationId, mode, question, status, createdAt };
   if (!evidence) return { ...saved, answer: null, sources: [], image: null, redacted: true };
-  return { ...saved, answer: row.answer, sources: evidence.sources, ...(artifacts.length > 0 && { artifacts }),
-    image: row.imageId && row.contentType ? assistantImageRef(row.imageId, row.contentType, row.filename) : null };
+  const image = row.imageId && row.contentType ? assistantImageRef(row.imageId,row.contentType,row.filename) : null;
+  if (row.mode === 'chat') return { ...saved, answer:null, sources:[], image, redacted:true };
+  return { ...saved, answer:row.answer, sources:evidence.sources, image, ...(artifacts.length > 0 && { artifacts }) };
 }
 
 export async function beginAssistantTurn(owner: string, input: {
@@ -194,7 +195,10 @@ export async function beginAssistantTurn(owner: string, input: {
         : 'resource' in access ? { resource: access.resource, filters: access.filters }
         : 'selector' in access ? { resource: access.selector, filters: access.filters }
         : { resource: access.kind, productId: access.productId, family: access.family };
-      prior.push({ question: '', answer: '', mode: 'erp', hadImage: false, hasSources: true, selector: JSON.stringify(selector) });
+      const reference = JSON.stringify(selector);
+      if (reference.length <= 640 && !/(?:https?:|www\.|[<>]|\\[rn])/i.test(reference)) {
+        prior.push({ question:'', answer:'', mode:'erp', hadImage:false, hasSources:true, selector:reference });
+      }
     }
     return { status: 'claimed', history: prior };
   }
@@ -266,9 +270,9 @@ export async function readAssistantHistory(owner: string, conversationId: string
 }
 
 export async function readAssistantPreviousReport(owner: string, conversationId: string, fingerprint: string | null): Promise<AssistantPriorReport> {
-  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status='complete'
+  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status<>'pending'
     ORDER BY t.turn_no DESC LIMIT 1`).bind(owner, conversationId).first<TurnRow>();
-  if (!row || row.mode !== 'erp') return { status: 'missing' };
+  if (!row || row.status !== 'complete' || row.mode !== 'erp') return { status: 'missing' };
   const requiredTaskIds = requiredTasks(row, fingerprint);
   const [visible] = await readableScopes(owner, [requiredTaskIds]);
   if (!visible || !requiredTaskIds) return { status: 'denied' };

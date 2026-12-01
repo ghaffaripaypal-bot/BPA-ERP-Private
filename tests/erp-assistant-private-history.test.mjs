@@ -99,7 +99,7 @@ async function fixture(t) {
 
 const source = {label:'برنامهٔ تولید',href:'/?view=plan',readAt:'2026-11-28T10:00:00.000Z'};
 
-test('a completed auto chat retains its identity and visibility when the account loses ERP grants', async t => {
+test('a historic ungrounded reply keeps its identity but stays hidden after ERP permissions change', async t => {
   const f = await fixture(t), requestId = random();
   const question = 'سلام و احوالپرسی';
   const initial = { requestId, question, mode: 'auto', accessFingerprint: 'a'.repeat(64) };
@@ -108,9 +108,10 @@ test('a completed auto chat retains its identity and visibility when the account
   const replay = await f.history.beginAssistantTurn('U1', { ...initial, accessFingerprint: null });
   assert.equal(replay.status, 'replay');
   assert.equal(replay.turn.mode, 'chat');
-  assert.equal(replay.turn.answer, 'درود');
+  assert.equal(replay.turn.answer,null);
+  assert.equal(replay.turn.redacted,true);
   assert.equal((await f.history.beginAssistantTurn('U1', { ...initial, question:'پرسش دیگر' })).status,'conflict');
-  assert.equal((await (await f.historyGet()).json()).turns[0].answer,'درود');
+  assert.equal((await (await f.historyGet()).json()).turns[0].answer,null);
   assert.equal((await (await f.historyGet('s2')).json()).turns.length,0);
 });
 
@@ -145,7 +146,8 @@ test('persisted turns reload only for the owner with bounded conversational cont
   assert.equal((await f.history.beginAssistantTurn('U1',{requestId,question,mode:'erp',accessFingerprint:'a'.repeat(64)})).status,'conflict');
   const history = await (await f.historyGet()).json();
   assert.equal(history.turns[0].question,question);
-  assert.equal(history.turns[0].answer,'پاسخ مشروط');
+  assert.equal(history.turns[0].answer,null);
+  assert.equal(history.turns[0].redacted,true);
   assert.equal(history.turns[0].conversationId,'default');
   assert.equal(history.conversations[0].id,'default');
   assert.deepEqual((await (await f.historyGet('s2')).json()).turns,[]);
@@ -288,7 +290,7 @@ test('date-bound new-turn quota counts concurrent failed attempts but leaves exi
   assert.equal((await f.history.beginAssistantTurn('U1',requests[24])).status,'claimed');
 });
 
-test('same active owner loses ERP answers and links immediately after warehouse scope revocation; generic chat survives',async t=>{
+test('same active owner loses ERP answers and links immediately after warehouse scope revocation; historic general output remains archived',async t=>{
   const f=await fixture(t);
   f.sql.exec(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES
     ('U1-WH-P','آزمایشی','warehouse',1,0,0,0),('U1-WH-S','آزمایشی','warehouse:stock',1,0,0,0);
@@ -312,7 +314,8 @@ test('same active owner loses ERP answers and links immediately after warehouse 
   assert.equal(after.turns[0].answer,null);
   assert.equal(after.turns[0].redacted,true);
   assert.deepEqual(after.turns[0].sources,[]);
-  assert.equal(after.turns[1].answer,'گفت‌وگوی عادی محفوظ');
+  assert.equal(after.turns[1].answer,null);
+  assert.equal(after.turns[1].redacted,true);
   assert.deepEqual(await f.history.beginAssistantTurn('U1',{...erp,accessFingerprint:revoked}),{status:'access_changed'});
   assert.equal(f.sql.prepare('SELECT answer FROM erp_assistant_turns WHERE request_id=?').get(erp.requestId).answer,'ERP-PRIVATE-42');
 });

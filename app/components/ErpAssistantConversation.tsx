@@ -496,7 +496,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
               </div>
               <div className="erp-assistant-reply">
                 <Answer text={saved.answer ?? ''} sources={saved.sources} artifacts={saved.artifacts} endpoint={endpoint} />
-                {saved.redacted && <p className="erp-assistant-meta">پاسخ با دسترسی فعلی قابل مشاهده نیست.</p>}
+                {saved.redacted && <p className="erp-assistant-meta">{saved.mode === 'chat' ? 'این پاسخ قدیمی منبع ثبت‌شده در ERP ندارد.' : 'پاسخ با دسترسی فعلی قابل مشاهده نیست.'}</p>}
                 {saved.status === 'pending' && <p role="status">در حال پاسخ دادن…</p>}
                 {saved.status === 'failed' && <p className="erp-assistant-meta">پاسخ کامل نشد.</p>}
               </div>
