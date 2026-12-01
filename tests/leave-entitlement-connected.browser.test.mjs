@@ -26,6 +26,7 @@ for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLi
  const f=await realApis(),db=f.sql();
  const owner={id:'usr-milad-zamani',displayName:'مدیر آزمون',roleTitle:'آزمون',permissions:[{viewId:'admin:system-owner',canView:1},{viewId:'factory-manager',canView:1}]};
  const manager=factoryManager(db);
+ const supervisor={id:'supervisor',displayName:'سرپرست',roleTitle:'آزمون'};
  f.setActor(owner);
  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES
  ('usr-milad-zamani','owner','مدیر','آزمون'),('supervisor','supervisor','سرپرست','آزمون'),('factory-manager','manager','مدیر کارخانه','مدیر کارخانه');
@@ -57,10 +58,11 @@ for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLi
   const saveResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/payroll'&&r.request().method()==='POST');await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();await saveResponse;
   const approve=async note=>{
     const pending=responses.filter(r=>r.path==='/api/payroll').at(-1);
-    assert.equal(pending.body.operationSummary.status,'pending_manager');
+    assert.equal(pending.status,200);
+    assert.equal(pending.body.operationSummary.status,'pending_supervisor');
     const id=pending.body.operationSummary.id;
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM personnel_leave_allocations WHERE leave_id=?').get(id).n,0);
-    for(const [actor,label,status] of [[manager,'تأیید نهایی','registered']]){
+    for(const [actor,label,status] of [[supervisor,'تأیید سرپرست','pending_manager'],[manager,'تأیید نهایی','registered']]){
       f.setActor(actor);await page.reload();
       const row=page.locator('.payroll-leave-history tbody tr').filter({hasText:note});
       await row.waitFor({state:'attached'});
@@ -70,6 +72,11 @@ for(const width of [1440,390])test(`FIN14 actual payroll UI manual basis to SQLi
       await page.getByRole('dialog').getByRole('button',{name:'تأیید درخواست',exact:true}).click();
       assert.equal((await response).status(),200);
       assert.equal(responses.at(-1).body.operationSummary.status,status);
+      assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(id).status,status);
+      if(status==='pending_manager'){
+        assert.equal(db.prepare('SELECT supervisor_user_id FROM personnel_leave_approvals WHERE leave_id=?').get(id).supervisor_user_id,supervisor.id);
+        assert.equal(db.prepare('SELECT COUNT(*) AS n FROM personnel_leave_allocations WHERE leave_id=?').get(id).n,0);
+      }
     }
     const result=responses.at(-1);
     f.setActor(owner);await page.reload();
