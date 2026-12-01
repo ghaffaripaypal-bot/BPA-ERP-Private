@@ -4,7 +4,7 @@ import {OrderPlanScenario,OrderPlanShortage,useProductionPlanShortages} from '..
 import {usePlanningWorkspace} from '../PlanningWorkspace';
 import {matchesPlanningScope} from '../../lib/planning-workspace.mjs';
 import {DraftForm,useDraftState} from "../FormDraft";
-import {isFactoryManager} from '../../lib/system-access.mjs';
+import {isFactoryManager,isProductionPlanner} from '../../lib/system-access.mjs';
 import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
@@ -72,26 +72,29 @@ export function ProductionOrdersView({
   const [message, setMessage] = useState("");
   const selectedPlan =
     activePlans.find((plan) => plan.id === selectedPlanId);
-  const selectedProduct = catalogProductForPlan(
-    products,
-    selectedPlan?.productName || "",
-  );
+  const selectedProduct = selectedPlan?.productId
+    ? products.find(product=>product.id===selectedPlan.productId)
+    : catalogProductForPlan(products,selectedPlan?.productName || "");
   const matchingRevisions = revisions
     .filter((revision) => revision.productId === selectedProduct?.id&&['active','available'].includes(revision.status)&&lines.some(line => line.bomRevisionId === revision.id))
     .sort((a, b) => Number(b.status==='active')-Number(a.status==='active')||b.revisionNo - a.revisionNo);
   const selectedBomRevision = matchingRevisions.find(revision => revision.id === selectedBomRevisionId);
   useEffect(() => {
     if (selectedBomRevisionId && !selectedBomRevision) setSelectedBomRevisionId("");
-  }, [selectedBomRevisionId, selectedBomRevision]);
+  }, [selectedBomRevisionId, selectedBomRevision, setSelectedBomRevisionId]);
   const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id && order.status !== "cancelled").reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
   const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
   const canCreate =
-    (/مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) || isQaOwner(currentUser)) &&
+    isProductionPlanner(currentUser) &&
     userCan(currentUser, "work-orders", "record");
   const shortageRevision=useMemo(()=>({selectedPlanId,plans,orders}),[selectedPlanId,plans,orders]);
-  const hasPlanSection = planning?.available.includes("plan");
+  const canViewPlanStock = canCreate && permissionAllows(currentUser,"plan","view") && permissionAllows(currentUser,"material-needs","view");
   const hasSupplySection = planning?.available.includes("material-needs");
-  const shortages=useProductionPlanShortages(shortageRevision,!hasPlanSection&&canCreate&&Boolean(selectedPlan));
+  const shortages=useProductionPlanShortages(shortageRevision,canViewPlanStock&&Boolean(selectedPlan));
+  const selectedShortage=selectedPlan ? shortages.plans.get(selectedPlan.id) : undefined;
+  const monthlyBomDiffers=Boolean(selectedBomRevision && (selectedPlan?.bomRevisionId
+    ? selectedBomRevision.id!==selectedPlan.bomRevisionId
+    : selectedShortage?.estimatedBomRevisionNo && selectedBomRevision.revisionNo!==selectedShortage.estimatedBomRevisionNo));
   const canClose = userCan(currentUser, "work-orders", "record") &&
     (/مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
@@ -323,13 +326,13 @@ export function ProductionOrdersView({
               </select>
             </label>
           </div>
-          {selectedPlan && selectedBomRevision && previewTargetCount !== null && previewTargetCount <= remainingCount &&
+          {canViewPlanStock && selectedPlan && selectedBomRevision && previewTargetCount !== null && previewTargetCount <= remainingCount &&
             <OrderPlanScenario key={JSON.stringify([selectedPlan.id,selectedBomRevision.id,previewTargetCount])} planId={selectedPlan.id} bomRevisionId={selectedBomRevision.id} targetCount={previewTargetCount} revision={shortageRevision}/>}
           {selectedPlan && selectedBomRevision && previewTargetCount !== null && previewTargetCount > remainingCount &&
             <p className="form-hint">تعداد واردشده بیشتر از ماندهٔ قابل ابلاغ است.</p>}
-          {selectedPlan && selectedBomRevision && previewTargetCount === null && remainingCount > 0 &&
+          {canViewPlanStock && selectedPlan && selectedBomRevision && previewTargetCount === null && remainingCount > 0 &&
             <p className="form-hint">برای دیدن کسری همین ابلاغ، تعداد آن را وارد کنید.</p>}
-          {selectedPlan && !hasPlanSection && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={shortages.plans.get(selectedPlan.id)} loading={shortages.loading} loadingMessage={shortages.loadingMessage} error={shortages.error} onRefresh={shortages.retry} bomChanged={Boolean(selectedBomRevisionId&&selectedBomRevisionId!==selectedPlan.bomRevisionId)}/>}
+          {selectedPlan && canViewPlanStock && <OrderPlanShortage dueDate={selectedPlan.dueDate} today={shortages.today} summary={selectedShortage} loading={shortages.loading} loadingMessage={shortages.loadingMessage} error={shortages.error} onRefresh={shortages.retry} bomChanged={monthlyBomDiffers}/>}
           {selectedBomRevision && (
             <details className="panel production-preview order-bom-preview" dir="rtl" data-selected-bom-preview>
               <summary>

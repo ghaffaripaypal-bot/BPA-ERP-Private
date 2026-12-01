@@ -138,7 +138,7 @@ test('monthly tool returns exact batch and month quantities and safe reasons fro
   seedMonthly(f);
   const before = changes(f);
   const raw = await (await f.get('SYN-planner')).json();
-  assert.deepEqual(Object.keys(raw.plans[0]).sort(), ['complete', 'documentedOnly', 'issues', 'lines', 'planId', 'sources']);
+  assert.deepEqual(Object.keys(raw.plans[0]).sort(), ['complete', 'documentedOnly', 'estimatedBomRevisionNo', 'issues', 'lines', 'planId', 'sources']);
   const publicCall = await f.route.GET(f.request('/api/production-plan-shortages?planCode=AP0509&month=1405/09', 'SYN-planner'));
   assert.deepEqual(await publicCall.json(), raw, 'tool-only projection is absent from public query handling');
   const result = await f.call(monthly, {planCode:'ap۰۵۰۹'});
@@ -157,7 +157,7 @@ test('monthly tool returns exact batch and month quantities and safe reasons fro
   assert.equal(first.targetCount, 100);
   assert.equal(first.documentedOnly, raw.plans[0].documentedOnly);
   assert.equal(first.uncertainItems, raw.plans[0].lines.filter(line=>line.shortage===null).length);
-  assert.ok(first.reasons.some(reason=>reason.code==='bom-unbound'));
+  assert.ok(first.reasons.some(reason=>reason.code==='current-bom-estimate'));
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE-|SYN-MATCH|AP0509-2|planId|catalogItemId|warehouse|allocated|reserved|stock/);
   const byMonth = await f.call(monthly, {month:'۱۴۰۵/۰۹'});
   assert.equal(byMonth.data.totalPlans, 4);

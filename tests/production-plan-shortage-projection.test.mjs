@@ -2,7 +2,37 @@ import test from 'node:test';import assert from 'node:assert/strict';import {set
 const projection=await import('../app/lib/production-plan-shortages.mjs').catch(()=>null);
 function plan(sql,extra=''){sql.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','AP-TEST','آبان 1405','تروکار 10 دوقلو','P','R1',1,80,'1405/08/01','1405/08/02','test','test');${extra}`);}
 test('exact pinned monthly BOM without instructions supports a read-only all-warehouse need',async()=>{assert.ok(projection);const {sql,db}=setup();try{plan(sql,"DELETE FROM production_orders;UPDATE inventory_items SET current_qty=0 WHERE id='S';INSERT INTO warehouses(id,code,name) VALUES('raw','WH-RAW','مواد آزمایشی');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('RAW','raw','C','قطعه واقعی','عدد',80);");const before=sql.prepare('SELECT total_changes() n').get().n;const d=await projection.readProductionPlanShortages(db);const p=d.plans[0];assert.equal(p.complete,true);assert.equal(p.lines[0].required,80,'uses pinnedR1, not activeR2');assert.equal(p.lines[0].shortage,0);assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);}finally{sql.close();}});
-test('missing or contradictory exact BOM is unknown; an arbitrary active revision is never selected',async()=>{assert.ok(projection);for(const update of ["UPDATE production_plans SET bom_revision_id='',bom_revision_no=0","UPDATE production_plans SET bom_revision_no=9"]){const {sql,db}=setup();try{plan(sql,'DELETE FROM production_orders;'+update);const p=(await projection.readProductionPlanShortages(db)).plans[0];assert.equal(p.complete,false);assert.ok(p.issues.length);assert.equal(p.lines.length,0);}finally{sql.close();}}});
+test('unissued plan estimates from its single active BOM without pinning a revision or reserving stock',async()=>{
+ const {sql,db}=setup();
+ try{
+  plan(sql,"DELETE FROM production_orders; UPDATE production_plans SET bom_revision_id='',bom_revision_no=0; UPDATE inventory_items SET current_qty=0");
+  sql.exec("INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('ALT','P',3,'available')");
+  const before=sql.prepare('SELECT total_changes() n').get().n;
+  const [p]=(await projection.readProductionPlanShortages(db)).plans;
+  assert.equal(p.estimatedBomRevisionNo,2);
+  assert.equal(p.complete,false);
+  assert.equal(p.lines[0].required,160);
+  assert.equal(p.lines[0].shortage,null);
+  assert.equal(p.lines[0].estimatedShortage,160);
+  assert.deepEqual([p.lines[0].shortageMin,p.lines[0].shortageMax],[160,160]);
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
+ }finally{sql.close();}
+});
+test('a contradictory pin, missing product identity or ambiguous active revisions cannot be guessed',async()=>{
+ for(const update of [
+  "UPDATE production_plans SET bom_revision_no=9",
+  "UPDATE production_plans SET bom_revision_id='',bom_revision_no=0,product_id=NULL",
+  "UPDATE production_plans SET bom_revision_id='',bom_revision_no=0;UPDATE bom_revisions SET status='active' WHERE id='R1'",
+  "UPDATE production_plans SET bom_revision_id='',bom_revision_no=0;UPDATE products SET is_active=0",
+ ]){
+  const {sql,db}=setup();
+  try{
+   plan(sql,'DELETE FROM production_orders;'+update);
+   const p=(await projection.readProductionPlanShortages(db)).plans[0];
+   assert.equal(p.complete,false);assert.ok(p.issues.length);assert.equal(p.lines.length,0);
+  }finally{sql.close();}
+ }
+});
 test('late deadline alone never makes sufficient stock a material shortage',async()=>{assert.ok(projection);const {sql,db}=setup();try{plan(sql,"DELETE FROM production_orders WHERE id='O2'");const p=(await projection.readProductionPlanShortages(db)).plans[0];assert.equal(p.complete,true);assert.equal(p.lines[0].shortage,0);assert.equal(projection.planDeadline('1405/08/02','1405/08/12').overdue,true);assert.equal(projection.planDeadline('1405/08/12','1405/08/12').overdue,false);}finally{sql.close();}});
 test('monthly demand shares inventory once across two plans and does not count cancelled output',async()=>{assert.ok(projection);const {sql,db}=setup();try{plan(sql,`DELETE FROM production_orders;INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name) SELECT 'PLAN2','AP-TEST2',plan_month,product_name,product_id,bom_revision_id,bom_revision_no,50,start_date,due_date,created_by_user_id,created_by_name FROM production_plans WHERE id='PLAN';`);const d=await projection.readProductionPlanShortages(db);assert.deepEqual(d.plans.map(p=>p.lines[0].shortage),[0,30]);}finally{sql.close();}});
 test('orphan output or a closed instruction with unproduced balance prevents a false known-zero plan',async()=>{assert.ok(projection);for(const variant of ['closed','orphan']){const {sql,db}=setup();try{plan(sql,"DELETE FROM production_orders WHERE id='O2'");if(variant==='closed')sql.exec("UPDATE production_orders SET status='closed' WHERE id='O1'");else sql.exec("INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,total_count,created_by_user_id,created_by_name) VALUES('ORPHAN','production','PLAN','AP-TEST','','تروکار 10 دوقلو','1405/08/02',1,'test','test')");const p=(await projection.readProductionPlanShortages(db)).plans[0];assert.equal(p.complete,false);}finally{sql.close();}}});

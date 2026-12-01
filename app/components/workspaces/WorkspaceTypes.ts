@@ -1119,6 +1119,7 @@ export type InjectionMaterialRequest = {
 };
 
 export type ProductionPlanRecord = {
+  productId?: string | null;
   productionOrderCount?: number;
   id: string;
   planCode: string;

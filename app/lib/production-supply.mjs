@@ -190,11 +190,11 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   }
   if(stockScope==='all-active')for(const s of moduleCandidates)if(!s.contents?.size){
    unresolvedPreproduction=true;
-   issues.push({lineId:'',itemName:'پیش‌تولید',reason:'محتوای قطعات موجودی پیش‌تولید از مرجع ساخت قطعی نیست؛ پوشش کامل نامشخص است.'});
+   issues.push({lineId:'',itemName:byKey.get(s.entity_key)?.name||'پیش‌تولید',reason:'محتوای قطعات موجودی پیش‌تولید از مرجع ساخت قطعی نیست؛ پوشش کامل نامشخص است.'});
   }
   const modules=moduleCandidates.filter(s=>s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))).sort((a,b)=>[...b.contents.values()].reduce((n,q)=>n+q,0)-[...a.contents.values()].reduce((n,q)=>n+q,0)||a.id.localeCompare(b.id));
   for(const s of modules){
-   if(stockScope==='all-active'&&s.unit!==byKey.get(s.entity_key)?.unit){unresolvedPreproduction=true;issues.push({lineId:'',itemName:'پیش‌تولید',reason:'واحد موجودی پیش‌تولید با مرجع ساخت تطبیق ندارد؛ پوشش کامل نامشخص است.'});continue;}
+   if(stockScope==='all-active'&&s.unit!==byKey.get(s.entity_key)?.unit){unresolvedPreproduction=true;issues.push({lineId:'',itemName:byKey.get(s.entity_key)?.name||'پیش‌تولید',reason:'واحد موجودی پیش‌تولید با مرجع ساخت تطبیق ندارد؛ پوشش کامل نامشخص است.'});continue;}
    const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;
    allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents){grouped.get(c).moduleOffset+=q*qty;explain(c,s.warehouse_code,'module',q*qty);}
   }
