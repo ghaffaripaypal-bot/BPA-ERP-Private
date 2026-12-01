@@ -2,7 +2,7 @@ import { requireSessionUser } from '../../db/auth';
 import { apiKeyMutationGuard } from '../lib/api-key-http';
 import {
   assistantMessages, assistantQuestionLimit, assistantResponseType,
-  type AssistantCode, type AssistantFileFormat, type AssistantFrame, type AssistantMode, type AssistantRequestMode,
+  type AssistantCode, type AssistantFileFormat, type AssistantFrame, type AssistantMode, type AssistantProviderIdentity, type AssistantRequestMode,
   type AssistantSource, type AssistantStoredTurn,
 } from '../lib/erp-assistant-protocol';
 import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
@@ -87,6 +87,7 @@ export type AssistantProviderImage = { bytes: Uint8Array; contentType: Assistant
 export type AssistantContextTurn = { question: string; answer?: string };
 
 export type ErpAssistantProvider = {
+  identity?: AssistantProviderIdentity;
   respond(input: {
     question: string;
     tools: readonly ToolDefinition[];
@@ -731,7 +732,7 @@ export function createErpAssistantRoutes(
       if (provider && usage) {
         try {
           await requireSessionUser(request);
-          return Response.json({ available: true, ...(history && { history: true }) }, { headers });
+          return Response.json({ available: true, ...(history && { history: true }), ...(provider.identity && { provider: provider.identity }) }, { headers });
         } catch { /* unavailable for this session or scope */ }
       }
       return Response.json({ available: false }, { headers });

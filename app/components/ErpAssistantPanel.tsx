@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { runErpReadTool } from '../server/erp-read-tools';
+import { assistantProviderLabels, type AssistantProviderIdentity } from '../lib/erp-assistant-protocol';
 import ErpAssistantConversation from './ErpAssistantConversation';
 import ErpAssistantIcon from './ErpAssistantIcon';
 import ErpAssistantAliases from './ErpAssistantAliases';
@@ -79,9 +80,10 @@ function Answer({answer}: {answer:Success}) {
   );
 }
 
-type PanelProps = {readTool:ReadTool; endpoint?:never; historyEnabled?:never} | {endpoint:string; historyEnabled?:boolean; readTool?:never};
+type PanelProps = {readTool:ReadTool; endpoint?:never; historyEnabled?:never; provider?:never} |
+  {endpoint:string; historyEnabled?:boolean; provider?:AssistantProviderIdentity; readTool?:never};
 
-export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=false}: PanelProps) {
+export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=false,provider}: PanelProps) {
   const id=useId();
   const launcher=useRef<HTMLButtonElement>(null);
   const restoreLauncherFocus=useRef(false);
@@ -212,7 +214,9 @@ export default function ErpAssistantPanel({readTool,endpoint,historyEnabled=fals
           <header className="erp-assistant-header">
             <div className="erp-assistant-heading">
               <span className="erp-assistant-symbol"><ErpAssistantIcon name="sparkles" /></span>
-              <h2 id={id+'-title'}>دستیار <bdi dir="ltr">ERP</bdi></h2>
+              <div><h2 id={id+'-title'}>دستیار <bdi dir="ltr">ERP</bdi></h2>
+                {provider && <p className="erp-assistant-meta">سرویس پاسخ <bdi dir="ltr">{assistantProviderLabels[provider]}</bdi></p>}
+              </div>
             </div>
             <div className="erp-assistant-header-actions">
               {endpoint && <ErpAssistantAliases endpoint={endpoint} />}
