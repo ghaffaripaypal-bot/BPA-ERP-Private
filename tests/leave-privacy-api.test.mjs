@@ -60,8 +60,14 @@ test('FIN14 final approval allocates known surplus as unpaid and unknown basis s
   const requester=actor;
   const created=await post(leave(person,'1405/07/22'));assert.equal(created.status,200);
   let row=(await created.json()).leaves.find(l=>l.personnelId===person&&l.leaveDate==='1405/07/22');
+  assert.equal(row.status,'pending_supervisor');
+  actor={id:'supervisor',displayName:'سرپرست',roleTitle:'آزمون'};
+  const first=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+  assert.equal(first.status,200,await first.clone().text());
+  assert.equal(db.prepare('SELECT count(*) AS n FROM personnel_leave_allocations WHERE leave_id=?').get(row.id).n,0);
   actor=manager;
   row=(await(await get()).json()).leaves.find(r=>r.id===row.id);
+  assert.equal(row.status,'pending_manager');
   const accepted=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
   actor=requester;
   assert.equal(accepted.status,200,await accepted.clone().text());
