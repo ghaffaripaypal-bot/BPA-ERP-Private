@@ -20,17 +20,35 @@ export function isCatalogProductionColor(item){
 
 // P1-2 describes raw quantities. A recipe change must invalidate the lookup;
 // side-rivet work in process retains its own stage and stock identity.
-const pdfRevision='BOM-PDF-20261031-STP-60P-1';
+const staplerSourceHash='7a0288c60d3551c49f75b905dae6d6cf6220b58122cec5757abb3eb93796455f';
 const stapleInputs=[
- {row:'002',name:'پرچ',code:'ES018',quantity:4,
+ {row:2,sourceCode:'P1-2',name:'پرچ',code:'ES018',quantity:4,
   edges:[['پرچ بغل','پین پرچ بغل',2,'ES018'],['پرچ نهایی هولدر و فک فلزی','پرچ بغل',1,''],['پرچ نهایی هولدر و فک فلزی','پین پرچ کارتریج',2,'ES018']]},
- {row:'011',name:'ادوات قفل فایر',code:'ES008',quantity:1,
+ {row:11,sourceCode:'R1-R2-S1-P1',name:'ادوات قفل فایر',code:'ES008',quantity:1,
   edges:[['پیش تولید تیغ','قفل',1,'ES008'],['پیش تولید تیغ','تیغ استپلر',1,'ES015']]},
 ];
-export function planningStaplerSource(order,line,catalog,flow){
- if(order.bomRevisionId!==pdfRevision||line.catalogItemId||!emptyCode(line.itemCode))return line;
- const rule=stapleInputs.find(input=>line.id===pdfRevision+'-ROW-'+input.row);
- if(!rule)return line;
+function staplerSourceRow(line){
+ let source;try{source=JSON.parse(line.notes||'null');}catch{return null;}
+ if(source?.sourceFile!=='BOM-Stapler60P.pdf'||source.sourceSha256!==staplerSourceHash||
+  Number(source.page)!==1||source.sourceBom!=='BOM1'||source.quantityBasis!=='pieceCount'||source.sourceUnit!=='عدد')return null;
+ return stapleInputs.find(rule=>Number(source.sourceRow)===rule.row&&source.sourceCode===rule.sourceCode&&
+  normalize(source.sourceItem)===rule.name&&String(source.sourceQuantity)===String(rule.quantity))??null;
+}
+export function planningStaplerSources(productCode,source,catalog,flow){
+ if(productCode!=='STP-60P')return source;
+ const identities=source.map(staplerSourceRow),seen=new Set(),duplicates=new Set();
+ for(const rule of identities){
+  if(!rule)continue;
+  if(seen.has(rule))duplicates.add(rule);
+  seen.add(rule);
+ }
+ return source.map((line,index)=>{
+  const rule=identities[index];
+  if(!rule||duplicates.has(rule)||line.catalogItemId||!emptyCode(line.itemCode))return line;
+  return resolveStaplerRaw(rule,line,catalog,flow);
+ });
+}
+function resolveStaplerRaw(rule,line,catalog,flow){
  const matches=catalog.filter(item=>item.code===rule.code&&item.baseUnit==='عدد');
  if(matches.length!==1||normalize(line.itemName)!==rule.name||normalize(line.section)!=='قطعه فلزی'||line.unit!=='عدد')return line;
  const code=matches[0];

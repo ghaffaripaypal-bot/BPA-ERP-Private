@@ -1,4 +1,4 @@
-import {applyPlanningColorPool,isCatalogProductionColor,isGenericPlanningColor,planningStaplerSource} from './planning-generic-inputs.mjs';
+import {applyPlanningColorPool,isCatalogProductionColor,isGenericPlanningColor,planningStaplerSources} from './planning-generic-inputs.mjs';
 import {steelMandrelContents,steelMandrelFlow} from './steel-mandrel-pin.mjs';
 import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
@@ -65,14 +65,14 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const bomKey=order.bomRevisionId+'|'+(linked?1:0);
  const source=cache?.bomLines.has(bomKey)?cache.bomLines.get(bomKey):(await all(db,`SELECT b.id,b.bom_revision_id bomRevisionId,b.section,b.item_name itemName,b.item_code itemCode,${linked?'b.catalog_item_id':"''"} catalogItemId,b.quantity,b.unit,b.notes,p.policy el009LinePolicy FROM bom_lines b LEFT JOIN el009_line_policy p ON p.line_id=b.id WHERE b.bom_revision_id=? ORDER BY b.id`,order.bomRevisionId));
  if(cache&&!cache.bomLines.has(bomKey))cache.bomLines.set(bomKey,source);
- const revision=cache?.bomRevisionNo.has(order.bomRevisionId)?cache.bomRevisionNo.get(order.bomRevisionId):await db.prepare('SELECT revision_no FROM bom_revisions WHERE id=?').bind(order.bomRevisionId).first();
+ const revision=cache?.bomRevisionNo.has(order.bomRevisionId)?cache.bomRevisionNo.get(order.bomRevisionId):await db.prepare('SELECT r.revision_no,p.code product_code FROM bom_revisions r LEFT JOIN products p ON p.id=r.product_id WHERE r.id=?').bind(order.bomRevisionId).first();
  if(cache&&!cache.bomRevisionNo.has(order.bomRevisionId))cache.bomRevisionNo.set(order.bomRevisionId,revision);
  if(!revision||Number(revision.revision_no)!==order.bomRevisionNo)throw Error('نسخهٔ BOM ابلاغ‌شده معتبر نیست.');
  const produced=monthlyDemand?{qty:0}:await db.prepare("SELECT COALESCE(SUM(total_count),0) qty FROM workflow_records WHERE form_type='production' AND result<>'cancelled' AND work_order_code IN (?,?)").bind(order.orderCode,order.id).first();
  const options=await assemblyRouteOptions(db,order.productName),rawCatalog=options.active?await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog'):[];
  const entities=options.active?(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)):[],edges=options.active?await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId):[];
  const flow={entities,edges};
- const resolvedSource=planningInputs?source.map(line=>planningStaplerSource(order,line,catalog,flow)):source;
+ const resolvedSource=planningInputs?planningStaplerSources(revision.product_code,source,catalog,flow):source;
  const approved=approvedBomSource(order,resolvedSource,catalog,flow);
  const colorSource=planningInputs?approved.lines.filter(isGenericPlanningColor):[];
  const remainingTarget=Math.max(0,order.targetCount-Number(produced?.qty||0)),issues=[...approved.issues],grouped=new Map(),ambiguous=new Set();

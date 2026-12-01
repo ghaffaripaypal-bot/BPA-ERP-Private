@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import {setup} from './helpers/production-supply-db.mjs';
 import {supplyForOrder} from '../app/lib/production-supply.mjs';
 import {readProductionPlanShortages} from '../app/lib/production-plan-shortages.mjs';
-import {planningStaplerSource,isCatalogProductionColor} from '../app/lib/planning-generic-inputs.mjs';
+import {planningStaplerSources,isCatalogProductionColor} from '../app/lib/planning-generic-inputs.mjs';
+
+const pdfHash='7a0288c60d3551c49f75b905dae6d6cf6220b58122cec5757abb3eb93796455f';
+function sourceNotes(row){
+ const pin=row===2;
+ return JSON.stringify({sourceFile:'BOM-Stapler60P.pdf',sourceSha256:pdfHash,page:1,sourceBom:'BOM1',sourceRow:row,
+  sourceItem:pin?'پرچ':'ادوات قفل فایر',sourceCode:pin?'P1-2':'R1-R2-S1-P1',quantityBasis:'pieceCount',sourceQuantity:pin?'4':'1',sourceUnit:'عدد'});
+}
 
 test('a specific BOM color and a generic group share each physical lot once, across two products and SI weights',async()=>{
  const {sql,db}=setup();
@@ -46,7 +53,7 @@ test('generic color stock requires documented production identities and excludes
 });
 
 test('stapler P1-2 derived identities require exact raw pins at both stages and lock with blade',()=>{
- const revision='BOM-PDF-20261031-STP-60P-1',order={bomRevisionId:revision};
+ const revision='BOM-PDF-20261031-STP-60P-1';
  const parts=[['پین پرچ بغل','ES018'],['پین پرچ کارتریج','ES018'],['قفل','ES008'],['تیغ استپلر','ES015']];
  const stages=['پرچ بغل','پرچ نهایی هولدر و فک فلزی','پیش تولید تیغ'];
  const entity=(name,kind,code)=>({name,kind,catalog_id:code,catalog_code:code,entity_key:'stapler:'+name,family:'stapler',unit:'عدد',stock_status:'linked'});
@@ -54,14 +61,20 @@ test('stapler P1-2 derived identities require exact raw pins at both stages and 
  const edge=(p,c,quantity)=>({parent_key:'stapler:'+p,component_key:'stapler:'+c,quantity});
  const edges=[edge(stages[0],parts[0][0],2),edge(stages[1],stages[0],1),edge(stages[1],parts[1][0],2),edge(stages[2],parts[2][0],1),edge(stages[2],parts[3][0],1)];
  const catalog=['ES018','ES008','ES015','ES024'].map(code=>({id:code,code,baseUnit:'عدد'}));
- const line=(n,itemName,quantity)=>({id:revision+'-ROW-'+n,itemName,quantity,unit:'عدد',section:'قطعه فلزی',itemCode:'',catalogItemId:''});
+ const line=(n,itemName,quantity)=>({id:revision+'-ROW-'+n,itemName,quantity,unit:'عدد',section:'قطعه فلزی',notes:sourceNotes(Number(n)),itemCode:'',catalogItemId:''});
  const pin=line('002','پرچ','4'),lock=line('011','ادوات قفل فایر','1'),flow={entities,edges};
- assert.equal(planningStaplerSource(order,pin,catalog,flow).itemCode,'ES018');
- assert.equal(planningStaplerSource(order,lock,catalog,flow).itemCode,'ES008');
- assert.equal(planningStaplerSource(order,pin,catalog,{entities,edges:edges.slice(1)}).itemCode,'');
- assert.equal(planningStaplerSource(order,lock,catalog,{entities,edges:edges.slice(0,-1)}).itemCode,'');
- assert.equal(planningStaplerSource(order,{...pin,quantity:'5'},catalog,flow).itemCode,'');
- assert.equal(planningStaplerSource({bomRevisionId:'OTHER'},lock,catalog,flow).itemCode,'');
+ const resolved=(l,f=flow,p='STP-60P')=>planningStaplerSources(p,[l],catalog,f)[0];
+ assert.equal(resolved(pin).itemCode,'ES018');
+ assert.equal(resolved(lock).itemCode,'ES008');
+ assert.equal(resolved(pin,{entities,edges:edges.slice(1)}).itemCode,'');
+ assert.equal(resolved(lock,{entities,edges:edges.slice(0,-1)}).itemCode,'');
+ assert.equal(resolved({...pin,quantity:'5'}).itemCode,'');
+ assert.equal(resolved({...lock,id:'cloned-line-id'}).itemCode,'ES008');
+ assert.equal(resolved({...pin,notes:pin.notes.replace(pdfHash,'other-source')}).itemCode,'');
+ assert.equal(resolved({...pin,catalogItemId:'other-id',itemCode:'OTHER'}).itemCode,'OTHER');
+ assert.equal(resolved(pin,flow,'OTHER').itemCode,'');
+ assert.deepEqual(planningStaplerSources('STP-60P',[pin,{...pin,id:'duplicate'}],catalog,flow).map(l=>l.itemCode),['','']);
+
 });
 
 test('on the planning entry point each completed side rivet covers two pins once even with its legacy raw ledger ID',async()=>{
@@ -77,6 +90,9 @@ test('on the planning entry point each completed side rivet covers two pins once
    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
    ('RAW','assembly','PIN','پین پرچ بغل','عدد',12),('SIDE','assembly','PIN','پرچ بغل','عدد',4),('PRE-BLADE','assembly','','پیش تولید تیغ','عدد',3);
   `);
+  for(const [suffix,number] of [['002',2],['011',11]]){
+   sql.prepare('UPDATE bom_lines SET notes=? WHERE id=?').run(sourceNotes(number),revision+'-ROW-'+suffix);
+  }
   const raw=[['پین پرچ بغل','PIN','ES018','linked'],['پین پرچ کارتریج','','','unit_or_code_missing'],['تیغ استپلر','BLADE','ES015','linked'],['قفل','LOCK','ES008','linked']];
   const stages=['پرچ بغل','پرچ نهایی هولدر و فک فلزی','پیش تولید تیغ'];
   const insert=sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('S-V',?,'stapler',?,?,?,?,?,?)");
