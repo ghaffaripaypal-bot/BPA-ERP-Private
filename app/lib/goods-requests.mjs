@@ -10,7 +10,7 @@ const text=(value,max)=>typeof value==='string'&&value.trim().length<=max?value.
 const fields=`g.id,g.requester_id AS requesterId,g.requester_name AS requesterName,
  g.catalog_item_id AS catalogItemId,g.item_name AS itemName,g.unit,g.quantity,g.delivered,
  g.notes,g.revision,g.created_at AS createdAt,p.id AS purchaseId,p.request_no AS purchaseNo,
- p.status AS purchaseStatus,p.approval_comment AS purchaseComment`;
+ p.status AS purchaseStatus`;
 const join=`FROM goods_requests g LEFT JOIN purchase_requests p ON p.id=(
  SELECT l.purchase_id FROM goods_request_purchases l WHERE l.goods_request_id=g.id ORDER BY l.revision DESC LIMIT 1)`;
 
@@ -52,7 +52,9 @@ export async function goodsHistory(db,user,id){
   m.deliverer_name AS actor,w.name AS warehouse FROM goods_request_deliveries d
   JOIN inventory_movements m ON m.id=d.movement_id JOIN warehouses w ON w.id=m.warehouse_id
   WHERE d.goods_request_id=? ORDER BY d.revision`).bind(id).all();
- const purchases=await db.prepare(`SELECT p.request_no AS number,p.status,p.approval_comment AS comment,l.quantity
+ const purchases=await db.prepare(`SELECT p.request_no AS number,p.status,l.quantity,
+  CASE WHEN p.status='rejected' THEN (SELECT h.comment FROM purchase_request_history h
+    WHERE h.purchase_request_id=p.id AND h.action='reject' ORDER BY h.created_at DESC,h.id DESC LIMIT 1) END AS rejectionReason
   FROM goods_request_purchases l JOIN purchase_requests p ON p.id=l.purchase_id WHERE l.goods_request_id=? ORDER BY l.revision`).bind(id).all();
  return {row,deliveries:deliveries.results,purchases:purchases.results};
 }
