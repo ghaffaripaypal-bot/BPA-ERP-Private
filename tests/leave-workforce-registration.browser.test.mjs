@@ -11,7 +11,7 @@ async function fixtureApi(){
  let source=fs.readFileSync(file,'utf8').split('\ntest(')[0];
  source=source.replace("const root=new URL('../',import.meta.url)",`const root=new URL(${JSON.stringify(new URL('../',import.meta.url).href)})`).replace("from 'typescript'",'from '+JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('typescript')).href));
  source=source.replace(/from (['"])(\.\.?\/[^'"]+)\1/g,(_,quote,relative)=>'from '+JSON.stringify(new URL(relative,file).href));
- return import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {fixture,api};export const sql=()=>db;\n// '+crypto.randomUUID()).toString('base64'));
+ return import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {fixture,api,registeredTeamAbsence};export const sql=()=>db;\n// '+crypto.randomUUID()).toString('base64'));
 }
 test('FIN17 actual Payroll UI exposes only permitted workforce and self for Azizi and Yazdan, with API-backed registration at 1440/390',{timeout:180000},async()=>{
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']});
@@ -35,4 +35,30 @@ test('FIN17 actual Payroll UI exposes only permitted workforce and self for Aziz
    await page.close();db.close();
   }
  }finally{await browser.close();await server.close();}
+});
+
+test('a direct supervisor corrects a team absence from the actual history dialog',{timeout:60000},async t=>{
+ const server=await startPushFixtureServer({stableRun:true});
+ t.after(()=>server.close());
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ t.after(()=>browser.close());
+ const support=await fixtureApi(),{row}=await support.registeredTeamAbsence(),db=support.sql();
+ t.after(()=>db.close());
+ const page=await browser.newPage({viewport:{width:1440,height:1100}});
+ await page.route('**/api/payroll**',async route=>{
+  const req=route.request(),method=req.method();
+  const response=await support.api[method](new Request(req.url(),{method,...(method==='POST'?{body:req.postData()}:{} )}));
+  await route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+ });
+ await page.goto(server.url+'/tests/fixtures/leave-workforce.html');
+ await page.getByRole('tab',{name:'ثبت غیبت',exact:true}).click();
+ const history=page.locator(`[data-workbench-record="${row.id}"]`);
+ await history.getByRole('button',{name:'اصلاح به مرخصی',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'اصلاح غیبت به مرخصی'});
+ await dialog.locator('select[name="leaveCategory"]').selectOption({label:'استعلاجی'},{timeout:5000});
+ await dialog.locator('textarea[name="reason"]').fill('دلیل آزمایشی اصلاح غیبت');
+ await dialog.getByRole('button',{name:'ارسال برای تأیید مرخصی',exact:true}).click();
+ await page.getByText('درخواست اصلاح‌شده برای تأیید نهایی مدیریت ارسال شد.',{exact:true}).waitFor();
+ const updated=db.prepare('SELECT leave_category,leave_date,status FROM personnel_leaves WHERE id=?').get(row.id);
+ assert.deepEqual({...updated},{leave_category:'sick',leave_date:'1405/09/07',status:'pending_manager'});
 });

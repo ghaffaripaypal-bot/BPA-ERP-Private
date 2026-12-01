@@ -44,6 +44,69 @@ async function fixture(id='employee'){
 }
 const snapshot=()=>JSON.stringify(['personnel_leaves','personnel_leave_allocations','audit_events','user_notifications'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
 
+async function registeredTeamAbsence(){
+ await fixture('usr-karimi');
+ actor={...actor,roleTitle:'آزمون'};
+ const manager=factoryManager(db);
+ db.prepare("INSERT INTO personnel_supervision_overrides(personnel_id,direct_supervisor_user_id,revision,updated_by_user_id) VALUES('CLEAN-AS','usr-karimi',1,'usr-karimi')").run();
+ const response=await post({...leave('CLEAN-AS','1405/09/07'),leaveCategory:'absence'});
+ assert.equal(response.status,200,await response.clone().text());
+ return {manager,row:(await response.json()).leaves.find(row=>row.personnelId==='CLEAN-AS'&&row.leaveCategory==='absence')};
+}
+
+test('a current team supervisor can correct the same full-day absence into leave with a reason and final review',async()=>{
+ const {row,manager}=await registeredTeamAbsence();
+ assert.equal(row.canCorrectAbsence,true);
+ assert.equal((await post({action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'برای آزمون'})).status,403);
+ const correction={action:'correct-absence-to-leave',id:row.id,expectedRevision:row.revision,leaveCategory:'annual',reason:'طبقه‌بندی ابتدا اشتباه ثبت شد'};
+ const before=snapshot(),supervisor=actor;
+ actor={id:'usr-abdoli',roleTitle:'آزمون',displayName:'کاربر آزمایشی دیگر'};
+ assert.equal((await post(correction)).status,403);
+ actor=supervisor;
+ denied.add('leave:record');denied.add('payroll:record');
+ assert.equal((await post(correction)).status,403);
+ denied.clear();
+ assert.equal((await post({...correction,reason:''})).status,400);
+ assert.equal((await post({...correction,personnelId:'OTHER'})).status,400);
+ assert.equal((await post({...correction,expectedRevision:'stale'})).status,409);
+ assert.equal(snapshot(),before);
+ const response=await post(correction);
+ assert.equal(response.status,200,await response.clone().text());
+ const corrected=(await response.json()).leaves.find(item=>item.id===row.id);
+ assert.equal(corrected.status,'pending_manager');
+ assert.equal(corrected.canCorrectAbsence,false);
+ assert.equal(corrected.personnelId,row.personnelId);
+ assert.equal(corrected.leaveDate,row.leaveDate);
+ assert.equal(corrected.leaveCategory,'annual');
+ const audit=db.prepare("SELECT before_data,after_data FROM audit_events WHERE action='correct_absence_to_leave' AND entity_id=?").get(row.id);
+ assert.equal(JSON.parse(audit.before_data).leaveCategory,'absence');
+ assert.equal(JSON.parse(audit.after_data).reason,correction.reason);
+ assert.deepEqual(db.prepare('SELECT supervisor_user_id FROM personnel_leave_approvals WHERE leave_id=?').get(row.id).supervisor_user_id,'usr-karimi');
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personnel_leaves WHERE personnel_id=? AND leave_date=?").get(row.personnelId,row.leaveDate).n,1);
+ const completed=snapshot();
+ assert.equal((await post(correction)).status,409);
+ assert.equal(snapshot(),completed);
+ actor=manager;
+ assert.equal((await post({action:'approve-leave',id:row.id,expectedRevision:corrected.revision})).status,200);
+ assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(row.id).status,'registered');
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM personnel_leave_allocations WHERE leave_id=?').get(row.id).n,1);
+});
+
+test('absence correction preserves the registered original on overlapping request or a concurrent reassignment',async()=>{
+ const {row}=await registeredTeamAbsence();
+ const correction={action:'correct-absence-to-leave',id:row.id,expectedRevision:row.revision,leaveCategory:'sick',reason:'اصلاح مجاز آزمایشی'};
+ db.exec(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_category,leave_date,leave_end_date,covered_dates,created_by_user_id,created_by_name,status)
+ VALUES('OTHER-PENDING','CLEAN-AS','پروندهٔ آزمون','daily','annual','1405/09/07','1405/09/07','["1405/09/07"]','usr-abdoli','کاربر دیگر','pending_manager')`);
+ const overlap=snapshot();
+ assert.equal((await post(correction)).status,409);
+ assert.equal(snapshot(),overlap);
+ db.prepare("DELETE FROM personnel_leaves WHERE id='OTHER-PENDING'").run();
+ beforeWrite=()=>db.prepare("UPDATE personnel_supervision_overrides SET direct_supervisor_user_id='usr-abdoli',revision=2 WHERE personnel_id='CLEAN-AS'").run();
+ const before=snapshot();
+ assert.equal((await post(correction)).status,409);
+ assert.equal(snapshot(),before);
+});
+
 test('FIN17 Azizi and Yazdan create edit and cancel only active assembly injection workforce and preserve self',async()=>{
  for(const id of ['usr-azizi','usr-yazdan']){
   await fixture(id);const data=await(await get()).json(),allowed=['SELF','PER-HR-007','PER-HR-008','WORKFORCE','CLEAN-AS','CLEAN-INJ'];
