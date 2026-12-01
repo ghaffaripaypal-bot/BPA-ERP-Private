@@ -6,6 +6,7 @@ import {ProductionRevisionError} from './production-revision-error.mjs';
 export {ProductionRevisionError} from './production-revision-error.mjs';
 import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
 import {readModuleReceipt,reviseModuleExecution} from './assembly-module-execution.mjs';
+import {usesAssemblyMarking} from './assembly-module-eligibility.mjs';
 import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
 import {validateModuleOperation} from './production-activity.mjs';
 import {printingCountsUnchanged,resolvePrintingStatisticPart,validateLegacyPrintingQuantities} from './printing-statistics.mjs';
@@ -57,6 +58,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const context=resolveContext?await resolveContext(before,input):{};
  const after={...before,...(context.fields||{})};
  const identityChanged=['module_name','product_name','activity_type','activity_name','work_order'].some(k=>after[k]!==before[k]);
+ if(identityChanged&&usesAssemblyMarking(after.product_name,after.module_name))fail('مرحلهٔ لیزر به مشخصات واقعی ردیابی نیاز دارد. آن را از فرم ثبت جدید وارد کنید.',409);
  for(const [field,key] of Object.entries({total_count:'totalCount',healthy_count:'healthyCount',repair_pending_count:'repairPendingCount',repaired_count:'repairedCount',washing_count:'washingCount',downtime_minutes:'downtimeMinutes'}))after[field]=integer(input,key);
  for(const [field,key] of Object.entries({work_date:'workDate',start_time:'startTime',end_time:'endTime',notes:'notes',downtime_reason:'downtimeReason'}))after[field]=String(input[key]??before[field]).trim();
  const error=actualDateError(after.work_date);if(error)fail(error);
@@ -98,6 +100,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  if(nextDetails.operationalHolder&&(identityChanged||(input.operationalHolderItemId&&input.operationalHolderItemId!==nextDetails.operationalHolder.itemId)))fail('هویت ماژول و منبع هولدر برگشتی سند قبلی قابل تغییر نیست.',409);
  if(!isStatisticsRecord(before)&&identityChanged&&after.module_name==='مونتاژ هولدر فلزی محصول نهایی')fail('مونتاژ هولدر محصول نهایی را با منبع واقعی در فرم جدید ثبت کنید.',409);
  if(nextDetails.fireQcReference){
+  if(identityChanged)fail('این ثبت به فایر سالم متصل است. برای تغییر مرحله، سند آزمون و مرجع فایر را تعیین تکلیف کنید.',409);
   if(input.fireQcRecordId!==undefined&&input.fireQcRecordId!==nextDetails.fireQcReference.recordId)fail('مرجع ثبت قبلی آزمون قابل جایگزینی نیست.',409);
   if(after.total_count!==before.total_count||after.work_date!==before.work_date){
    const plan=await planLockQc(d1,{recordId:nextDetails.fireQcReference.recordId,totalCount:after.total_count,workDate:after.work_date,productName:after.product_name});
@@ -122,17 +125,18 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const savedCustody=Boolean(nextDetails.operationalHolder&&changedCounts);
  const revision=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:nextHelpers,operationDetails:JSON.stringify(nextDetails)},input,savedCustody);
  const statements=savedCustody?[revision[0]]:revision;
+ if(context.activeProductGuard)statements.push(context.activeProductGuard);
  if(lockReferenceGuard)statements.push(lockReferenceGuard);
  if(before.module_name==='QC فایر'&&(identityChanged||after.healthy_count<before.healthy_count||after.work_date!==before.work_date)){
   if(await d1.prepare(dependentLockQcSql).bind(before.id).first())fail('این فایر مرجع آزمون قفل است؛ اصلاح نتیجه یا تاریخ آن نیاز به تعیین تکلیف آزمون مرتبط دارد.',409);
   statements.push(guard(d1,'NOT EXISTS('+dependentLockQcSql+')',[before.id]));
  }
  statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
- if(identityChanged&&!isStatisticsRecord(before)){
+ if(identityChanged){
   if(await d1.prepare("SELECT 1 FROM qc_inspections WHERE trace_reference=? LIMIT 1").bind('module-record:'+before.id).first())fail('این آمار بازرسی مرتبط دارد؛ تغییر محصول یا ماژول نیازمند اصلاح زنجیرهٔ بازرسی است.',409);
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM qc_inspections WHERE trace_reference=?)',['module-record:'+before.id]));
  }
- const strictRevision=await reviseModuleExecution(d1,user,before,after,waste);
+ const strictRevision=await reviseModuleExecution(d1,user,before,after,waste,{definitionRevisionId:String(input.definitionRevisionId||'')});
  if(strictRevision)statements.push(...strictRevision);
  else if(isStatisticsRecord(before))statements.push(...await reviseConsumptionStatements(d1,user,{recordId:before.id,sourceType:'module',productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,wasteRows:waste}));
  if(!strictRevision&&changedCounts&&!isStatisticsRecord(before)){

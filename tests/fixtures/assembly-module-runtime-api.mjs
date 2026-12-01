@@ -39,6 +39,18 @@ export function assemblyRuntimeFixture(){
  const snapshot=()=>JSON.stringify(Object.fromEntries(['module_records','inventory_items','inventory_movements','assembly_module_receipts','assembly_module_output_links','audit_events','operation_requests'].map(table=>[table,sql.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()])));
  async function payload(extra={}){const response=await definitions();if(response.status!==200)throw Error(await response.text());const state=await response.json();return{action:'create',recordMode:'statistics_only',definitionRevisionId:state.revisionId,productName:'استپلر 60P',moduleName:'ربات پوشر',workDate:'1405/08/14',operatorName:'اپراتور آزمون',operatorPersonnelId:'TEST-PERSON',shift:'1',workOrder:'',totalCount:10,healthyCount:10,repairedCount:0,repairPendingCount:0,washingCount:0,returnedCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',previousModuleReturnDetails:[],wasteRows:[],helpers:[],notes:'آزمون مستقل',...extra};}
  function pushers(count=10,yellow=count*15){stock('کارتریج استپلر',count);stock('پوشر زرد',yellow);stock('پوشر نارنجی',count*15);}
+ async function correctionTarget({fromPreviousOutput=false}={}){
+  const moduleName='مونتاژ آزمون اصلاح هویت',productName='استپلر 60P آزمون مقصد',partName='قطعه مقصد آزمون';
+  sql.prepare("INSERT INTO products(id,code,name,family,is_active) VALUES('TEST-TARGET-PRODUCT','TEST-TARGET-PRODUCT',?,'استپلر',1)").run(productName);
+  sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('test-target','TEST-TARGET',?,'عدد')").run(partName);
+  const part=stock(partName,20);sql.prepare("UPDATE inventory_items SET catalog_item_id='test-target' WHERE id=?").run(part);
+  const state=await(await definitions()).json(),modules=structuredClone(state.modules);
+  const input=fromPreviousOutput?{name:'ربات پوشر',moduleId:'stapler:ربات پوشر',quantity:1,unit:'عدد',source:'manual'}:{name:partName,catalogItemId:'test-target',quantity:2,unit:'عدد',source:'manual'};
+  modules.push({id:'stapler:'+moduleName,family:'stapler',name:moduleName,code:'TEST-IDENTITY-MODULE',kind:'module',inputs:[input],references:[],source:'manual'});
+  const response=await saveDefinitions({baseRevisionId:state.revisionId,modules,reason:'تعریف مقصد معتبر آزمون'});
+  if(response.status!==200)throw Error(await response.text());
+  return {moduleName,productName,partName,definitionRevisionId:(await response.json()).revisionId};
+ }
  const recordList=(actor,query='')=>routes.records.GET(new Request('http://local/api/module-records'+query,{headers:{cookie:'bpa_session=test-session-'+actor}}));
- return{sql,db,post,recordList,definitions,options,saveDefinitions,stock,qty,snapshot,payload,pushers,raceNextWrite:(hook,predicate)=>{mutationHook=hook;mutationPredicate=predicate;},deleteModules:()=>routes.records.DELETE(new Request('http://local/api/module-records',{method:'DELETE',headers:{'x-bpa-reset-key':'LOCAL-RESET-KEY'}})),close:()=>sql.close()};
+ return{sql,db,post,recordList,definitions,options,saveDefinitions,stock,qty,snapshot,payload,pushers,correctionTarget,raceNextWrite:(hook,predicate)=>{mutationHook=hook;mutationPredicate=predicate;},deleteModules:()=>routes.records.DELETE(new Request('http://local/api/module-records',{method:'DELETE',headers:{'x-bpa-reset-key':'LOCAL-RESET-KEY'}})),close:()=>sql.close()};
 }

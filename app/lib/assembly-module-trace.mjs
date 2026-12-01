@@ -1,5 +1,5 @@
 import {AssemblyModuleError,moduleSchemaReady} from './assembly-module-store.mjs';
-import {assemblyModuleFamily} from './assembly-module-eligibility.mjs';
+import {usesAssemblyMarking} from './assembly-module-eligibility.mjs';
 import {stockTransactionGuard} from './stock-transaction-guard.mjs';
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const fail=(message,status=422)=>{throw new AssemblyModuleError(message,status,'MODULE_TRACE_INVALID');};
@@ -21,7 +21,7 @@ export async function itemHasTraceRoot(db,itemId,rootId,visited=new Set()){
 }
 /** Laser has no stock effect. Codes are operator supplied; each physical identity is stable. */
 export async function planAssemblyMarking(db,user,p){
- if(assemblyModuleFamily(p.productName)!=='stapler'||!['لیزر لوله','لیزر کارتریج','لیزر فک فلزی'].includes(p.moduleName))return [];
+ if(!usesAssemblyMarking(p.productName,p.moduleName))return [];
  if(!await moduleSchemaReady(db))fail('ساختار ردیابی ماژول نصب نشده است.',503);
  if(!Number.isSafeInteger(p.totalCount)||p.totalCount<=0)fail('تعداد لیزر باید صحیح مثبت باشد.');
  if(p.moduleName==='لیزر لوله'){

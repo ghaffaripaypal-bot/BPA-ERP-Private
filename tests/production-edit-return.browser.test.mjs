@@ -1,6 +1,45 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'vite';import {fileURLToPath,pathToFileURL} from 'node:url';import {mkdirSync} from 'node:fs';
 import {editReturnFixture} from './fixtures/production-edit-return-api.mjs';
+import {assemblyRuntimeFixture} from './fixtures/assembly-module-runtime-api.mjs';
 const root=new URL('../',import.meta.url);
+test('Azizi can correct a pristine existing module product and stage from the real mobile history',{timeout:180000},async t=>{
+ const f=assemblyRuntimeFixture();t.after(()=>f.close());f.pushers();
+ const original=await f.payload(),created=await f.post(original);assert.equal(created.status,201,await created.clone().text());const {record}=await created.json();
+ const target=await f.correctionTarget(),actor='usr-azizi',role='کمک‌سرپرست تولید';
+ f.sql.exec(`INSERT OR REPLACE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-azizi','local-module-correct','عزیزی آزمون','کمک‌سرپرست تولید',1);
+ INSERT INTO app_sessions(id,user_id,expires_at) VALUES('test-session-usr-azizi','usr-azizi',datetime('now','+1 day'));
+ INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit) VALUES('TEST-CORRECTION','کمک‌سرپرست تولید','module',1,0,1)
+ ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_record=0,can_edit=1`);
+ const {records}=await(await f.recordList(actor)).json();
+ const products=f.sql.prepare('SELECT id,code,name,family,variant,is_active AS isActive FROM products').all();
+ const personnel=f.sql.prepare('SELECT id,full_name AS fullName,personnel_no AS personnelNo,department,job_title AS jobTitle,is_active AS isActive FROM personnel').all();
+ const shifts=f.sql.prepare('SELECT id,code,name,start_time AS startTime,end_time AS endTime,is_active AS isActive FROM work_shifts').all();
+ const context={module:{currentUser:{id:actor,displayName:'عزیزی آزمون',roleTitle:role,permissions:[{viewId:'module',canView:1,canRecord:0,canEdit:1}]},products,revisions:[],bomLines:[],records,canRecord:false}};
+ let pw;try{pw=await import('playwright');}catch{pw=await import(pathToFileURL(process.env.USERPROFILE+'/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs').href);}
+ const vite=await createServer({root:fileURLToPath(root),configFile:false,cacheDir:fileURLToPath(new URL('output/module-identity-correction/vite-cache/',root)),appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/production-edit-return.html'],include:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']},server:{host:'127.0.0.1',port:0,hmr:false,watch:null}});
+ t.after(()=>vite.close());await vite.listen();const browser=await pw.chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:900}}),errors=[];page.on('pageerror',err=>errors.push(err.message));
+ await page.addInitScript(value=>window.__productionEditReturnContext=value,context);
+ await page.route('**/api/**',async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(url.pathname!=='/api/module-records')return route.fulfill({json:url.pathname==='/api/payroll'?{personnel,shifts}:{records:[]}});
+  const r=req.method()==='POST'?await f.post(req.postDataJSON(),{actor,key:req.headers()['idempotency-key']||crypto.randomUUID()}):await f.recordList(actor,url.search);
+  return route.fulfill({status:r.status,headers:Object.fromEntries(r.headers),body:await r.text()});
+ });
+ await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/production-edit-return.html?view=module',{waitUntil:'domcontentloaded'});
+ await page.getByRole('button',{name:'ویرایش',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'ویرایش آمار ماژول',exact:true});
+ await dialog.locator('[name="productName"]').selectOption(target.productName);
+ await dialog.locator('[name="moduleName"]').selectOption({label:target.moduleName});
+ assert.equal(await dialog.locator('[name="definitionRevisionId"]').inputValue(),target.definitionRevisionId);
+ await dialog.locator('[name="reason"]').fill('اصلاح مستند در تاریخچه آمار');
+ const saved=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/module-records');
+ await dialog.getByRole('button',{name:'ذخیره با تاریخچه',exact:true}).click();
+ const response=await saved;assert.equal(response.status(),200,await response.text());await dialog.waitFor({state:'hidden'});
+ await page.getByRole('row').filter({hasText:target.productName+' · '+target.moduleName}).waitFor();
+ assert.equal(f.sql.prepare('SELECT product_name FROM module_records WHERE id=?').get(record.id).product_name,target.productName);
+ assert.equal(f.qty(original.moduleName),0);assert.equal(f.qty(target.moduleName),10);assert.deepEqual(errors,[]);
+});
 test('module history grants editing to an edit-only production role without exposing create at1440/390',{timeout:180000},async t=>{
  const f=await editReturnFixture(),errors=[];mkdirSync(new URL('output/production-edit-return-20261103/',root),{recursive:true});
  const payload={recordMode:'statistics_only',activityType:'production',productName:'استپلر 60P',moduleName:'رکورد سوزن',operatorPersonnelId:'LOCAL-OP',operatorName:'آزمون مونتاژ',workDate:'1405/08/03',shift:'LOCAL-SHIFT',totalCount:2,healthyCount:2,repairedCount:0,repairPendingCount:0,washingCount:0,returnedCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:[],previousModuleReturnDetails:[],helpers:[],workOrder:''};
