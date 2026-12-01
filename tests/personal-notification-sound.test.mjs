@@ -27,7 +27,11 @@ test('audio event scope rechecks the recipient, membership, sender, current assi
  const snap=()=>personalSoundSnapshot(db,user,rows,async()=>true,{},now);
  const expected=['message:m','message:group','task-assigned:task:'+uid,'leave-final:leave:'+uid,'work-final:work:'+uid].sort();
  assert.deepEqual((await snap()).events.map(x=>x.id).sort(),expected);
- sqlite.exec("UPDATE conversation_messages SET deleted_at=CURRENT_TIMESTAMP WHERE id='m'; DELETE FROM conversation_members WHERE conversation_id='g'; UPDATE tasks SET assignee_user_id='other'; UPDATE personnel_leaves SET status='registered'; UPDATE personnel_work_records SET created_by_user_id='"+uid+"'");
+ sqlite.exec("UPDATE conversation_messages SET deleted_at=CURRENT_TIMESTAMP WHERE id='m'; DELETE FROM conversation_members WHERE conversation_id='g'; UPDATE tasks SET assignee_user_id='other'; UPDATE personnel_leaves SET status='registered';");
+ sqlite.prepare("UPDATE personnel_work_records SET created_by_user_id=? WHERE id='work'").run(uid);
+ // A manager who enters a staff member's request can still review it.
+ assert.deepEqual((await snap()).events.map(row=>row.id),['work-final:work:'+uid]);
+ sqlite.exec("UPDATE personnel_work_records SET personnel_id=(SELECT personnel_id FROM hr_position_assignments WHERE position_id='POS-FACTORY-MANAGER' AND ends_at='') WHERE id='work'");
  assert.deepEqual((await snap()).events,[]);
  assert.deepEqual((await personalSoundSnapshot(db,user,rows,async()=>false,{},now)).events,[]);
 });
