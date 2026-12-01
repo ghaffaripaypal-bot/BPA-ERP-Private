@@ -64,3 +64,30 @@ export function erpAssistantFixture(assistantEnvironment) {
   `);
   return fixture;
 }
+
+export function seedAssistantStageStock(fixture) {
+  // Synthetic balances deliberately differ from live values; the same approved count and route identities are exercised.
+  fixture.sql.exec(`
+    INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES('STAGE-MODULE-ACCESS','نقش بدون مجوز برنامه','module',1);
+    INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('STAGE-WH','WH-ASSEMBLY-TEST','انبار مونتاژ نمونه','assembly'),('HIDDEN-STAGE','WH-HIDDEN-STAGE','انبار محدود','general');
+    INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view) VALUES('STAGE-ACCESS','STAGE-WH','other',1);
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('STAGE-C','ITM-TEST-STAGE','پیش تولید در کانولا','عدد'),('RAW-C','ET029','درب کانولا ۱۰–۱۲','عدد');
+    INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('TEST-STAGE-V','fixture-stage','2000-01-01','fixture','other','fixture');
+    INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+      ('TEST-STAGE-V','route-stage','trocar','پیش تولید در کانولا','module','','','عدد',''),
+      ('TEST-STAGE-V','route-10','trocar','پرس کانولا سایز 10','module','','','عدد',''),
+      ('TEST-STAGE-V','route-12','trocar','پرس کانولا سایز 12','module','','','عدد',''),
+      ('TEST-STAGE-V','count-baseline:sample','trocar','پیش تولید در کانولا','module','STAGE-C','ITM-TEST-STAGE','عدد','approved_count_baseline'),
+      ('TEST-STAGE-V','raw-10','trocar','در کانولا سایز 10/12','raw','RAW-C','ET029','عدد','');
+    INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+      ('TEST-STAGE-V','route-10','route-stage',1,1),('TEST-STAGE-V','route-12','route-stage',1,2),('TEST-STAGE-V','route-stage','raw-10',1,3);
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,item_category,current_qty) VALUES
+      ('stage-zero','STAGE-WH','STAGE-C','پیش تولید در کانولا','عدد','assembly',0),
+      ('stage-count','STAGE-WH','STAGE-C','درب کانولا فنرخورده','عدد','assembly_count_baseline',17),
+      ('raw-count','STAGE-WH','RAW-C','درب کانولا سایز 10/12','عدد','raw',999),
+      ('hidden-count','HIDDEN-STAGE','STAGE-C','پیش تولید در کانولا','عدد','assembly',101);
+    INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES
+      ('stage-zero','TEST-STAGE-V','route-stage'),('stage-count','TEST-STAGE-V','count-baseline:sample'),
+      ('hidden-count','TEST-STAGE-V','route-stage'),('raw-count','TEST-STAGE-V','raw-10');
+  `);
+}

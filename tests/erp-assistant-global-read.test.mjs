@@ -127,7 +127,7 @@ test('an available discovery round can recover a wrong report choice for unseen 
   const frames=await ask(api,'از فورسپس ۲۳ روی هم چقدر جنس مونده؟',async function* ({tools,toolBudget,allowGeneral}) {
     assert.ok(tools.some(item=>item.name==='operational_report'));
     assert.equal(toolBudget,5);
-    assert.equal(allowGeneral,true);
+    assert.equal(allowGeneral,false);
     const bad=yield {type:'tool',name:'warehouse_stock_summary',args:{kind:'products',code:'NOPE-GUESS'}};
     assert.deepEqual(bad.data,{status:'SELECTION_NOT_FOUND',retry:true});
     const found=yield {type:'tool',name:'erp_search',args:{query:'فورسپس۲۳',kinds:['products']}};
@@ -139,33 +139,21 @@ test('an available discovery round can recover a wrong report choice for unseen 
   });
   assert.equal(frames.at(-1).mode,'erp');
   assert.ok(frames.some(frame=>frame.type==='source' && frame.source.href==='/?view=warehouse&section=stock'));
-  assert.ok(frames.some(frame=>frame.type==='delta' && /محصول نهایی.*فله/.test(frame.text)));
+  assert.ok(frames.some(frame=>frame.type==='delta' && /محصول نهایی[\s\S]*فله/.test(frame.text)));
 });
 
-test('an attached document retains the signed account tools for a combined ERP question', async t => {
+test('an external document cannot be combined with a permitted ERP lookup',async t=>{
   const {api}=fixture(t);
-  const id='aacc7283-88d0-4184-b100-892ffecc30fb';
-  const gateway=api.createErpAssistantRoutes({async *respond({tools,image,allowGeneral}) {
-    assert.equal(allowGeneral,true);
-    assert.equal(image.contentType,'application/pdf');
-    assert.equal(image.filename,'fixture.pdf');
-    assert.ok(tools.some(tool=>tool.name==='erp_search'));
-    const found=yield {type:'tool',name:'erp_search',args:{query:'فورسپس۲۳',kinds:['products']}};
-    assert.equal(found.data.matches[0].code,'PA-BF-23');
-    yield {type:'delta',text:'نام محصول در ERP پیدا شد.'};
-  }},{reserve:async()=>{}},30000,{
-    async begin(){return {status:'claimed',history:[]};},
-    async readImage(){return {bytes:new TextEncoder().encode('%PDF-1.7'),contentType:'application/pdf',filename:'fixture.pdf'};},
-    async complete(){return true;},async fail(){},
-  });
-  const origin='https://erp.example.test';
+  const id=crypto.randomUUID(),origin='https://erp.example.test';
+  let calls=0;
+  const gateway=api.createErpAssistantRoutes({respond(){calls++;throw Error('unexpected provider');}},{reserve:async()=>{calls++;}});
   const response=await gateway.POST(new Request(origin+'/api/erp-assistant',{
     method:'POST',headers:{origin,cookie:'bpa_session=a','content-type':'application/json'},
     body:JSON.stringify({mode:'auto',requestId:id,imageId:id,question:'این پرونده را با ثبت‌های مربوط به همین نام تطبیق بده'}),
   }));
-  const frames=(await response.text()).trim().split('\n').map(JSON.parse);
-  assert.equal(frames.at(-1).mode,'erp');
-  assert.ok(frames.some(frame=>frame.type==='source' && frame.source.href==='/?view=bom'));
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error.code,'EXTERNAL_FILE_DISABLED');
+  assert.equal(calls,0);
 });
 
 test('Tehran monthly cardex uses the canonical signed report and preserves unknown QC totals', async t => {

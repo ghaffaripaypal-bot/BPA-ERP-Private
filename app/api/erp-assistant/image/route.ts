@@ -1,7 +1,6 @@
-import { assistantChatAvailable } from '../../../server/erp-assistant-runtime';
 import { requireSessionUser } from '../../../../db/auth';
-import { readAssistantImage, uploadAssistantImage } from '../../../server/erp-assistant-images';
-import { AssistantPrivateIssue, assistantPrivateError, assistantPrivateJson, assistantUuid, requireAssistantOrigin } from '../../../server/erp-assistant-private-http';
+import { readAssistantImage } from '../../../server/erp-assistant-images';
+import { AssistantPrivateIssue, assistantPrivateError, assistantUuid, requireAssistantOrigin } from '../../../server/erp-assistant-private-http';
 
 export async function GET(request: Request) {
   try {
@@ -28,12 +27,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     requireAssistantOrigin(request, true);
-    const user = await requireSessionUser(request);
-    if (!assistantChatAvailable()) {
-      throw new AssistantPrivateIssue('ASSISTANT_UNAVAILABLE', 503);
-    }
-    if (new URL(request.url).search) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
-    return assistantPrivateJson({ image: await uploadAssistantImage(user.id, request) }, 201);
+    await requireSessionUser(request);
+    throw new AssistantPrivateIssue('EXTERNAL_FILE_DISABLED',400);
   } catch (error) {
     return assistantPrivateError(error);
   }

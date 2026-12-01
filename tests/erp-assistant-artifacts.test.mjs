@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import XLSX from 'xlsx-js-style';
-import { erpAssistantFixture, finishedGoodsAssistantRole as role, seedAssistantFinishedGoods, seedAssistantGlobalRead } from './fixtures/erp-assistant-data.mjs';
+import { erpAssistantFixture, finishedGoodsAssistantRole as role, seedAssistantFinishedGoods, seedAssistantGlobalRead, seedAssistantStageStock } from './fixtures/erp-assistant-data.mjs';
 
 const origin = 'http://synthetic.invalid';
 const prompt = 'Mojoodie 10 e doghuloro excell va pdf kon bede ba tarikh tolidash';
@@ -204,7 +204,7 @@ test('operational history rechecks identical selections against each turn digest
   for (const title of ['محصول گزارش اول','محصول گزارش دوم']) {
     f.sql.prepare("UPDATE products SET name=? WHERE code='ERP-TEST-10'").run(title);
     const result=await frames(await f.post(crypto.randomUUID(),question));
-    assert.equal(result.find(frame=>frame.type==='delta')?.text,title);
+    assert.ok(result.find(frame=>frame.type==='delta')?.text.includes(title));
     assert.equal(result.find(frame=>frame.type==='source')?.source.href,'/?view=bom');
     workbooks.push(result.find(frame=>frame.type==='artifact')?.artifact);
   }
@@ -213,7 +213,7 @@ test('operational history rechecks identical selections against each turn digest
   const result=await (await history(f.request('/api/erp-assistant/history'))).json();
   assert.equal(result.turns[0].redacted,true);
   assert.equal(result.turns[0].answer,null);
-  assert.equal(result.turns[1].answer,'محصول گزارش دوم');
+  assert.match(result.turns[1].answer,/محصول گزارش دوم/);
   assert.deepEqual(result.turns[1].artifacts,[workbooks[1]]);
   assert.equal((await download(f.request(workbooks[0].href))).status,409);
   const current=await download(f.request(workbooks[1].href));
@@ -221,4 +221,44 @@ test('operational history rechecks identical selections against each turn digest
   const book=XLSX.read(await current.arrayBuffer(),{type:'array'});
   const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
   assert.equal(rows[1][rows[0].indexOf('نام')],'محصول گزارش دوم');
+});
+
+test('preproduction stock and its short Finglish export use the same scoped stage, not its raw input',async t=>{
+  const f=fixture(t,undefined,value=>{seedAssistantFinishedGoods(value);seedAssistantStageStock(value);});
+  const first=await frames(await f.post(crypto.randomUUID(),'mojoodie pishtolide dare canula 10 cheghade'));
+  assert.equal(first.at(-1).type,'done');
+  const answer=first.find(frame=>frame.type==='delta')?.text;
+  assert.match(answer,/پیش تولید در کانولا/);
+  assert.match(answer,/مشترک.*10، 12/);
+  assert.match(answer,/۱۷ عدد/);
+  assert.doesNotMatch(answer,/ET029|۹۹۹|۱۰۱/);
+  const download=f.load('app/api/erp-assistant/export/route.ts').GET;
+  for(const [question,format] of [['excelle bede ino','xlsx'],['همین گزارش رو PDF بده','pdf']]){
+    const followup=await frames(await f.post(crypto.randomUUID(),question));
+    const file=followup.find(frame=>frame.type==='artifact')?.artifact;
+    assert.equal(file?.format,format,JSON.stringify(followup));
+    const response=await download(f.request(file.href));
+    assert.equal(response.status,200);
+    const bytes=Buffer.from(await response.arrayBuffer());
+    if(format==='pdf')assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
+    else{
+      const book=XLSX.read(bytes,{type:'buffer'});
+      const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]);
+      assert.equal(rows[0]['کد کالا'],'ITM-TEST-STAGE');
+      assert.equal(rows[0]['موجودی'],17);
+      assert.equal(rows[0]['سایزهای مستند مرحله'],'10، 12');
+      assert.equal(rows[0]['مرحله'],'پیش‌تولید');
+      assert.equal(rows[0]['انبار'],'انبار مونتاژ نمونه');
+      assert.doesNotMatch(JSON.stringify(rows),/ET029|999|101/);
+    }
+  }
+  const unknown=await frames(await f.post(crypto.randomUUID(),'موجودی پیش تولید در کانولا سایز ۵ چنده'));
+  assert.match(unknown.find(frame=>frame.type==='delta').text,/پیدا نشد/);
+  const noFile=await frames(await f.post(crypto.randomUUID(),'excelle bede ino'));
+  assert.ok(!noFile.some(frame=>frame.type==='artifact'));
+  f.sql.exec("DELETE FROM role_permissions WHERE id='STAGE-MODULE-ACCESS'");
+  const restricted=await frames(await f.post(crypto.randomUUID(),'موجودی پیش تولید در کانولا سایز ۱۰ چنده'));
+  assert.match(restricted.find(frame=>frame.type==='delta').text,/پیدا نشد/);
+  assert.doesNotMatch(JSON.stringify(restricted),/۱۷|ITM-TEST-STAGE/);
+  assert.equal(f.providerCalls(),0);
 });

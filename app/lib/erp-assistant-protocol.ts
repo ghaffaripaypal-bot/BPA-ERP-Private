@@ -15,6 +15,7 @@ export const assistantMessages = {
   ORIGIN_REQUIRED: 'مبدأ درخواست معتبر نیست.',
   JSON_REQUIRED: 'قالب درخواست معتبر نیست.',
   INVALID_ARGUMENTS: 'پرسش یا اطلاعات مورد نیاز آن معتبر نیست.',
+  EXTERNAL_FILE_DISABLED: 'دستیار از گزارش‌های ثبت‌شده در ERP پاسخ می‌دهد. نام گزارش را بنویسید.',
   IMAGE_NOT_FOUND: 'پیوست این پیام در دسترس نیست.',
   IMAGE_CONFLICT: 'این شناسه قبلاً برای پیوست دیگری استفاده شده است.',
   IMAGE_FORMAT: 'قالب پیوست شناخته نشد یا فایل معتبر نیست.',

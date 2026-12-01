@@ -11,6 +11,7 @@ const errors: Record<string, string> = {
   INVALID_ARGUMENTS: 'شناسه یا ورودی معتبر نیست.',
   ALIAS_TARGET_NOT_FOUND: 'رکورد فعال با این کد در دسترس نیست.',
   ALIAS_CONFLICT: 'این نام مستعار قبلاً برای رکورد دیگری تأیید یا رزرو شده است.',
+  EXTERNAL_FILE_DISABLED: 'دستیار فقط از داده‌های ثبت‌شده در سامانه گزارش می‌دهد.',
   ALIAS_LIMIT: 'فهرست نام‌های مستعار به سقف ۳۲ مورد رسیده است.',
   ALIAS_BODY_TOO_LARGE: 'ورودی نام مستعار بیش از حد طولانی است.',
   IMAGE_NOT_FOUND: 'پیوست پیدا نشد.',
