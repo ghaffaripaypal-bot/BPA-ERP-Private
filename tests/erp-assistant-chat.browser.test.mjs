@@ -53,6 +53,13 @@ async function submit(panel,question,text) {
   await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
 }
 
+async function openSources(panel, { latest = false } = {}) {
+  const summaries = panel.locator('.erp-assistant-sources:not([open]) > summary');
+  await summaries.last().waitFor();
+  if (latest) await summaries.last().click();
+  else while (await summaries.count()) await summaries.first().click();
+}
+
 async function capture(page,name) {
   await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
   await mkdir(output,{recursive:true});
@@ -95,7 +102,7 @@ test('global assistant preview serves the same verified content on desktop and m
     await question.fill(prompt);
     await question.press('Enter');
     assert.equal(await question.inputValue(),'');
-    await panel.getByRole('status').getByText('در حال بررسی درخواست…',{exact:true}).waitFor();
+    await panel.getByRole('status').getByText('در حال پاسخ دادن…',{exact:true}).waitFor();
     await panel.getByText('۱۰ دوقلو به «تروکار ۱۰ دوقلو» با کد BPD-10 اشاره می‌کند.',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
     await question.fill('از فورسپس ۲۳ چقدر فله و محصول نهایی در انبارهای مجاز دارم؟');
@@ -103,6 +110,9 @@ test('global assistant preview serves the same verified content on desktop and m
     await panel.getByText(/فله در انبار بسته‌بندی نمونه، ۱۶ عدد/).waitFor();
     await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
     assert.equal(await question.inputValue(),'');
+    assert.equal(await panel.getByRole('link',{name:'ماندهٔ فیزیکی انبارهای مجاز',exact:true}).count(),0);
+    await panel.locator('.erp-assistant-sources > summary').last().focus();
+    await page.keyboard.press('Enter');
     assert.equal(await panel.getByRole('link',{name:'محصولات و ساختار محصول',exact:true}).last().getAttribute('href'),'/?view=bom');
     const source = panel.getByRole('link',{name:'ماندهٔ فیزیکی انبارهای مجاز',exact:true});
     assert.equal(await source.getAttribute('href'),'/?view=warehouse&section=stock');
@@ -165,6 +175,7 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
     await panel.getByText('برنامهٔ نمونه 1 ردیف دارد.',{exact:true}).waitFor();
     assert.equal(await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).isVisible(),true);
     assert.equal(await panel.getByText(/نسخهٔ دقیق BOM/).count(),0);
+    await openSources(panel, { latest:true });
     const readable=['h2','textarea','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
     const partialContrast=await panelContrast(panel,readable);
     finish();
@@ -395,7 +406,7 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   assert.equal(await message.inputValue(),'');
   await panel.getByText(second,{exact:true}).waitFor();
   await message.fill('پیش‌نویس پیام بعدی');
-  await panel.getByRole('alert').getByText('دستیار ERP فعلاً پاسخ نمی‌دهد.').waitFor();
+  await panel.getByRole('alert').getByText('ارتباط با ERP پیش از پایان پاسخ قطع شد. دوباره تلاش کنید.').waitFor();
   await panel.getByRole('button',{name:'تلاش دوباره',exact:true}).click();
   await panel.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
@@ -447,8 +458,12 @@ test('the unified mobile composer downloads both actual report files from the sa
   await submit(panel,question,'Mojoodie 10 e doghuloro excell va pdf kon bede ba tarikh tolidash');
   const group=panel.getByRole('group',{name:'فایل‌های گزارش'});
   for(const [label,extension,magic] of [['دریافت اکسل','xlsx','PK'],['دریافت PDF','pdf','%PDF-']]){
+    const response=page.waitForResponse(item=>item.url().includes('/api/erp-assistant/export?')&&item.request().method()==='GET');
     const pending=page.waitForEvent('download');
+    void pending.catch(()=>undefined);
     await group.getByRole('link',{name:label,exact:true}).click();
+    const received=await response;
+    assert.equal(received.status(),200,received.ok()?undefined:await received.text());
     const download=await pending;
     assert.match(download.suggestedFilename(),new RegExp('BPD-10\\.'+extension+'$'));
     assert.equal(await download.failure(),null);
@@ -542,6 +557,7 @@ test('authorized workspace, operational and sensitive citations survive history 
   const submitWithSource=async (prompt,answer,label,href)=>{
     await submit(panel,question,prompt);
     await panel.getByText(answer,{exact:true}).waitFor();
+    await openSources(panel, { latest:true });
     assert.equal(await panel.getByRole('link',{name:label,exact:true}).last().getAttribute('href'),href);
     await question.waitFor();
     await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
@@ -552,6 +568,7 @@ test('authorized workspace, operational and sensitive citations survive history 
   await submitWithSource('ساختار محصول با کد ناشناخته را بخوان','ردیفی برای این کد پیدا نشد.','محصولات','/?view=bom');
   await page.reload();
   ({panel,question}=await open(launcher,page));
+  await openSources(panel);
   for(const [label,href] of [['پروژه‌های مجاز','/?view=tasks'],['محصولات','/?view=bom'],['گفت‌وگوی سازمانی','/?view=chat']]) {
     const link=panel.getByRole('link',{name:label,exact:true}).last();
     await link.waitFor();
@@ -570,6 +587,7 @@ test('authorized workspace, operational and sensitive citations survive history 
   fixture.sql.exec("DELETE FROM conversation_members WHERE id='BROWSER-MEMBER'");
   await page.goto(server.origin+'/?demo=limited&mode=chat');
   ({panel}=await open(launcher,page));
+  await openSources(panel);
   await panel.getByRole('link',{name:'پروژه‌های مجاز',exact:true}).waitFor();
   assert.equal(await panel.getByRole('link',{name:'گفت‌وگوی سازمانی',exact:true}).count(),0);
   assert.equal(await panel.getByText('یک پیام سازمانی نمونه در دامنهٔ شماست.',{exact:true}).count(),0);
@@ -588,6 +606,7 @@ test('authorized workspace, operational and sensitive citations survive history 
   await submitWithSource('پرداخت‌های تهران در آبان را بگو','یک پرداخت نمونهٔ تهران در این بازه ثبت شده است.','پرداخت از تهران','/?view=tehran-payments');
   await page.reload();
   ({panel}=await open(launcher,page));
+  await openSources(panel);
   const managerSource=panel.getByRole('link',{name:'پرداخت از تهران',exact:true});
   await managerSource.waitFor();
   assert.equal(await managerSource.getAttribute('href'),'/?view=tehran-payments');

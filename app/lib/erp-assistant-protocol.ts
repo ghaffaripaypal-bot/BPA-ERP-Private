@@ -1,5 +1,10 @@
 export const assistantResponseType = 'application/x-ndjson';
 export const assistantQuestionLimit = 1200;
+export const assistantReportLimit = 5;
+
+export function isAssistantReportIndex(value: string | null): value is string {
+  return value !== null && /^\d$/.test(value) && Number(value) < assistantReportLimit;
+}
 
 export const assistantMessages = {
   ASSISTANT_UNAVAILABLE: 'دستیار ERP فعلاً پاسخ نمی‌دهد.',
@@ -36,10 +41,13 @@ export const assistantMessages = {
   PROVIDER_QUOTA: 'سقف مصرف یا اعتبار سرویس هوش مصنوعی مانع دریافت پاسخ شد.',
   PROVIDER_RESPONSES_UNAVAILABLE: 'مسیر Responses برای این پروژه در دسترس نیست.',
   PROVIDER_REQUEST_REJECTED: 'سرویس هوش مصنوعی درخواست را نپذیرفت.',
+  PROVIDER_CONNECTION_LOST: 'ارتباط با سرویس هوش مصنوعی قطع شد. دوباره تلاش کنید.',
+  PROVIDER_OUTPUT_LIMIT: 'پاسخ به سقف طول رسید. بخش موردنیاز را در یک سؤال کوتاه‌تر بپرسید.',
   PROVIDER_MODEL_UNVERIFIED: 'سرویس هوش مصنوعی مدل درخواستی را تأیید نکرد.',
   PROVIDER_TIER_UNVERIFIED: 'سرویس هوش مصنوعی اجرای حالت Fast را تأیید نکرد.',
   PROVIDER_REASONING_UNVERIFIED: 'سرویس هوش مصنوعی سطح استدلال Medium را تأیید نکرد.',
   PROVIDER_STREAM_INVALID: 'پاسخ تدریجی سرویس هوش مصنوعی کامل یا تأیید نشد.',
+  RESPONSE_INTERRUPTED: 'ارتباط با ERP پیش از پایان پاسخ قطع شد. دوباره تلاش کنید.',
   TIMEOUT: 'زمان دریافت پاسخ تمام شد. دوباره تلاش کنید.',
 };
 

@@ -25,7 +25,7 @@ function request({ method = 'POST', actor = 'planner', body = { question: 'کس�
 
 async function frames(response) {
   assert.match(response.headers.get('content-type'), /^application\/x-ndjson/);
-  return (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+  return (await response.text()).split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
 
 test('the default route stays unavailable even with a valid synthetic planner', async t => {
@@ -376,6 +376,53 @@ test('a stalled model response times out and delivers no private output', async 
   assert.doesNotMatch(JSON.stringify(output),/LATE_PROVIDER_BODY/);
 });
 
+test('provider progress renews the idle budget while blank heartbeats keep a quiet answer open', async t=>{
+  const {actualRoutes}=setup(t);
+  const gateway=actualRoutes({
+    async *respond({signal,onProgress}) {
+      for (let step=0; step<5; step++) {
+        await wait(60,undefined,{signal});
+        onProgress();
+      }
+      yield {type:'delta',text:'پاسخ کامل پس از ادامهٔ پردازش'};
+    },
+  },{reserve:async()=>{}},1500,undefined,{providerIdle:180,heartbeat:40});
+  const response=await gateway.POST(request({body:{mode:'chat',question:'سلام'}}));
+  const reader=response.body.getReader();
+  assert.equal(new TextDecoder().decode((await reader.read()).value),'\n');
+  const body=await new Response(new ReadableStream({
+    async pull(controller) {
+      const {value,done}=await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+  })).text();
+  assert.deepEqual(body.split('\n').filter(Boolean).map(JSON.parse),[
+    {type:'delta',text:'پاسخ کامل پس از ادامهٔ پردازش'},{type:'done'},
+  ]);
+});
+
+test('heartbeats never save a stalled provider or extend the entire response deadline', async t=>{
+  const {actualRoutes}=setup(t);
+  for (const continues of [false,true]) {
+    let stopped=false;
+    const gateway=actualRoutes({
+      async *respond({signal,onProgress}) {
+        try {
+          while (true) {
+            await wait(60,undefined,{signal});
+            if (continues) onProgress();
+          }
+        } finally { stopped=signal.aborted; }
+      },
+    },{reserve:async()=>{}},continues?420:1500,undefined,{providerIdle:continues?300:180,heartbeat:35});
+    const response=await gateway.POST(request({body:{mode:'chat',question:'سلام'}}));
+    const result=await frames(response);
+    assert.deepEqual(result.map(frame=>frame.type),['error']);
+    assert.equal(result[0].error.code,'TIMEOUT');
+    assert.equal(stopped,true);
+  }
+});
 
 function memoryHistory() {
   const turns=new Map();

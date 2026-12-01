@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import XLSX from 'xlsx-js-style';
-import { erpAssistantFixture, finishedGoodsAssistantRole as role, seedAssistantFinishedGoods } from './fixtures/erp-assistant-data.mjs';
+import { erpAssistantFixture, finishedGoodsAssistantRole as role, seedAssistantFinishedGoods, seedAssistantGlobalRead } from './fixtures/erp-assistant-data.mjs';
 
 const origin = 'http://synthetic.invalid';
 const prompt = 'Mojoodie 10 e doghuloro excell va pdf kon bede ba tarikh tolidash';
 
-function fixture(t, provider) {
+function fixture(t, provider, seed = seedAssistantFinishedGoods) {
   const f = erpAssistantFixture({});
   t.after(() => f.close());
-  seedAssistantFinishedGoods(f);
+  seed(f);
   const load = name => f.load(new URL('../'+name,import.meta.url));
   const turns = load('app/server/erp-assistant-history.ts');
   const { createErpAssistantRoutes } = load('app/server/erp-assistant-response.ts');
@@ -148,6 +148,41 @@ test('same-thread export uses only the latest saved read spec without another mo
   assert.equal(stale.status,409);
   assert.equal(stale.headers.get('x-bpa-assistant-error'),'SNAPSHOT_CHANGED');
   assert.equal(f.providerCalls(),1);
+});
+
+test('multi-warehouse report exports to XLSX and PDF after two discovery reads and on a Finglish follow-up',async t=>{
+  const f=fixture(t,async function* () {
+    yield {type:'tool',name:'erp_search',args:{query:'فورسپس',kinds:['products']}};
+    yield {type:'tool',name:'erp_search',args:{query:'فورسپس ۲۳',kinds:['products']}};
+    const stock=yield {type:'tool',name:'warehouse_stock_summary',args:{kind:'products',code:'PA-BF-23'}};
+    assert.deepEqual(stock.data.totals.map(({quantity})=>quantity),[10,16]);
+    yield {type:'delta',text:'۱۰ عدد محصول نهایی و ۱۶ عدد فله.'};
+  },seedAssistantGlobalRead);
+  const files=(await frames(await f.post(crypto.randomUUID(),'موجودی فورسپس ۲۳ همه انبارها رو excell va pdf بده')))
+    .filter(frame=>frame.type==='artifact').map(frame=>frame.artifact);
+  assert.deepEqual(files.map(file=>file.format),['xlsx','pdf']);
+  assert.ok(files.every(file=>new URL(file.href,origin).searchParams.get('report')==='2'));
+  const {GET}=f.load('app/api/erp-assistant/export/route.ts');
+  const sheet=await GET(f.request(files[0].href));
+  assert.equal(sheet.status,200);
+  const workbook=XLSX.read(await sheet.arrayBuffer(),{type:'array'});
+  const rows=XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{header:1});
+  assert.deepEqual(rows.slice(1).map(row=>[row[0],row[3],row[5]]),[
+    ['انبار محصول نهایی نمونه','محصول نهایی',10],['انبار بسته‌بندی نمونه','فله',16],['جمع','محصول نهایی',10],['جمع','فله',16],
+  ]);
+  const pdf=await GET(f.request(files[1].href));
+  assert.equal(pdf.status,200);
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+  assert.equal((await GET(f.request(files[0].href.replace('report=2','report=5')))).status,400);
+  const followup=await frames(await f.post(crypto.randomUUID(),'hamin gozaresho excell kon bede'));
+  assert.deepEqual(followup.filter(frame=>frame.type==='artifact').map(frame=>frame.artifact.format),['xlsx']);
+  assert.equal(f.providerCalls(),1);
+  f.sql.prepare("DELETE FROM access_operation_grants WHERE subject_id=? AND scope='warehouse:stock' AND action='export'").run(role);
+  assert.equal((await GET(f.request(files[0].href))).status,403);
+  f.sql.exec("UPDATE inventory_items SET current_qty=11 WHERE id='FORCEPS-FIN-DEMO'");
+  const drift=await GET(f.request(files[1].href));
+  assert.equal(drift.status,409);
+  assert.equal((await drift.json()).error.code,'SNAPSHOT_CHANGED');
 });
 
 test('operational history rechecks identical selections against each turn digest',async t=>{

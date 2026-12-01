@@ -4,9 +4,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import ErpAssistantIcon from './ErpAssistantIcon';
 import { assistantAttachmentAccept, assistantAttachmentLimit, assistantAttachmentMime, isAssistantImageMime } from '../lib/erp-assistant-attachment';
 import {
-  assistantFileMime, assistantMessages, assistantQuestionLimit, assistantResponseType,
+  assistantFileMime, assistantMessages, assistantQuestionLimit, assistantResponseType, isAssistantReportIndex,
   type AssistantArtifact, type AssistantCode, type AssistantFrame, type AssistantHistoryListing, type AssistantImageRef,
-  type AssistantMode, type AssistantRequestMode, type AssistantSource,
+  type AssistantRequestMode, type AssistantSource,
 } from '../lib/erp-assistant-protocol';
 
 const time = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
@@ -71,7 +71,7 @@ function fileLink(artifact: AssistantArtifact, endpoint: string) {
     || typeof artifact.href !== 'string' || !artifact.href.startsWith(endpoint + '/export?')) return false;
   const query = new URLSearchParams(artifact.href.slice((endpoint + '/export?').length));
   return [...query.keys()].length === 3 && query.get('format') === artifact.format
-    && /^(?:0|1)$/.test(query.get('report') ?? '')
+    && isAssistantReportIndex(query.get('report'))
     && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(query.get('turn') ?? '')
     && /^[\p{L}\p{N}\p{M} _.\u200c-]{1,125}$/u.test(artifact.filename) && artifact.filename.endsWith('.' + artifact.format);
 }
@@ -155,6 +155,9 @@ async function ask(
     method: 'POST', cache: 'no-store', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(prompt), signal,
+  }).catch(() => {
+    signal.throwIfAborted();
+    throw new RequestIssue('RESPONSE_INTERRUPTED');
   });
   if (!response.ok) {
     const failed = await response.json().catch(() => null);
@@ -169,8 +172,11 @@ async function ask(
   let received = 0;
   try {
     while (true) {
-      const item = await reader.read();
-      if (item.done) throw new Error(assistantMessages.ASSISTANT_UNAVAILABLE);
+      const item = await reader.read().catch(() => {
+        signal.throwIfAborted();
+        throw new RequestIssue('RESPONSE_INTERRUPTED');
+      });
+      if (item.done) throw new RequestIssue('RESPONSE_INTERRUPTED');
       received += item.value.byteLength;
       if (received > maxResponseBytes) throw new Error(assistantMessages.ASSISTANT_UNAVAILABLE);
       const lines = (buffered + decoder.decode(item.value, { stream: true })).split('\n');
@@ -178,7 +184,7 @@ async function ask(
       for (const line of lines) {
         if (!line) continue;
         const frame = JSON.parse(line) as AssistantFrame;
-        if (frame.type === 'done') return frame.mode === 'chat' || frame.mode === 'erp' ? frame.mode : null;
+        if (frame.type === 'done') return;
         if (frame.type === 'error') throw requestError(frame.error);
         if (frame.type === 'delta' && typeof frame.text === 'string') publish(frame);
         if (frame.type === 'source' && sourceLink(frame.source)) publish(frame);
@@ -208,7 +214,6 @@ type Turn = {
   submission: Submission;
   previousRequests: string[];
   reuseRequest: boolean;
-  mode: AssistantMode | null;
   text: string;
   sources: AssistantSource[];
   artifacts: AssistantArtifact[];
@@ -229,28 +234,23 @@ function Attachment({ file, filename, endpoint }: { file: AssistantImageRef | nu
 }
 
 function Answer({
-  text, sources, mode, endpoint, artifacts = [], live = false,
+  text, sources, endpoint, artifacts = [], live = false,
 }: {
-  text: string; sources: AssistantSource[]; mode: AssistantMode | null;
+  text: string; sources: AssistantSource[];
   endpoint: string; artifacts?: AssistantArtifact[]; live?: boolean;
 }) {
   const downloads = artifacts.filter(artifact => fileLink(artifact, endpoint));
   const links = sources.filter(sourceLink);
   return (
     <>
-      {text && (
-        <>
-          {mode === 'chat' && <p className="erp-assistant-meta">پاسخ عمومی</p>}
-          <p className="erp-assistant-chat-text" aria-live={live ? 'polite' : undefined}>{text}</p>
-        </>
-      )}
-      {links.length > 0 && <footer className="erp-assistant-sources" aria-label="منابع پاسخ">
-        <p className="erp-assistant-meta">منابع پاسخ</p>
+      {text && <p className="erp-assistant-chat-text" aria-live={live ? 'polite' : undefined}>{text}</p>}
+      {links.length > 0 && <details className="erp-assistant-sources">
+        <summary>منابع پاسخ</summary>
         {links.map(source => <div key={source.href} className="erp-assistant-source">
           <a href={source.href}>{source.label}</a>
           <time dateTime={source.readAt}>{time.format(new Date(source.readAt))}</time>
         </div>)}
-      </footer>}
+      </details>}
       {downloads.length > 0 && <ReportDownloads files={downloads} />}
     </>
   );
@@ -429,7 +429,7 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
     const request = { id, controller };
     active.current = request;
     const turn: Turn = {
-      id, submission, previousRequests, reuseRequest: true, mode: null, text: '', sources: [], artifacts: [],
+      id, submission, previousRequests, reuseRequest: true, text: '', sources: [], artifacts: [],
       image: prompt.imageId ? previous?.image ?? null : null, uploading: Boolean(file && !prompt.imageId), status: 'waiting',
     };
     if (previous) updateTurn(id, () => turn);
@@ -442,16 +442,16 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
         sentPrompt = { ...prompt, imageId: image.id };
         updateTurn(id, current => ({ ...current, image, uploading: false, submission: { prompt: sentPrompt, file } }));
       }
-      const effectiveMode = await ask(endpoint, sentPrompt, controller.signal, frame => {
+      await ask(endpoint, sentPrompt, controller.signal, frame => {
         if (controller.signal.aborted) return;
         updateTurn(id, current => {
           if (frame.type === 'delta') return { ...current, text: current.text + frame.text };
           if (frame.type === 'artifact') return { ...current, artifacts: [...current.artifacts.filter(file => file.href !== frame.artifact.href), frame.artifact] };
-          return { ...current, mode: 'erp', sources: [...current.sources.filter(source => source.href !== frame.source.href), frame.source] };
+          return { ...current, sources: [...current.sources.filter(source => source.href !== frame.source.href), frame.source] };
         });
       });
       if (!controller.signal.aborted) {
-        updateTurn(id, current => ({ ...current, status: 'complete', mode: effectiveMode ?? current.mode,
+        updateTurn(id, current => ({ ...current, status: 'complete',
           submission: { prompt: sentPrompt, file: null } }));
       }
     } catch (failure) {
@@ -485,11 +485,10 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
           <Attachment file={item.image} filename={item.submission.file?.name} endpoint={endpoint} />
         </div>
         <div className="erp-assistant-reply">
-          <Answer text={item.text} sources={item.sources} artifacts={item.artifacts} mode={item.mode} endpoint={endpoint} live={item.status === 'complete'} />
+          <Answer text={item.text} sources={item.sources} artifacts={item.artifacts} endpoint={endpoint} live={item.status === 'complete'} />
           {item.status === 'waiting' && <p className="erp-assistant-progress" role="status">
             <span className="erp-assistant-progress-dot" aria-hidden="true" />
-            {item.uploading ? 'در حال فرستادن فایل…' : item.text ? 'در حال تکمیل پاسخ…'
-              : item.sources.length ? 'منابع پیدا شدند. پاسخ در حال آماده‌شدن است…' : 'در حال بررسی درخواست…'}
+            {item.uploading ? 'در حال فرستادن فایل…' : 'در حال پاسخ دادن…'}
           </p>}
           {item.status === 'stopped' && <p role="status">دریافت پاسخ متوقف شد.</p>}
           {item.status === 'error' && <p className="erp-assistant-error" role="alert">{item.message}</p>}
@@ -537,9 +536,9 @@ export default function ErpAssistantConversation({ endpoint, historyEnabled }: {
                 <Attachment file={saved.image} endpoint={endpoint} />
               </div>
               <div className="erp-assistant-reply">
-                <Answer text={saved.answer ?? ''} sources={saved.sources} artifacts={saved.artifacts} mode={saved.mode} endpoint={endpoint} />
+                <Answer text={saved.answer ?? ''} sources={saved.sources} artifacts={saved.artifacts} endpoint={endpoint} />
                 {saved.redacted && <p className="erp-assistant-meta">پاسخ با دسترسی فعلی قابل مشاهده نیست.</p>}
-                {saved.status === 'pending' && <p role="status">پاسخ در حال آماده‌شدن است.</p>}
+                {saved.status === 'pending' && <p role="status">در حال پاسخ دادن…</p>}
                 {saved.status === 'failed' && <p className="erp-assistant-meta">پاسخ کامل نشد.</p>}
               </div>
             </article>

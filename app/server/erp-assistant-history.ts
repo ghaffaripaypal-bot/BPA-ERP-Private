@@ -1,12 +1,11 @@
-import { assistantQuestionLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
+import { assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
   type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
 import { assistantImageRef } from './erp-assistant-images';
 import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { AssistantPrivateIssue, assistantUuid, conversationKey } from './erp-assistant-private-http';
-import { assistantReportAccess, assistantReportFiles, assistantSavedReport, type AssistantReportAccessCheck,
+import { assistantReportAccess, assistantReportFiles, assistantSavedReport, supportsAssistantReportFile, type AssistantReportAccessCheck,
   type AssistantSavedReport } from './erp-assistant-artifacts';
-import { assistantGlobalEvidenceKind } from './erp-assistant-global-read';
 
 export type AssistantTurn = AssistantStoredTurn;
 type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts'> & {
@@ -22,7 +21,7 @@ export type AssistantBegin =
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
 const historySize = 40;
-export const assistantReadBudget = 5;
+export const assistantReadBudget = assistantReportLimit;
 const maximumEvidence = 17;
 const maximumSources = maximumEvidence - assistantReadBudget;
 const conversationSize = 20;
@@ -268,9 +267,9 @@ export async function readAssistantPreviousReport(owner: string, conversationId:
   const [visible] = await readableScopes(owner, [requiredTaskIds]);
   if (!visible || !requiredTaskIds) return { status: 'denied' };
   const evidence = turnEvidence(row);
-  const reports = evidence?.reports.filter(report => report.kind !== assistantGlobalEvidenceKind);
+  const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
   if (!evidence || reports?.length !== 1) return { status: 'missing' };
-  return { status: 'ready', report: reports[0], evidence:evidence.reports.filter(report => report.kind === assistantGlobalEvidenceKind),
+  return { status: 'ready', report: reports[0], evidence:evidence.reports.filter(report => !supportsAssistantReportFile(report.access)),
     sources: evidence.sources, requiredTaskIds };
 }
 

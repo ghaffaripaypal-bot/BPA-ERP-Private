@@ -132,12 +132,31 @@ test('missing Responses, wrong model, tier, effort and incomplete stream each fa
     [()=>providerResult([call],{service_tier:undefined}),'PROVIDER_TIER_UNVERIFIED'],
     [()=>providerResult([call],{reasoning:{effort:'low'}}),'PROVIDER_REASONING_UNVERIFIED'],
     [()=>sse([{type:'response.created',response:baseResponse}]),'PROVIDER_STREAM_INVALID'],
+    [()=>sse([{type:'response.incomplete',response:{incomplete_details:{reason:'max_output_tokens'}}}]),'PROVIDER_OUTPUT_LIMIT'],
+    [async()=>{throw new TypeError('SYNTHETIC_PRIVATE_RESPONSE');},'PROVIDER_CONNECTION_LOST'],
   ];
   for(const [factory,code] of rejects){
     const provider=createOpenAIResponsesProvider({projectId,apiKey},{fetcher:async()=>factory()});
     await assert.rejects(provider.respond({question:'متن نمونه',tools:[tool],signal:new AbortController().signal,beforeModelRequest:async()=>{}}).next(),
       error=>error.code===code&&!String(error).includes('SYNTHETIC_PRIVATE_RESPONSE'));
   }
+});
+
+test('valid provider progress is signalled before buffered auto-mode answer text', async t=>{
+  const {createOpenAIResponsesProvider}=adapter(t);
+  const milestones=[];
+  const provider=createOpenAIResponsesProvider({projectId,apiKey},{fetcher:async()=>sse([
+    {type:'response.created',response:baseResponse},
+    {type:'response.in_progress'},
+    {type:'response.reasoning_text.delta',delta:'SYNTHETIC_PRIVATE_REASONING'},
+    {type:'response.output_text.delta',delta:'سلام'},
+    {type:'response.completed',response:{...baseResponse,output:[]}},
+  ])});
+  const stream=provider.respond({question:'سلام',tools:[tool],allowGeneral:true,
+    signal:new AbortController().signal,beforeModelRequest:async()=>{},onProgress:()=>milestones.push('progress')});
+  assert.deepEqual((await stream.next()).value,{type:'delta',text:'سلام'});
+  assert.equal(milestones.length,4);
+  assert.equal((await stream.next()).done,true);
 });
 
 test('synthetic service check proves paid tier, one tool result and early streaming without printing input', async ()=>{

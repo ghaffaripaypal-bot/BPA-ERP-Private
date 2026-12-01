@@ -1,6 +1,6 @@
 import { requireSessionUser } from '../../../../db/auth';
 import { assistantAccessFingerprint } from '../../../server/erp-assistant-access';
-import { assistantFileMime } from '../../../lib/erp-assistant-protocol';
+import { assistantFileMime, isAssistantReportIndex } from '../../../lib/erp-assistant-protocol';
 import { assistantArtifactRef, assistantOutputAction, assistantReportWorkbook,
   isAssistantFileFormat, loadAssistantReport } from '../../../server/erp-assistant-artifacts';
 import { readAssistantFile } from '../../../server/erp-assistant-history';
@@ -10,6 +10,7 @@ import { authorizeFinishedGoodsSnapshot, finishedGoodsWorkbook } from '../../../
 import { AssistantSensitiveReadError } from '../../../server/erp-assistant-sensitive-read';
 import { WorkspaceReportError } from '../../../server/erp-assistant-workspace-data';
 import { OperationalReportError } from '../../../server/erp-operational-registry';
+import { AssistantGlobalReadError } from '../../../server/erp-assistant-global-read';
 
 async function selectedFile(request: Request) {
   requireAssistantOrigin(request);
@@ -19,7 +20,7 @@ async function selectedFile(request: Request) {
   const id = assistantUuid(params.get('turn'));
   const index = params.get('report');
   const format = params.get('format');
-  if (keys.length !== 3 || new Set(keys).size !== 3 || !id || (index !== '0' && index !== '1') || !isAssistantFileFormat(format)) {
+  if (keys.length !== 3 || new Set(keys).size !== 3 || !id || !isAssistantReportIndex(index) || !isAssistantFileFormat(format)) {
     throw new AssistantPrivateIssue('INVALID_ARGUMENTS',400);
   }
   const fingerprint = await assistantAccessFingerprint(user);
@@ -33,7 +34,7 @@ function deliveryError(error: unknown) {
     response.headers.set('Retry-After','3');
     return response;
   }
-  if (error instanceof FinishedGoodsError || error instanceof WorkspaceReportError || error instanceof AssistantSensitiveReadError || error instanceof OperationalReportError) {
+  if (error instanceof FinishedGoodsError || error instanceof WorkspaceReportError || error instanceof AssistantSensitiveReadError || error instanceof OperationalReportError || error instanceof AssistantGlobalReadError) {
     return assistantPrivateError(new AssistantPrivateIssue(error.code === 'DATA_CHANGED' ? 'SNAPSHOT_CHANGED' : error.code,error.status));
   }
   return assistantPrivateError(error);

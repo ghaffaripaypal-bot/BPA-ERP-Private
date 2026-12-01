@@ -4,7 +4,7 @@ import { authorizeOperationalReport, loadOperationalReport, parseOperationalRepo
 import { authorizeFinishedGoodsSnapshot, loadFinishedGoodsReport, parseFinishedGoodsSpec, type FinishedGoodsAccessSpec } from './erp-finished-goods-stock';
 import { loadAssistantSensitiveReport, parseSensitiveSpec, recheckSensitiveSpec, type SensitiveSpec } from './erp-assistant-sensitive-read';
 import { authorizeWorkspaceReport, loadWorkspaceReport, parseWorkspaceSpec, type WorkspaceReportAccessSpec } from './erp-assistant-workspace-report';
-import { assistantGlobalEvidenceKind, parseAssistantGlobalSpec, recheckAssistantGlobalSpec, type AssistantGlobalSpec } from './erp-assistant-global-read';
+import { assistantGlobalEvidenceKind, assistantStockSummaryTool, loadAssistantGlobalStockReport, parseAssistantGlobalSpec, recheckAssistantGlobalSpec, type AssistantGlobalSpec } from './erp-assistant-global-read';
 import type { AssistantReport } from '../lib/erp-assistant-report';
 
 export type AssistantReportAccessSpec = FinishedGoodsAccessSpec | OperationalReportAccessSpec | SensitiveSpec | WorkspaceReportAccessSpec | AssistantGlobalSpec;
@@ -19,6 +19,8 @@ type ReportAction = 'view' | 'export' | 'print';
 export type AssistantReportAccessCheck = (access: AssistantReportAccessSpec, action: ReportAction) => Promise<boolean>;
 export const isAssistantFileFormat = (value: unknown): value is AssistantFileFormat => value === 'xlsx' || value === 'pdf';
 export const assistantOutputAction = (format: AssistantFileFormat) => format === 'xlsx' ? 'export' : 'print';
+export const supportsAssistantReportFile = (access: AssistantReportAccessSpec) =>
+  access.kind !== assistantGlobalEvidenceKind || access.query.tool === assistantStockSummaryTool;
 
 export function assistantSavedReport(value: unknown): AssistantSavedReport | null {
   if (!value || typeof value !== 'object') return null;
@@ -32,7 +34,7 @@ export function assistantSavedReport(value: unknown): AssistantSavedReport | nul
       : report.access.kind === 'operational-report' ? parseOperationalReportSpec(report.access)
       : report.access.kind === assistantGlobalEvidenceKind ? parseAssistantGlobalSpec(report.access)
       : parseSensitiveSpec(report.access);
-    if (access?.kind === assistantGlobalEvidenceKind && report.formats.length) return null;
+    if (access && !supportsAssistantReportFile(access) && report.formats.length) return null;
     return access ? { kind: access.kind, access, formats: [...new Set(report.formats)], fileBase: report.fileBase } : null;
   } catch {
     return null;
@@ -55,7 +57,7 @@ export function assistantReportAccess(request?: Request): AssistantReportAccessC
     if (!found) {
       found = (async () => {
         try {
-          if (access.kind === assistantGlobalEvidenceKind) return action === 'view' && await recheckAssistantGlobalSpec(request, access);
+          if (access.kind === assistantGlobalEvidenceKind) return await recheckAssistantGlobalSpec(request, access, action);
           if (access.kind === 'sensitive-report') return await recheckSensitiveSpec(request,access,action);
           if (access.kind === 'workspace-report') await authorizeWorkspaceReport(request, access, action);
           else if (access.kind === 'operational-report') await authorizeOperationalReport(request, access, action);
@@ -70,7 +72,7 @@ export function assistantReportAccess(request?: Request): AssistantReportAccessC
 }
 
 export async function loadAssistantReport(request: Request, spec: AssistantReportAccessSpec, format: AssistantFileFormat): Promise<AssistantReport> {
-  if (spec.kind === assistantGlobalEvidenceKind) throw new Error('ASSISTANT_FILE_UNAVAILABLE');
+  if (spec.kind === assistantGlobalEvidenceKind) return loadAssistantGlobalStockReport(request, spec, format);
   if (spec.kind === 'finished-goods-stock') return loadFinishedGoodsReport(request, spec, format);
   if (spec.kind === 'workspace-report') return loadWorkspaceReport(request, spec, format);
   if (spec.kind === 'operational-report') return loadOperationalReport(request, spec, format);

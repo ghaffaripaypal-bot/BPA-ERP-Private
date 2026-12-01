@@ -386,19 +386,20 @@
 }
 
 .erp-assistant-sources {
-  display: grid;
-  gap: 5px;
   margin-block-start: 9px;
 }
 
-.erp-assistant-sources p {
-  margin: 0;
+.erp-assistant-sources summary {
+  inline-size: fit-content;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .erp-assistant-sources .erp-assistant-source {
   align-items: center;
   gap: 2px 12px;
-  margin: 0;
+  margin: 5px 0 0;
   padding: 4px 11px;
   border: 1px solid var(--line);
   border-radius: 9px;

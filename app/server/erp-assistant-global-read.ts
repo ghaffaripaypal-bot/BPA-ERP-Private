@@ -8,7 +8,8 @@ import {latinDigits, normalizeTextSql} from '../lib/production-period.mjs';
 import {readyProducts, uniqueReadyProductCatalog} from '../lib/ready-product-packaging-policy.mjs';
 import {isFactoryManager, isProductionManager} from '../lib/system-access.mjs';
 import {warehouseStockViewScope} from '../lib/warehouse-settings.mjs';
-import type {AssistantSource} from '../lib/erp-assistant-protocol';
+import type {AssistantFileFormat,AssistantSource} from '../lib/erp-assistant-protocol';
+import type {AssistantReport} from '../lib/erp-assistant-report';
 import {operationalReportCapabilities, operationalDiscoverySource} from './erp-operational-report';
 import {readFinishedStockRows} from './erp-finished-goods-data';
 import type {AssistantAliasKind} from './erp-assistant-aliases';
@@ -402,21 +403,29 @@ function roundStock(value: number) {
   return scaled/1e6;
 }
 
-async function readResult(request: Request, query: Query, readAt: string) {
+async function readResult(request: Request, query: Query, readAt: string,
+  action: 'view'|'export'|'print' = 'view', requestedFormats: readonly AssistantFileFormat[] = []) {
   request.signal.throwIfAborted();
   const user=await requireSessionUser(request);
+  if (action !== 'view' && (query.tool !== assistantStockSummaryTool || !await hasRolePermission(user,'warehouse:stock',action))) throw denied();
   const db=getRuntimeD1();
   const result=query.tool===assistantSearchTool ? await discover(db,user,query.input,readAt) : await summarize(db,user,query.input,readAt);
+  const formats = query.tool === assistantStockSummaryTool && requestedFormats.length
+    ? (await Promise.all(requestedFormats.map(async format =>
+      await hasRolePermission(user,'warehouse:stock',format === 'xlsx' ? 'export' : 'print') ? format : null)))
+      .filter(format => format !== null)
+    : [];
   request.signal.throwIfAborted();
   const bytes=new TextEncoder().encode(JSON.stringify(result));
   const hash=await crypto.subtle.digest('SHA-256',bytes);
   const fingerprint=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
   const access:AssistantGlobalSpec={kind:assistantGlobalEvidenceKind,version:1,accountId:user.id,query,readAt,fingerprint};
-  return {output:{tool:query.tool,data:result.data},sourceList:result.sourceList,access};
+  return {output:{tool:query.tool,data:result.data},sourceList:result.sourceList,access,formats};
 }
 
-export async function readAssistantGlobalTool(request: Request, tool: AssistantGlobalTool, input: unknown) {
-  return readResult(request,queryArgs(tool,input),new Date().toISOString());
+export async function readAssistantGlobalTool(request: Request, tool: AssistantGlobalTool, input: unknown,
+  formats: readonly AssistantFileFormat[] = []) {
+  return readResult(request,queryArgs(tool,input),new Date().toISOString(),'view',formats);
 }
 
 export function parseAssistantGlobalSpec(value: unknown): AssistantGlobalSpec {
@@ -430,10 +439,38 @@ export function parseAssistantGlobalSpec(value: unknown): AssistantGlobalSpec {
     readAt:spec.readAt,fingerprint:spec.fingerprint};
 }
 
-export async function recheckAssistantGlobalSpec(request: Request, value: unknown) {
+async function authorizeAssistantGlobalSpec(request: Request, value: unknown, action: 'view'|'export'|'print') {
+  const spec=parseAssistantGlobalSpec(value);
+  const latest=await readResult(request,spec.query,spec.readAt,action);
+  if (latest.access.accountId !== spec.accountId) throw denied();
+  if (latest.access.fingerprint !== spec.fingerprint) throw new AssistantGlobalReadError('DATA_CHANGED',409);
+  return latest.output.data;
+}
+
+export async function recheckAssistantGlobalSpec(request: Request, value: unknown, action: 'view'|'export'|'print' = 'view') {
   try {
-    const spec=parseAssistantGlobalSpec(value);
-    const latest=await readResult(request,spec.query,spec.readAt);
-    return latest.access.accountId===spec.accountId && latest.access.fingerprint===spec.fingerprint;
+    await authorizeAssistantGlobalSpec(request,value,action);
+    return true;
   } catch { return false; }
+}
+
+export async function loadAssistantGlobalStockReport(request: Request, spec: unknown, format: AssistantFileFormat): Promise<AssistantReport> {
+  const data = await authorizeAssistantGlobalSpec(request,spec,format === 'xlsx' ? 'export' : 'print');
+  if (!('rows' in data)) throw invalid();
+  const stage = {finished:'محصول نهایی',bulk:'فله',unclassified:'نامشخص'};
+  return {
+    title: 'موجودی ' + data.subject.name,
+    readAt: data.readAt, sourceLabel: stockLabel,
+    columns: [
+      {key:'warehouse',label:'انبار',type:'text'}, {key:'itemCode',label:'کد کالا',type:'text'},
+      {key:'itemName',label:'کالا',type:'text'}, {key:'stage',label:'مرحله',type:'text'},
+      {key:'unit',label:'واحد',type:'text'}, {key:'quantity',label:'موجودی',type:'number'},
+    ],
+    rows:[
+      ...data.rows.map(row => ({warehouse:row.warehouseName,itemCode:row.itemCode,itemName:row.itemName,
+        stage:stage[row.stage],unit:row.unit,quantity:row.quantity})),
+      ...data.totals.map(total => ({warehouse:'جمع',itemCode:'',itemName:'',stage:stage[total.stage],
+        unit:total.unit,quantity:total.quantity})),
+    ],
+  };
 }

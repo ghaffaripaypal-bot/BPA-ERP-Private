@@ -11,7 +11,7 @@ import { assistantNeedsExactReport, assistantReportClarification,
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
 import { approvalTool, purchaseTool, taskTool, warehouseTool } from './erp-workspace-read-tools';
-import { assistantReportAccess, assistantReportFiles, assistantSavedReport, loadAssistantReport, type AssistantSavedReport } from './erp-assistant-artifacts';
+import { assistantReportAccess, assistantReportFiles, assistantSavedReport, loadAssistantReport, supportsAssistantReportFile, type AssistantSavedReport } from './erp-assistant-artifacts';
 import { finishedGoodsStockTool, readFinishedGoodsStock } from './erp-finished-goods-stock';
 import { FinishedGoodsError } from './erp-finished-goods-data';
 import { additionalReportDefinitions, readAdditionalReportTool, sensitiveReportTool,
@@ -92,6 +92,7 @@ export type ErpAssistantProvider = {
     tools: readonly ToolDefinition[];
     signal: AbortSignal;
     beforeModelRequest: () => Promise<void>;
+    onProgress?: () => void;
     context?: readonly AssistantContextTurn[];
     image?: AssistantProviderImage;
     allowGeneral?: boolean;
@@ -106,7 +107,10 @@ const legacyToolCalls = 2;
 const maxOutput = 9000;
 const maxProviderEvents = maxOutput + assistantReadBudget + 256;
 const deltaBatchLength = 128;
-const timeoutMs = 30000;
+// Stay below the 180-second persisted turn lease.
+const timeoutMs = 120000;
+const providerIdleMs = 35000;
+const heartbeatMs = 10000;
 const permissionRecheckMs = 1000;
 
 export type AssistantUsage = {
@@ -153,6 +157,7 @@ const statusByCode: Partial<Record<AssistantCode, number>> = {
   TURN_CONFLICT: 409,
   TURN_FAILED: 409,
   TIMEOUT: 504,
+  PROVIDER_CONNECTION_LOST: 502,
   ASSISTANT_ACCOUNT_LIMIT: 429,
   ASSISTANT_SHARED_LIMIT: 429,
 };
@@ -324,9 +329,20 @@ function priorContext(history: HistoricContext[], mode: AssistantRequestMode): A
 
 async function* answerFrames(
   request: Request, turn: ProviderTurn, access: Authorization, provider: ErpAssistantProvider,
-  usage: AssistantUsage, signal: AbortSignal, taskIds: Set<string>, reports: AssistantSavedReport[],
+  usage: AssistantUsage, signal: AbortSignal, taskIds: Set<string>, reports: AssistantSavedReport[], idleTimeout: number,
 ): AsyncGenerator<AssistantFrame> {
   let response: ReturnType<ErpAssistantProvider['respond']> | undefined;
+  const idleAbort = new AbortController();
+  const providerSignal = AbortSignal.any([signal, idleAbort.signal]);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopIdleTimer = () => {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+  };
+  const startIdleTimer = () => {
+    stopIdleTimer();
+    idleTimer = setTimeout(() => idleAbort.abort(new AssistantIssue('TIMEOUT')), idleTimeout);
+  };
   const usageWrites = new Set<Promise<void>>();
   try {
     const auto = turn.mode === 'auto';
@@ -346,16 +362,17 @@ async function* answerFrames(
 
     await recheck();
     response = provider.respond({
-      question: turn.question, tools, signal, context: turn.context,
+      question: turn.question, tools, signal: providerSignal, context: turn.context,
       image: turn.image, allowGeneral, toolBudget,
+      onProgress: () => { if (idleTimer !== undefined && !providerSignal.aborted) startIdleTimer(); },
       beforeModelRequest: async () => {
         await recheck();
-        signal.throwIfAborted();
-        const reservation = usage.reserve(access.userId, signal);
+        providerSignal.throwIfAborted();
+        const reservation = usage.reserve(access.userId, providerSignal);
         usageWrites.add(reservation);
         const settled = () => { usageWrites.delete(reservation); };
         void reservation.then(settled, settled);
-        await abortable(reservation, signal);
+        await abortable(reservation, providerSignal);
         await recheck();
       },
     });
@@ -371,7 +388,8 @@ async function* answerFrames(
     for (let events = 0; events < maxProviderEvents; events++) {
       signal.throwIfAborted();
       if (toolResult) await recheck();
-      const next = await abortable(response.next(toolResult), signal);
+      startIdleTimer();
+      const next = await abortable(response.next(toolResult), providerSignal).finally(stopIdleTimer);
       toolResult = undefined;
       if (next.done || performance.now() - lastChecked >= permissionRecheckMs) await recheck();
       if (next.done) {
@@ -380,7 +398,7 @@ async function* answerFrames(
           if (!auto || !turn.requiresScope || grounded) throw new AssistantIssue('DATA_REQUIRED');
           yield { type: 'delta', text: assistantReportClarification(turn.question) };
         }
-        const downloadableReports = reports.filter(report => report.kind !== assistantGlobalEvidenceKind);
+        const downloadableReports = reports.filter(report => supportsAssistantReportFile(report.access));
         if (grounded && turn.formats.length && downloadableReports.length) {
           const missing = turn.formats.filter(format => !downloadableReports.some(report => report.formats.includes(format)));
           if (missing.length) yield { type: 'delta', text: '\nمجوز دریافت ' + missing.map(format => format === 'xlsx' ? 'اکسل' : 'PDF').join(' و ') + ' برای این گزارش در این حساب فعال نیست.' };
@@ -418,8 +436,9 @@ async function* answerFrames(
       const currentRequest = new Request(request.url, { headers: request.headers, signal });
       if (isGlobalRead(event.name)) {
         try {
-          const result = await abortable(readAssistantGlobalTool(currentRequest,event.name,event.args),signal);
-          const proof = assistantSavedReport({kind:assistantGlobalEvidenceKind,access:result.access,formats:[],fileBase:'شواهد خواندن ERP'});
+          const result = await abortable(readAssistantGlobalTool(currentRequest,event.name,event.args,turn.formats),signal);
+          const fileBase = event.name === assistantStockSummaryTool ? 'موجودی انبار' : 'شواهد خواندن ERP';
+          const proof = assistantSavedReport({kind:assistantGlobalEvidenceKind,access:result.access,formats:result.formats,fileBase});
           if (!proof) throw new AssistantIssue('ERP_UNAVAILABLE');
           reports.push(proof);
           grounded = true;
@@ -527,18 +546,29 @@ async function* answerFrames(
   } catch (error) {
     if (!request.signal.aborted) yield errorFrame(errorCode(error));
   } finally {
+    stopIdleTimer();
     if (response) void response.return().catch(() => undefined);
     // Cancellation can interrupt the provider while the process already owns a local counter write.
     await Promise.allSettled(usageWrites);
   }
 }
 
-function ndjson(frames: AsyncGenerator<AssistantFrame>, disconnected: AbortController, onCancel?: () => Promise<void>) {
+function ndjson(frames: AsyncGenerator<AssistantFrame>, disconnected: AbortController, onCancel?: () => Promise<void>, interval = heartbeatMs) {
   const encoder = new TextEncoder();
+  let pending: ReturnType<typeof frames.next> | undefined;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const item = await frames.next();
+      pending ??= frames.next();
+      let heartbeat: ReturnType<typeof setTimeout> | undefined;
+      const idle = new Promise<undefined>(resolve => { heartbeat = setTimeout(resolve, interval); });
+      const item = await Promise.race([pending, idle]).finally(() => clearTimeout(heartbeat));
       if (disconnected.signal.aborted) return;
+      if (!item) {
+        // The chat client already ignores empty NDJSON lines.
+        controller.enqueue(Uint8Array.of(10));
+        return;
+      }
+      pending = undefined;
       if (item.done) controller.close();
       else controller.enqueue(encoder.encode(JSON.stringify(item.value) + '\n'));
     },
@@ -575,7 +605,7 @@ async function* replay(
     await sameTaskAccess(access.userId, taskIds, signal);
     await sameReportAccess(request, reports, signal);
     yield { type: 'delta', text: turn.answer };
-    for (const artifact of await assistantReportFiles(turn.requestId, reports, assistantReportAccess(request))) {
+    for (const artifact of await abortable(assistantReportFiles(turn.requestId, reports, assistantReportAccess(request)), signal)) {
       signal.throwIfAborted();
       yield { type: 'artifact', artifact };
     }
@@ -611,7 +641,8 @@ async function* previousReportFrames(
         selected.push(format);
       } catch (error) {
         if (!(error instanceof FinishedGoodsError) && !(error instanceof WorkspaceReportError)
-          && !(error instanceof AssistantSensitiveReadError) && !(error instanceof OperationalReportError)) throw error;
+          && !(error instanceof AssistantSensitiveReadError) && !(error instanceof OperationalReportError)
+          && !(error instanceof AssistantGlobalReadError)) throw error;
         if (error.status === 403) continue;
         if (error.status === 401) throw new AssistantIssue('AUTH_REQUIRED');
         if (['SNAPSHOT_CHANGED', 'DATA_CHANGED'].includes(error.code)) changed = true;
@@ -634,7 +665,7 @@ async function* previousReportFrames(
       : 'فایل دارای مجوز از همان گزارش آماده است. دریافت قالب دیگر برای این حساب در دسترس نیست.' };
     yield { type: 'done', mode: 'erp' };
   } catch (error) {
-    if (!signal.aborted) yield errorFrame(errorCode(error));
+    if (!request.signal.aborted) yield errorFrame(errorCode(error));
   }
 }
 
@@ -664,7 +695,7 @@ async function* persistFrames(
           ...(claim.reports.length > 0 && { reports: claim.reports }),
         });
         if (!saved) throw new AssistantIssue('HISTORY_UNAVAILABLE');
-        const artifacts = await assistantReportFiles(claim.requestId, claim.reports, assistantReportAccess(request));
+        const artifacts = await abortable(assistantReportFiles(claim.requestId, claim.reports, assistantReportAccess(request)), signal);
         for (const artifact of artifacts) {
           signal.throwIfAborted();
           yield { type: 'artifact', artifact };
@@ -672,8 +703,9 @@ async function* persistFrames(
       }
       yield frame;
     }
-  } catch {
+  } catch (error) {
     if (!signal.aborted) yield errorFrame('HISTORY_UNAVAILABLE');
+    else if (!request.signal.aborted && errorCode(error) === 'TIMEOUT') yield errorFrame('TIMEOUT');
   } finally {
     if (!saved) await markFailed(claim);
   }
@@ -692,7 +724,7 @@ function claimError(status: 'in_progress' | 'conflict' | 'image_not_found' | 'fa
 
 export function createErpAssistantRoutes(
   provider?: ErpAssistantProvider, usage?: AssistantUsage, responseTimeout = timeoutMs,
-  history?: AssistantPersistence,
+  history?: AssistantPersistence, timing: { providerIdle?: number; heartbeat?: number } = {},
 ) {
   return {
     async GET(request: Request) {
@@ -756,10 +788,10 @@ export function createErpAssistantRoutes(
         if (followUp && !persistence) return refusal('HISTORY_UNAVAILABLE');
         const frames = followUp && persistence
           ? previousReportFrames(request, input, access, formats, persistence, signal)
-          : answerFrames(request, turn, access, provider, usage, signal, taskIds, reports);
+          : answerFrames(request, turn, access, provider, usage, signal, taskIds, reports, timing.providerIdle ?? providerIdleMs);
         return persistence
-          ? ndjson(persistFrames(frames, persistence, request, signal), disconnected, () => markFailed(persistence))
-          : ndjson(frames, disconnected);
+          ? ndjson(persistFrames(frames, persistence, request, signal), disconnected, () => markFailed(persistence), timing.heartbeat)
+          : ndjson(frames, disconnected, undefined, timing.heartbeat);
       } catch (error) {
         if (claimed) await markFailed(claimed);
         return refusal(errorCode(error));

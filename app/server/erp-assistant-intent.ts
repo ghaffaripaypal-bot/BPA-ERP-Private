@@ -10,6 +10,8 @@ const reportVocabulary = [
 ];
 const explanatoryQuestion = /(?:چیست|یعنی\s*چه|توضیح\s*بده|^how\s*to\b|^what\s*is\b|^ch[iı]e\b)/i;
 const reportReference = /\b[A-Z]{2,}[-\s]?[A-Z0-9]*\d[A-Z0-9-]*\b|[0-9۰-۹]{4}[-/][0-9۰-۹]{1,2}|(?:امروز|دیروز|این هفته|ماه جاری|آخرین)/;
+const excelFormat = '(?:اکسل|\\b(?:excel{1,2}|xlsx)\\b)';
+const pdfFormat = '(?:پی\\s*دی\\s*اف|\\bpdf\\b)';
 
 function normalizedQuestion(question: string) {
   return question.normalize('NFKC').replace(/[\u200c\u200d]/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/أ/g, 'ا');
@@ -18,19 +20,20 @@ function normalizedQuestion(question: string) {
 export function assistantRequestedFormats(question: string): AssistantFileFormat[] {
   const text = normalizedQuestion(question);
   const formats: AssistantFileFormat[] = [];
-  if (/اکسل|\b(?:excel{1,2}|xlsx)\b/i.test(text)) formats.push('xlsx');
-  if (/پی\s*دی\s*اف|\bpdf\b/i.test(text)) formats.push('pdf');
+  if (new RegExp(excelFormat,'i').test(text)) formats.push('xlsx');
+  if (new RegExp(pdfFormat,'i').test(text)) formats.push('pdf');
   return formats;
 }
 
 export function assistantRequestsPreviousReport(question: string) {
   const text = normalizedQuestion(question).trim().replace(/[؟?!.،]+$/,'');
   if (!assistantRequestedFormats(text).length || reportReference.test(text)) return false;
-  const format = '(?:اکسل|پی\\s*دی\\s*اف|PDF|XLSX|Excel)';
-  const formats = format + '(?:\\s*(?:و|and)\\s*' + format + ')?';
-  const make = '(?:کن|بده|بساز|بفرست|می\\s*خوام)';
+  const format = '(?:' + excelFormat + '|' + pdfFormat + ')';
+  const formats = format + '(?:\\s*(?:و|and|va|,|،)\\s*' + format + ')?';
+  const make = '(?:کن(?:\\s*بده)?|بده|بساز|بفرست|می\\s*خوام|kon(?:\\s+bede)?|bede|besaz|befrest)';
   const same = '(?:همین|همان|همون|این|اون)\\s*(?:گزارش|نتیجه|فایل)?\\s*(?:رو|را|و)?';
-  return new RegExp('^' + same + '\\s*(?:به\\s*)?' + formats + '(?:\\s*' + make + ')?$', 'i').test(text)
+  const sameLatin = '(?:hamin|hamoon|hamun|in|oon|un)\\s+(?:gozaresh|natije|file)(?:o|ro)?(?:\\s+ro)?';
+  return new RegExp('^(?:' + same + '|' + sameLatin + ')\\s*(?:(?:به|be)\\s*)?' + formats + '(?:\\s*' + make + ')?$', 'i').test(text)
     || new RegExp('^' + formats + '\\s*ش?(?:و|رو)?\\s*' + make + '$', 'i').test(text)
     || new RegExp('^(?:export\\s+)?(?:the\\s+)?(?:same|this|that|hamin)\\s+(?:report|file|gozaresh)\\s+(?:(?:as|in)\\s+)?' + formats + '$', 'i').test(text);
 }
