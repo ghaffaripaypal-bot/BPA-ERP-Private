@@ -7,6 +7,7 @@ import {sealCandidate} from './seal.mjs';
 import {encryptedBackup, scratchRestore} from './scratch-restore.mjs';
 import {rehearseMigrations} from './rehearse.mjs';
 import {abandonBeforeUpload, prepare, dispatch, status, verify} from './publish.mjs';
+import {readActivationKey} from './lib/deepseek-activation.mjs';
 
 const help = `BPA ERP production release tool (scripts/release)
 
@@ -34,6 +35,7 @@ Flags:
   --dry-run, --stop-after-prepare   Stop after prepare; never dispatch or verify
   --force-gate                      Build only accepts a receipt whose tree matches HEAD exactly
   --resume                          Resume a scratch backup transfer
+  --activate-deepseek               Enable the ERP provider with this code release. Read the dedicated key from a private stdin pipe.
 
 Safety:
   \`pnpm run deploy:production\` runs the one-shot deploy command, including dispatch and verify.
@@ -55,6 +57,7 @@ export function parseArgs(argv) {
   for (const argument of argv) {
     if (argument === '--force-gate' || argument === '-ForceGate') flags.add('force-gate');
     else if (argument === '--resume') flags.add('resume');
+    else if (argument === '--activate-deepseek') flags.add('activate-deepseek');
     else if (argument === '--dry-run' || argument === '--stop-after-prepare') flags.add('stop-after-prepare');
     else rest.push(argument);
   }
@@ -79,6 +82,7 @@ export async function runProductionRelease(repo, {
   forceGate = false,
   resume = false,
   stopAfterPrepare = false,
+  deepSeekKey,
   steps = {},
 } = {}) {
   const s = {
@@ -104,7 +108,7 @@ export async function runProductionRelease(repo, {
     restored = await s.scratchRestore(repo, {resume});
     rehearsal = await s.rehearse(repo);
   }
-  const prepared = await s.prepare(repo);
+  const prepared = await s.prepare(repo, {deepSeekKey});
   const summary = {
     ok: true,
     command: stopAfterPrepare ? 'all' : 'deploy',
@@ -124,21 +128,24 @@ export async function runProductionRelease(repo, {
   }
   const id = prepared.id;
   if (!/^[a-f0-9]{64}$/.test(id || '')) throw Error('EXACT_PREPARED_INTENT_REQUIRED');
-  summary.dispatched = await s.dispatch(repo, id);
+  summary.dispatched = await s.dispatch(repo, id, {deepSeekKey});
   summary.verified = await s.verify(repo, id);
   return summary;
 }
 
-export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), stdout = console.log, steps} = {}) {
+export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), stdout = console.log, steps, privateInput = process.stdin} = {}) {
   const {command, id, extra, flags} = parseArgs(argv);
   const needsId = ['dispatch', 'abandon-before-upload', 'status', 'verify'].includes(command);
   if (extra.length || (id && !needsId) || (needsId && !/^[a-f0-9]{64}$/.test(id || ''))) throw Error('EXACT_ARGUMENTS_REQUIRED');
+  const activating = flags.has('activate-deepseek');
+  if (activating && !['all', 'deploy', 'prepare', 'dispatch'].includes(command)) throw Error('ACTIVATION_PHASE_REQUIRED');
   if (command === 'help' || command === '--help' || command === '-h') {
     stdout(help);
     return {ok: true, command: 'help'};
   }
   if (!PHASE_COMMANDS.has(command)) throw Error('EXACT_ARGUMENTS_REQUIRED');
   const repo = findGitRoot(cwd);
+  const deepSeekKey = activating ? await readActivationKey(privateInput) : undefined;
   const forceGate = flags.has('force-gate');
   const resume = flags.has('resume');
   const stopAfterPrepare = flags.has('stop-after-prepare') || command === 'all';
@@ -148,13 +155,13 @@ export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), s
   if (command === 'backup') return encryptedBackup(repo, {resume});
   if (command === 'scratch-restore') return scratchRestore(repo, {resume});
   if (command === 'rehearse') return rehearseMigrations(repo);
-  if (command === 'prepare') return prepare(repo);
+  if (command === 'prepare') return prepare(repo, {deepSeekKey});
   if (command === 'abandon-before-upload') return abandonBeforeUpload(repo,id);
-  if (command === 'dispatch' && /^[a-f0-9]{64}$/.test(id || '')) return dispatch(repo, id);
+  if (command === 'dispatch' && /^[a-f0-9]{64}$/.test(id || '')) return dispatch(repo, id, {deepSeekKey});
   if (command === 'status' && /^[a-f0-9]{64}$/.test(id || '')) return status(repo, id);
   if (command === 'verify' && /^[a-f0-9]{64}$/.test(id || '')) return verify(repo, id);
   if (command === 'deploy' || command === 'all') {
-    return runProductionRelease(repo, {forceGate, resume, stopAfterPrepare, steps});
+    return runProductionRelease(repo, {forceGate, resume, stopAfterPrepare, steps, deepSeekKey});
   }
   throw Error('EXACT_ARGUMENTS_REQUIRED');
 }
