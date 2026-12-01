@@ -441,9 +441,9 @@ async function* answerFrames(
         if (!event.args || typeof event.args!=='object' || Array.isArray(event.args) || Object.keys(event.args).length) {
           throw new AssistantIssue('INVALID_ARGUMENTS');
         }
-        // A model that declines a question cannot turn any earlier lookup into an answer or file.
-        reports.length = 0;
-        taskIds.clear();
+        // A decline is a routing decision for a new question. A rejected interpretation after a read
+        // must not persist a partial source or start a downloadable report.
+        if (grounded) throw new AssistantIssue('DATA_REQUIRED');
         yield {type:'delta',text:'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
         yield completed();
         return;

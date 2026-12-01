@@ -262,3 +262,17 @@ test('preproduction stock and its short Finglish export use the same scoped stag
   assert.doesNotMatch(JSON.stringify(restricted),/۱۷|ITM-TEST-STAGE/);
   assert.equal(f.providerCalls(),0);
 });
+
+test('a failed intervening question cannot turn a previous successful report into its own export',async t=>{
+  const f=fixture(t,async function*({question}) {
+    if(question.includes('توقف')) throw Error('SYNTHETIC_FAILED_LOOKUP');
+    yield {type:'tool',name:'finished_goods_stock_snapshot',args:{product:'BPD-10'}};
+  });
+  const first=await frames(await f.post(crypto.randomUUID(),'موجودی ۱۰ دوقلو چقدر است؟'));
+  assert.ok(first.some(frame=>frame.type==='source'));
+  const failed=await frames(await f.post(crypto.randomUUID(),'توقف خواندن گزارش دیگر'));
+  assert.equal(failed.at(-1).type,'error');
+  const next=await frames(await f.post(crypto.randomUUID(),'excelle bede ino'));
+  assert.ok(!next.some(frame=>frame.type==='artifact'));
+  assert.doesNotMatch(JSON.stringify(next),/BPD-10|تروکار/);
+});
