@@ -68,6 +68,16 @@ export function verifyRecoveredCases(tap, failures) {
   for (const failure of failures) if (passed.filter(name=>name===failure.name).length!==1) throw Error('RESUME_FAILED_CASE_NOT_VERIFIED');
 }
 
+// A runtime repair invalidates all unit evidence from the failed build. This path
+// never borrows a browser result or widens the reusable-release-receipt allowlist.
+export function restartAfterRuntimeRepair(resumeFrom, selected, failedCases) {
+  if (!failedCases.length || !selected.unit.length || failedCases.some(({file}) => !selected.unit.includes(file))) {
+    throw Error('RESUME_RUNTIME_REPAIR_REQUIRES_FAILED_UNIT');
+  }
+  return {resumeFrom, unitCounts: null, failedCases, kept: [], rerun: selected.browser,
+    rerunUnit: selected.unit, refreshAllSelectedUnits: true};
+}
+
 function addCounts(left, right) {
   return {
     tests: left.tests + right.tests,
@@ -114,12 +124,17 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
   const changedBrowser = new Set();
   const rerunUnit = new Set();
   const changedUnit = [];
+  let runtimeRepair = false;
   for (const name of changed) {
     const unitMatch = name.match(/^tests\/([^/]+\.test\.mjs)$/);
     if (unitMatch && !unitMatch[1].endsWith('.browser.test.mjs')) { changedUnit.push(unitMatch[1]); continue; }
     const match = name.match(/^tests\/([^/]+\.browser\.test\.mjs)$/);
     if (match && browserSet.has(match[1])) { changedBrowser.add(match[1]); continue; }
     if (gatePathAllowed(name)) continue;
+    if (/^app\/(?:sections|lib)\/[^/]+\.(?:[cm]?ts|tsx|[cm]?js)$/.test(name)) {
+      runtimeRepair = true;
+      continue;
+    }
     const units = await deletedDrizzleRerunUnits(repo, resumeFrom, name, inventory);
     if (!units) throw Error('RESUME_CHANGE_NOT_ALLOWED');
     for (const file of units) rerunUnit.add(file);
@@ -141,6 +156,7 @@ async function loadResume(repo, resumeFrom, selected, since, inventory) {
     failedCases = recoverableUnitFailures(tap, previous.unit);
     for (const {file} of failedCases) rerunUnit.add(file);
   }
+  if (runtimeRepair) return restartAfterRuntimeRepair(resumeFrom, selected, failedCases);
   let summary = {files:previous.browser, tests:[]};
   try {
     summary = JSON.parse(await fs.readFile(path.join(repo, 'output/release-gate/focused-browser/summary.json'), 'utf8'));
@@ -240,16 +256,19 @@ export async function runVerifyRelease(repo, argv = process.argv.slice(2)) {
   const resume = options.resumeFrom ? await loadResume(repo, options.resumeFrom, selected, since, inventory) : null;
   if (resume) console.log(JSON.stringify({resumedFrom: resume.resumeFrom, reusedBrowserFiles: resume.kept.length, rerunBrowserFiles: resume.rerun, rerunUnitFiles: resume.rerunUnit}));
   let counts = {tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0};
-  if (resume) counts = addCounts(counts, resume.unitCounts);
+  if (resume?.unitCounts) counts = addCounts(counts, resume.unitCounts);
   if (resume?.rerunUnit.length) {
     const tapFile = path.join(repo, 'output/release-gate/resume-unit.tap');
     run(node, ['--test', '--test-reporter=spec', '--test-reporter=tap', '--test-reporter-destination', 'stdout', '--test-reporter-destination', tapFile, ...resume.rerunUnit.map(file => path.join('tests', file))], repo, env);
     const rerunTap = await fs.readFile(tapFile, 'utf8');
     verifyRecoveredCases(rerunTap, resume.failedCases);
     const rerunCounts = parseTapCounts(rerunTap);
-    counts.fail -= resume.failedCases.length;
-    counts.pass += resume.failedCases.length;
     if (rerunCounts.tests <= 0 || rerunCounts.fail !== 0 || rerunCounts.cancelled !== 0) throw Error('RESUME_UNIT_RERUN_FAILED');
+    if (resume.refreshAllSelectedUnits) counts = addCounts(counts, rerunCounts);
+    else {
+      counts.fail -= resume.failedCases.length;
+      counts.pass += resume.failedCases.length;
+    }
     resume.rerunUnitCounts = rerunCounts;
   }
   else if (!resume && selected.unit.length) {

@@ -140,3 +140,17 @@ test('resume requires the exact failed unit to pass and rejects skipped or incom
   verifyRecoveredCases(fixed,failures);
   assert.throws(()=>verifyRecoveredCases(fixed.replace('workbook limit','workbook limit # SKIP'),failures),/NOT_VERIFIED/);
 });
+
+test('a runtime repair before the browser phase requires fresh results for the entire focused candidate',async()=>{
+  const {restartAfterRuntimeRepair}=await import('../scripts/release/verify-release.mjs');
+  const selected={unit:['boundary.test.mjs','related.test.mjs'],browser:['edit.browser.test.mjs']};
+  const failures=[{file:'boundary.test.mjs',name:'private workbook stays on the server'}];
+  const resume=restartAfterRuntimeRepair('0'.repeat(40),selected,failures);
+  assert.equal(resume.unitCounts,null);
+  assert.equal(resume.refreshAllSelectedUnits,true);
+  assert.deepEqual(resume.kept,[]);
+  assert.deepEqual(resume.rerunUnit,selected.unit);
+  assert.deepEqual(resume.rerun,selected.browser);
+  assert.throws(()=>restartAfterRuntimeRepair('0'.repeat(40),selected,[]),/REQUIRES_FAILED_UNIT/);
+  assert.throws(()=>restartAfterRuntimeRepair('0'.repeat(40),selected,[{file:'missing.test.mjs'}]),/REQUIRES_FAILED_UNIT/);
+});
