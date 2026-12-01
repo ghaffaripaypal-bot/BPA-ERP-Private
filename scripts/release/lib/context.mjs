@@ -4,6 +4,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {hash, loadPlatform} from './identity.mjs';
+import {environmentFingerprint} from './deepseek-activation.mjs';
 
 export async function loadLiaraToken() {
   const auth = JSON.parse(await fs.readFile(path.join(os.homedir(), '.liara-auth.json'), 'utf8'));
@@ -22,6 +23,7 @@ export async function createContext(repo, {publicationCapacity = true, remoteTim
     if (!/^\/v[12]\/[a-zA-Z0-9_/?=&.-]+$/.test(endpoint)) throw Error('API_PATH');
     const response = await fetch('https://api.liara.ir' + endpoint, {
       method,
+      ...(body?.envs ? {redirect: 'error'} : {}),
       headers: {Authorization: 'Bearer ' + token, ...(body ? {'Content-Type': 'application/json'} : {})},
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(30000),
@@ -50,7 +52,7 @@ export async function createContext(repo, {publicationCapacity = true, remoteTim
   if (config.type !== 'docker' || config.port !== 3000 || JSON.stringify(disks) !== JSON.stringify([{name: 'erp-data', mountTo: '/app/backup-volume'}, {name: 'erp-production', mountTo: '/app/data'}])) {
     throw Error('PROVIDER_DISKS_PORT_TYPE');
   }
-  const envFingerprint = hash(JSON.stringify([...vars].sort(([left], [right]) => left.localeCompare(right))));
+  const envFingerprint = environmentFingerprint(vars);
   const quota = quotaBase ? {...quotaBase, todayTehran, usedTodayTehran, providerDayBasis: 'UTC guard; Tehran count reported separately'} : {todayTehran, usedTodayTehran, providerDayBasis: 'UTC guard; Tehran count reported separately'};
   const provider = {
     at: new Date().toISOString(),

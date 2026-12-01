@@ -12,6 +12,7 @@ import {archiveCheckCommand} from './lib/archive-check.mjs';
 import {exactReadyMetadata} from './lib/metadata-guard.mjs';
 import {publicProof} from './lib/asset-proof.mjs';
 import {readJson, writeExclusive, assert, same, safeProvider, remoteCall} from './lib/io.mjs';
+import {planDeepSeekActivation, verifyDeepSeekActivation} from './lib/deepseek-activation.mjs';
 
 const localLockName = 'output/production-publication.lock';
 const remoteLock = '/app/data/maintenance/code-only-publication.lock';
@@ -22,6 +23,8 @@ async function publisherHashes(repo) {
   const files = [
     path.join(repo, 'scripts/release/cli.mjs'),
     path.join(repo, 'scripts/release/publish.mjs'),
+    path.join(repo, 'scripts/release/lib/deepseek-activation.mjs'),
+    path.join(repo, 'scripts/release/lib/context.mjs'),
     path.join(repo, 'scripts/lib/liara-release-exec.mjs'),
     path.join(repo, 'scripts/lib/liara-publication-safety.mjs'),
     uploadPath,
@@ -142,7 +145,7 @@ async function reviewedRehearsal(candidate, proof, backup, initial) {
   return result;
 }
 
-export async function prepare(repo) {
+export async function prepare(repo, {deepSeekKey} = {}) {
   const candidate = await loadCandidate(repo);
   const [seal, tools, context] = await Promise.all([frozen(repo, candidate), publisherHashes(repo), createContext(repo)]);
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
@@ -152,6 +155,7 @@ export async function prepare(repo) {
     ? await reviewedRehearsal(candidate, seal.id, backup, {...initial, manifestSha256: seal.proof.manifestSha256})
     : {skipped: true, reason: 'NO_NEW_MIGRATIONS', startupMigrationIds: []};
   const intent = {protocol: 'bpa-erp-guarded-additive', at: new Date().toISOString(), version: candidate.version, commit: candidate.commit, sealId: seal.id, archiveSha256: seal.proof.archiveSha256, manifestSha256: seal.proof.manifestSha256, publisherHashes: tools, previous: initial.baseline, provider: safeProvider(context), backup, before, rehearsal};
+  if (deepSeekKey !== undefined) intent.deepSeekActivation = planDeepSeekActivation(context, deepSeekKey).proof;
   const id = hash(JSON.stringify(intent));
   await writeExclusive(path.join(candidate.out, 'prepared-deployment-intent.json'), {id, intent});
   return {ready: true, id, commit: candidate.commit, archiveSha256: seal.proof.archiveSha256, backupSha256: backup.sha256, quota: context.provider.quota, providerWrites: false};
@@ -227,11 +231,15 @@ export async function abandonBeforeUpload(repo,id){
   });
 }
 
-export async function dispatch(repo, id) {
+export async function dispatch(repo, id, {deepSeekKey} = {}) {
   const candidate = await loadCandidate(repo);
   const [{intent, proof}, context] = await Promise.all([getIntent(repo, candidate, id), createContext(repo)]);
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
   exactBaseline(context, initial, candidate);
+  assert(Boolean(intent.deepSeekActivation) === (deepSeekKey !== undefined), 'ACTIVATION_INTENT_MISMATCH');
+  if (intent.deepSeekActivation) {
+    assert(same(planDeepSeekActivation(context, deepSeekKey).proof, intent.deepSeekActivation), 'ACTIVATION_INTENT_MISMATCH');
+  }
   await noLocks(repo, context);
   assert(same(await preparedBackup(candidate, initial, proof), intent.backup), 'PREPARED_BACKUP_CHANGED');
   const lock = {id, version: candidate.version, commit: candidate.commit, at: new Date().toISOString()};
@@ -256,10 +264,20 @@ export async function dispatch(repo, id) {
   const [before, lockRead] = await Promise.all([readOnlyRuntime(latest, initial), remoteGuard(latest, 'read', lock), stillProtected(latest, initial, lock)]);
   assert(lockRead.ok === true && lockRead.id === id, 'REMOTE_LOCK_CHANGED');
   assert(before.schemaSha256 === intent.before.schemaSha256 && same(before.migrations, intent.before.migrations), 'DATABASE_SCHEMA_OR_MIGRATION_DRIFT');
+  let releaseEnvs;
+  if (intent.deepSeekActivation) {
+    // Re-read after the slower runtime and backup checks, immediately before the single provider POST.
+    const now = await createContext(repo);
+    exactBaseline(now, initial, candidate);
+    const activation = planDeepSeekActivation(now, deepSeekKey);
+    assert(same(activation.proof, intent.deepSeekActivation), 'ACTIVATION_INTENT_MISMATCH');
+    releaseEnvs = activation.envs;
+  }
   await writeExclusive(path.join(candidate.out, 'immediate-pre-dispatch.json'), {id, at: new Date().toISOString(), provider: safeProvider(latest), runtime: before});
   await writeExclusive(path.join(candidate.out, 'dispatch-attempt.json'), {...lock, sourceID: uploaded.sourceID, state: 'DISPATCH_UNCERTAIN', retry: false});
   const {port, type, disks} = latest.provider.config;
   const body = {build: {cache: true, location: 'germany'}, port, type, message: candidate.message, disks, platformConfig: {}, sourceID: uploaded.sourceID};
+  if (releaseEnvs) body.envs = releaseEnvs;
   const response = await latest.api('/v2/projects/' + candidate.app + '/releases', {method: 'POST', body});
   const row = response.release ?? response, releaseId = row._id ?? row.id ?? response.releaseID;
   assert(typeof releaseId === 'string' && /^[a-f0-9]{24}$/.test(releaseId), 'DISPATCH_RESPONSE_AMBIGUOUS');
@@ -322,12 +340,14 @@ export async function verify(repo, id) {
   ]);
   assert(dispatched.id === id && dispatched.commit === candidate.commit && dispatched.version === candidate.version, 'EXACT_DISPATCH_REQUIRED');
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
-  assert(context.provider.configFingerprint === initial.configFingerprint && context.provider.envFingerprint === initial.envFingerprint && context.provider.config.zeroDowntime === false, 'CONFIG_OR_ENV_DRIFT');
+  assert(context.provider.configFingerprint === initial.configFingerprint && context.provider.config.zeroDowntime === false, 'CONFIG_OR_ENV_DRIFT');
+  if (!intent.deepSeekActivation) assert(context.provider.envFingerprint === initial.envFingerprint, 'CONFIG_OR_ENV_DRIFT');
   const attempt = await readJson(path.join(candidate.out, 'dispatch-attempt.json'));
   const pre = await readJson(path.join(candidate.out, 'immediate-pre-dispatch.json'));
   assert(attempt.id === id && pre.id === id && dispatched.sourceID === attempt.sourceID, 'DISPATCH_LINEAGE_MISMATCH');
   const response = await context.api('/v1/releases/' + dispatched.releaseId);
   const identity = exactReadyMetadata({releaseResponse: response, history: context.history, provider: context.provider, expected: {version: candidate.version, commit: candidate.commit, releaseId: dispatched.releaseId}});
+  if (intent.deepSeekActivation) verifyDeepSeekActivation(context, intent.deepSeekActivation, initial, dispatched.releaseId);
   const lock = {id, version: candidate.version, commit: candidate.commit};
   const localBefore = await localLockState(repo, lock, candidate);
   const counts = {all: proof.counts.publicAssets + proof.counts.privateMetadata, public: proof.counts.publicAssets, private: proof.counts.privateMetadata};
