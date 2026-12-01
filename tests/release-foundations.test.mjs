@@ -1979,9 +1979,9 @@ test('official marks span all accounts and Tehran without affecting balances, de
 test('official invoice Excel exports complete filtered rows as numeric RTL-ready cells, with grouped amounts',async()=>{
  const source=readAppPageSource(),ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const view=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='FinanceView'),decl=view.body.statements.filter(ts.isVariableStatement).flatMap(s=>[...s.declarationList.declarations]).find(d=>d.name.getText(ast)==='exportOfficialInvoices');
- const run=new Function('invoiceSelection','loadXlsx','writeRtlWorkbook','setError','invoiceFrom','invoiceTo',`return (${decl.initializer.getText(ast)})();`),xlsx=(await import('xlsx-js-style')).default;let capture;
+ const run=new Function('invoiceSelection','loadXlsx','writeRtlWorkbook','setError','invoiceFrom','invoiceTo','ready','permissions','officialInvoicesExportScope',`return (${decl.initializer.getText(ast)})();`),xlsx=(await import('xlsx-js-style')).default;let capture;
  const rows=Array.from({length:55},(_,i)=>({transactionDate:'1405/07/15',accountName:i%2?'تنخواه':'پرداخت از تهران',counterparty:'=1+1',description:'آزمایشی',debit:0,credit:1234567,referenceNo:'',notes:'',createdByName:'آزمایشی'}));
- await run({rows,error:''},async()=>xlsx,async(book,name)=>capture={book,name},e=>assert.fail(e),'1405/07/01','1405/07/30');assert.equal(capture.name,'فاکتور-رسمی.xlsx');
+ await run({rows,error:''},async()=>xlsx,async(book,name,scope)=>capture={book,name,scope},e=>{if(e)assert.fail(e);},'1405/07/01','1405/07/30',true,{canExportOfficialInvoices:true},'finance:official-invoices');assert.equal(capture.name,'فاکتور-رسمی.xlsx');assert.equal(capture.scope,'finance:official-invoices');
  const restored=xlsx.read(xlsx.write(capture.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer',cellNF:true}),sheet=restored.Sheets['فاکتور رسمی'];assert.equal(xlsx.utils.sheet_to_json(sheet,{header:1}).length,58);assert.equal(sheet.B2.v,55*1234567);assert.equal(sheet.G58.t,'n');assert.equal(sheet.G58.z,'#,##0');assert.equal(sheet.D4.f,undefined);assert.equal(sheet.D4.v,'=1+1');
 });
 

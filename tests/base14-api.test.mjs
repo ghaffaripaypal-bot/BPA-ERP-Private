@@ -275,3 +275,52 @@ test('explicit manager account can read and export only Tehran payments without 
  database.prepare("UPDATE access_operation_grants SET allowed=0 WHERE subject_type='user' AND subject_id=? AND scope=?").run(manager.id,scope);
  assert.equal((await scoped.GET(request(manager,'tehran-payments'))).status,403);
 });
+
+test('Rostami can edit a historical Tehran payment and export official invoices without general export',async()=>{
+ const database=db.database;
+ const actor={id:'usr-0a582200-0',role:roles[9],cookie:'bpa_session=SYN-ROSTAMI-INVOICE'};
+ const peer=account(roles[9],92);
+ const scope='finance:official-invoices';
+ database.prepare('INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES(?,?,?,?,1)').run(actor.id,actor.id,'Synthetic Rostami',actor.role);
+ database.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES('SYN-ROSTAMI-INVOICE',?,datetime('now','+1 day'))").run(actor.id);
+ allow(actor,'finance','export',0);
+ const check=(user,requested=scope,action='export')=>api.gate.GET(request(user,'access-operation?'+new URLSearchParams({scope:requested,action})));
+ assert.equal((await check(actor)).status,200);
+ assert.equal((await check(peer)).status,403);
+ assert.equal((await check(actor,'finance')).status,403);
+ assert.equal((await check(actor,scope,'print')).status,403);
+ assert.equal((await check(actor,scope,'delete')).status,403);
+ assert.equal((await api.finance.GET(request(actor,'finance?purpose=export'))).status,403);
+ const insert=database.prepare(`INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,counterparty,description,credit,entry_source,
+   is_official_invoice,created_by_user_id,created_by_name) VALUES(?,'',?,'payment','Synthetic',?,1200,'tehran',1,?,'Original')`);
+ insert.run('SYN-ROSTAMI-OLDER','1404/12/01','Historic payment',peer.id);
+ insert.run('SYN-ROSTAMI-NEWER','1405/08/01','Newer payment',peer.id);
+ const response=await api.finance.GET(request(actor,'finance'));
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.permissions.canExportOfficialInvoices,true);
+ const old=data.tehranPayments.find(row=>row.id==='SYN-ROSTAMI-OLDER');
+ assert.equal(old.transactionDate,'1404/12/01');
+ assert.equal(old.can_edit,true);
+ assert.ok(data.officialInvoices.some(row=>row.id===old.id));
+ const edit={action:'update-tehran-payment',id:old.id,expectedRevision:old.revision,transactionDate:old.transactionDate,
+   credit:1300,direction:'credit',counterparty:'Synthetic',description:'Corrected payment',reason:'Synthetic correction',isOfficialInvoice:true};
+ assert.equal((await api.finance.POST(request(actor,'finance',edit))).status,200);
+ assert.equal((await api.finance.POST(request(actor,'finance',edit))).status,409);
+ const updated=database.prepare('SELECT credit,created_by_user_id FROM finance_transactions WHERE id=?').get(old.id);
+ assert.equal(updated.credit,1300);
+ assert.equal(updated.created_by_user_id,peer.id);
+ const audit=database.prepare('SELECT before_data,after_data,created_by_user_id FROM audit_events WHERE entity_id=? AND action=?').all(old.id,'update_transaction');
+ assert.equal(audit.length,1);
+ assert.equal(JSON.parse(audit[0].before_data).credit,1200);
+ assert.equal(JSON.parse(audit[0].after_data).credit,1300);
+ assert.equal(audit[0].created_by_user_id,actor.id);
+ database.prepare("UPDATE role_permissions SET can_view=0 WHERE role_title=? AND view_id='finance'").run(actor.role);
+ assert.equal((await check(actor)).status,403,'denying finance view revokes the narrow operation');
+ database.prepare("UPDATE role_permissions SET can_view=1 WHERE role_title=? AND view_id='finance'").run(actor.role);
+ const otherRole=account('Synthetic finance role',93);
+ database.prepare('UPDATE factory_users SET role_title=? WHERE id=?').run(otherRole.role,actor.id);
+ assert.equal((await check(actor)).status,403,'same active account in another role loses the narrow operation');
+ allow(peer,'finance','export',1);
+ assert.equal((await check(peer)).status,200,'existing general finance exporters retain official invoice output');
+});

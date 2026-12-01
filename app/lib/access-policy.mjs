@@ -1,4 +1,4 @@
-import {operationFields,pettyCashLedgerExportScope,tehranPaymentsExportScope,supportedOperation} from './access-operations.mjs';
+import {officialInvoicesExportScope,operationFields,pettyCashLedgerExportScope,tehranPaymentsExportScope,supportedOperation} from './access-operations.mjs';
 import {roleAllowsView} from './role-policy.mjs';
 import {factoryManagerAccountId} from './factory-hr-approval.mjs';
 import {factoryManagerRole} from './jk4-access-names.mjs';
@@ -78,6 +78,12 @@ export function scopeFields(id) {
 export function permissionAllows(user,id,action='view') {
  // A navigation shortcut, with exactly the existing material-request scope.
  if(id==='injection-materials')id='warehouse:injection';
+ if(id===officialInvoicesExportScope){
+  // This report may be exported by existing finance exporters and by Rostami's
+  // active commercial account while it retains view access to finance.
+  return action==='export' && Boolean(permissionAllows(user,'finance','export') ||
+    (user.accessResolved && user.id==='usr-0a582200-0' && user.roleTitle==='مسئول بازرگانی' && permissionAllows(user,'finance')));
+ }
  if(!accessScopeIds.includes(id))return false;
  const parent=accessParent(id);
  if(!roleAllowsView(user.roleTitle,parent))return false;
