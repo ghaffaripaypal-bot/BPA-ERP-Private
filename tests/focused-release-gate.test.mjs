@@ -167,14 +167,14 @@ async function checkFixtureAndCiResumeBoundaries(t) {
   const put=(file,text)=>writeFileSync(path.join(repo,file),text);
   git('init','-q'); git('config','user.name','Local Gate');git('config','user.email','fixture@example.invalid');
   mkdirSync(path.join(repo,'tests','fixtures'),{recursive:true});
-  const harness='tests/fixtures/flow-handoff-harness.tsx',testFile='flow-handoff.browser.test.mjs';
-  put(harness,'before');put('tests/fixtures/flow-handoff.html','<script src="./flow-handoff-harness.tsx"></script>');
-  put('tests/'+testFile,'open("/tests/fixtures/flow-handoff.html")');git('add','.');git('commit','-qm','before');
+  const harness='tests/fixtures/sample-form-harness.tsx',testFile='sample-form.browser.test.mjs';
+  put(harness,'before');put('tests/fixtures/sample-form.html','<script src="./sample-form-harness.tsx"></script>');
+  put('tests/'+testFile,'open("/tests/fixtures/sample-form.html")');git('add','.');git('commit','-qm','before');
   const base=git('rev-parse','HEAD');put(harness,'after');git('add','.');git('commit','-qm','after');
   const owner=()=>privateBrowserHarness(repo,base,harness,['tests/'+testFile,harness],[testFile]);
   assert.equal(owner(),testFile);
   assert.equal(privateBrowserHarness(repo,base,harness,[harness],[testFile]),null);
-  put('tests/other.browser.test.mjs','open("/tests/fixtures/flow-handoff.html")');git('add','.');git('commit','-qm','shared');
+  put('tests/other.browser.test.mjs','open("/tests/fixtures/sample-form.html")');git('add','.');git('commit','-qm','shared');
   assert.equal(owner(),null);
   const ci='  verify:\n    timeout-minutes: 45\n    steps:\n      - run: test';
   assert.ok(onlyCiTimeoutChanged(ci,ci.replace('45','65')));

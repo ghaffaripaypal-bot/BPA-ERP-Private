@@ -79,7 +79,7 @@ export function restartAfterRuntimeRepair(resumeFrom, selected, failedCases) {
 }
 
 export function onlyCiTimeoutChanged(before, after) {
-  const timeout = /^    timeout-minutes: [1-9]\d*$/gm;
+  const timeout = /^ {4}timeout-minutes: [1-9]\d*$/gm;
   return before !== after && (before.match(timeout) || []).length === 1 && (after.match(timeout) || []).length === 1 &&
     before.replace(timeout, '    timeout-minutes: <bound>') === after.replace(timeout, '    timeout-minutes: <bound>');
 }
