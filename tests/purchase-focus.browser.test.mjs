@@ -81,17 +81,18 @@ async function evaluate(client, expression) {
 }
 
 test("purchase focus and multi-plan/multi-order contexts require explicit interaction", async (t) => {
-  const vite = await createViteServer({
-    root: repositoryRoot,
-    configFile: path.join(repositoryRoot, "tests/fixtures/operation-vite.config.mjs"),
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
-  });
-  await vite.listen();
-  t.after(async () => vite.close());
-
-  const viteAddress = vite.httpServer.address();
-  assert.equal(typeof viteAddress, "object");
-  const pageUrl = `http://127.0.0.1:${viteAddress.port}/tests/fixtures/purchase-focus.html`;
+  let origin = process.env.BPA_FIXTURE_ORIGIN;
+  if (!origin) {
+    const vite = await createViteServer({
+      root: repositoryRoot,
+      configFile: path.join(repositoryRoot, "tests/fixtures/operation-vite.config.mjs"),
+      server: { host: "127.0.0.1", port: 0, strictPort: false },
+    });
+    await vite.listen();
+    t.after(async () => vite.close());
+    origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
+  }
+  const pageUrl = `${origin}/tests/fixtures/purchase-focus.html`;
 
   const profileDirectory = await mkdtemp(path.join(tmpdir(), "bpa-purchase-focus-"));
   const debuggingPort = await reservePort();
@@ -245,36 +246,35 @@ test("purchase focus and multi-plan/multi-order contexts require explicit intera
   assert.equal(reopened.activeTag, "BUTTON");
   for(const state of [opened,repeated,reopened]){assert.equal(state.activeInside,true);assert.equal(state.activeVisible,true);assert.equal(state.activeDisabled,false);assert.equal(state.activeIsFirst,true);assert.equal(state.activeInReview,true);assert.equal(state.activeText,'ردیف ۱: نام و واحد کالا را وارد کنید یا کالای پایه را انتخاب کنید.');}
 
-  const operationalUrl = `http://127.0.0.1:${viteAddress.port}/tests/fixtures/operational-selection.html`;
-  await client.send("Page.navigate", { url: operationalUrl });
-  const initialSelections = await eventually(
+  // Use the fixture with the resolved monthly-planning grant for issuing orders.
+  await client.send("Page.navigate", { url: `${origin}/tests/fixtures/production-bom-preview.html` });
+  const planSelection = await eventually(
     () =>
       evaluate(
         client,
         `(() => {
-          const workSelect = document.querySelector('#work-orders-harness .production-plan-form select');
-          const dossierSelect = [...document.querySelectorAll('#dossier-harness select')]
-            .find((select) => select.options[0]?.textContent.includes('انتخاب دستور تولید'));
-          if (!workSelect || !dossierSelect) return null;
-          const submit = document.querySelector('#work-orders-harness .production-plan-form button.primary');
-          return {
-            workValue: workSelect.value,
-            workOptions: workSelect.options.length,
-            workSubmitDisabled: Boolean(submit?.disabled),
-            dossierValue: dossierSelect.value,
-            dossierOptions: dossierSelect.options.length,
-            dossierHeading: document.querySelector('#dossier-harness h1')?.textContent || '',
-          };
+          const form = document.querySelector('.production-order-form');
+          const select = form?.querySelector('select');
+          const submit = form?.querySelector('button.primary');
+          return select && submit ? { value: select.value, options: select.options.length, disabled: submit.disabled } : null;
         })()`,
       ),
-    "multi-plan and multi-order controls",
+    "authorized planner's multiple monthly plans",
   );
-  assert.equal(initialSelections.workOptions, 3, "blank plus two active plans are rendered");
-  assert.equal(initialSelections.workValue, "", "no active plan is implicitly selected");
-  assert.equal(initialSelections.workSubmitDisabled, true, "new work order remains blocked without explicit plan selection");
-  assert.equal(initialSelections.dossierOptions, 3, "blank plus two released orders are rendered");
-  assert.equal(initialSelections.dossierValue, "", "no released order is implicitly selected");
-  assert.doesNotMatch(initialSelections.dossierHeading, /ORDER-[AB]/);
+  assert.equal(planSelection.options, 3, "blank plus two active plans are rendered");
+  assert.equal(planSelection.value, "", "no active plan is implicitly selected");
+  assert.equal(planSelection.disabled, true, "new work order remains blocked without explicit plan selection");
+
+  await client.send("Page.navigate", { url: `${origin}/tests/fixtures/operational-selection.html` });
+  const dossierSelection = await eventually(() => evaluate(client, `(() => {
+    const select = [...document.querySelectorAll('#dossier-harness select')]
+      .find(node => node.options[0]?.textContent.includes('انتخاب دستور تولید'));
+    if (!select) return null;
+    return { value: select.value, options: select.options.length, heading: document.querySelector('#dossier-harness h1')?.textContent || '' };
+  })()`), "multiple released orders");
+  assert.equal(dossierSelection.options, 3, "blank plus two released orders are rendered");
+  assert.equal(dossierSelection.value, "", "no released order is implicitly selected");
+  assert.doesNotMatch(dossierSelection.heading, /ORDER-[AB]/);
 
   await evaluate(
     client,

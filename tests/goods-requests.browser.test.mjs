@@ -6,14 +6,18 @@ import {createServer} from 'vite';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 test('goods request menu and role actions open at desktop and mobile widths',async t=>{
- const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),logLevel:'error',server:{host:'127.0.0.1',port:0}});
- t.after(()=>server.close());await server.listen();
+ let origin=process.env.BPA_FIXTURE_ORIGIN;
+ if(!origin){
+  const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),logLevel:'error',server:{host:'127.0.0.1',port:0}});
+  t.after(()=>server.close());await server.listen();
+  origin=`http://127.0.0.1:${server.httpServer.address().port}`;
+ }
  const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
  const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
  for(const width of [1280,390])for(const role of ['manager','keeper']){
   const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390});
   try{
-   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/root-stability.html?view=goods-requests&role=${role}`);
+   await page.goto(`${origin}/tests/fixtures/root-stability.html?view=goods-requests&role=${role}`,{waitUntil:'domcontentloaded'});
    await page.getByRole('heading',{name:role==='keeper'?'کارتابل درخواست‌های کالا':'درخواست‌های من'}).waitFor();
    await page.getByRole('button',{name:/قطعه نمونه کارتابل/}).click();
    await page.getByRole('region',{name:'جزئیات درخواست کالا'}).waitFor();
