@@ -407,6 +407,7 @@ test('heartbeats never save a stalled provider or extend the entire response dea
   for (const continues of [false,true]) {
     let stopped=false;
     const gateway=actualRoutes({
+      // eslint-disable-next-line require-yield -- This provider reports progress without emitting answer frames.
       async *respond({signal,onProgress}) {
         try {
           while (true) {
