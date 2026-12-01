@@ -1,5 +1,6 @@
 "use client";
 import { useId, useState } from "react";
+import { normalizeSelectSearch } from "../lib/select-search.mjs";
 
 type Person = { id: string; fullName: string; personnelNo: string };
 export function PersonnelPicker({ label, value, people, onChange, disabled = false, unavailable = [] }: {
@@ -10,8 +11,8 @@ export function PersonnelPicker({ label, value, people, onChange, disabled = fal
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const selected = people.find(person => person.id === value);
-  const normalize = (text: string) => text.replace(/ي/g, "ی").replace(/ك/g, "ک").toLowerCase().trim();
-  const matches = people.filter(person => normalize(`${person.fullName} ${person.personnelNo}`).includes(normalize(query)));
+  const search = normalizeSelectSearch(query.normalize("NFKD"));
+  const matches = people.filter(person => normalizeSelectSearch(`${person.fullName} ${person.personnelNo}`.normalize("NFKD")).includes(search));
   return <div className="personnel-picker" role="presentation" data-personnel-picker={label}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); event.currentTarget.querySelector<HTMLButtonElement>(".personnel-picker-trigger")?.focus(); } }}>

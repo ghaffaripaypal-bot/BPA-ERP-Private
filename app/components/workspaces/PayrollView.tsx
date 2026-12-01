@@ -59,7 +59,7 @@ import {loadXlsx,writeRtlWorkbook,useActionDialog,formatNumber,jalaliMonths,toJa
 import {ManualAttendance,PersonnelSummary,formatJalaliDateTime,jalaliDateRange,PayrollPeriodPicker} from './WorkspacePrivate';
 
 
-type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;rejectionReason?:string};
+type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;canCorrectAbsence?:boolean;rejectionReason?:string};
 type LeaveSupervisors={assigned:{personnelId:string;supervisorUserId:string}[];accounts:{id:string;name:string;role:string}[]};
 type TeamMember = Pick<PersonnelRecord, "id" | "personnelNo" | "fullName" | "department" | "jobTitle">;
 type LeaveWriteScope = { all:boolean; personnelIds:string[] };
@@ -546,6 +546,24 @@ export function PayrollView({
     if(!answer)return;
     try{await mutate({action:"cancel-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});markFormCommitted(answer);setMessage("مرخصی از محاسبات حذف شد؛ سابقه محفوظ است.");if(selectedLeave?.id===leave.id)setSelectedLeave(null);}
     catch(e){setError(e instanceof Error?e.message:"حذف مرخصی انجام نشد.");}
+  };
+  const correctAbsence=async(leave:WorkflowLeave)=>{
+    if(!leave.canCorrectAbsence)return;
+    const categories=['annual','sick','incentive'] as const;
+    const answer=await openDialog({draftId:`payroll-correct-absence:${leave.id}`,title:"اصلاح غیبت به مرخصی",
+      description:`${leave.personnelName} · ${displayDigits(leave.leaveDate)}. همین ثبت با همان تاریخ وارد گردش تأیید مرخصی می‌شود و دلیل اصلاح در سابقه می‌ماند.`,
+      confirmLabel:"ارسال برای تأیید مرخصی",fields:[
+        {name:'leaveCategory',label:'نوع مرخصی',type:'select',required:true,value:leaveCategoryLabels.annual,options:categories.map(category=>leaveCategoryLabels[category])},
+        {name:'reason',label:'دلیل اصلاح',type:'textarea',required:true},
+      ]});
+    if(!answer)return;
+    try{
+      const leaveCategory=categories.find(category=>leaveCategoryLabels[category]===answer.leaveCategory);
+      const result=await mutate({action:'correct-absence-to-leave',id:leave.id,expectedRevision:leave.revision,leaveCategory,reason:answer.reason});
+      markFormCommitted(answer);
+      if(selectedLeave?.id===leave.id)setSelectedLeave(null);
+      setMessage(result?.status==='pending_supervisor'?"درخواست اصلاح‌شده برای تأیید سرپرست ثبت شد.":"درخواست اصلاح‌شده برای تأیید نهایی مدیریت ارسال شد.");
+    }catch(error){setError(error instanceof Error?error.message:"اصلاح غیبت انجام نشد.");}
   };
   const decideLeave=async(leave:WorkflowLeave,reject:boolean)=>{
     if(!leave.canReview)return;
@@ -1350,7 +1368,10 @@ export function PayrollView({
                 <td data-label="عملیات">{leave.canReview?<div className="finance-row-actions">
                   <button type="button" className="primary" disabled={saving} onClick={()=>void decideLeave(leave,false)}>{leave.status==="pending_manager"?"تأیید نهایی":"تأیید سرپرست"}</button>
                   <button type="button" className="secondary red-text" disabled={saving} onClick={()=>void decideLeave(leave,true)}>رد درخواست</button>
-                </div>:canEditLeavePerson(leave.personnelId)&&["registered","pending_supervisor","pending_manager"].includes(leave.status)?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
+                </div>:<>
+                  {leave.canCorrectAbsence&&<button type="button" className="secondary" disabled={saving} onClick={()=>void correctAbsence(leave)}>اصلاح به مرخصی</button>}
+                  {canEditLeavePerson(leave.personnelId)&&["registered","pending_supervisor","pending_manager"].includes(leave.status)?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:!leave.canCorrectAbsence&&"فقط مشاهده"}
+                </>}</td>
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
             </tbody></CollectionTable></div>
