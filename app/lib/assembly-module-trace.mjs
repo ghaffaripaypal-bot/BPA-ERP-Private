@@ -1,5 +1,5 @@
 import {AssemblyModuleError,moduleSchemaReady} from './assembly-module-store.mjs';
-import {usesAssemblyMarking} from './assembly-module-eligibility.mjs';
+import {usesAssemblyMarking} from './assembly-module-family.mjs';
 import {stockTransactionGuard} from './stock-transaction-guard.mjs';
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const fail=(message,status=422)=>{throw new AssemblyModuleError(message,status,'MODULE_TRACE_INVALID');};

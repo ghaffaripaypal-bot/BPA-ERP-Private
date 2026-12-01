@@ -6,7 +6,7 @@ import {ProductionRevisionError} from './production-revision-error.mjs';
 export {ProductionRevisionError} from './production-revision-error.mjs';
 import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
 import {readModuleReceipt,reviseModuleExecution} from './assembly-module-execution.mjs';
-import {usesAssemblyMarking} from './assembly-module-eligibility.mjs';
+import {usesAssemblyMarking} from './assembly-module-family.mjs';
 import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
 import {validateModuleOperation} from './production-activity.mjs';
 import {printingCountsUnchanged,resolvePrintingStatisticPart,validateLegacyPrintingQuantities} from './printing-statistics.mjs';

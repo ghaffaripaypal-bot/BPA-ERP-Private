@@ -6,7 +6,7 @@ import {formatLocalNumber} from '../lib/locale-format.mjs';
 import {useState,useEffect,type ComponentType,type ChangeEvent} from 'react';
 import {isStatisticsRecord} from '../lib/production-record-mode.mjs';
 import {printingCountsUnchanged} from '../lib/printing-statistics.mjs';
-import {usesAssemblyMarking} from '../lib/assembly-module-eligibility.mjs';
+import {usesAssemblyMarking} from '../lib/assembly-module-family.mjs';
 import {Time24Picker} from '../components/Time24Picker';
 import {buildModuleContext,moduleContextWithPrintParts,moduleReturnParts,moduleWasteParts,modulePartLabel} from '../lib/module-context.mjs';
 import {SupportWorkFields,emptySupportWork} from '../components/SupportWorkFields';

@@ -258,7 +258,11 @@ test('Forceps label and QC are separate statistics-only activities with no inven
   assert.equal(response.status,200,await response.clone().text());return (await response.json()).routes;
  };
  const before=f.snapshot(),handle=f.products.find(p=>p.code==='HPB-L');
+ assert.deepEqual((await options(handle.name)).map(route=>route.label),['بسته‌بندی','کنترل کیفیت بسته‌بندی','چسباندن لیبل']);
+ f.state.user={...f.state.user,id:'usr-milad-zamani'};
  assert.deepEqual((await options(handle.name)).map(route=>route.label),['بسته‌بندی']);
+ assert.equal((await f.post('module',{...modulePayload(),productName:handle.name,moduleName:'کنترل کیفیت بسته‌بندی',needleType:'',inventoryPolicy:'if_available'})).status,403);
+ f.state.user={...f.state.user,id:'usr-yazdan'};
  for(const code of ['PA-BF-18','PA-BF-23'])for(const label of ['چسباندن لیبل','کنترل کیفیت']){
   const product=f.products.find(p=>p.code===code);
   assert.ok((await options(product.name)).some(route=>route.label===label&&route.parts.length===0));
