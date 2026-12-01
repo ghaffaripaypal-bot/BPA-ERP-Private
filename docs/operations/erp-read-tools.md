@@ -71,6 +71,14 @@ node tests/fixtures/erp-assistant-openai-smoke.mjs
 
 پیش‌نمایش و آزمون‌های شبیه‌سازی مسیر نرم‌افزار را می‌سنجند. پذیرش زنده به وضعیت پروژهٔ OpenAI و مسیر مجاز شرکت و کاربران آن وابسته است. [کشورها و مناطق پشتیبانی‌شدهٔ OpenAI](https://developers.openai.com/api/docs/supported-countries)
 
+## اتصال مستقیم DeepSeek
+
+برای انتخاب DeepSeek در میزبان، `BPA_ERP_ASSISTANT_PROVIDER=deepseek` و `BPA_ERP_ASSISTANT_ENABLED=1` را تنظیم کنید و کلید همان سرویس را در راز سروری `BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY` قرار دهید. مقصد ثابت `https://api.deepseek.com/responses` و مدل API برابر `deepseek-flash` با استدلال `high` است. حالت انتخاب‌نشده یا مقدار `openai` از تنظیمات OpenAI استفاده می‌کند. در حالت DeepSeek، نبود کلید اختصاصی دستیار را غیرفعال می‌کند. کلید و شناسهٔ پروژهٔ OpenAI به DeepSeek ارسال نمی‌شود. رابط نام سرویس انتخاب‌شده را برای نشست احراز‌شده نشان می‌دهد. [مستند Responses](https://api-docs.deepseek.com/guides/responses_api/) · [نام مدل](https://api-docs.deepseek.com/quick_start/pricing/)
+
+ورودی DeepSeek برای دستیار ERP از متن پرسش، زمینهٔ مجاز و دادهٔ خواندنی لازم برای همان پاسخ تشکیل می‌شود. دستیار فایل یا تصویر شخصی را به DeepSeek نمی‌فرستد. خروجی‌های Excel و PDF از گزارش‌های مجاز داخل خود ERP ساخته می‌شوند.
+
+نشست، مجوز ابزارهای خواندنی، منابع، سابقهٔ پاسخ و تحویل Excel/PDF به همان کنترل‌های ERP متکی‌اند. پیش از فعال‌سازی تولید، پاسخ تدریجی و رفت‌وبرگشت ابزار از میزبان با دادهٔ ساختگی بررسی شوند. برای بازگشت، انتخاب سرویس را به `openai` برگردانید و فعال بودن کلید آن را در تنظیمات همان میزبان بررسی کنید.
+
 ## گزارش‌ها و فایل‌های گفت‌وگو
 
 | گروه | رفتار در دستیار |
