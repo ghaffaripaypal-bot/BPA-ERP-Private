@@ -19,7 +19,8 @@ function transpile(s){return ts.transpileModule(s,{compilerOptions:{module:ts.Mo
 async function api(finance=false){let s=readFileSync(new URL(finance?'app/api/finance/route.ts':'app/api/finance-counterparties/route.ts',root),'utf8');
  s=s.replace('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__cpTest.adapter;')))
  .replace('"../../../db/auth"',JSON.stringify(mod("export const requireSessionUser=async()=>({id:'TEST',displayName:'TEST'});export const hasRolePermission=async(u,v,a)=>globalThis.__cpTest.allowed(a);export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__cpTest.allowed(a))throw Error('ROLE_PERMISSION_DENIED');};")))
- .replace('"../../../db/audit"',JSON.stringify(mod('export const ensureAuditSchema=async()=>{};')));
+ .replace('"../../../db/audit"',JSON.stringify(mod('export const ensureAuditSchema=async()=>{};')))
+ .replace("'../../lib/access-operations.mjs'",JSON.stringify(new URL('app/lib/access-operations.mjs',root).href));
  if(!finance)s=s.replace('"../../lib/finance-counterparties"',JSON.stringify(mod(transpile(readFileSync(new URL('app/lib/finance-counterparties.ts',root),'utf8')))));
  return import(mod(transpile(s)));
 }
