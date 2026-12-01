@@ -52,7 +52,9 @@ export async function goodsHistory(db,user,id){
   m.deliverer_name AS actor,w.name AS warehouse FROM goods_request_deliveries d
   JOIN inventory_movements m ON m.id=d.movement_id JOIN warehouses w ON w.id=m.warehouse_id
   WHERE d.goods_request_id=? ORDER BY d.revision`).bind(id).all();
- const purchases=await db.prepare(`SELECT p.request_no AS number,p.status,l.quantity
+ const purchases=await db.prepare(`SELECT p.request_no AS number,p.status,l.quantity,
+  CASE WHEN p.status='rejected' THEN (SELECT h.comment FROM purchase_request_history h
+    WHERE h.purchase_request_id=p.id AND h.action='reject' ORDER BY h.created_at DESC,h.id DESC LIMIT 1) END AS rejectionReason
   FROM goods_request_purchases l JOIN purchase_requests p ON p.id=l.purchase_id WHERE l.goods_request_id=? ORDER BY l.revision`).bind(id).all();
  return {row,deliveries:deliveries.results,purchases:purchases.results};
 }

@@ -79,6 +79,12 @@ test('requester, keeper and real ledger: issue six, buy four, receive goods and 
  await result(await api.post('purchase-requests',{...freeBuy,items:[{...freeBuy.items[0],warehouseId:'clean'}]}),403);
  await result(await api.post('purchase-requests',freeBuy),201);
  let detail=await result(await api.get('?id='+id),200);assert.equal(detail.row.delivered,6);assert.equal(detail.purchases.length,1);assert.equal(detail.deliveries[0].lot,'fixture-lot');
+ sql.prepare("UPDATE purchase_requests SET status='rejected',approval_comment='private-buyer-note' WHERE id=?").run(purchaseRequest.id);
+ const event=sql.prepare("INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,'fixture','fixture')");
+ event.run('reject-fixture',purchaseRequest.id,'fixture','reject','public-decision');
+ event.run('note-fixture',purchaseRequest.id,'fixture','buyer-note','private-buyer-note');
+ api.actor(employee);const rejected=await result(await api.get('?id='+id),200);
+ assert.equal(rejected.purchases[0].rejectionReason,'public-decision');assert.ok(!JSON.stringify(rejected).includes('private-buyer-note'));api.actor(keeper);
  // Purchase receipt is independently covered in purchase-receipts-api. Seed the result at this integration boundary.
  sql.prepare("UPDATE purchase_requests SET status='received',approval_comment='private-buyer-note' WHERE id=?").run(purchaseRequest.id);
  sql.exec("UPDATE inventory_items SET current_qty=4 WHERE id='fixture-row';INSERT INTO inventory_movements(id,movement_type,item_id,warehouse_id,item_name,unit,quantity,lot_number,movement_date,created_by_user_id,created_by_name) VALUES('fixture-receipt','in','fixture-row','fixture-wh','قطعه واقعی','عدد',4,'fixture-lot','1405/09/10','fixture','fixture')");

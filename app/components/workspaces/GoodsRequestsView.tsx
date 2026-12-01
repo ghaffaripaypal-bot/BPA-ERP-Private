@@ -9,7 +9,7 @@ type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:
 type Stock={id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number;outboundAvailability?:{maxOutboundQty:number|null};outboundLot?:{blocked:boolean;reason:string}};
 type Warehouse={id:string;name:string;code:string;isActive:number};
 type Inventory={items:Stock[];warehouses:Warehouse[]};
-type History={deliveries:{id:string;date:string;warehouse:string;actor:string;quantity:number;unit:string;lot:string}[];purchases:{number:string;status:string;quantity:number}[]};
+type History={deliveries:{id:string;date:string;warehouse:string;actor:string;quantity:number;unit:string;lot:string}[];purchases:{number:string;status:string;quantity:number;rejectionReason?:string}[]};
 const names:Record<string,string>={pending:'منتظر تأیید خرید',under_review:'در حال بررسی خرید',approved:'خرید تأیید شده',rejected:'خرید رد شده',cancelled:'خرید لغو شده',purchasing:'در حال خرید',awaiting_confirmation:'منتظر تأیید خرید',purchased:'منتظر دریافت انبار',partially_received:'بخشی به انبار رسید',received:'خرید به انبار رسید'};
 async function json(url:string,init?:RequestInit){
  const response=await fetch(url,{cache:'no-store',...init});
@@ -91,7 +91,7 @@ function RequestDetails({row,keeper,canPurchase,onSaved}:{row:Goods;keeper:boole
  return <section className="panel" aria-label="جزئیات درخواست کالا">
   {row.notes&&<p>{row.notes}</p>}
   {history?.deliveries.map(d=><p key={d.id}>تحویل {formatNumber(d.quantity)} {d.unit} · {d.warehouse} · {d.actor} · {d.date}{d.lot&&<> · Lot <bdi>{d.lot}</bdi></>}</p>)}
-  {history?.purchases.map(p=><p key={p.number}>خرید <bdi>{p.number}</bdi> · {formatNumber(p.quantity)} {row.unit} · {names[p.status]||p.status}</p>)}
+  {history?.purchases.map(p=><p key={p.number}>خرید <bdi>{p.number}</bdi> · {formatNumber(p.quantity)} {row.unit} · {names[p.status]||p.status}{p.rejectionReason&&' · دلیل رد: '+p.rejectionReason}</p>)}
   {keeper&&remaining>0&&<fieldset disabled={busy}>
    {stockError&&<p role="alert">{stockError}</p>}
    <label>انبار تحویل یا مقصد خرید<select value={warehouse} onChange={e=>{setWarehouse(e.target.value);setItemId('');setConfirmed(false);setShort(false);}}>
