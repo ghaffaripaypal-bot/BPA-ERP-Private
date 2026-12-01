@@ -73,7 +73,8 @@ test('stream reads both current ERP tools and keeps provider text and authentic 
       assert.equal(weekly.data.totalHeld, 1);
       assert.equal(weekly.data.held[0].partName, 'قطعهٔ نمونه');
       const monthly = yield { type: 'tool', ...planCall };
-      assert.equal(monthly.data.plans[0].reasons[0].code, 'bom-unbound');
+      assert.equal(monthly.data.plans[0].complete, false);
+      assert.ok(monthly.data.plans[0].reasons.some(reason => reason.code === 'current-bom-estimate'));
       assert.equal(monthly.data.plans[0].batchCode, 'AP-DEMO-09');
       assert.deepEqual(Object.keys(monthly).sort(), ['data','tool']);
       yield { type: 'delta', text: 'یک ردیف برنامه' };
