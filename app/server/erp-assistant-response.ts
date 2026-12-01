@@ -560,7 +560,7 @@ function ndjson(frames: AsyncGenerator<AssistantFrame>, disconnected: AbortContr
     async pull(controller) {
       pending ??= frames.next();
       let heartbeat: ReturnType<typeof setTimeout> | undefined;
-      const idle = new Promise<undefined>(resolve => { heartbeat = setTimeout(resolve, interval); });
+      const idle = new Promise<undefined>(resolve => { heartbeat = setTimeout(() => resolve(undefined), interval); });
       const item = await Promise.race([pending, idle]).finally(() => clearTimeout(heartbeat));
       if (disconnected.signal.aborted) return;
       if (!item) {
