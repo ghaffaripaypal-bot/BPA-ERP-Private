@@ -30,6 +30,8 @@ async function components({bomProductId}={}){
  import {DiagnosticReference,useDiagnosticError} from ${JSON.stringify(actualModule('app/components/DiagnosticReference.tsx'))};
  import {usePlanningWorkspace} from ${JSON.stringify(actualModule('app/components/PlanningWorkspace.tsx'))};
  import {markFormCommitted} from ${JSON.stringify(new URL('app/lib/form-draft-events.mjs',root).href)};
+ import {isProductionPlanner,isFactoryManager} from ${JSON.stringify(new URL('app/lib/system-access.mjs',root).href)};
+ import {permissionAllows} from ${JSON.stringify(new URL('app/lib/access-policy.mjs',root).href)};
  const selectedProductId=${JSON.stringify(bomProductId||'')};
  const useDraftState=(draftId,field,initial)=>actualUseDraftState(draftId,field,draftId==='bom-context'&&field==='productId'&&selectedProductId?selectedProductId:initial);
  import {safeBomAmount} from ${JSON.stringify(new URL('app/lib/bom-amount.mjs',root).href)};
@@ -59,7 +61,7 @@ test('cleanroom delivery UI follows API custody capability instead of warehouse 
 });
 
 test('BOM exception action is shown only when API marks the order unstarted and editable by manager',async()=>{
- const {ProductionOrdersView}=await components();const base={currentUser:{id:'usr-milad-zamani',roleTitle:'مدیر تولید'},users:[],plans:[],products:[product],revisions:[revision],lines:[],onChanged:async()=>{}};
+ const {ProductionOrdersView}=await components();const base={currentUser:{id:'usr-milad-zamani',roleTitle:'مدیر تولید',accessResolved:true,permissions:['plan','plan:monthly','work-orders'].map(viewId=>({viewId,canView:1,canRecord:viewId==='work-orders'?1:0}))},users:[],plans:[],products:[product],revisions:[revision],lines:[],onChanged:async()=>{}};
  const order={id:'O',orderCode:'DT-X',planCode:'AP-X',productName:'تروکار ۱۰',targetCount:10,status:'released',bomRevisionId:'BR',bomRevisionNo:1};
  const yes=renderToStaticMarkup(React.createElement(ProductionOrdersView,{...base,orders:[{...order,canChangeBom:true}]}));
  const no=renderToStaticMarkup(React.createElement(ProductionOrdersView,{...base,orders:[{...order,canChangeBom:false}]}));

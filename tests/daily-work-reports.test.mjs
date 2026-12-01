@@ -4,6 +4,7 @@ import * as reportTime from '../app/lib/report-time.mjs';
 import * as performance from '../app/lib/report-performance.mjs';
 import * as penalties from '../app/lib/daily-report-penalties.mjs';
 import * as smsOutcomes from '../app/lib/purchase-sms-result.mjs';
+import * as purchaseStageAccess from '../app/lib/purchase-stage-access.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -33,7 +34,7 @@ function fixture(){
  const mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/report-time.mjs':reportTime,'../../lib/sterile-case.mjs':sterileCase,'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/daily-report-recipient.mjs':recipients,'../../lib/operation-payload.mjs':hashes,'../../lib/daily-report-penalties.mjs':penalties};
  let smsCalls=[],smsResult={sent:true,provider:'test'},smsError=null;const reminders=module('db/daily-report-reminders.ts',{'../app/lib/purchase-sms-result.mjs':smsOutcomes,'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);if(smsError)throw smsError;return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const api=module('app/api/daily-reports/route.ts',mocks);
- const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
+ const fileApi=module('app/api/files/route.ts',{...mocks,'../../lib/purchase-stage-access.mjs':purchaseStageAccess,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
  const today=helpers.tehranDay(new FixtureDate()),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
  const request=(body)=>new Request('http://test/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  return {db,adapter,prepared,daily,reminders,smsCalls,setSmsResult:r=>{smsError=null;smsResult=r;},setSmsError:e=>{smsError=e;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},denyApproval:()=>{approveDenied=true;},race:run=>{hook=run;}};
