@@ -47,7 +47,9 @@ test('real auth, same-origin and closed input prevent provider start before a va
     [{ body: { question: ' ' } }, 400],
     [{ body: { question: 'ک' + 'ا'.repeat(4500) } }, 413],
   ]) {
-    const rejected = await handlers.POST(request(options));
+    const candidate = request(options);
+    const rejected = await handlers.POST(candidate);
+    if (status === 401) assert.equal(candidate.bodyUsed, false, 'Authenticate before reading the request body');
     assert.equal(rejected.status, status, JSON.stringify(options).slice(0,90));
     assert.ok((await rejected.json()).error.code);
   }
