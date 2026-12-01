@@ -1,10 +1,10 @@
 import {factoryManagerPersonnelId,factoryManagerAccountId,hrReviewerSql,canFinalizeHr} from './factory-hr-approval.mjs';
-import {saveLeaveSupervisor,notSubject} from './leave-approval.mjs';
+import {leaveReviewNotice,saveLeaveSupervisor,notSubject} from './leave-approval.mjs';
 import {
   all,archiveOrgPosition,ensureHrPositions,exec,first,hasOccupiedSupervisorSql,hrPositionSchemaStatements,
   isUserSupervisorOfSql,saveOrgPosition,
   supervisorNoticeSelectSql,isAssignedPositionSupervisor,
-  currentAssignment,supervisedPersonnelIds,supervisorUserIdsForPerson,
+  currentAssignment,supervisedPersonnelIds,hrSupervisorsForPerson,
 } from './hr-position-tree.mjs';
 
 export {archiveOrgPosition,ensureHrPositions,saveOrgPosition};
@@ -121,6 +121,111 @@ export async function isAssignedSupervisor(db,userId,personnelId){
   return isAssignedPositionSupervisor(db,userId,personnelId);
 }
 
+const validSupervisorAccountSql=`(
+  u.id=(${hrReviewerSql("''")}) OR (
+    (SELECT COUNT(*) FROM daily_report_penalty_links l WHERE l.user_id=u.id)=1
+    AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id AND p.is_active=1
+      WHERE l.user_id=u.id AND (SELECT COUNT(*) FROM daily_report_penalty_links x WHERE x.personnel_id=p.id)=1)
+  )
+)`;
+
+const readOverrideSql=`SELECT COALESCE(direct_supervisor_user_id,'') AS directSupervisorUserId,
+    COALESCE(acting_supervisor_user_id,'') AS actingSupervisorUserId,revision
+  FROM personnel_supervision_overrides WHERE personnel_id=?`;
+
+export async function personnelSupervisionData(db,personnelId){
+  if(!await first(db,'SELECT 1 FROM personnel WHERE id=? AND is_active=1',[personnelId]))return null;
+  const [stored,supervisors,accounts]=await Promise.all([
+    first(db,readOverrideSql,[personnelId]),
+    hrSupervisorsForPerson(db,personnelId),
+    all(db,`SELECT u.id,u.display_name AS name FROM factory_users u
+      WHERE u.is_active=1 AND ${notSubject('u.id','?')} AND ${validSupervisorAccountSql}
+      ORDER BY u.display_name,u.id`,[personnelId]),
+  ]);
+  return {
+    supervision: {personnelId,directSupervisorUserId:'',actingSupervisorUserId:'',revision:0,...stored,
+      effectiveSupervisorName:supervisors.map(row=>row.name).join('، ')},
+    accounts,permissions:{canEdit:true},
+  };
+}
+
+// Trace chart positions and explicit per-person assignments to reject cycles
+// even when a potential supervisor is several levels below the employee.
+const validSupervisionSql=`WITH RECURSIVE inputs(personnel_id,direct_id,acting_id) AS (SELECT ?,?,?),
+  subtree(kind,id) AS (
+    SELECT 'person',personnel_id FROM inputs
+    UNION
+    SELECT 'position',a.position_id FROM subtree s JOIN hr_position_assignments a ON a.personnel_id=s.id AND a.ends_at=''
+    WHERE s.kind='person'
+    UNION
+    SELECT 'position',p.id FROM subtree s JOIN hr_positions p ON p.parent_id=s.id AND p.is_active=1
+    WHERE s.kind='position'
+    UNION
+    SELECT 'person',a.personnel_id FROM subtree s JOIN hr_position_assignments a ON a.position_id=s.id AND a.ends_at=''
+    WHERE s.kind='position'
+    UNION
+    SELECT 'person',o.personnel_id FROM subtree s JOIN daily_report_penalty_links l ON l.personnel_id=s.id
+    JOIN personnel_supervision_overrides o ON l.user_id IN(o.direct_supervisor_user_id,o.acting_supervisor_user_id)
+    WHERE s.kind='person'
+  ),
+  requested(user_id) AS (
+    SELECT direct_id FROM inputs WHERE direct_id<>''
+    UNION SELECT acting_id FROM inputs WHERE acting_id<>''
+  )
+  SELECT 1 AS ok FROM inputs
+  WHERE EXISTS(SELECT 1 FROM personnel p WHERE p.id=inputs.personnel_id AND p.is_active=1)
+  AND NOT EXISTS(
+    SELECT 1 FROM requested r
+    WHERE NOT EXISTS(SELECT 1 FROM factory_users u WHERE u.id=r.user_id AND u.is_active=1
+      AND ${validSupervisorAccountSql}
+      AND NOT EXISTS(SELECT 1 FROM subtree s JOIN daily_report_penalty_links l ON l.personnel_id=s.id
+        WHERE s.kind='person' AND l.user_id=u.id))
+  )`;
+
+export async function savePersonnelSupervision(db,user,payload){
+  const personnelId=String(payload.personnelId??'').trim();
+  const directSupervisorUserId=String(payload.directSupervisorUserId??'').trim();
+  const actingSupervisorUserId=String(payload.actingSupervisorUserId??'').trim();
+  const expectedRevision=payload.expectedRevision;
+  if(!personnelId || !Number.isSafeInteger(expectedRevision) || expectedRevision<0)
+    return {ok:false,status:400,error:'پرونده و نسخهٔ ویرایش را مشخص کنید.'};
+  const before=await first(db,readOverrideSql,[personnelId]);
+  if(Number(before?.revision||0)!==expectedRevision)
+    return {ok:false,status:409,error:'سرپرستی تغییر کرده است. صفحه را تازه کنید.'};
+  const bindings=[personnelId,directSupervisorUserId,actingSupervisorUserId];
+  if(!await first(db,validSupervisionSql,bindings))
+    return {ok:false,status:400,error:'پرسنل و سرپرست فعال را انتخاب کنید. سرپرست نمی‌تواند خود فرد یا زیرمجموعهٔ او باشد.'};
+  if((before?.directSupervisorUserId||'')===directSupervisorUserId && (before?.actingSupervisorUserId||'')===actingSupervisorUserId)
+    return {ok:true};
+  const next={directSupervisorUserId,actingSupervisorUserId,revision:expectedRevision+1};
+  const [pendingLeaves,pendingWork]=await Promise.all([
+    all(db,"SELECT id,personnel_id AS personnelId FROM personnel_leaves WHERE personnel_id=? AND status='pending_supervisor'",[personnelId]),
+    all(db,`SELECT w.id,w.personnel_id AS personnelId,w.work_type AS workType FROM personnel_work_records w
+      JOIN personnel_work_approvals a ON w.id=a.work_id WHERE w.personnel_id=? AND a.status='pending_supervisor'`,[personnelId]),
+  ]);
+  try{
+    await db.batch([
+      db.prepare(`SELECT CASE WHEN COALESCE((SELECT revision FROM personnel_supervision_overrides WHERE personnel_id=?),0)=?
+        AND EXISTS(${validSupervisionSql}) THEN 1 ELSE json('HR_SUPERVISION_CONFLICT') END`)
+        .bind(personnelId,expectedRevision,...bindings),
+      db.prepare(`INSERT INTO personnel_supervision_overrides(personnel_id,direct_supervisor_user_id,acting_supervisor_user_id,revision,updated_by_user_id)
+        VALUES(?,NULLIF(?,''),NULLIF(?,''),?,?) ON CONFLICT(personnel_id) DO UPDATE SET
+        direct_supervisor_user_id=excluded.direct_supervisor_user_id,acting_supervisor_user_id=excluded.acting_supervisor_user_id,
+        revision=excluded.revision,updated_by_user_id=excluded.updated_by_user_id,updated_at=CURRENT_TIMESTAMP`)
+        .bind(...bindings,next.revision,user.id),
+      db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+        VALUES(?,'payroll','set_personnel_supervision','personnel',?,'ویرایش مسیر بررسی درخواست‌های پرسنل',?,?,?,?)`)
+        .bind('AUD-'+crypto.randomUUID(),personnelId,JSON.stringify(before),JSON.stringify(next),user.id,user.displayName),
+      ...pendingLeaves.map(row=>leaveReviewNotice(db,row,'pending_supervisor')),
+      ...pendingWork.map(row=>workReviewNotice(db,row,'pending_supervisor')),
+    ]);
+  }catch(error){
+    if(String(error).includes('malformed JSON'))return {ok:false,status:409,error:'سرپرستی تغییر کرده است. صفحه را تازه کنید.'};
+    throw error;
+  }
+  return {ok:true};
+}
+
 export async function orgTreeData(db,user,canEdit){
   await ensureHrOrgSchema(db);
   const people=await all(db,`SELECT p.id,p.personnel_no AS personnelNo,p.full_name AS fullName,p.department,p.job_title AS jobTitle,p.is_active AS isActive
@@ -140,7 +245,7 @@ export async function orgTreeData(db,user,canEdit){
     FROM factory_users u WHERE u.is_active=1 ORDER BY u.display_name,id`):[];
   const decorated=[];
   for(const person of people){
-    const supervisors=await supervisorUserIdsForPerson(db,person.id);
+    const supervisors=await hrSupervisorsForPerson(db,person.id);
     decorated.push({
       ...person,
       grants:grantsByPerson.get(person.id)||[],
@@ -308,8 +413,11 @@ export function workReviewNotice(db,row,stage){
   const label=row.workType==='mission'?'مأموریت':'اضافه‌کاری';
   if(stage==='pending_supervisor')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-W-'||src.user_id||'-'||?,'work-review:'||?||':'||src.user_id,
-    src.user_id,'درخواست اضافه‌کاری در انتظار تأیید سرپرست','برای بررسی، زبانهٔ اضافه‌کاری و مأموریت را در مرخصی پرسنل باز کنید.','leave'
-    FROM (${supervisorNoticeSelectSql('?')}) src`).bind(row.id,row.id,row.personnelId,row.personnelId);
+    src.user_id,?,'برای بررسی، زبانهٔ اضافه‌کاری و مأموریت را در مرخصی پرسنل باز کنید.','leave'
+    FROM (${supervisorNoticeSelectSql('?')}) src
+    WHERE EXISTS(SELECT 1 FROM personnel_work_approvals a WHERE a.work_id=? AND a.status='pending_supervisor')
+    ON CONFLICT(dedupe_key) DO UPDATE SET title=excluded.title,is_read=0,read_at='',created_at=CURRENT_TIMESTAMP`)
+    .bind(row.id,row.id,'درخواست '+label+' در انتظار تأیید سرپرست',row.personnelId,row.id);
   if(stage==='pending_manager')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
     SELECT 'NTF-WMGR-'||u.id||'-'||?,'work-final:'||?||':'||u.id,
     u.id,?,'برای بررسی، زبانهٔ اضافه‌کاری و مأموریت را در مرخصی پرسنل باز کنید.','leave'

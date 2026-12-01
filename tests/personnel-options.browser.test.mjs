@@ -57,3 +57,58 @@ test('7st definitions loading, empty, failed and readonly states never invent ch
   assert.equal(await page.evaluate(()=>window.__personnelWrites.length),0);await page.close();
  }}finally{await browser.close();await server.close();}
 });
+
+test('personnel edit preserves profile fields and saves scoped direct and acting supervision with its revision',{timeout:90000},async()=>{
+ const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']}),browser=await chromium.launch({channel:'msedge',headless:true});
+ try{for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:1000}});
+  await page.goto(server.url+'/tests/fixtures/personnel-options.html?mode=supervision',{waitUntil:'networkidle'});
+  const row=page.locator('.personnel-directory tbody tr').first();
+  if(width===390)await row.getByRole('button',{name:'نمایش جزئیات'}).click();
+  await row.getByRole('button',{name:'ویرایش',exact:true}).click();
+  const editor=page.locator('.personnel-editor');
+  assert.equal(await editor.getByLabel('شماره پرسنلی',{exact:true}).inputValue(),'LOCAL-ONLY');
+  assert.equal(await editor.locator('select[name=jobTitle]').inputValue(),'سمت قدیمی خارج از تعاریف');
+  const supervision=editor.getByRole('region',{name:'سرپرستی پرونده'});
+  await supervision.getByText('بررسی‌کنندهٔ فعلی مرحلهٔ اول سرپرست چارت آزمون است.',{exact:true}).waitFor();
+  await supervision.getByLabel('مدیر مستقیم',{exact:true}).selectOption('DIRECT-LAB');
+  await supervision.getByLabel('سرپرست موقت',{exact:true}).selectOption('ACTING-LAB');
+  await supervision.getByRole('button',{name:'ذخیرهٔ سرپرستی',exact:true}).click();
+  await supervision.getByRole('status').filter({hasText:'سرپرستی این پرونده ذخیره شد.'}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.__supervisionWrites),[{
+   action:'save-personnel-supervision',personnelId:'PERSON-LOCAL',directSupervisorUserId:'DIRECT-LAB',
+   actingSupervisorUserId:'ACTING-LAB',expectedRevision:0,
+  }]);
+  assert.equal(await page.evaluate(()=>window.__personnelWrites.length),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.close();
+ }}finally{await browser.close();await server.close();}
+});
+
+test('team directory shows the scope returned by leave and hides denied supervision controls',{timeout:90000},async()=>{
+ const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']}),browser=await chromium.launch({channel:'msedge',headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:900}});
+  await page.goto(server.url+'/tests/fixtures/personnel-options.html?mode=team',{waitUntil:'networkidle'});
+  assert.equal(await page.getByRole('button',{name:/ویرایش مرخصی اپراتور زیرشاخهٔ آزمون/}).count(),0);
+  await page.getByRole('tab',{name:'پرسنل زیرمجموعهٔ من',exact:true}).click();
+  await page.getByText('اپراتور زیرشاخهٔ آزمون',{exact:true}).waitFor();
+  assert.equal(await page.getByText('شخص ساختگی قدیمی',{exact:true}).count(),0);
+  assert.equal(await page.getByText('بانک / شبا',{exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.getByRole('tab',{name:'ثبت مرخصی',exact:true}).click();
+  await page.locator('#payroll-leave-form select[name=personnelId]').selectOption('TEAM-A');
+  assert.equal(await page.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).isEnabled(),true);
+  await page.goto(server.url+'/tests/fixtures/personnel-options.html?mode=team-stale',{waitUntil:'networkidle'});
+  assert.equal(await page.getByRole('button',{name:/ویرایش مرخصی اپراتور زیرشاخهٔ آزمون/}).count(),0);
+  await page.goto(server.url+'/tests/fixtures/personnel-options.html?mode=team-none',{waitUntil:'networkidle'});
+  assert.equal(await page.getByRole('tab',{name:'پرسنل زیرمجموعهٔ من',exact:true}).count(),0);
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto(server.url+'/tests/fixtures/personnel-options.html?mode=supervision-denied',{waitUntil:'networkidle'});
+  await page.locator('.personnel-directory tbody tr').first().getByRole('button',{name:'ویرایش',exact:true}).click();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.getByRole('region',{name:'سرپرستی پرونده'}).count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.__supervisionWrites),[]);
+  await page.close();
+ }finally{await browser.close();await server.close();}
+});

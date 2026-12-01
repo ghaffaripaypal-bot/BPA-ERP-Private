@@ -35,12 +35,14 @@ export async function personalSoundSnapshot(db,user,notices,can,options={},now=D
    if(parts[0]==='task-assigned'&&(await task(parts[1]))?.access.assignee)event=key;
    else if(parts[0]==='task-mention'&&parts[1]==='task-report'&&(await task(parts[2]))?.access.view&&
     await one("SELECT id FROM task_mentions WHERE source='task-report' AND task_id=? AND report_id=? AND user_id=? AND actor_user_id<>?",parts[2],parts[3],user.id,user.id))event=key;
-  }else if(view==='leave'&&!notice.isRead&&parts.length===3&&parts[2]===user.id&&/^(leave|work)-(review|final)$/.test(parts[0])&&await can('leave','approve')){
+  }else if(view==='leave'&&!notice.isRead&&parts.length===3&&parts[2]===user.id&&/^(leave|work)-(review|final)$/.test(parts[0])&&await can('leave','view')){
    const work=parts[0].startsWith('work-'),final=parts[0].endsWith('-final'),status=final?'pending_manager':'pending_supervisor';
+   if(final&&!await can('leave','approve'))continue;
    const stage=work?"(SELECT status FROM personnel_work_approvals a WHERE a.work_id=r.id)":"r.status";
    const reviewer=final?"actor.id=("+hrReviewerSql("r.personnel_id")+")":isUserSupervisorOfSql('actor.id','r.personnel_id');
    if(await one(`SELECT r.id FROM ${work?'personnel_work_records':'personnel_leaves'} r JOIN factory_users actor ON actor.id=? AND actor.is_active=1
-    WHERE r.id=? AND r.created_by_user_id<>actor.id AND ${stage}=? AND ${reviewer}`,user.id,parts[1],status))event=key;
+    WHERE r.id=? AND ${stage}=? AND ${reviewer}
+    ${final?'':"AND (r.created_by_user_id<>actor.id OR EXISTS(SELECT 1 FROM daily_report_penalty_links l WHERE l.user_id=actor.id))"}`,user.id,parts[1],status))event=key;
   }else if(view==='inventory-counts'&&!notice.isRead&&key.startsWith('inventory-count-submit-')&&await can(view,'view')&&await can(view,'approve')){
    const count=await one(`SELECT c.id AS countId,w.id,w.code,w.is_active AS isActive,w.keeper_user_id AS keeperUserId,a.can_view AS canView,a.can_approve AS canApprove
     FROM inventory_counts c JOIN warehouses w ON w.id=c.warehouse_id AND w.is_active=1

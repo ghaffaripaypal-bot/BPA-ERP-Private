@@ -7,6 +7,7 @@ import ts from 'typescript';
 import {resolveLeaveAccess,canAccessLeavePerson} from '../app/lib/leave-access.mjs';
 import {saveWorkRecord} from '../app/lib/personnel-work.mjs';
 import {backfillHrOrgDefaults} from '../app/lib/hr-org.mjs';
+import {personalSoundSnapshot} from '../app/lib/personal-sound-events.mjs';
 
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const manager='usr-milad-zamani',rostami='usr-0a582200-0';
@@ -291,6 +292,111 @@ test('ordinary personnel can submit both own work types but cannot claim a peer 
  setActor('employee');db.prepare('UPDATE personnel SET is_active=0 WHERE id=?').run('PER-HR-008');
  assert.equal((await (await get()).json()).permissions.canRecordMission,false);
  assert.equal((await post(work('PER-HR-008',{workType:'mission'}))).status,403);
+});
+
+test('direct registration credits first review, delegates go to the chart reviewer, and only the final manager confirms',async()=>{
+ await aziziFixture();
+ const reviewer=factoryManager(db);
+ reviewer.permissions=reviewer.permissions.filter(item=>item.viewId==='leave');
+ db.exec(`INSERT INTO personnel(id,personnel_no,full_name) VALUES('YAZDAN','9701','همکار مصنوعی');
+   INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('usr-yazdan','YAZDAN','test');
+   UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-002';`);
+ assert.equal((await get('leaves')).status,200);
+ db.exec("UPDATE hr_positions SET parent_id='POS-PER-HR-002' WHERE id='POS-CLEAN-ASSEMBLY'");
+ db.exec("UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-011'");
+ const person='CLEAN-ASSEMBLY';
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active)
+   VALUES('hr-own-person','hr-own-test','نیروی مصنوعی','آزمون',1);
+   INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('hr-own-person','CLEAN-ASSEMBLY','test');`);
+ setActor('hr-own-person');
+ assert.equal((await post({...leave(person),leaveDate:'1405/07/26'})).status,200);
+ for(const workType of ['overtime','mission'])assert.equal((await post(work(person,{workType}))).status,200);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personnel_work_approvals WHERE status='pending_supervisor'").get().n,2);
+
+ actor=reviewer; // Deliberately no attendance link and no global workforce grant.
+ const roster=await(await get('leaves')).json();
+ assert.ok(roster.teamPersonnel.some(candidate=>candidate.id===person));
+ assert.ok(roster.teamPersonnel.some(candidate=>candidate.id==='PER-HR-011'));
+ assert.ok(!roster.teamPersonnel.some(candidate=>candidate.id==='FOREIGN'));
+ assert.ok(!roster.leaveWriteScope.personnelIds.includes('FOREIGN'));
+ assert.ok(roster.leaveWriteScope.personnelIds.includes(person));
+ assert.deepEqual(Object.keys(roster.teamPersonnel[0]).sort(),['department','fullName','id','jobTitle','personnelNo']);
+ assert.equal((await post(leave('PER-HR-011'))).status,200);
+ assert.equal(db.prepare("SELECT status FROM personnel_leaves WHERE personnel_id='PER-HR-011'").get().status,'pending_manager');
+ assert.equal((await post({...leave(person),leaveDate:'1405/07/21'})).status,200);
+ const mgrFiled=db.prepare("SELECT id,status FROM personnel_leaves WHERE personnel_id=? AND leave_date='1405/07/21'").get(person);
+ assert.equal(mgrFiled.status,'pending_supervisor');
+ for(const [index,delegate] of ['usr-azizi','usr-yazdan'].entries()){
+   setActor(delegate);
+   assert.equal((await post({...leave(person),leaveDate:'1405/07/'+(22+index)})).status,200);
+   assert.equal((await post(leave('QC'))).status,403);
+ }
+ setActor('usr-yazdan');
+ assert.equal((await post(work(person,{workType:'mission'}))).status,403);
+ setActor('usr-abdoli');actor.roleTitle='آزمون';
+ assert.equal((await post({...leave(person),leaveDate:'1405/07/24'})).status,200);
+ assert.equal((await post({...leave(person),leaveCategory:'absence',leaveDate:'1405/07/25'})).status,200);
+ for(const workType of ['overtime','mission'])assert.equal((await post(work(person,{workType}))).status,200);
+ assert.equal((await post(work('FOREIGN',{workType:'mission'}))).status,403);
+ const statuses=db.prepare('SELECT leave_date,status FROM personnel_leaves WHERE personnel_id=? ORDER BY leave_date').all(person);
+ assert.deepEqual(statuses.map(x=>[x.leave_date,x.status]),[
+   ['1405/07/21','pending_supervisor'],['1405/07/22','pending_supervisor'],['1405/07/23','pending_supervisor'],
+   ['1405/07/24','pending_manager'],['1405/07/25','registered'],['1405/07/26','pending_supervisor'],
+ ]);
+ const credited=db.prepare(`SELECT a.supervisor_user_id AS reviewer,a.supervisor_approved_at AS reviewedAt
+   FROM personnel_leave_approvals a JOIN personnel_leaves l ON l.id=a.leave_id WHERE l.leave_date='1405/07/24'`).get();
+ assert.equal(credited.reviewer,'usr-abdoli');assert.ok(credited.reviewedAt);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personnel_work_approvals WHERE status='pending_manager' AND supervisor_user_id='usr-abdoli' AND supervisor_approved_at<>''").get().n,2);
+ const open=await (await get('leaves')).json();
+ const pending=open.leaves.find(row=>row.id===mgrFiled.id);
+ assert.ok(pending.canReview);
+ const notice=db.prepare('SELECT dedupe_key AS dedupeKey,created_at AS createdAt,target_view AS targetView FROM user_notifications WHERE dedupe_key=?')
+   .get('leave-review:'+mgrFiled.id+':usr-abdoli');
+ assert.ok(notice);
+ assert.equal((await personalSoundSnapshot(adapter,actor,[notice],async (view,action)=>view==='leave'&&action==='view')).events.length,1);
+ assert.equal((await post({action:'approve-leave',id:mgrFiled.id,expectedRevision:pending.revision})).status,200);
+ assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(mgrFiled.id).status,'pending_manager');
+ const finalNotice=db.prepare('SELECT dedupe_key AS dedupeKey,created_at AS createdAt,target_view AS targetView FROM user_notifications WHERE dedupe_key=?')
+   .get('leave-final:'+mgrFiled.id+':'+reviewer.id);
+ assert.ok(finalNotice);
+ actor=reviewer;
+ assert.equal((await personalSoundSnapshot(adapter,actor,[finalNotice],async (view,action)=>view==='leave'&&['view','approve'].includes(action))).events.length,1);
+ const final= (await (await get('leaves')).json()).leaves.find(row=>row.id===mgrFiled.id);
+ assert.equal((await post({action:'approve-leave',id:mgrFiled.id,expectedRevision:final.revision})).status,200);
+ assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(mgrFiled.id).status,'registered');
+});
+
+test('per-person acting supervision is editable with both admin grants, rejects cycles and cannot leak a stale write',async()=>{
+ await aziziFixture();
+ const reviewer=factoryManager(db);
+ assert.equal((await get('leaves')).status,200);
+ db.exec("UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-002'; UPDATE hr_positions SET parent_id='POS-PER-HR-002' WHERE id='POS-QC'");
+ const scope='personnel-supervision&personnelId=QC';
+ const assignment={action:'save-personnel-supervision',personnelId:'QC',directSupervisorUserId:'',actingSupervisorUserId:'usr-karimi',expectedRevision:0};
+ setActor(manager);financialGrant=false;
+ assert.equal((await get(scope)).status,403);
+ assert.equal((await post(assignment)).status,403);
+ financialGrant=true;
+ assert.equal((await(await get(scope)).json()).supervision.revision,0);
+ const edited=await post(assignment);assert.equal(edited.status,200,await edited.clone().text());
+ const result=await edited.json();assert.equal(result.supervision.revision,1);assert.equal(result.supervision.actingSupervisorUserId,'usr-karimi');
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE-|cardNo|agreedSalary/);
+ assert.equal((await post({...assignment,actingSupervisorUserId:'usr-abdoli'})).status,409);
+ // A chart parent/holder cannot report to their assigned child position.
+ db.prepare("INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('qc-account','qc-test','آزمون','آزمون',1)").run();
+ db.prepare("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('qc-account','QC','test')").run();
+ assert.equal((await post({...assignment,personnelId:'PER-HR-002',actingSupervisorUserId:'qc-account'})).status,400);
+ setActor('usr-karimi');actor.roleTitle='آزمون';financialGrant=false;
+ assert.ok((await (await get('leaves')).json()).teamPersonnel.some(person=>person.id==='QC'));
+ assert.equal((await post(leave('QC'))).status,200);
+ const firstApproval=db.prepare("SELECT supervisor_user_id AS id FROM personnel_leave_approvals a JOIN personnel_leaves l ON l.id=a.leave_id WHERE l.personnel_id='QC'").get();
+ assert.equal(firstApproval.id,'usr-karimi');
+ const before=snapshot();
+ beforeBatch=()=>db.exec("UPDATE personnel_supervision_overrides SET acting_supervisor_user_id='usr-abdoli',revision=2 WHERE personnel_id='QC'");
+ assert.equal((await post(work('QC',{workType:'mission'}))).status,409);
+ assert.equal(snapshot(),before);
+ setActor('usr-karimi');assert.equal((await post(work('QC',{workType:'mission'}))).status,403);
+ actor=reviewer;assert.equal((await post(work('QC',{workType:'mission'}))).status,200);
 });
 test('existing mission scope is preserved; overtime grant never authorizes missions',async()=>{
  await fixture();db.exec("UPDATE personnel SET department='اداری',job_title='اداری' WHERE id='PER-HR-007'");setActor('usr-karimi');assert.equal((await post(work('PER-HR-008',{workType:'mission'}))).status,403);

@@ -56,6 +56,24 @@ test('JK4 publisher stages both markers atomically and preserves physical wareho
 });
 
 const cancellationMigration='0100-finance-transaction-cancellations';
+test('personnel supervision migration is additive, identical in both runtimes and replay-safe',async()=>{
+ const {releaseMigrations,applyPublisherReleaseMigrations}=await runner();
+ const migration=releaseMigrations.find(row=>row.id==='0162-personnel-supervision-overrides');
+ assert.equal(migration?.mode,'additive');
+ assert.deepEqual(readFileSync(new URL('deployment/node-host/release-migrations/'+migration.file,root)),
+   readFileSync(new URL('drizzle/'+migration.file,root)));
+ const db=fixture();
+ try{
+  const before=db.prepare('SELECT * FROM personnel ORDER BY id').all();
+  const options={...maintenance,migrations:[migration]};
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[migration.id]});
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[]});
+  assert.deepEqual(db.prepare('SELECT * FROM personnel ORDER BY id').all(),before);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM personnel_supervision_overrides').get().n,0);
+  db.exec('DROP TABLE personnel_supervision_overrides; CREATE TABLE personnel_supervision_overrides(personnel_id TEXT PRIMARY KEY)');
+  await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'PERSONNEL_SUPERVISION_SCHEMA_MISMATCH'});
+ }finally{db.close();}
+});
 test('weight migration rejects orphan references before or after its marker without touching rows',async()=>{
  const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner();
  for(const marked of [false,true]){const db=fixture();try{

@@ -1,6 +1,8 @@
 import {permissionAllows} from './access-policy.mjs';
 import {leaveManageAllScope,legacyLeaveManagerId} from './jk4-access-names.mjs';
 import {grantedPersonnelIds,visibleOrgPersonnelIds,readGrantedPersonnelIds,readVisibleOrgPersonnelIds} from './hr-org.mjs';
+import {factoryManagerAccountId} from './factory-hr-approval.mjs';
+import {bindHrTeam,canRegisterForHrTeamSql,hrTeamPersonnelIds,isWithinFactorySubtreeSql} from './hr-position-tree.mjs';
 
 // Existing account-scoped entitlement settings and correction authority.
 // Rostami's actual account ID was verified read-only against factory_users on
@@ -15,6 +17,7 @@ export const canRegisterAllPersonnelHr = user => hasAllPersonnelHrScope(user)
 const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتاژ','تزریق') OR (department='کلین روم' AND job_title IN ('مونتاژکار','تزریق کار')))";
 const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime','mission'].includes(purpose);
 const hasLeaveRegistrationWorkforceScope = (user,purpose) => ['usr-azizi','usr-yazdan'].includes(user?.id) && ['leave-registration','managed-leave'].includes(purpose);
+const teamPurposes = new Set(['managed-leave','leave-registration','overtime','mission']);
 export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   return resolveLeaveScope(db,user,canEdit,purpose,grantedPersonnelIds,visibleOrgPersonnelIds);
 }
@@ -41,15 +44,35 @@ async function resolveLeaveScope(db,user,canEdit,purpose,getGrants,getVisible) {
   const leaveGrantIds = own ? await getGrants(db,user.id,'leave') : [];
   const overtimeGrantIds = own ? await getGrants(db,user.id,'overtime') : [];
   const visibleIds = own ? await getVisible(db,user.id) : [];
+  const teamIds = teamPurposes.has(purpose) && (own || user.id===factoryManagerAccountId)
+    ? await hrTeamPersonnelIds(db,user.id) : [];
   const extras = purpose==='overtime' ? overtimeGrantIds : purpose==='mission' ? [] : purpose==='leave-registration' ? leaveGrantIds : visibleIds;
-  const personnelIds = own ? [...new Set([own, ...workforceIds, ...extras])] : [];
-  return { all: false, personnelId: own, personnelIds, leaveGrantIds, workforceIds, canEdit: Boolean(canEdit && own) };
+  const personnelIds = [...new Set([...(own?[own]:[]), ...workforceIds, ...extras, ...teamIds])];
+  return { all: false, personnelId: own, personnelIds, leaveGrantIds, workforceIds, teamIds,
+    canEdit: Boolean(canEdit && (own || teamIds.length)) };
+}
+
+function teamRegistrationFence(db,user,access,personnelId){
+  if(user.id===factoryManagerAccountId && !access.personnelId){
+    return db.prepare(`SELECT CASE WHEN ${isWithinFactorySubtreeSql('?','?')}
+      THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`).bind(user.id,personnelId);
+  }
+  return db.prepare(`SELECT CASE WHEN
+    (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
+    AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
+    AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel actor ON actor.id=l.personnel_id AND actor.is_active=1
+      WHERE l.user_id=? AND l.personnel_id=?)
+    AND EXISTS(SELECT 1 FROM personnel p WHERE p.id=? AND p.is_active=1)
+    AND ${canRegisterForHrTeamSql('?','?')}
+    THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)
+    .bind(user.id,access.personnelId,user.id,access.personnelId,personnelId,...bindHrTeam(user.id,personnelId));
 }
 
 // Recheck live master membership and unique ownership in the same transaction
 // as a write, so reclassification/archive cannot authorize a stale request.
 export function leaveScopeFence(db, user, access, personnelId, purpose = 'leave') {
   if (access.all) return db.prepare('SELECT 1');
+  if (access.teamIds?.includes(personnelId)) return teamRegistrationFence(db,user,access,personnelId);
   const grantColumn = purpose==='overtime' ? 'can_register_overtime' : 'can_register_leave';
   const grantSql = purpose==='mission' ? '0' : `EXISTS(SELECT 1 FROM hr_register_grants g WHERE g.registrar_user_id=? AND g.personnel_id=? AND g.${grantColumn}=1)`;
   const workforce = hasWorkforceScope(user,purpose) ? ` OR (${assemblyInjectionWorkforce})` : '';
@@ -70,19 +93,22 @@ export const canWriteLeavePerson = (access, personnelId) => Boolean(access.all |
 
 // Leave registration is narrower than team visibility and other HR operations.
 /** @param {{id?:string}} [user] */
-export function leaveRegistrationAccess(readAccess, canWrite, user = undefined) {
-  const personnelIds = readAccess.all || !readAccess.personnelId ? [] : [...new Set([
-    readAccess.personnelId,
+export function leaveRegistrationAccess(readAccess, canWrite, user = undefined, includeTeam = true) {
+  const teamIds = canWrite&&includeTeam ? (readAccess.teamIds||[]) : [];
+  const personnelIds = readAccess.all ? [] : [...new Set([
+    ...(readAccess.personnelId ? [readAccess.personnelId] : []),
     ...(canWrite ? (readAccess.leaveGrantIds||[]) : []),
     ...(canWrite&&hasLeaveRegistrationWorkforceScope(user,'leave-registration') ? (readAccess.workforceIds||readAccess.personnelIds||[]) : []),
+    ...teamIds,
   ])];
-  return {all: readAccess.all, personnelId: readAccess.personnelId, personnelIds, leaveGrantIds: readAccess.leaveGrantIds||[],
+  return {all: readAccess.all, personnelId: readAccess.personnelId, personnelIds, teamIds, leaveGrantIds: readAccess.leaveGrantIds||[],
     canEdit: Boolean(canWrite && (readAccess.all || personnelIds.length))};
 }
 
 export function leaveRegistrationFence(db, user, access, personnelId, allowInactive = false) {
   const target = 'EXISTS(SELECT 1 FROM personnel WHERE id=? AND (is_active=1 OR ?=1))';
   if (access.all) return db.prepare(`SELECT CASE WHEN ${target} THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`).bind(personnelId, Number(allowInactive));
+  if (access.teamIds?.includes(personnelId)) return teamRegistrationFence(db,user,access,personnelId);
   const grant='EXISTS(SELECT 1 FROM hr_register_grants g WHERE g.registrar_user_id=? AND g.personnel_id=? AND g.can_register_leave=1)';
   if(hasLeaveRegistrationWorkforceScope(user,'leave-registration'))return db.prepare(`SELECT CASE WHEN
     (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1

@@ -13,6 +13,7 @@ import {createPayrollResponseGate,payrollFormSnapshot} from "../../lib/payroll-r
 import {PAYROLL_INPUT_COLUMNS} from "../../lib/payroll-input-template.mjs";
 import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "../../lib/payroll-money-unit.mjs";
 import {PersonnelIban} from "../../components/PersonnelIban";
+import {PersonnelSupervisionEditor} from "./PersonnelSupervisionEditor";
 import {groupDailyReportPenalties, type DailyReportPenalty} from '../../lib/daily-report-penalty-summary.mjs';
 import {dailyReportPolicy} from '../../lib/daily-report-policy.mjs';
 import "../../injection-workspace.css";
@@ -60,6 +61,9 @@ import {ManualAttendance,PersonnelSummary,formatJalaliDateTime,jalaliDateRange,P
 
 type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;rejectionReason?:string};
 type LeaveSupervisors={assigned:{personnelId:string;supervisorUserId:string}[];accounts:{id:string;name:string;role:string}[]};
+type TeamMember = Pick<PersonnelRecord, "id" | "personnelNo" | "fullName" | "department" | "jobTitle">;
+type LeaveWriteScope = { all:boolean; personnelIds:string[] };
+const noLeaveScope:LeaveWriteScope={all:false,personnelIds:[]};
 const leaveStatusLabel=(leave:WorkflowLeave)=>{
   switch(leave.status){
     case "pending_supervisor": return leave.hasSupervisor?"در انتظار تأیید سرپرست":"در انتظار تعیین سرپرست";
@@ -123,11 +127,13 @@ export function PayrollView({
   );
   const workspaceRef=useRef<HTMLElement>(null);
   const [canRecordWork,setCanRecordWork]=useState(false);
-  const [tab, setTab] = useState<PayrollTab|"shifts"|"work">(leaveOnly?"leaves":initialTab);
+  const [tab, setTab] = useState<PayrollTab|"shifts"|"work"|"team">(leaveOnly?"leaves":initialTab);
   useEffect(() => { setTab(leaveOnly?focus?.section||"leaves":initialTab); }, [initialTab,leaveOnly,focus?.section,focus?.token]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [leavePersonnel,setLeavePersonnel]=useState<PersonnelRecord[]>([]);
-  const [leaveWriteScope,setLeaveWriteScope]=useState<{all:boolean;personnelIds:string[]}>({all:false,personnelIds:[]});
+  const [teamPersonnel,setTeamPersonnel]=useState<TeamMember[]>([]);
+  const [leaveWriteScope,setLeaveWriteScope]=useState<LeaveWriteScope>(noLeaveScope);
+  const [leaveEditScope,setLeaveEditScope]=useState<LeaveWriteScope|null>(null);
   const [shifts, setShifts] = useState<ShiftDefinition[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
   const [dailyReportPenalties,setDailyReportPenalties]=useState<DailyReportPenalty[]>([]);
@@ -195,9 +201,11 @@ export function PayrollView({
     canCreateLeaves: false,
   });
   const canWriteLeavePerson=(id:string)=>Boolean((permissions.canCreateLeaves||permissions.canEditLeaves)&&(leaveWriteScope.all||leaveWriteScope.personnelIds.includes(id)));
-  const canEditLeavePerson=(id:string)=>permissions.canEditLeaves&&canWriteLeavePerson(id);
-  const leaveWritePeople=leavePersonnel.filter(person=>canWriteLeavePerson(person.id)&&(Boolean(person.isActive)||person.id===selectedLeave?.personnelId));
-  if(selectedLeave&&canWriteLeavePerson(selectedLeave.personnelId)&&!leaveWritePeople.some(person=>person.id===selectedLeave.personnelId))leaveWritePeople.push({id:selectedLeave.personnelId,fullName:selectedLeave.personnelName,personnelNo:'',isActive:false} as PersonnelRecord);
+  const editScope=leaveEditScope??leaveWriteScope;
+  const canEditLeavePerson=(id:string)=>Boolean(permissions.canEditLeaves&&(editScope.all||editScope.personnelIds.includes(id)));
+  const canSelectLeavePerson=selectedLeave?canEditLeavePerson:canWriteLeavePerson;
+  const leaveWritePeople=leavePersonnel.filter(person=>canSelectLeavePerson(person.id)&&(Boolean(person.isActive)||person.id===selectedLeave?.personnelId));
+  if(selectedLeave&&canEditLeavePerson(selectedLeave.personnelId)&&!leaveWritePeople.some(person=>person.id===selectedLeave.personnelId))leaveWritePeople.push({id:selectedLeave.personnelId,fullName:selectedLeave.personnelName,personnelNo:'',isActive:false} as PersonnelRecord);
   const leavePersonNeedle=normalizeSelectSearch(leavePersonQuery);
   const leavePersonChoices=leaveWritePeople.filter(person=>person.id===leavePersonId||!leavePersonNeedle||normalizeSelectSearch(`${person.personnelNo} ${person.fullName}`).includes(leavePersonNeedle));
   const [selectedPerson, setSelectedPerson] = useState<PersonnelRecord | null>(
@@ -257,7 +265,9 @@ export function PayrollView({
         canRecordWork?:boolean;canReviewWork?:boolean;
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
-        leaveWriteScope?:{all:boolean;personnelIds:string[]};
+        teamPersonnel?: TeamMember[];
+        leaveWriteScope?:LeaveWriteScope;
+        leaveEditScope?:LeaveWriteScope;
         shifts?: ShiftDefinition[];
         shiftPermissions?:typeof shiftPermissions;
         payrollEntries?: PayrollEntry[];
@@ -275,6 +285,7 @@ export function PayrollView({
       };
       if(!payrollResponses.current.isCurrent(ticket))return;
       if (!response.ok){
+        if(leaveOnly && (response.status===401||response.status===403))setTeamPersonnel([]);
         if(shiftsOnly && (response.status===401||response.status===403)){
           setShifts([]);setSelectedShift(null);
           setShiftPermissions(noShiftPermissions);
@@ -284,7 +295,9 @@ export function PayrollView({
       setCanRecordWork(Boolean(data.canRecordWork||data.canReviewWork));
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
-      setLeaveWriteScope(data.leaveWriteScope||{all:false,personnelIds:[]});
+      setTeamPersonnel(sortPersonnel(data.teamPersonnel || []));
+      setLeaveWriteScope(data.leaveWriteScope??noLeaveScope);
+      setLeaveEditScope(data.leaveEditScope??(data.teamPersonnel?noLeaveScope:null));
       setShifts(data.shifts || []);
       if(shiftsOnly)setShiftPermissions(data.shiftPermissions||noShiftPermissions);
       setEntries(previous=>page>1&&!complete?mergeOperationalRows(previous,data.payrollEntries||[]):data.payrollEntries||[]);
@@ -329,7 +342,9 @@ export function PayrollView({
       const data = (await response.json()) as {
         personnel?: PersonnelRecord[];
         leavePersonnel?: PersonnelRecord[];
-        leaveWriteScope?:{all:boolean;personnelIds:string[]};
+        teamPersonnel?: TeamMember[];
+        leaveWriteScope?:LeaveWriteScope;
+        leaveEditScope?:LeaveWriteScope;
         shifts?: ShiftDefinition[];
         shiftPermissions?:typeof shiftPermissions;
         payrollEntries?: PayrollEntry[];
@@ -359,10 +374,15 @@ export function PayrollView({
         error?: string;
       };
       if(!payrollResponses.current.isCurrent(ticket))return data.operationSummary;
-      if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
+      if (!response.ok) {
+        if(leaveOnly && (response.status===401||response.status===403))setTeamPersonnel([]);
+        throw new Error(data.error || "ذخیره انجام نشد.");
+      }
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
-      setLeaveWriteScope(data.leaveWriteScope||{all:false,personnelIds:[]});
+      if(data.teamPersonnel)setTeamPersonnel(sortPersonnel(data.teamPersonnel));
+      setLeaveWriteScope(data.leaveWriteScope??noLeaveScope);
+      setLeaveEditScope(data.leaveEditScope??(data.teamPersonnel?noLeaveScope:null));
       setShifts(data.shifts || []);
       if(shiftsOnly)setShiftPermissions(data.shiftPermissions||noShiftPermissions);
       setEntries(data.payrollEntries || []);
@@ -478,7 +498,7 @@ export function PayrollView({
   };
   const saveLeave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if(!canWriteLeavePerson(leavePersonId)||(!selectedLeave&&!permissions.canCreateLeaves)||(selectedLeave&&!canEditLeavePerson(selectedLeave.personnelId))){setError('دسترسی ثبت یا ویرایش مرخصی این پرسنل فعال نیست.');return;}
+    if(!canSelectLeavePerson(leavePersonId)||(!selectedLeave&&!permissions.canCreateLeaves)||(selectedLeave&&!canEditLeavePerson(selectedLeave.personnelId))){setError('دسترسی ثبت یا ویرایش مرخصی این پرسنل فعال نیست.');return;}
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
@@ -742,7 +762,7 @@ export function PayrollView({
     await writeRtlWorkbook(workbook,`BPA-Payroll-Input-${periodLabel.replaceAll("/","-")}.xlsx`);
   };
   const tabs =
-    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری و مأموریت"}]:[]),{id:"absences",label:"ثبت غیبت"},{id:"manual-attendance",label:"تردد دستی و اصلاح"}] : initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری و مأموریت"}]:[]),{id:"absences",label:"ثبت غیبت"},{id:"manual-attendance",label:"تردد دستی و اصلاح"},...(teamPersonnel.length||tab==="team"?[{id:"team",label:"پرسنل زیرمجموعهٔ من"}]:[])] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
@@ -1105,7 +1125,7 @@ export function PayrollView({
         label={shiftsOnly?"تعاریف پایه":leaveOnly?"نوع درخواست پرسنلی":"بخش‌های حقوق"}
         items={tabs}
         active={tab}
-        onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts")onTabChange?.(id as PayrollTab);});}}
+        onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts"&&id!=="team")onTabChange?.(id as PayrollTab);});}}
       />}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
@@ -1118,6 +1138,18 @@ export function PayrollView({
         {!payrollComplete&&<button type="button" className="secondary" disabled={refreshingPayroll||saving} onClick={()=>void load(1,true)}>دریافت کامل برای محاسبه و خروجی</button>}
       </div>}
       {tab==='work'&&canRecordWork&&<PersonnelWorkRecords DatePicker={JalaliDatePicker} focus={focus?.section==="work"?focus:undefined}/>}
+      {leaveOnly&&tab==="team"&&<article className="panel table-panel">
+        <h3>پرسنل زیرمجموعهٔ من</h3>
+        {teamPersonnel.length ? <div className="responsive-table">
+          <CollectionTable label="پرسنل زیرمجموعهٔ من" pageSize={20}>
+            <thead><tr><th>شماره پرسنلی</th><th>نام</th><th>واحد</th><th>سمت</th></tr></thead>
+            <tbody>{teamPersonnel.map(person=><tr key={person.id}>
+              <td><bdi>{person.personnelNo}</bdi></td><td>{person.fullName}</td>
+              <td>{person.department||"—"}</td><td>{person.jobTitle||"—"}</td>
+            </tr>)}</tbody>
+          </CollectionTable>
+        </div> : <p>پرسنل قابل مشاهده‌ای در زیرمجموعهٔ این حساب وجود ندارد.</p>}
+      </article>}
       {payrollComplete&&showFinancialSummary&&<div className="payroll-advance-summary">
         <div data-advance-period><PayrollPeriodPicker value={periodLabel} onChange={changeSummaryPeriod}/></div>
         <div className="payroll-kpis">
@@ -1282,7 +1314,7 @@ export function PayrollView({
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
-          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">سرپرست مستقیم، جابه‌جایی افراد در درخت و تعیین کسانی که می‌توانند برای هر فرد مرخصی یا اضافه‌کاری ثبت کنند در تعاریف پایه، بخش
+          {tab==="leaves"&&canViewOrgChart&&<p className="form-hint">جابه‌جایی جایگاه‌ها و مجوزهای ثبت در تعاریف پایه، بخش
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- plain Vite fixtures resolve this screen without the Next link shim */}
             <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a>
             ویرایش می‌شود. درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.</p>}
@@ -1300,7 +1332,7 @@ export function PayrollView({
               <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
             {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${displayDigits(leaveStartDate)} تا ${displayDigits(leaveEndDate)}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
-            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canWriteLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ارسال درخواست مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);})}>انصراف از ویرایش</button>}</div>
+            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canSelectLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ارسال درخواست مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);})}>انصراف از ویرایش</button>}</div>
           </fieldset></DraftForm>
           <article className="panel table-panel payroll-leave-history">
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"درخواست‌ها و سوابق مرخصی"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
@@ -1665,7 +1697,9 @@ export function PayrollView({
                   ذخیره پرونده
                 </button>
               </div>
-            </DraftForm></details>
+            </DraftForm>
+            {selectedPerson?.isActive&&canViewOrgChart&&<PersonnelSupervisionEditor key={`supervision:${selectedPerson.id}`} personnelId={selectedPerson.id}/>}
+            </details>
           ) : (
             <div className="notice">
               <span>🔒</span>

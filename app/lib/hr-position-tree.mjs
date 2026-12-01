@@ -1,3 +1,5 @@
+import {hrReviewerSql} from './factory-hr-approval.mjs';
+
 export const FACTORY_MANAGER_POSITION_ID='POS-FACTORY-MANAGER';
 export const FACTORY_MANAGER_TITLE='مدیر کارخانه';
 export const SYSTEM_ORG_SEED='system-org-seed';
@@ -34,6 +36,14 @@ export function hrPositionSchemaStatements(db){
       assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_hr_assignments_current ON hr_position_assignments(personnel_id, ends_at)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_hr_assignments_position ON hr_position_assignments(position_id, ends_at)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS personnel_supervision_overrides (
+      personnel_id TEXT PRIMARY KEY NOT NULL REFERENCES personnel(id),
+      direct_supervisor_user_id TEXT REFERENCES factory_users(id),
+      acting_supervisor_user_id TEXT REFERENCES factory_users(id),
+      revision INTEGER NOT NULL CHECK (revision > 0),
+      updated_by_user_id TEXT NOT NULL REFERENCES factory_users(id),
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
   ];
 }
 
@@ -91,41 +101,52 @@ SELECT id FROM (
 )`;
 
 export function isUserSupervisorOfSql(userSql,personSql){
-  const occupied=firstOccupiedAncestorSql(personSql);
-  return `(
-    EXISTS(
-      SELECT 1 FROM (${occupied}) ancestor
-      JOIN hr_position_assignments h ON h.position_id=ancestor.id AND h.ends_at=''
-      JOIN personnel pe ON pe.id=h.personnel_id AND pe.is_active=1
-      JOIN daily_report_penalty_links l ON l.personnel_id=h.personnel_id AND l.user_id=${userSql}
-      JOIN factory_users u ON u.id=${userSql} AND u.is_active=1
-      WHERE ${notSubjectSql(userSql,personSql)}
-    )
-    OR (
-      NOT EXISTS(SELECT 1 FROM (${occupied}) ancestor)
-      AND EXISTS(
-        SELECT 1 FROM personnel_leave_supervisors s
-        WHERE s.personnel_id=${personSql} AND s.supervisor_user_id=${userSql}
-        AND EXISTS(SELECT 1 FROM factory_users u WHERE u.id=s.supervisor_user_id AND u.is_active=1)
-        AND ${notSubjectSql('s.supervisor_user_id','s.personnel_id')}
-      )
-    )
-  )`;
+  return `EXISTS(SELECT 1 FROM (${supervisorNoticeSelectSql(personSql)}) supervisor WHERE supervisor.user_id=${userSql})`;
 }
 
-export const hasOccupiedSupervisorSql=(personSql)=>`
-(
-  EXISTS(SELECT 1 FROM (${firstOccupiedAncestorSql(personSql)}) ancestor)
-  OR (
-    NOT EXISTS(SELECT 1 FROM (${firstOccupiedAncestorSql(personSql)}) ancestor)
-    AND EXISTS(
-      SELECT 1 FROM personnel_leave_supervisors s
-      WHERE s.personnel_id=${personSql}
-      AND EXISTS(SELECT 1 FROM factory_users u WHERE u.id=s.supervisor_user_id AND u.is_active=1)
-      AND ${notSubjectSql('s.supervisor_user_id','s.personnel_id')}
-    )
-  )
+export const hasOccupiedSupervisorSql=personSql=>`EXISTS(${supervisorNoticeSelectSql(personSql)})`;
+
+export const hasHrReportingLineSql=personSql=>`(
+  EXISTS(SELECT 1 FROM personnel_supervision_overrides o WHERE o.personnel_id=${personSql}
+    AND (o.direct_supervisor_user_id IS NOT NULL OR o.acting_supervisor_user_id IS NOT NULL))
+  OR EXISTS(SELECT 1 FROM (${firstOccupiedAncestorSql(personSql)}))
+  OR EXISTS(SELECT 1 FROM personnel_leave_supervisors s WHERE s.personnel_id=${personSql})
 )`;
+
+export function isWithinFactorySubtreeSql(userSql,personSql){
+  return `(${userSql}=(${hrReviewerSql("''")}) AND EXISTS(
+    WITH RECURSIVE team(position_id) AS (
+      SELECT id FROM hr_positions WHERE parent_id='${FACTORY_MANAGER_POSITION_ID}' AND is_active=1
+      UNION
+      SELECT p.id FROM hr_positions p JOIN team t ON t.position_id=p.parent_id WHERE p.is_active=1
+    )
+    SELECT 1 FROM team t
+    JOIN hr_position_assignments a ON a.position_id=t.position_id AND a.ends_at=''
+    JOIN personnel target_person ON target_person.id=a.personnel_id AND target_person.is_active=1
+    WHERE target_person.id=${personSql}
+  ))`;
+}
+
+export function canRegisterForHrTeamSql(userSql,personSql){
+  return `(${isUserSupervisorOfSql(userSql,personSql)} OR ${isWithinFactorySubtreeSql(userSql,personSql)})`;
+}
+
+export function bindHrTeam(userId,personnelId){
+  const marked=canRegisterForHrTeamSql(':hrUser',':hrPerson');
+  return [...marked.matchAll(/:hrUser|:hrPerson/g)].map(([key])=>key===':hrUser'?userId:personnelId);
+}
+
+export async function hrTeamPersonnelIds(db,userId){
+  if(!await hasPositionTables(db))return [];
+  const predicate=canRegisterForHrTeamSql('?','p.id');
+  const args=Array.from({length:countPlaceholders(predicate)},()=>userId);
+  return (await all(db,`SELECT p.id FROM personnel p WHERE p.is_active=1 AND ${predicate}`,args)).map(row=>String(row.id));
+}
+
+export async function hrSupervisorsForPerson(db,personnelId){
+  return all(db,`SELECT u.id,u.display_name AS name FROM (${supervisorNoticeSelectSql('?')}) supervisor
+    JOIN factory_users u ON u.id=supervisor.user_id ORDER BY u.display_name,u.id`,[personnelId]);
+}
 
 export const resolvableFinalApproverExistsSql=`EXISTS(
   SELECT 1 FROM hr_positions p
@@ -393,13 +414,34 @@ export async function archiveOrgPosition(db,user,positionId){
 }
 
 export function supervisorNoticeSelectSql(personSql){
-  return `SELECT DISTINCT l.user_id AS user_id
-    FROM (${firstOccupiedAncestorSql(personSql)}) ancestor
-    JOIN hr_position_assignments h ON h.position_id=ancestor.id AND h.ends_at=''
-    JOIN personnel pe ON pe.id=h.personnel_id AND pe.is_active=1
-    JOIN daily_report_penalty_links l ON l.personnel_id=h.personnel_id
-    JOIN factory_users u ON u.id=l.user_id AND u.is_active=1
-    WHERE ${notSubjectSql('l.user_id',personSql)}`;
+  // An inactive explicit assignment awaits correction and never falls through.
+  return `WITH subject(personnel_id) AS (SELECT ${personSql}),
+    override AS (
+      SELECT COALESCE(acting_supervisor_user_id,direct_supervisor_user_id) AS user_id
+      FROM personnel_supervision_overrides WHERE personnel_id=(SELECT personnel_id FROM subject)
+      AND (acting_supervisor_user_id IS NOT NULL OR direct_supervisor_user_id IS NOT NULL)
+    ),
+    occupied AS (${firstOccupiedAncestorSql('(SELECT personnel_id FROM subject)')}),
+    candidates AS (
+      SELECT user_id FROM override
+      UNION
+      SELECT l.user_id FROM occupied
+      JOIN hr_position_assignments a ON a.position_id=occupied.id AND a.ends_at=''
+      JOIN personnel p ON p.id=a.personnel_id AND p.is_active=1
+      JOIN daily_report_penalty_links l ON l.personnel_id=p.id
+      WHERE NOT EXISTS(SELECT 1 FROM override)
+      AND (SELECT COUNT(*) FROM daily_report_penalty_links x WHERE x.user_id=l.user_id)=1
+      AND (SELECT COUNT(*) FROM daily_report_penalty_links x WHERE x.personnel_id=l.personnel_id)=1
+      UNION
+      SELECT (${hrReviewerSql("''")}) FROM occupied WHERE occupied.id='${FACTORY_MANAGER_POSITION_ID}'
+      AND NOT EXISTS(SELECT 1 FROM override)
+      UNION
+      SELECT s.supervisor_user_id FROM personnel_leave_supervisors s
+      WHERE s.personnel_id=(SELECT personnel_id FROM subject)
+      AND NOT EXISTS(SELECT 1 FROM override) AND NOT EXISTS(SELECT 1 FROM occupied)
+    )
+    SELECT u.id AS user_id FROM candidates c JOIN factory_users u ON u.id=c.user_id AND u.is_active=1
+    WHERE ${notSubjectSql('u.id','(SELECT personnel_id FROM subject)')}`;
 }
 
 export function finalApproverNoticeSelectSql(excludeUserSql,personSql){

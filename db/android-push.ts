@@ -65,16 +65,17 @@ export async function listNativePushCandidates(userId: string, { includeRead = f
       }
     } else if (view === 'leave') {
       const parts = key.split(':');
-      if (parts.length !== 3 || parts[2] !== userId || !/^(leave|work)-(review|final)$/.test(parts[0]) ||
-          !await can(view) || !await can(view, 'approve')) continue;
+      if (parts.length !== 3 || parts[2] !== userId || !/^(leave|work)-(review|final)$/.test(parts[0]) || !await can(view)) continue;
       const work = parts[0].startsWith('work-');
       const final = parts[0].endsWith('-final');
+      if (final && !await can(view, 'approve')) continue;
       const status = final ? 'pending_manager' : 'pending_supervisor';
       const stage = work ? '(SELECT status FROM personnel_work_approvals a WHERE a.work_id=r.id)' : 'r.status';
       const reviewer = final ? 'actor.id=(' + hrReviewerSql('r.personnel_id') + ')' : isUserSupervisorOfSql('actor.id', 'r.personnel_id');
       const matching = await db.prepare(`SELECT r.id FROM ${work ? 'personnel_work_records' : 'personnel_leaves'} r
         JOIN factory_users actor ON actor.id=? AND actor.is_active=1
-        WHERE r.id=? AND r.created_by_user_id<>actor.id AND ${stage}=? AND ${reviewer}`)
+        WHERE r.id=? AND ${stage}=? AND ${reviewer}
+        ${final ? '' : "AND (r.created_by_user_id<>actor.id OR EXISTS(SELECT 1 FROM daily_report_penalty_links l WHERE l.user_id=actor.id))"}`)
         .bind(userId, parts[1], status).first();
       if (matching) result.set(key, { key, category: 'approval',
         target: '/?' + new URLSearchParams({ view, task: parts[1], section: work ? 'work' : 'leaves' }) });

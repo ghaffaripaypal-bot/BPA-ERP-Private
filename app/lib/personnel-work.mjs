@@ -1,7 +1,7 @@
 import {approvedOvertimeEvidenceSql,refreshWorkPayroll} from './payroll-overtime.mjs';
 import {actualDateError} from './factory-integrity.mjs';
 import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
-import {leaveReviewContext} from './leave-approval.mjs';
+import {hrSubmissionRouting,leaveReviewContext} from './leave-approval.mjs';
 import {workApprovalFields,canReviewWork,workReviewAuthorityFence,workDecisionStatement,workReviewNotice} from './hr-org.mjs';
 
 export class PersonnelWorkError extends Error {
@@ -55,16 +55,25 @@ function workScopeFence(d1,user,person,before=null) {
 }
 async function workInsertStatements(d1,user,person,key,{date,type,start,end,minutes,notes}) {
   const id='PWORK-'+crypto.randomUUID();
-  const status='pending_manager';
+  const {status,supervisorUserId,fence}=await hrSubmissionRouting(d1,user,person.id);
   const row={id,personnelId:person.id,createdByUserId:user.id,workType:type};
   return [
     leaveScopeFence(d1,user,person.scope,person.id,type),
     workScopeFence(d1,user,person),
+    fence,
     d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),
-    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes,status}),user.id,user.displayName),
-    d1.prepare("INSERT INTO personnel_work_approvals(work_id,status) VALUES(?,'pending_manager')").bind(id),
+    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes,status,supervisorUserId}),user.id,user.displayName),
+    workSubmissionApproval(d1,id,status,supervisorUserId),
     workReviewNotice(d1,row,status),
   ];
+}
+
+function workSubmissionApproval(d1,id,status,supervisorUserId) {
+  return d1.prepare(`INSERT INTO personnel_work_approvals(work_id,status,supervisor_user_id,supervisor_approved_at)
+    VALUES(?,?,?,CASE WHEN ?='' THEN '' ELSE CURRENT_TIMESTAMP END)
+    ON CONFLICT(work_id) DO UPDATE SET status=excluded.status,supervisor_user_id=excluded.supervisor_user_id,
+      supervisor_approved_at=excluded.supervisor_approved_at,final_user_id='',final_reviewed_at='',rejection_reason=''`)
+    .bind(id,status,supervisorUserId,supervisorUserId);
 }
 function matchesWork(row,user,personId,{date,type,start,end,notes}) {
   return row?.created_by_user_id===user.id&&row.personnel_id===personId&&row.work_type===type&&row.work_date===date&&row.start_time===start&&row.end_time===end&&row.notes===notes;
@@ -141,9 +150,10 @@ export async function updateWorkRecord(d1,user,input) {
   const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input,before);
   const after={...workResponse(before),personnelId:person.id,personnelName:person.name,workType:type,workDate:date,startTime:start,endTime:end,minutes,notes};
   const termsChanged=person.id!==before.personnel_id||type!==before.work_type||date!==before.work_date||start!==before.start_time||end!==before.end_time;
-  if(termsChanged){
-    after.status='pending_manager';
-    after.rejectionReason='';after.supervisorUserId='';
+  const routing=termsChanged?await hrSubmissionRouting(d1,user,person.id):null;
+  if(routing){
+    after.status=routing.status;
+    after.rejectionReason='';after.supervisorUserId=routing.supervisorUserId;
   }
   delete after.revision;
   const statements=[
@@ -153,10 +163,10 @@ export async function updateWorkRecord(d1,user,input) {
     d1.prepare('UPDATE personnel_work_records SET personnel_id=?,personnel_name=?,work_type=?,work_date=?,start_time=?,end_time=?,minutes=?,notes=? WHERE id=?').bind(person.id,person.name,type,date,start,end,minutes,notes,id),
 
   ];
-  if(termsChanged){
-    statements.push(d1.prepare(`INSERT INTO personnel_work_approvals(work_id,status) VALUES(?,'pending_manager')
-        ON CONFLICT(work_id) DO UPDATE SET status='pending_manager',supervisor_user_id='',supervisor_approved_at='',final_user_id='',final_reviewed_at='',rejection_reason=''`).bind(id));
-    statements.push(workReviewNotice(d1,after,'pending_manager'));
+  if(routing){
+    statements.unshift(routing.fence);
+    statements.push(workSubmissionApproval(d1,id,routing.status,routing.supervisorUserId));
+    statements.push(workReviewNotice(d1,after,routing.status));
   }
   statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','update_work','personnel_work',?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,'ویرایش کارکرد: '+reason,JSON.stringify(workResponse(before)),JSON.stringify(after),user.id,user.displayName));
   if(termsChanged&&before.work_type==='overtime'&&workStatus(before)==='registered'){

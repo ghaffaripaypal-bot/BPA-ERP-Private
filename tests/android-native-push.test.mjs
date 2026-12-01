@@ -483,6 +483,25 @@ test('canonical Liara routes enforce session/origin and resolve actual task and 
     actualActorTargets.push((await response.json()).target);
   }
   assert.deepEqual(actualActorTargets.sort(),['/?view=daily-reports&task='+reportId,'/?view=purchase&request=BUY-DISCREPANCY'].sort());
+  sql.exec(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_approve) VALUES
+    ('hr-view-only','اپراتور','leave',1,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1,can_approve=0;
+    INSERT INTO personnel(id,personnel_no,full_name) VALUES('HR-REVIEWER','8412','سرپرست آزمایشی'),('HR-SUBJECT','8413','نیروی آزمایشی');
+    INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('owner-test','HR-REVIEWER','fixture');
+    INSERT INTO personnel_supervision_overrides(personnel_id,acting_supervisor_user_id,revision,updated_by_user_id)
+      VALUES('HR-SUBJECT','owner-test',1,'usr-milad-zamani');
+    INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,status,created_by_user_id,created_by_name)
+      VALUES('LEAVE-HR-REVIEW','HR-SUBJECT','نیروی آزمایشی','daily','1405/07/20','pending_supervisor','usr-milad-zamani','آزمون');`);
+  inbox.run('HR-NOTICE','leave-review:LEAVE-HR-REVIEW:owner-test','owner-test','عنوان خصوصی','متن خصوصی','leave');
+  const firstReviewNotices=[];
+  await applicationJobs.runNativePushCycle(db, async (_token, data) => firstReviewNotices.push(data));
+  assert.equal(firstReviewNotices.length,1);
+  assert.equal(firstReviewNotices[0].bindingId,actorBinding);
+  assert.equal(firstReviewNotices[0].category,'approval');
+  const hrEvent=firstReviewNotices[0].eventId;
+  assert.equal((await(await getNotice(hrEvent,'session-owner')).json()).target,'/?view=leave&task=LEAVE-HR-REVIEW&section=leaves');
+  assert.equal((await getNotice(hrEvent)).status,404);
+  sql.exec("UPDATE personnel_supervision_overrides SET acting_supervisor_user_id=NULL,revision=2 WHERE personnel_id='HR-SUBJECT'");
+  assert.equal((await getNotice(hrEvent,'session-owner')).status,404);
   sql.exec("DELETE FROM app_sessions WHERE id='session-owner'");
   assert.equal((await registration.DELETE(request({ method: 'DELETE' }))).status, 200);
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM android_push_devices').get().n, 0);

@@ -51,8 +51,8 @@ export function PersonnelWorkRecords({DatePicker,focus}:{DatePicker:ComponentTyp
  const finishWork=(form:HTMLFormElement,count?:number,workType?:string)=>{
   key.current=crypto.randomUUID();markFormCommitted(form);setGroupDraftId('');form.reset();setNewWorkType('overtime');setGroupPeople([]);setGroupMode(false);
   form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true}));
-  if(count===undefined)setMessage(workType==='mission'?'درخواست مأموریت برای تأیید نهایی مدیریت ارسال شد.':'درخواست اضافه‌کاری برای تأیید نهایی مدیریت ارسال شد.');
-  else setMessage(`اضافه‌کاری ${displayDigits(String(count))} نفر برای تأیید نهایی مدیریت ثبت شد.`);
+  if(count===undefined)setMessage(workType==='mission'?'درخواست مأموریت ثبت شد.':'درخواست اضافه‌کاری ثبت شد.');
+  else setMessage(`درخواست اضافه‌کاری ${displayDigits(String(count))} نفر ثبت شد.`);
  };
  const save=async(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault();

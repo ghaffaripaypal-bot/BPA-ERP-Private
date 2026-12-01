@@ -1,11 +1,39 @@
 import {factoryManagerPersonnelId,factoryManagerAccountId,hrReviewerSql,hrFinalAuthority,canFinalizeHr} from './factory-hr-approval.mjs';
 import {
-  ensureHrPositions,hasOccupiedSupervisorSql,
+  ensureHrPositions,hasHrReportingLineSql,hasOccupiedSupervisorSql,
   isUserSupervisorOfSql,
   supervisedPersonnelIds,supervisorNoticeSelectSql,
 } from './hr-position-tree.mjs';
 
 export const leavePending = ['pending_supervisor','pending_manager'];
+
+const routeSubmissionSql=`WITH target(personnel_id,actor_id) AS (SELECT ?,?),
+  review AS (
+    SELECT personnel_id,actor_id,(${hrReviewerSql('target.personnel_id')}) AS final_id
+    FROM target
+  ),
+  authority AS (
+    SELECT personnel_id,actor_id,
+      ${isUserSupervisorOfSql('review.actor_id','review.personnel_id')} AS actor_is_supervisor,
+      ${isUserSupervisorOfSql('review.final_id','review.personnel_id')} AS final_is_supervisor,
+      ${hasHrReportingLineSql('review.personnel_id')} AS has_reporting_line
+    FROM review
+  )
+  SELECT CASE WHEN personnel_id='${factoryManagerPersonnelId}' OR actor_is_supervisor
+    OR final_is_supervisor OR NOT has_reporting_line THEN 'pending_manager' ELSE 'pending_supervisor' END AS status,
+    CASE WHEN personnel_id<>'${factoryManagerPersonnelId}' AND actor_is_supervisor AND NOT final_is_supervisor
+      THEN actor_id ELSE '' END AS supervisorUserId
+  FROM authority`;
+
+export async function hrSubmissionRouting(db,user,personnelId) {
+  const routing=await db.prepare(routeSubmissionSql).bind(personnelId,user.id).first();
+  return {
+    status:routing.status, supervisorUserId:routing.supervisorUserId,
+    fence:db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM (${routeSubmissionSql})
+      WHERE status=? AND supervisorUserId=?) THEN 1 ELSE json('HR_ROUTING_CONFLICT') END`)
+      .bind(personnelId,user.id,routing.status,routing.supervisorUserId),
+  };
+}
 // Names are shown only to authorized HR administrators in the assignment workspace.
 export async function leaveSupervisors(db){
  const [assigned,accounts]=await Promise.all([
@@ -113,7 +141,10 @@ export function leaveReviewNotice(db,leave,stage){
  if(stage==='pending_supervisor')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
   SELECT 'NTF-'||src.user_id||'-'||?,'leave-review:'||?||':'||src.user_id,
   src.user_id,'درخواست مرخصی در انتظار تأیید سرپرست','برای بررسی به مرخصی پرسنل بروید.','leave'
-  FROM (${supervisorNoticeSelectSql('?')}) src`).bind(leave.id,leave.id,leave.personnelId,leave.personnelId);
+  FROM (${supervisorNoticeSelectSql('?')}) src
+  WHERE EXISTS(SELECT 1 FROM personnel_leaves l WHERE l.id=? AND l.status='pending_supervisor')
+  ON CONFLICT(dedupe_key) DO UPDATE SET is_read=0,read_at='',created_at=CURRENT_TIMESTAMP`)
+  .bind(leave.id,leave.id,leave.personnelId,leave.id);
  if(stage==='pending_manager')return db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
   SELECT 'NTF-MGR-'||u.id||'-'||?,'leave-final:'||?||':'||u.id,
   u.id,'درخواست مرخصی در انتظار تأیید نهایی','برای بررسی به مرخصی پرسنل بروید.','leave'
