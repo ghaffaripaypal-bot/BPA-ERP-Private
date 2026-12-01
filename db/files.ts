@@ -26,6 +26,7 @@ export async function storePrivateAttachment(context: FileContext, name: string,
     const object = await files.head(key);
     const metadata = object?.customMetadata || {};
     if (!object || metadata.kind !== context.kind || metadata.ownerUserId !== context.ownerUserId) throw new Error("FILE_REFERENCE_FORBIDDEN");
+    if (context.kind === "purchase" && metadata.requestId && metadata.requestId !== context.requestId) throw new Error("FILE_REFERENCE_FORBIDDEN");
     if (context.kind === "chat" && metadata.conversationId !== context.conversationId) throw new Error("FILE_REFERENCE_FORBIDDEN");
     return dataUrl;
   }

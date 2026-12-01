@@ -143,11 +143,11 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   await detail.getByRole('button',{name:'بستن جزئیات',exact:true}).click();
   await detail.waitFor({state:'detached'});
   const purchase=supplyTable.getByRole('checkbox',{name:'انتخاب قطعه مشترک آزمایشی'});
-  await purchase.check();
-  assert.equal(await shell.getByRole('button',{name:/ثبت درخواست خرید برای کسری/}).isEnabled(),true);
+  assert.equal(await purchase.count(),0,'only the warehouse keeper creates purchases');
+  assert.equal(await shell.getByRole('button',{name:/ثبت درخواست خرید برای کسری/}).count(),0);
   await scope.getByLabel('محصول',{exact:true}).selectOption('');
   await scope.getByLabel('ماه',{exact:true}).selectOption('');
-  assert.equal(await purchase.isChecked(),false,'selection must not be copied onto a different set of orders');
+  assert.equal(await purchase.count(),0);
   assert.match(await supplyTable.locator('td[data-label="کسری فیزیکی"]').innerText(),/۶۵/);
   assert.equal(countSupply(),prior+1,'UI filters do not request stock reallocation');
   await page.goBack();await page.goBack();

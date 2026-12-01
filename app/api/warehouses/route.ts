@@ -1,3 +1,6 @@
+import {goodsDelivery} from '../../lib/goods-requests.mjs';
+import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
+import {isGoodsKeeper} from '../../lib/jk4-access-names.mjs';
 import {isSideRivetDisplayCatalog,sideRivetStockStageSql,sideRivetStockStageSqlFor} from '../../lib/assembly-stock-stage.mjs';
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInjectionReturnStock, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {inputNumber,canonicalNumericText} from '../../lib/locale-format.mjs';
@@ -523,6 +526,8 @@ export async function POST(request: Request) {
     if(action==='assign-catalog-item')return await assignCatalogItem(getRuntimeD1(),user,payload);
     if(action==='set-stock-location')return await updateStockLocation(getRuntimeD1(),user,payload);
     // Validate every numeric input before bootstrap, catalog creation or audit writes.
+    if(payload.goodsRequestId&&(action!=='record-movement'||payload.movementType!=='out'||!text(payload,'itemId')))
+      return Response.json({error:'درخواست کالا به خروج ردیف مشخص از انبار نیاز دارد.'},{status:400});
     const firstReceipt = payload.firstReceipt === true;
     if (action === "record-movement") {
       amount(payload, "quantity");
@@ -740,6 +745,9 @@ export async function POST(request: Request) {
       const packingMovement = existingPackingMovementAllowed(user,warehouse,movementType);
       const assemblyMovement=warehouse.code==='WH-ASSEMBLY'&&historicalWarehouseActionAllowed(user,{...warehouse,isActive:1},'record');
       if (warehouse.code === "WH-CLEAN" ? !await canManageCleanroomCustody(d1,user,warehouseId) : !global && !packingMovement && !assemblyMovement && warehouse.keeperUserId !== user.id && !(Number(access?.canView) && Number(access?.canRecord))) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
+      if(payload.goodsRequestId&&!isGoodsKeeper(user))return Response.json({error:'تحویل درخواست کالا فقط برای مسئول انبار فعال است.'},{status:403});
+      const goodsOperation=payload.goodsRequestId?await beginOperation(d1,request,user.id,'goods:deliver',payload):null;
+      const recordMovement=async()=>{
       let lot = text(payload, "lotNumber");
       const requestedCatalog = requestedCatalogItemId ? await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1").bind(requestedCatalogItemId).first<{ id: string; name: string; category: string; baseUnit: string }>() : null;
       if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
@@ -812,15 +820,16 @@ export async function POST(request: Request) {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`).bind(id, warehouseId, catalog.id, itemName, catalog.category || text(payload, "itemCategory"), unit, text(payload, "supplier"), lot, date);
         item = { id, catalogItemId: catalog.id, itemName, lotNumber: lot, currentQty: 0, unit };
       }
-      const requester = await person(d1, text(payload, "requesterUserId"));
-      const deliverer = await person(d1, text(payload, "delivererUserId"));
-      const requesterName = text(payload, "requesterName") || requester.name;
-      const delivererName = text(payload, "delivererName") || deliverer.name;
+      const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+      const goods=payload.goodsRequestId?await goodsDelivery(d1,user,payload,item,movementId,qty):null;
+      const requester = goods?{id:goods.row.requesterId,name:goods.row.requesterName}:await person(d1, text(payload, "requesterUserId"));
+      const deliverer = goods?{id:user.id,name:user.displayName}:await person(d1, text(payload, "delivererUserId"));
+      const requesterName = goods?requester.name:text(payload, "requesterName") || requester.name;
+      const delivererName = goods?deliverer.name:text(payload, "delivererName") || deliverer.name;
       const delta = movementType === "out" ? -qty : qty;
       const balance=exactTransferBalance(d1,item.id,warehouseId,item.currentQty,delta,true,conflictSql);
       const outboundLot=movementType==='out'?await prepareOutboundLotGuard(d1,item.id):null;
-      const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-      await d1.batch([
+      const movements=[
         ...(firstReceiptGuard ? [firstReceiptGuard] : []),
         ...(packingMovement?[existingPackingMovementFence(d1,user,warehouseId)]:[]),
         ...(assemblyMovement?[historicalWarehouseActionFence(d1,user,warehouseId,'record','WAREHOUSE_SETTINGS_CONFLICT')]:[]),
@@ -851,11 +860,22 @@ export async function POST(request: Request) {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
           movementId, movementType, warehouseId, item.id, itemName, unit, qty, movementSupplier, lot, date,
           requester.id, requesterName, deliverer.id, delivererName, warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName,
-          text(payload, "referenceNo"), text(payload, "notes"), user.id, user.displayName,
+          goods?.row.id || text(payload, "referenceNo"), text(payload, "notes"), user.id, user.displayName,
         ),
-      ]);
+        ...(goods?.statements || []),
+      ];
+      if(goods&&goodsOperation){
+        movements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name)
+          VALUES(?,'inventory','record_movement','inventory_movement',?,?,?,?,?)`)
+          .bind('AUD-'+crypto.randomUUID(),movementId,'تحویل درخواست کالا',JSON.stringify({goodsRequestId:goods.row.id,warehouseId,itemName,lot,qty,date}),user.id,user.displayName));
+        await goodsOperation.commit(movements,{id:movementId});
+        return Response.json({id:goods.row.id,movementId},{status:201});
+      }
+      await d1.batch(movements);
       await writeAudit(user, { area: "inventory", action: "record_movement", entityType: "inventory_movement", entityId: movementId, summary: `${movementType === "out" ? "خروج" : movementType === "return" ? "برگشت" : "ورود"} ${qty} ${unit} از کالای «${itemName}»`, after: { warehouseId, itemName, lot, qty, movementType, date } });
       return Response.json(await readData(d1, user), { status: 201 });
+      };
+      return goodsOperation?await goodsOperation.run(recordMovement,async({id})=>Response.json({id:payload.goodsRequestId,movementId:id},{status:201})):await recordMovement();
     }
 
     if (action === "import-initial") {
@@ -914,6 +934,7 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    const goodsError=operationErrorResponse(error);if(goodsError)return goodsError;
     if(error instanceof OutboundLotError)return Response.json({error:error.message,code:error.code},{status:409});
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_OUTPUT_CONFLICT'))return Response.json({error:'موجودی به رسید تولید تزریق متصل شده است؛ گردش عمومی ثبت نشد. از سند مرتبط استفاده کنید.'},{status:409});

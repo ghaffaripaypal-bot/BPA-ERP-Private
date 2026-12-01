@@ -337,11 +337,13 @@ export async function uploadPrivateAttachment(
   file: File,
   kind: "chat" | "purchase",
   conversationId = "",
+  requestId = "",
 ) {
   if (file.size > MAX_ATTACHMENT_BYTES)
     throw new Error("حجم پیوست حداکثر ۵۰ مگابایت است.");
   const params = new URLSearchParams({ kind });
   if (conversationId) params.set("conversationId", conversationId);
+  if (kind==="purchase" && requestId) params.set("requestId", requestId);
   const response = await fetch(`/api/files?${params.toString()}`, {
     method: "POST",
     headers: {

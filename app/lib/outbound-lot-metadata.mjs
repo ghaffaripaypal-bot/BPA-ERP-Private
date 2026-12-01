@@ -167,13 +167,13 @@ export async function readOutboundLotState(db){
  * snapshot. Any newly discovered parent requires refresh. Preserve the raw SQL
  * JSON for the atomic fence: JSON round-tripping would turn REAL 1.0 into 1.
  * @param {D1Database} db @param {string} itemId */
-export async function prepareOutboundLotGuard(db,itemId){
+export async function prepareOutboundLotGuard(db,itemId,{includeBlocked=false}={}){
  const initial=await readOutboundLotState(db),ids=initial.related.get(itemId);
  if(!ids)throw new OutboundLotError('اطلاعات Lot تغییر کرده است؛ موجودی را تازه کنید.');
  const selectedIds=[...ids].sort(),sql=snapshotSql(true),row=await db.prepare(sql).bind(JSON.stringify(selectedIds)).first();
  const current=buildOutboundLotState(JSON.parse(row.snapshot)),needed=current.related.get(itemId),metadata=current.metadata.get(itemId);
  if(!needed||[...needed].some(id=>!ids.has(id)))throw new OutboundLotError('منشأ Lot هم‌زمان تغییر کرده است؛ موجودی را تازه کنید.');
- if(metadata.blocked)throw new OutboundLotError(metadata.reason,'OUTBOUND_LOT_BLOCKED');
+ if(metadata.blocked&&!includeBlocked)throw new OutboundLotError(metadata.reason,'OUTBOUND_LOT_BLOCKED');
  const guard=db.prepare(`SELECT CASE WHEN (${sql})=? THEN 1 ELSE json('OUTBOUND_LOT_STATE_CHANGED') END`).bind(JSON.stringify(selectedIds),row.snapshot);
  return {metadata,guard};
 }

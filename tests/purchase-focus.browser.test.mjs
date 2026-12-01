@@ -83,22 +83,7 @@ async function evaluate(client, expression) {
 test("purchase focus and multi-plan/multi-order contexts require explicit interaction", async (t) => {
   const vite = await createViteServer({
     root: repositoryRoot,
-    logLevel: "error",
-    plugins: [
-      {
-        name: "expose-purchase-view-for-browser-regression",
-        enforce: "pre",
-        transform(source, id) {
-          if (!id.replaceAll("\\", "/").endsWith("/app/page.tsx")) return null;
-          return ["PurchaseView", "ProductionOrdersView", "ProductionDossierView"]
-            .reduce(
-              (result, name) =>
-                result.replace(`function ${name}(`, `export function ${name}(`),
-              source,
-            ).replace('const ProductionDossierView = lazy(', 'export const ProductionDossierView = lazy(');
-        },
-      },
-    ],
+    configFile: path.join(repositoryRoot, "tests/fixtures/operation-vite.config.mjs"),
     server: { host: "127.0.0.1", port: 0, strictPort: false },
   });
   await vite.listen();
@@ -107,10 +92,6 @@ test("purchase focus and multi-plan/multi-order contexts require explicit intera
   const viteAddress = vite.httpServer.address();
   assert.equal(typeof viteAddress, "object");
   const pageUrl = `http://127.0.0.1:${viteAddress.port}/tests/fixtures/purchase-focus.html`;
-  const htmlPlugin = {
-    name: "purchase-focus-test-html",
-  };
-  void htmlPlugin;
 
   const profileDirectory = await mkdtemp(path.join(tmpdir(), "bpa-purchase-focus-"));
   const debuggingPort = await reservePort();

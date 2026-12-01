@@ -17,6 +17,6 @@ window.fetch=async(input,init)=>{
  if(String(input)==='/api/purchase-minimum')return Response.json({rows:[row,{...row,warehouseId:'W2',warehouseName:'انبار دو',minimumSource:{...row.minimumSource,warehouseId:'W2'}}]});
  return Response.json({definitions:[],movements:[]});
 };
-const roleTitle='ممیز جامع سامانه',user={id:'requester',displayName:'آزمون',roleTitle,isActive:1,permissions:[{viewId:'purchase',roleTitle,canView:1,canRecord:1,canEdit:1}]};
+const roleTitle='انباردار کل',user={id:'usr-ghavamzadeh',displayName:'آزمون',roleTitle,isActive:1,permissions:[{viewId:'purchase',roleTitle,canView:1,canRecord:1,canEdit:1}]};
 function App(){const [draft,setDraft]=useState(null);return <main style={{padding:16,maxWidth:'100%'}}>{draft?<PurchaseView currentUser={user} warehouses={[{id:'W',name:'انبار یک',isActive:1}]} requests={[]} history={[]} initialShowForm initialItems={draft} onChanged={async()=>{}}/>:<MinimumPurchasePanel onOpenPurchase={setDraft}/>}</main>}
 createRoot(document.getElementById('root')).render(<App/>);

@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createServer} from 'vite';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+test('goods request menu and role actions open at desktop and mobile widths',async t=>{
+ const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),logLevel:'error',server:{host:'127.0.0.1',port:0}});
+ t.after(()=>server.close());await server.listen();
+ const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+ const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
+ for(const width of [1280,390])for(const role of ['manager','keeper']){
+  const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390});
+  try{
+   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/root-stability.html?view=goods-requests&role=${role}`);
+   await page.getByRole('heading',{name:role==='keeper'?'کارتابل درخواست‌های کالا':'درخواست‌های من'}).waitFor();
+   await page.getByRole('button',{name:/قطعه نمونه کارتابل/}).click();
+   await page.getByRole('region',{name:'جزئیات درخواست کالا'}).waitFor();
+   const warehouse=page.getByLabel('انبار تحویل یا مقصد خرید');
+   if(role==='keeper'){
+    await warehouse.selectOption('W');
+    await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).isDisabled(),true);
+    await page.getByRole('checkbox',{name:/موجودی قابل‌تحویل/}).check();
+    assert.equal(await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).isEnabled(),true);
+   }else assert.equal(await warehouse.count(),0);
+   const link=page.locator('.sidebar a[href="/?view=goods-requests"]');
+   const group=page.locator('.sidebar button.nav-group-toggle').filter({hasText:'خرید و تدارکات'});
+   if(await group.count()&&await group.getAttribute('aria-expanded')==='false')await group.evaluate(button=>button.click());
+   assert.equal(await link.count(),1);
+   if(width===390)assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }finally{await page.close();}
+ }
+});

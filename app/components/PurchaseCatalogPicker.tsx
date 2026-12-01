@@ -2,7 +2,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 type Item={id:string;code:string;name:string;baseUnit:string};
 type FreeName={value:string;onChange:(name:string)=>void};
-export function PurchaseCatalogPicker({onSelect,freeName}:{onSelect:(item:Item)=>void;freeName?:FreeName}){
+export function PurchaseCatalogPicker({onSelect,freeName,forGoods=false}:{forGoods?:boolean;onSelect:(item:Item)=>void;freeName?:FreeName}){
  const [search,setSearch]=useState(''),[items,setItems]=useState<Item[]>([]),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[active,setActive]=useState(-1);const generation=useRef(0),id=useId();
  const [searched,setSearched]=useState(false);
  const query=freeName?.value??search,label=freeName?'نام کالا':'جستجوی کالای پایه';
@@ -16,7 +16,7 @@ export function PurchaseCatalogPicker({onSelect,freeName}:{onSelect:(item:Item)=
    if(token!==generation.current)return;
    setBusy(true);
    try{
-    const response=await fetch('/api/purchase-catalog?'+new URLSearchParams({q:query}),{signal:controller.signal});
+    const response=await fetch('/api/purchase-catalog?'+new URLSearchParams(forGoods?{q:query,context:'goods'}:{q:query}),{signal:controller.signal});
     const data=await response.json();
     if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');
     if(!Array.isArray(data.items))throw Error(data.error||'جستجو انجام نشد.');
@@ -31,10 +31,10 @@ export function PurchaseCatalogPicker({onSelect,freeName}:{onSelect:(item:Item)=
    }
   },250);
   return()=>{controller.abort();clearTimeout(timer);};
- },[query]);
+ },[query,forGoods]);
  const closeSuggestions=()=>{++generation.current;setItems([]);setCursor(null);setActive(-1);setError('');setBusy(false);setSearched(false);};
  const choose=(item:Item)=>{closeSuggestions();onSelect(item);setSearch('');};
- const more=async()=>{if(!cursor||busy)return;const token=generation.current;setBusy(true);try{const response=await fetch('/api/purchase-catalog?'+new URLSearchParams({q:query,cursor}));const data=await response.json();if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');if(!Array.isArray(data.items))throw Error(data.error||'جستجو انجام نشد.');if(token===generation.current){setItems(old=>[...old,...data.items]);setCursor(data.nextCursor);}}catch(cause){if(token===generation.current)setError(cause instanceof Error?cause.message:'جستجو انجام نشد.');}finally{if(token===generation.current)setBusy(false);}};
+ const more=async()=>{if(!cursor||busy)return;const token=generation.current;setBusy(true);try{const response=await fetch('/api/purchase-catalog?'+new URLSearchParams(forGoods?{q:query,cursor,context:'goods'}:{q:query,cursor}));const data=await response.json();if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');if(!Array.isArray(data.items))throw Error(data.error||'جستجو انجام نشد.');if(token===generation.current){setItems(old=>[...old,...data.items]);setCursor(data.nextCursor);}}catch(cause){if(token===generation.current)setError(cause instanceof Error?cause.message:'جستجو انجام نشد.');}finally{if(token===generation.current)setBusy(false);}};
  const canSubmitName='نام واردشده قابل ثبت است.';
  let status=error|| (searched&&!items.length?'نتیجه‌ای یافت نشد.':'');
  if(freeName&&error)status=`پیشنهادهای کاتالوگ فعلاً در دسترس نیستند. ${canSubmitName}`;
