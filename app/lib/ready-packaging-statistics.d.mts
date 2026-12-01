@@ -1,7 +1,8 @@
 import type {ModuleOption} from './module-context.mjs';
 export const READY_PACKAGING_STATISTICS_MODULE:'بسته‌بندی';
 export const FORCEPS_QC_STATISTICS_MODULE:'کنترل کیفیت';
-export function isForcepsStatisticsActivity(label:unknown):boolean;
+export function isReadyExtraActivity(label:unknown):boolean;
+export function isReadyQualityActivity(label:unknown):boolean;
 export function isForcepsStatisticsProduct(product:{code?:string}|null|undefined):boolean;
 export function isQualityStatisticsPersonnel(person:{isActive:number|boolean;department?:string;jobTitle?:string}):boolean;
 export function isReadyPackagingStatisticsManager(user:{id?:string}|null|undefined):boolean;

@@ -18,7 +18,7 @@ import {nextPerformanceState} from '../../lib/assembly-performance-review.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isForcepsStatisticsActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyExtraActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
@@ -423,7 +423,7 @@ export async function GET(request: Request) {
       const routes=mode==='operational'?flow.routes:await approvedModuleContext(d1,optionsFor,flow,[],mode);
       return Response.json({...flow,routes:routes.filter((route:ModuleOption)=>
         (revisionOptions||!isRetiredNewModuleOption(optionsFor,route.label))&&
-        !(isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS&&isForcepsStatisticsActivity(route.label))
+        !(isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS&&isReadyExtraActivity(route.label))
       )});
     }
     let cursor: string[] = [];
@@ -595,7 +595,7 @@ export async function POST(request: Request) {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
       if(operationalObservation?.label==='QC قفل')await planLockQc(getRuntimeD1(),{recordId:payload.fireQcRecordId,productName:String(payload.productName),totalCount:inputNumber(payload.totalCount),workDate:String(payload.workDate||'')});
       if(operationalObservation)return Response.json({preview:{...preview,output:'ثبت تعداد و کارکرد',destination:'بدون گردش انبار'},ready:true});
-      if(statistics&&isForcepsStatisticsActivity(normalizeFa(String(payload.moduleName??'')))){
+      if(statistics&&isReadyExtraActivity(normalizeFa(String(payload.moduleName??'')))){
         const options=await readyModuleStatisticsContext(getRuntimeD1(),String(payload.productName??'').trim());
         if(!options?.routes.some(route=>route.label===String(payload.moduleName??'').trim()))return Response.json({error:'این فعالیت برای محصول انتخاب‌شده مجاز نیست.'},{status:400});
         return Response.json({preview:{...preview,output:'فقط آمار مرحله',destination:'بدون گردش انبار'},ready:true});

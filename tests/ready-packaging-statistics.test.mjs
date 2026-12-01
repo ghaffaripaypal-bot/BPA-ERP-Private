@@ -24,10 +24,37 @@ test('ready products use canonical identities and offer only their statistical a
   const before=f.snapshot();for(const product of f.readyProducts){const url='/api/module-records?optionsFor='+encodeURIComponent(product.name);
   const statistical=await f.dispatch(url+'&recordMode=statistics_only');assert.equal(statistical.status,200);
   const options=await statistical.json();assert.equal(options.active,true);
-  const labels=product.code==='HPB-L'?['بسته‌بندی']:['بسته‌بندی','چسباندن لیبل','کنترل کیفیت'];
+  const labels=product.code==='HPB-L'?['بسته‌بندی','کنترل کیفیت بسته‌بندی','چسباندن لیبل']:['بسته‌بندی','چسباندن لیبل','کنترل کیفیت'];
   assert.deepEqual(options.routes.map(r=>({label:r.label,group:r.group,parts:r.parts})),labels.map(label=>({label,group:'packaging',parts:[]})));
   }
   assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
+ }finally{f.sql.close();}
+});
+
+test('Azizi can preview and record all three Handle operations without a packaging debit or defective Forceps movement',async()=>{
+ const f=await readyStatisticsFixture();
+ try{
+  await f.useActor('usr-azizi');
+  const before=f.snapshot();
+  const url='/api/module-records';
+  const formOptions=await (await f.dispatch(url+'?recordMode=operational&optionsFor='+encodeURIComponent(f.handle.name))).json();
+  assert.deepEqual(formOptions.routes.map(r=>[r.label,r.operationalInformationOnly]),[
+   ['بسته‌بندی',true],['کنترل کیفیت بسته‌بندی',true],['چسباندن لیبل',true],
+  ]);
+  for(const {label} of formOptions.routes){
+   const entry=f.payload({moduleName:label,recordMode:'operational',inventoryPolicy:undefined});
+   const preview=await f.dispatch(url,'POST',{...entry,action:'preview-inventory'});
+   assert.equal(preview.status,200,await preview.clone().text());
+   assert.equal((await preview.json()).ready,true);
+   const created=await f.dispatch(url,'POST',entry);
+   assert.equal(created.status,201,await created.clone().text());
+  }
+  const invalid=await f.dispatch(url,'POST',f.payload({moduleName:'کنترل کیفیت بسته‌بندی',recordMode:'operational',inventoryPolicy:undefined,defectiveCount:1,defectiveSourceId:'foreign'}));
+  assert.equal(invalid.status,400);
+  assert.match((await invalid.json()).error,/فورسپس/);
+  // Operational production entries invalidate the supply preview cache.
+  const after=f.snapshot();
+  assert.deepEqual(Object.keys(after).filter(name=>after[name]!==before[name]),['production_supply_revision']);
  }finally{f.sql.close();}
 });
 
@@ -70,7 +97,7 @@ test('canonical Handle code follows its actual DB name and id and never infers a
   // Change only this existing row on the disposable copy to catch runtime
   // assumptions about the old label or PRD-HPB-L id. No master is added.
   f.sql.prepare('UPDATE products SET id=?,name=? WHERE code=?').run(current.id,current.name,'HPB-L');
-  let r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(current.name)+'&recordMode=statistics_only');assert.deepEqual((await r.json()).routes.map(m=>m.label),['بسته‌بندی']);
+  let r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(current.name)+'&recordMode=statistics_only');assert.deepEqual((await r.json()).routes.map(m=>m.label),['بسته‌بندی','کنترل کیفیت بسته‌بندی','چسباندن لیبل']);
   r=await f.dispatch('/api/module-records','POST',f.payload({productName:current.name}));assert.equal(r.status,201,await r.clone().text());
   f.sql.prepare('UPDATE products SET code=? WHERE id=?').run('LOCAL-CBA-INVALID-CODE',current.id);
   r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(current.name)+'&recordMode=statistics_only');assert.deepEqual((await r.json()).routes,[]);

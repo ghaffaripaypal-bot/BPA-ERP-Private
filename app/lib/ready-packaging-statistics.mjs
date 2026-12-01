@@ -3,8 +3,10 @@ import {RECORD_MODE_STATISTICS} from './production-record-mode.mjs';
 
 export const READY_PACKAGING_STATISTICS_MODULE='بسته‌بندی';
 export const FORCEPS_QC_STATISTICS_MODULE='کنترل کیفیت';
+const handlePackagingQc='کنترل کیفیت بسته‌بندی';
 const forcepsStatisticsActivities=['چسباندن لیبل',FORCEPS_QC_STATISTICS_MODULE];
-export const isForcepsStatisticsActivity=label=>forcepsStatisticsActivities.includes(label);
+export const isReadyExtraActivity=label=>label===handlePackagingQc||forcepsStatisticsActivities.includes(label);
+export const isReadyQualityActivity=label=>label===handlePackagingQc||label===FORCEPS_QC_STATISTICS_MODULE;
 export const isForcepsStatisticsProduct=product=>['PA-BF-18','PA-BF-23'].includes(product?.code);
 export const isQualityStatisticsPersonnel=person=>Boolean(person.isActive)&&[person.jobTitle,person.department].some(value=>/کنترلکیفیت/.test(String(value??'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,'')));
 export const isReadyPackagingStatisticsManager=user=>user?.id==='usr-milad-zamani';
@@ -15,5 +17,6 @@ export function readyPackagingStatisticsContext(product,recordMode){
  if(recordMode!==RECORD_MODE_STATISTICS||!isReadyProduct(product))return null;
  const labels=[READY_PACKAGING_STATISTICS_MODULE];
  if(isForcepsStatisticsProduct(product))labels.push(...forcepsStatisticsActivities);
+ else if(product.code==='HPB-L')labels.push(handlePackagingQc,'چسباندن لیبل');
  return {active:true,routes:(product.isActive??product.is_active)?labels.map(label=>({label,title:label,group:'packaging',parts:[]})):[]};
 }

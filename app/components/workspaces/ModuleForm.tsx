@@ -29,7 +29,7 @@ import { displayDigits } from "../../lib/display-format.mjs";
 import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { buildModuleContext, isRetiredNewModuleOption, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield } from "../../lib/module-context.mjs";
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,FORCEPS_QC_STATISTICS_MODULE,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyQualityActivity,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager} from '../../lib/ready-packaging-statistics.mjs';
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
 import {
   FormEvent,
@@ -106,7 +106,7 @@ export function ModuleForm({
   const [activityType, setActivityType] = useDraftState<"production" | "support">(moduleDraftId, "activityType", "production");
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
-  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode,includeForcepsObservations:activityType==='production'});
+  const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode,includeReadyObservations:activityType==='production'});
   const productSelection=sharedTrocarName(productName)||productName;
   const productChoices=moduleProducts.filter(product=>product.shared||!sharedTrocarName(product.name));
   const packagingProducts=isSharedTrocar(productSelection)
@@ -356,10 +356,10 @@ export function ModuleForm({
   useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
   const assemblyOperators = personnel.filter(isAssemblyPersonnel);
-  const forcepsQualityStatistics=module===FORCEPS_QC_STATISTICS_MODULE&&(operationalObservation||Boolean(readyStatisticsContext?.routes.some(route=>route.label===module)));
+  const readyQualityStatistics=isReadyQualityActivity(module)&&(operationalObservation||Boolean(readyStatisticsContext?.routes.some(route=>route.label===module)));
   const qualityPersonnel=personnel.filter(person=>isQualityStatisticsPersonnel(person)&&!isAssemblyPersonnel(person));
-  const moduleOperators=forcepsQualityStatistics?[...assemblyOperators,...qualityPersonnel]:assemblyOperators;
-  const clearQualityOperator=!moduleDraft.hydrating&&!forcepsQualityStatistics&&qualityPersonnel.some(person=>person.id===operatorPersonnelId);
+  const moduleOperators=readyQualityStatistics?[...assemblyOperators,...qualityPersonnel]:assemblyOperators;
+  const clearQualityOperator=!moduleDraft.hydrating&&!readyQualityStatistics&&qualityPersonnel.some(person=>person.id===operatorPersonnelId);
   useEffect(()=>{
     if(clearQualityOperator){setOperatorPersonnelId('');setOperatorName('');}
   },[clearQualityOperator,setOperatorPersonnelId,setOperatorName]);
@@ -723,11 +723,11 @@ export function ModuleForm({
                 </label>}
               </>
             )}
-            <PersonnelPicker label={forcepsQualityStatistics?'نفر کنترل کیفیت':'پرسنل'} value={operatorPersonnelId} people={moduleOperators}
+            <PersonnelPicker label={readyQualityStatistics?'نفر کنترل کیفیت':'پرسنل'} value={operatorPersonnelId} people={moduleOperators}
               disabled={saving || personnelLoading || Boolean(personnelLoadError)}
               unavailable={helpers.map(row => row.personnelId)}
               onChange={id => { setOperatorPersonnelId(id); setOperatorName(moduleOperators.find(person => person.id === id)?.fullName || ""); }} />
-            <small className="form-hint">{forcepsQualityStatistics?'نفر انجام‌دهندهٔ کنترل را از فهرست پرسنل فعال انتخاب کنید.':`${formatNumber(assemblyOperators.length)} نفر فعال در مونتاژ، بسته‌بندی و سرپرستی تولید؛ نام و کد پرسنلی قابل جست‌وجو است.`}</small>
+            <small className="form-hint">{readyQualityStatistics?'نفر انجام‌دهندهٔ کنترل را از فهرست پرسنل فعال انتخاب کنید.':`${formatNumber(assemblyOperators.length)} نفر فعال در مونتاژ، بسته‌بندی و سرپرستی تولید؛ نام و کد پرسنلی قابل جست‌وجو است.`}</small>
             <label>
               شیفت
               <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
