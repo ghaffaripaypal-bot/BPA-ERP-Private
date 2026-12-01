@@ -1,3 +1,4 @@
+import { readStageStock, stageSizeColumn, type StageSelection } from './erp-assistant-stage-stock';
 import {hasRolePermission, requireSessionUser, type AuthUser} from '../../db/auth';
 import {getRuntimeD1} from '../../db/runtime-schema';
 import {resourcePredicate} from '../api/v1/_source-policy';
@@ -47,7 +48,7 @@ type StockKind = typeof stockKinds[number];
 type Identity = {id: string; code: string; name: string};
 type Entity = Identity & {kind: EntityKind; detail?: string; variant?: string; catalogCode?: string; match: 'exact' | 'related' | 'alias'; alias?: string};
 type SearchInput = {query: string; kinds?: EntityKind[]};
-type StockInput = {kind: StockKind; code: string; warehouseCode?: string};
+type StockInput = {kind: StockKind; code: string; warehouseCode?: string} | ({kind: 'production-stage'} & StageSelection);
 type Query = {tool: typeof assistantSearchTool; input: SearchInput} | {tool: typeof assistantStockSummaryTool; input: StockInput};
 export type AssistantGlobalSpec = {kind: typeof assistantGlobalEvidenceKind; version: 1; accountId: string;
   query: Query; readAt: string; fingerprint: string};
@@ -95,6 +96,12 @@ function queryArgs(tool: AssistantGlobalTool, value: unknown): Query {
     if (!Array.isArray(args.kinds) || !args.kinds.length || args.kinds.length > entityKinds.length ||
         !args.kinds.every((kind): kind is EntityKind => entityKinds.includes(kind))) throw invalid();
     return {tool, input:{query, kinds:entityKinds.filter(kind => args.kinds instanceof Array && args.kinds.includes(kind))}};
+  }
+  if (value && typeof value === 'object' && 'kind' in value && value.kind === 'production-stage') {
+    const input = shape(value,['kind','name','size','warehouseCode']);
+    if (typeof input.name !== 'string' || input.name.length>160 || typeof input.size !== 'string' || !/^(?:\d{1,3}(?:\/\d{1,3}){0,3})?$/.test(input.size)) throw invalid();
+    const warehouseCode = input.warehouseCode === undefined ? undefined : latinDigits(text(input.warehouseCode)).toUpperCase();
+    return {tool,input:{kind:'production-stage',name:input.name,size:input.size,...(warehouseCode && {warehouseCode})}};
   }
   const args = shape(value, ['kind','code','warehouseCode']);
   if (typeof args.kind !== 'string' || !stockKinds.includes(args.kind as StockKind)) throw invalid();
@@ -323,7 +330,14 @@ async function readyStockIds(db: D1Database, productCode: string, catalogCode: s
 
 async function summarize(db: D1Database, user: AuthUser, input: StockInput, readAt: string) {
   const access=await capabilities(user);
-  if (!access.warehouseStock || !allowedKinds(access).includes(input.kind)) throw denied();
+  if (!access.warehouseStock) throw denied();
+  if (input.kind === 'production-stage') {
+    const canReadRecipe = access.bom || await hasRolePermission(user,'module','view');
+    const stage = await readStageStock(db,stockScope(user),input,canReadRecipe);
+    if (stage.status !== 'found') throw new AssistantGlobalReadError(stage.status === 'ambiguous' ? 'STAGE_AMBIGUOUS' : 'STAGE_MISSING',409);
+    return {data:{...stage.data,readAt},sourceList:[{label:stockLabel,href:stockHref,readAt}]};
+  }
+  if (!allowedKinds(access).includes(input.kind)) throw denied();
   const scoped=stockScope(user);
   const {results:warehouses}=await db.prepare(`SELECT w.id,w.code,w.name,w.warehouse_type AS type FROM warehouses w
     WHERE w.is_active=1 AND ${scoped.sql} AND (?='' OR upper(w.code)=?) ORDER BY w.code,w.id LIMIT 101`)
@@ -457,19 +471,20 @@ export async function recheckAssistantGlobalSpec(request: Request, value: unknow
 export async function loadAssistantGlobalStockReport(request: Request, spec: unknown, format: AssistantFileFormat): Promise<AssistantReport> {
   const data = await authorizeAssistantGlobalSpec(request,spec,format === 'xlsx' ? 'export' : 'print');
   if (!('rows' in data)) throw invalid();
-  const stage = {finished:'محصول نهایی',bulk:'فله',unclassified:'نامشخص'};
+  const stage = {finished:'محصول نهایی',bulk:'فله',preproduction:'پیش‌تولید',unclassified:'نامشخص'};
+  const sizeCells: Record<string,string> = 'sizes' in data ? { sizes: data.sizes } : {};
   return {
     title: 'موجودی ' + data.subject.name,
     readAt: data.readAt, sourceLabel: stockLabel,
     columns: [
       {key:'warehouse',label:'انبار',type:'text'}, {key:'itemCode',label:'کد کالا',type:'text'},
       {key:'itemName',label:'کالا',type:'text'}, {key:'stage',label:'مرحله',type:'text'},
-      {key:'unit',label:'واحد',type:'text'}, {key:'quantity',label:'موجودی',type:'number'},
+      ...('sizes' in data ? [stageSizeColumn] : []), {key:'unit',label:'واحد',type:'text'}, {key:'quantity',label:'موجودی',type:'number'},
     ],
     rows:[
       ...data.rows.map(row => ({warehouse:row.warehouseName,itemCode:row.itemCode,itemName:row.itemName,
-        stage:stage[row.stage],unit:row.unit,quantity:row.quantity})),
-      ...data.totals.map(total => ({warehouse:'جمع',itemCode:'',itemName:'',stage:stage[total.stage],
+        ...sizeCells,stage:stage[row.stage],unit:row.unit,quantity:row.quantity})),
+      ...data.totals.map(total => ({...sizeCells,warehouse:'جمع',itemCode:'',itemName:'',stage:stage[total.stage],
         unit:total.unit,quantity:total.quantity})),
     ],
   };

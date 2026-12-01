@@ -1,3 +1,4 @@
+import { assistantReferencesPreviousSubject, assistantRequestsPreviousReport } from './erp-assistant-intent';
 import { assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
   type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
@@ -12,7 +13,7 @@ type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts
   imageId: string | null; contentType: AssistantAttachmentMime | null; filename: string | null;
   sources: string; accessFingerprint: string | null; requiredTaskIds: string;
 };
-export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean };
+export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean; selector?: string };
 export type AssistantPriorReport = { status: 'ready'; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
   | { status: 'missing' | 'denied' };
 export type AssistantBegin =
@@ -25,7 +26,6 @@ export const assistantReadBudget = assistantReportLimit;
 const maximumEvidence = 17;
 const maximumSources = maximumEvidence - assistantReadBudget;
 const conversationSize = 20;
-const contextSize = 6;
 const leaseSeconds = 180;
 const freshTurnLimit = 24;
 const lastDay = "strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')";
@@ -167,13 +167,9 @@ export async function beginAssistantTurn(owner: string, input: {
       SELECT ?,? WHERE changes()=1 AND EXISTS (${documentReady})`).bind(owner, requestId, owner, imageId),
     db.prepare(`${readTurn} WHERE t.owner_user_id=? AND t.request_id=?`).bind(owner, requestId),
     db.prepare(attachmentReady).bind(owner, imageId, owner, imageId),
-    db.prepare(`SELECT question,CASE WHEN mode='chat' THEN answer ELSE '' END AS answer,mode,
-      (image_id IS NOT NULL OR EXISTS (SELECT 1 FROM erp_assistant_document_turns l
-        WHERE l.owner_user_id=erp_assistant_turns.owner_user_id AND l.request_id=erp_assistant_turns.request_id)) AS hadImage,
-      json_array_length(sources)>0 AS hasSources,required_task_ids AS requiredTaskIds
-      FROM erp_assistant_turns WHERE owner_user_id=? AND (?='default' OR conversation_id=?) AND status='complete' AND (?='auto' OR mode=?)
-      AND (mode='chat' OR access_fingerprint=?) ORDER BY turn_no DESC LIMIT ?`)
-      .bind(owner, conversationId, conversationId, requestedMode, mode, accessFingerprint, contextSize),
+    db.prepare(`${readTurn} WHERE ?=1 AND t.owner_user_id=? AND t.conversation_id=?
+      AND t.status='complete' ORDER BY t.turn_no DESC LIMIT 1`)
+      .bind(Number(assistantReferencesPreviousSubject(question) && !assistantRequestsPreviousReport(question)), owner, conversationId),
     db.prepare(dailyCount).bind(owner),
   ]);
   const row = existing.results[0] as TurnRow | undefined;
@@ -184,13 +180,23 @@ export async function beginAssistantTurn(owner: string, input: {
   if (row.question !== question || (requestedMode !== 'auto' && row.mode !== mode) || row.conversationId !== conversationId || row.imageId !== imageId) return { status: 'conflict' };
   if (!sameScope(row, accessFingerprint)) return { status: 'access_changed' };
   if (inserted.meta.changes === 1) {
-    const recent = history.results as (Omit<AssistantPreviousTurn, 'hadImage' | 'hasSources'> &
-      { hadImage: number; hasSources: number; requiredTaskIds: string })[];
-    const visible = await readableScopes(owner, recent.map(entry => storedTaskIds(entry.mode, entry.requiredTaskIds)));
-    return { status: 'claimed', history: recent.filter((_, index) => visible[index]).reverse()
-      .map(({ question, answer, mode, hadImage, hasSources }) => ({
-        question, answer, mode, hadImage: Boolean(hadImage), hasSources: Boolean(hasSources),
-      })) };
+    const recent = (history.results as TurnRow[]).reverse();
+    const visible = await readableScopes(owner, recent.map(entry => requiredTasks(entry, accessFingerprint)));
+    const check = assistantReportAccess(request);
+    const prior: AssistantPreviousTurn[] = [];
+    for (const [index, entry] of recent.entries()) {
+      if (!visible[index] || entry.mode !== 'erp' || entry.imageId) continue;
+      const evidence = await visibleEvidence(entry, check);
+      const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
+      if (reports?.length !== 1) continue;
+      const access = reports[0].access;
+      const selector = 'query' in access ? access.query
+        : 'resource' in access ? { resource: access.resource, filters: access.filters }
+        : 'selector' in access ? { resource: access.selector, filters: access.filters }
+        : { resource: access.kind, productId: access.productId, family: access.family };
+      prior.push({ question: '', answer: '', mode: 'erp', hadImage: false, hasSources: true, selector: JSON.stringify(selector) });
+    }
+    return { status: 'claimed', history: prior };
   }
   if (row.status === 'complete') {
     const requiredTaskIds = requiredTasks(row, accessFingerprint);
@@ -260,8 +266,8 @@ export async function readAssistantHistory(owner: string, conversationId: string
 }
 
 export async function readAssistantPreviousReport(owner: string, conversationId: string, fingerprint: string | null): Promise<AssistantPriorReport> {
-  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND (?='default' OR t.conversation_id=?) AND t.status='complete'
-    ORDER BY t.turn_no DESC LIMIT 1`).bind(owner, conversationId, conversationId).first<TurnRow>();
+  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status='complete'
+    ORDER BY t.turn_no DESC LIMIT 1`).bind(owner, conversationId).first<TurnRow>();
   if (!row || row.mode !== 'erp') return { status: 'missing' };
   const requiredTaskIds = requiredTasks(row, fingerprint);
   const [visible] = await readableScopes(owner, [requiredTaskIds]);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { seedAssistantStageStock } from './fixtures/erp-assistant-data.mjs';
+import XLSX from 'xlsx-js-style';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -103,11 +104,11 @@ test('global assistant preview serves the same verified content on desktop and m
     await question.press('Enter');
     assert.equal(await question.inputValue(),'');
     await panel.getByRole('status').getByText('در حال پاسخ دادن…',{exact:true}).waitFor();
-    await panel.getByText('۱۰ دوقلو به «تروکار ۱۰ دوقلو» با کد BPD-10 اشاره می‌کند.',{exact:true}).waitFor();
+    await panel.locator('.erp-assistant-chat-text').filter({hasText:'BPD-10'}).waitFor();
     await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
     await question.fill('از فورسپس ۲۳ چقدر فله و محصول نهایی در انبارهای مجاز دارم؟');
     await question.press('Enter');
-    await panel.getByText(/فله در انبار بسته‌بندی نمونه، ۱۶ عدد/).waitFor();
+    await panel.locator('.erp-assistant-chat-text').filter({hasText:/فله ۱۶ عدد/}).waitFor();
     await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
     assert.equal(await question.inputValue(),'');
     assert.equal(await panel.getByRole('link',{name:'ماندهٔ فیزیکی انبارهای مجاز',exact:true}).count(),0);
@@ -176,13 +177,14 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
     if(color==='dark')assert.equal(await page.locator('html').getAttribute('data-bpa-theme'),'dark');
     const {panel,question}=await open(launcher,page);
     await submit(panel,question,'کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟');
-    await panel.getByText('برنامهٔ نمونه 1 ردیف دارد.',{exact:true}).waitFor();
+    await panel.locator('.erp-assistant-sources').waitFor();
+    assert.equal(await panel.locator('.erp-assistant-chat-text').count(),0);
     assert.equal(await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).isVisible(),true);
     const estimate=panel.getByText(/برآوردی بر پایهٔ نسخهٔ فعال محصول است/);
     assert.equal(await estimate.count(),0);
     await openSources(panel, { latest:true });
     const readable=['h2','textarea','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
-    const partialContrast=await panelContrast(panel,readable);
+    const partialContrast=await panelContrast(panel,readable.filter(selector=>selector!=='.erp-assistant-chat-text'));
     finish();
     await estimate.waitFor();
     const stamp=await panel.locator('time[datetime]').getAttribute('datetime');
@@ -214,7 +216,7 @@ test('mobile users can stop and resend, and expired actors see no chat entry', {
   await page.goto(server.origin+'/'+entry);
   const {panel,question}=await open(launcher,page);
   await submit(panel,question,'علت توقف تزریق در تاریخ ۱۴۰۵/۰۹/۱۴ چیست؟');
-  await panel.getByText(/تعداد ردیف‌های معطل‌مانده/).waitFor();
+  await panel.locator('.erp-assistant-sources').waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).click();
   await panel.getByText('دریافت پاسخ متوقف شد.',{exact:true}).waitFor();
   assert.equal(await panel.locator('time').count(),0);
@@ -230,46 +232,20 @@ test('mobile users can stop and resend, and expired actors see no chat entry', {
 });
 
 test('one chronological private history, keyboard, attachments and ERP revocation on mobile', {timeout:90000}, async t=>{
-  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAFElEQVR42mNkaGhgYGBgYmBgQFAAEtQBBul0G8oAAAAASUVORK5CYII=','base64');
-  const documentName='یادداشت نمونه.txt';
-  const documentBytes=Buffer.from('متن نمونه برای پیوست');
-  const legacyPrompt='پرسش از گفت‌وگوی قدیمی';
-  const legacyAnswer='پاسخ ذخیره‌شدهٔ گفت‌وگوی قدیمی';
-  let seenPhoto;
-  const provider={
-    async *respond({allowGeneral,tools,image,question,beforeModelRequest}) {
-      await beforeModelRequest();
-      if(question===legacyPrompt){
-        yield {type:'delta',text:legacyAnswer};
-        return;
-      }
-      if(image){
-        assert.equal(allowGeneral,true);
-        if(image.contentType==='image/png'){
-          assert.deepEqual(Buffer.from(image.bytes),png);
-          seenPhoto=true;
-          yield {type:'delta',text:'تصویر آزمایشی دریافت شد.'};
-        }else{
-          assert.equal(image.contentType,'text/plain');
-          assert.equal(image.filename,documentName);
-          assert.deepEqual(Buffer.from(image.bytes),documentBytes);
-          yield {type:'delta',text:'فایل آزمایشی دریافت شد.'};
-        }
-        return;
-      }
-      assert.ok(tools.some(tool=>tool.name==='monthly_production_shortages'));
-      const result=yield {type:'tool',name:'monthly_production_shortages',args:{planCode:'AP-DEMO-09'}};
-      assert.equal(result.data.totalPlans,1);
-      yield {type:'delta',text:'کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.'};
-    },
-  };
+  const provider={async *respond({allowGeneral,tools,beforeModelRequest}) {
+    await beforeModelRequest();
+    assert.equal(allowGeneral,false);
+    assert.ok(tools.some(tool=>tool.name==='monthly_production_shortages'));
+    yield {type:'tool',name:'monthly_production_shortages',args:{planCode:'AP-DEMO-09'}};
+    yield {type:'delta',text:'PRIVATE-UNSUPPORTED'};
+  }};
   const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{provider,withHistory:true},'dark');
   await page.goto(server.origin+'/'+entry);
   const {panel,question}=await open(launcher,page);
-  const answer='کسری برنامهٔ نمونه یک ردیف بررسی‌نشده دارد.';
+  const answer=/کسری قطعی/;
   const monthlyPrompt='کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟';
   await question.press('Enter');
-  await panel.getByRole('alert').getByText('پیام خود را بنویسید یا یک فایل اضافه کنید.').waitFor();
+  await panel.getByRole('alert').getByText('پیام خود را بنویسید.').waitFor();
   await question.fill('سطر اول');
   await question.press('Shift+Enter');
   assert.equal(await question.inputValue(),'سطر اول\n');
@@ -283,55 +259,22 @@ test('one chronological private history, keyboard, attachments and ERP revocatio
   assert.equal(await question.inputValue(),'');
   const original=(await erpRequest).postDataJSON();
   assert.equal(original.mode,'auto');
-  await panel.getByText(answer,{exact:true}).waitFor();
+  await panel.locator('.erp-assistant-chat-text').filter({hasText:answer}).last().waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
   const history='/api/erp-assistant/history';
   const monthly=(await (await page.request.get(server.origin+history)).json()).turns;
   assert.equal(monthly.length,1);
-  assert.equal(monthly[0].answer,answer);
+  assert.match(monthly[0].answer,answer);
   assert.equal(monthly[0].sources[0].href,'/?view=plan');
   const direct=await page.request.post(server.origin+'/api/erp-assistant',{
     data:original,headers:{Origin:server.origin},
   });
   assert.equal(direct.status(),200);
-  assert.match(await direct.text(),/یک ردیف بررسی‌نشده/);
+  assert.match(await direct.text(),answer);
   assert.equal(await panel.getByLabel('گفت‌وگوها').count(),0);
-  assert.equal(await panel.getByRole('button',{name:'افزودن فایل',exact:true}).isVisible(),true);
-  await panel.getByLabel('انتخاب فایل').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png});
-  assert.equal(seenPhoto,undefined);
-  const sentPhoto=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant/image'));
-  const sentQuestion=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith('/api/erp-assistant'));
-  await panel.getByRole('button',{name:'ارسال پرسش',exact:true}).click();
-  assert.equal(await panel.getByLabel('انتخاب فایل').evaluate(input=>input.files.length),0);
-  const key=(await sentPhoto).headers()['idempotency-key'];
-  const payload=(await sentQuestion).postDataJSON();
-  assert.equal(payload.requestId,key);
-  assert.equal(payload.imageId,key);
-  assert.equal(payload.conversationId,'default');
-  assert.equal(payload.mode,'auto');
-  await panel.getByText('تصویر آزمایشی دریافت شد.',{exact:true}).waitFor();
-  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
-  assert.equal(seenPhoto,true);
-  const photoLink=await panel.getByRole('link',{name:'مشاهدهٔ تصویر',exact:true}).getAttribute('href');
-  const own=await page.request.get(server.origin+photoLink);
-  assert.equal(own.status(),200);
-  assert.deepEqual(await own.body(),png);
-  await capture(page,'chat-image-mobile-dark.png');
-
-  await panel.getByLabel('انتخاب فایل').setInputFiles({name:documentName,mimeType:'text/plain',buffer:documentBytes});
-  await question.press('Enter');
-  await panel.getByText('فایل آزمایشی دریافت شد.',{exact:true}).waitFor();
-  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
-  const documentLink=await panel.getByRole('link',{name:documentName,exact:true}).getAttribute('href');
-  const document=await page.request.get(server.origin+documentLink);
-  assert.equal(document.status(),200);
-  assert.deepEqual(await document.body(),documentBytes);
-
-  const legacy=await page.request.post(server.origin+'/api/erp-assistant',{
-    data:{question:legacyPrompt,mode:'chat',conversationId:randomUUID(),requestId:randomUUID()},headers:{Origin:server.origin},
-  });
-  assert.equal(legacy.status(),200);
-  assert.match(await legacy.text(),/پاسخ ذخیره‌شده/);
+  assert.equal(await panel.getByRole('button',{name:'افزودن فایل',exact:true}).count(),0);
+  assert.equal(await panel.locator('input[type=file]').count(),0);
+  assert.doesNotMatch(await panel.innerText(),/PRIVATE-UNSUPPORTED/);
   server.revokeMonthly();
   await page.reload();
   await open(launcher,page);
@@ -342,10 +285,7 @@ test('one chronological private history, keyboard, attachments and ERP revocatio
   });
   assert.equal(revoked.status(),403);
   assert.equal((await revoked.json()).error.code,'ACCESS_DENIED');
-  await panel.getByText(legacyAnswer,{exact:true}).waitFor();
-  assert.deepEqual(await panel.locator('.erp-assistant-chat-question > p').allTextContents(),[
-    monthlyPrompt,'تصویر را توضیح بده.','این فایل را بررسی کن.',legacyPrompt,
-  ]);
+  assert.deepEqual(await panel.locator('.erp-assistant-chat-question > p').allTextContents(),[monthlyPrompt]);
   await page.setViewportSize({width:390,height:568});
   await panel.getByRole('textbox',{name:'پیام',exact:true}).focus();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -353,8 +293,6 @@ test('one chronological private history, keyboard, attachments and ERP revocatio
   await panel.waitFor({state:'hidden'});
 
   await page.goto(server.origin+'/?demo=limited&mode=chat');
-  assert.equal((await page.request.get(server.origin+photoLink)).status(),404);
-  assert.equal((await page.request.get(server.origin+documentLink)).status(),404);
   assert.deepEqual((await (await page.request.get(server.origin+history)).json()).turns,[]);
 });
 
@@ -362,7 +300,7 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   const questions=[];
   const provider={
     async *respond({allowGeneral,question,beforeModelRequest}) {
-      assert.equal(allowGeneral,true);
+      assert.equal(allowGeneral,false);
       await beforeModelRequest();
       questions.push(question);
       if(question==='آزمون خطای قطعی')throw Error('SYNTHETIC_DEFINITE_ERROR');
@@ -400,7 +338,7 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   const saved=panel.getByRole('region',{name:'پیام‌های گفتگو',exact:true}).locator('article.erp-assistant-answer');
   const first='پیام با دریافت سابقه';
   await submit(panel,message,first);
-  await saved.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+first,{exact:true}).waitFor();
+  await saved.filter({hasText:first}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).waitFor();
   assert.equal(await message.inputValue(),'');
   assert.equal(await panel.getByRole('alert').count(),0);
   assert.deepEqual(questions,[first]);
@@ -413,13 +351,13 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   await message.fill('پیش‌نویس پیام بعدی');
   await panel.getByRole('alert').getByText('ارتباط با ERP پیش از پایان پاسخ قطع شد. دوباره تلاش کنید.').waitFor();
   await panel.getByRole('button',{name:'تلاش دوباره',exact:true}).click();
-  await panel.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).waitFor();
+  await panel.locator('.erp-assistant-answer').filter({hasText:second}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
   holdHistory=false;
   resumeHistory();
-  await saved.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).waitFor();
+  await saved.filter({hasText:second}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).waitFor();
   assert.equal(await message.inputValue(),'پیش‌نویس پیام بعدی');
-  assert.equal(await panel.getByText('پاسخ ثبت‌شدهٔ نمونه برای '+second,{exact:true}).count(),1);
+  assert.equal(await panel.locator('.erp-assistant-answer').filter({hasText:second}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).count(),1);
   assert.deepEqual(questions,[first,second]);
   assert.equal(posts.filter(post=>post.question===second).length,2);
   assert.equal(posts[1].requestId,posts[2].requestId);
@@ -561,7 +499,7 @@ test('authorized workspace, operational and sensitive citations survive history 
   let {panel,question}=await open(launcher,page);
   const submitWithSource=async (prompt,answer,label,href)=>{
     await submit(panel,question,prompt);
-    await panel.getByText(answer,{exact:true}).waitFor();
+    await panel.locator('.erp-assistant-chat-text').filter({hasText:answer}).last().waitFor();
     await openSources(panel, { latest:true });
     assert.equal(await panel.getByRole('link',{name:label,exact:true}).last().getAttribute('href'),href);
     await question.waitFor();
@@ -569,8 +507,8 @@ test('authorized workspace, operational and sensitive citations survive history 
   };
   await submitWithSource('پروژه‌های مجازم را بگو','پروژه مجاز نمونه','پروژه‌های مجاز','/?view=tasks');
   await submitWithSource('اطلاعات ساختار محصول BROWSER-ERP-10 را بگو','محصول مجاز نمونه','محصولات','/?view=bom');
-  await submitWithSource('پیام‌های گفت‌وگوی سازمانی نمونه را بگو','یک پیام سازمانی نمونه در دامنهٔ شماست.','گفت‌وگوی سازمانی','/?view=chat');
-  await submitWithSource('ساختار محصول با کد ناشناخته را بخوان','ردیفی برای این کد پیدا نشد.','محصولات','/?view=bom');
+  await submitWithSource('پیام‌های گفت‌وگوی سازمانی نمونه را بگو','گفت‌وگوی سازمانی','گفت‌وگوی سازمانی','/?view=chat');
+  await submitWithSource('ساختار محصول با کد ناشناخته را بخوان','ردیف منطبقی','محصولات','/?view=bom');
   await page.reload();
   ({panel,question}=await open(launcher,page));
   await openSources(panel);
@@ -608,7 +546,7 @@ test('authorized workspace, operational and sensitive citations survive history 
   fixture.sql.prepare("UPDATE app_sessions SET user_id=? WHERE id='SYN-other'").run(factoryManagerAccountId);
   await page.goto(server.origin+'/?demo=limited&mode=chat');
   ({panel,question}=await open(launcher,page));
-  await submitWithSource('پرداخت‌های تهران در آبان را بگو','یک پرداخت نمونهٔ تهران در این بازه ثبت شده است.','پرداخت از تهران','/?view=tehran-payments');
+  await submitWithSource('پرداخت‌های تهران در آبان را بگو','۱۲۵','پرداخت از تهران','/?view=tehran-payments');
   await page.reload();
   ({panel}=await open(launcher,page));
   await openSources(panel);
@@ -616,4 +554,34 @@ test('authorized workspace, operational and sensitive citations survive history 
   await managerSource.waitFor();
   assert.equal(await managerSource.getAttribute('href'),'/?view=tehran-payments');
   assert.equal(await panel.getByRole('link',{name:'پروژه‌های مجاز',exact:true}).count(),0);
+});
+
+
+test('on a phone the cannula stage answer and its subsequent file open from the same authorized stock', {timeout:90000}, async t=>{
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{
+    withHistory:true,withFinishedGoods:true,seed:seedAssistantStageStock,
+    provider:{respond(){throw Error('UNRELATED_LOOKUP');}},
+  },'dark');
+  await page.goto(server.origin+'/?demo=limited&mode=chat');
+  const {panel,question}=await open(launcher,page);
+  await question.fill('mojoodie pishtolide dare canula 10 cheghade');
+  await question.press('Enter');
+  const answer=panel.locator('.erp-assistant-chat-text').filter({hasText:'پیش تولید در کانولا'});
+  await answer.waitFor();
+  assert.match(await answer.innerText(),/۱۷ عدد/);
+  assert.doesNotMatch(await answer.innerText(),/ET029|۹۹۹|\*\*|`/);
+  assert.equal(await question.inputValue(),'');
+  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+  await question.fill('excelle bede ino');
+  await question.press('Enter');
+  const pending=page.waitForEvent('download');
+  await panel.getByRole('link',{name:'دریافت اکسل',exact:true}).click();
+  const file=await pending;
+  assert.equal(await file.failure(),null);
+  const book=XLSX.read(await readFile(await file.path()),{type:'buffer'});
+  const [row]=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]);
+  assert.equal(row['موجودی'],17);
+  assert.equal(row['مرحله'],'پیش‌تولید');
+  assert.equal(row['سایزهای مستند مرحله'],'10، 12');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 });

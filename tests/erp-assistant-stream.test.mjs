@@ -85,7 +85,7 @@ test('stream reads both current ERP tools and keeps provider text and authentic 
   assert.equal(response.status, 200);
   assert.match(response.headers.get('cache-control'), /no-store/);
   const result = await frames(response);
-  assert.deepEqual(result.map(frame => frame.type), ['source','source','delta','delta','done']);
+  assert.deepEqual(result.map(frame => frame.type), ['source','source','delta','done']);
   assert.deepEqual(result.filter(frame => frame.type === 'source').map(frame => frame.source.href),
     ['/?view=material-needs&planning=suggestion','/?view=plan']);
   for (const { source } of result.filter(frame => frame.type === 'source')) {
@@ -109,7 +109,8 @@ test('a bounded report completes even when the provider splits it into many text
   const result=body.trim().split('\n').map(line=>JSON.parse(line));
   assert.deepEqual(result.at(-1),{type:'done',mode:'erp'});
   assert.equal(result[0].type,'source');
-  assert.equal(result.filter(frame=>frame.type==='delta').map(frame=>frame.text).join(''),fragment.repeat(count));
+  assert.match(result.find(frame=>frame.type==='delta').text,/کسری قطعی/);
+  assert.doesNotMatch(body,/گزارش؛/);
   assert.ok(Buffer.byteLength(body)<64*1024);
 });
 
@@ -128,9 +129,11 @@ test('one composer routes general chat and grounded ERP without trusting a user-
   });
   for (const actor of ['limited','planner']) {
     const general = await frames(await handlers.POST(request({ actor, body: { mode: 'auto', question: 'سلام، خوبی؟' } })));
-    assert.deepEqual(general, [{ type: 'delta', text: 'پاسخ نمونه' }, { type: 'done', mode: 'chat' }]);
+    assert.match(general[0].text,/اطلاعاتی برای این پرسش پیدا نشد/);
+    assert.deepEqual(general.at(-1),{type:'done',mode:'erp'});
+    assert.doesNotMatch(JSON.stringify(general),/پاسخ نمونه/);
     assert.equal(seen.at(-1).question, 'سلام، خوبی؟');
-    assert.equal(seen.at(-1).allowGeneral, true);
+    assert.equal(seen.at(-1).allowGeneral, false);
     assert.equal(seen.at(-1).tools.includes(planCall.name), actor === 'planner');
   }
   const report = await frames(await handlers.POST(request({ body: { mode: 'auto', question: 'کسری برنامه AP-DEMO-09 را بگو' } })));
@@ -399,7 +402,7 @@ test('provider progress renews the idle budget while blank heartbeats keep a qui
     },
   })).text();
   assert.deepEqual(body.split('\n').filter(Boolean).map(JSON.parse),[
-    {type:'delta',text:'پاسخ کامل پس از ادامهٔ پردازش'},{type:'done'},
+    {type:'delta',text:'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'},{type:'done',mode:'erp'},
   ]);
 });
 
@@ -463,34 +466,19 @@ function memoryHistory() {
   return {store,turns,started,seenImages};
 }
 
-test('ordinary photo chat has no ERP tools, preserves private history and replays without another call', async t=>{
+test('external photo and document chat stop before persistence, provider and usage',async t=>{
   const {actualRoutes}=setup(t);
-  const {store,turns,started,seenImages}=memoryHistory();
+  const {store,started,seenImages}=memoryHistory();
   let called=0;
-  let reserved=0;
-  const gateway=actualRoutes({
-    async *respond({question,tools,image,context,allowGeneral,beforeModelRequest}){
-      assert.equal(allowGeneral,true);
-      assert.deepEqual(tools,[]);
-      assert.equal(question,'تصویر را توضیح بده.');
-      assert.equal(image.contentType,'image/png');
-      assert.deepEqual(context,[{question:'پرسش عمومی قبلی',answer:'پاسخ عمومی قبلی'}]);
-      await beforeModelRequest();
-      called++;
-      yield {type:'delta',text:'تحلیل تصویر نمونه'};
-    },
-  },{reserve:async()=>{reserved++;}},undefined,store);
+  const gateway=actualRoutes({respond(){called++;throw Error('unexpected provider');}}, {reserve:async()=>{called++;}},undefined,store);
   const requestId=crypto.randomUUID();
-  const conversationId=crypto.randomUUID();
-  const body={question:'',requestId,conversationId,imageId:requestId,mode:'chat'};
-  const answer=await frames(await gateway.POST(request({body})));
-  assert.deepEqual(answer,[{type:'delta',text:'تحلیل تصویر نمونه'},{type:'done'}]);
-  assert.deepEqual(seenImages,[{owner:'usr-abdoli',id:requestId}]);
-  assert.equal(started[0].input.conversationId,conversationId);
-  assert.equal(turns.get('usr-abdoli:'+requestId).status,'complete');
-  assert.deepEqual(await frames(await gateway.POST(request({body}))),answer);
-  assert.equal(called,1);
-  assert.equal(reserved,1);
+  for (const mode of ['chat','auto','erp']) {
+    const response=await gateway.POST(request({body:{mode,question:'این فایل را بخوان',requestId,imageId:requestId}}));
+    assert.equal(response.status,400);
+    assert.equal((await response.json()).error.code,'EXTERNAL_FILE_DISABLED');
+  }
+  assert.equal(called,0);
+  assert.deepEqual([started,seenImages],[[],[]]);
 });
 
 test('ERP mode uses fresh source and prior question context only; an unrelated image reference is rejected', async t=>{
@@ -499,7 +487,7 @@ test('ERP mode uses fresh source and prior question context only; an unrelated i
   const gateway=actualRoutes({
     async *respond({context,tools,allowGeneral}) {
       assert.equal(allowGeneral,false);
-      assert.deepEqual(context,[{question:'پرسش گزارش قبلی'}]);
+      assert.deepEqual(context,[]);
       assert.ok(tools.some(tool=>tool.name===planCall.name));
       const result=yield {type:'tool',...planCall};
       yield {type:'delta',text:'ردیف‌های فعلی '+result.data.totalPlans};
@@ -573,4 +561,23 @@ test('saved task replay checks assignment again after the first frame without us
   assert.equal((await reader.read()).done,true);
   assert.equal(started,1);
   assert.equal(charged,1);
+});
+
+test('a provider with obligatory tools can decline an unrelated follow-up without reading or echoing prior data',async t=>{
+  const {actualRoutes}=setup(t);
+  const {store}=memoryHistory();
+  let asked=0;
+  const gateway=actualRoutes({async *respond({tools,context}){
+    asked++;
+    assert.deepEqual(context,[]);
+    assert.ok(tools.some(tool=>tool.name==='no_erp_evidence'));
+    yield {type:'delta',text:'PRIVATE-OLD-ERP-REPORT'};
+    yield {type:'tool',name:'no_erp_evidence',args:{}};
+    assert.fail('declined question must not resume model');
+  }},{reserve:async()=>{}},undefined,store);
+  const output=await frames(await gateway.POST(request({body:{mode:'auto',requestId:crypto.randomUUID(),question:'هوای فردای تهران چطوره؟'}})));
+  assert.deepEqual(output.map(frame=>frame.type),['delta','done']);
+  assert.match(output[0].text,/اطلاعاتی برای این پرسش پیدا نشد/);
+  assert.doesNotMatch(JSON.stringify(output),/PRIVATE|موجودی/);
+  assert.equal(asked,1);
 });

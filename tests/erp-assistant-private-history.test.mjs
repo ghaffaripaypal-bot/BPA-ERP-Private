@@ -78,13 +78,23 @@ async function fixture(t) {
   const upload = (id,body=png,{type='image/png',session='s1',from=origin}={}) => imageRoute().POST(request('/api/erp-assistant/image',{
     session,method:'POST',body,duplex:'half',headers:{...(from?{origin:from}:{}),'Content-Type':type,'Idempotency-Key':id},
   }));
+  // Construct archives written by releases which allowed uploads. Today's public POST is tested separately.
+  async function seedPreviousAttachment(id, body=png, {type='image/png',session='s1'}={}) {
+    const {uploadAssistantImage}=load(new URL('../app/server/erp-assistant-images.ts',import.meta.url));
+    const {assistantPrivateJson,assistantPrivateError}=load(new URL('../app/server/erp-assistant-private-http.ts',import.meta.url));
+    const upload=request('/api/erp-assistant/image',{session,method:'POST',body,duplex:'half',
+      headers:{origin,'Content-Type':type,'Idempotency-Key':id}});
+    try {
+      return assistantPrivateJson({image:await uploadAssistantImage(session==='s2'?'U2':'U1',upload)},201);
+    } catch (error) {return assistantPrivateError(error);}
+  }
   const imageGet = (id,session='s1') => imageRoute().GET(request('/api/erp-assistant/image?imageId='+id,{session}));
   const fingerprint=async()=>{
     const auth=load(new URL('../db/auth.ts',import.meta.url));
     const {assistantAccessFingerprint}=load(new URL('../app/server/erp-assistant-access.ts',import.meta.url));
     return assistantAccessFingerprint(await auth.requireSessionUser(request('/assistant')));
   };
-  return {sql,bucket,environment,history,historyGet,upload,imageGet,request,historyRoute,imageRoute,fingerprint};
+  return {sql,bucket,environment,history,historyGet,upload,seedPreviousAttachment,imageGet,request,historyRoute,imageRoute,fingerprint};
 }
 
 const source = {label:'برنامهٔ تولید',href:'/?view=plan',readAt:'2026-11-28T10:00:00.000Z'};
@@ -142,7 +152,7 @@ test('persisted turns reload only for the owner with bounded conversational cont
   assert.equal((await f.historyGet('sx')).status,401);
   assert.equal((await f.historyGet('')).status,401);
   const next = await f.history.beginAssistantTurn('U1',{requestId:random(),question:'سؤال پیگیری',mode:'chat'});
-  assert.deepEqual(next.history,[{question,answer:'پاسخ مشروط',mode:'chat',hadImage:false,hasSources:false}]);
+  assert.deepEqual(next.history,[]);
 });
 
 test('same-conversation claims and stale retries are fenced while a separate conversation can continue', async t => {
@@ -164,7 +174,7 @@ test('same-conversation claims and stale retries are fenced while a separate con
 
 test('single upload stays private on the real FileBucket and identical concurrent retries share one object',async t=>{
   const f=await fixture(t), id=random();
-  const uploads=await Promise.all([f.upload(id),f.upload(id)]);
+  const uploads=await Promise.all([f.seedPreviousAttachment(id),f.seedPreviousAttachment(id)]);
   assert.ok(uploads.every(response=>response.ok));
   const [{image:left},{image:right}]=await Promise.all(uploads.map(response=>response.json()));
   assert.deepEqual(left,right);
@@ -186,14 +196,18 @@ test('single upload stays private on the real FileBucket and identical concurren
 
 test('malformed or oversized formats and cross-origin requests never materialize images',async t=>{
   const f=await fixture(t);
+  const disabled=await f.upload(random());
+  assert.equal(disabled.status,400);
+  assert.equal((await disabled.json()).error.code,'EXTERNAL_FILE_DISABLED');
+
   assert.equal((await f.upload(random(),png,{from:'https://other.test'})).status,403);
   assert.equal((await f.upload(random(),png,{from:''})).status,403);
   assert.equal((await f.upload(random(),png,{session:'sx'})).status,401);
-  assert.equal((await f.upload(random(),png,{type:'image/jpeg'})).status,415);
-  assert.equal((await f.upload(random(),png.subarray(0,24))).status,415);
-  assert.equal((await f.upload(random(),Buffer.concat([png,Buffer.from('<svg/>')]))).status,415);
-  assert.equal((await f.upload(random(),Buffer.alloc(4*1024*1024+1))).status,413);
-  assert.equal((await f.upload('https://external.test/image',png)).status,400);
+  assert.equal((await f.seedPreviousAttachment(random(),png,{type:'image/jpeg'})).status,415);
+  assert.equal((await f.seedPreviousAttachment(random(),png.subarray(0,24))).status,415);
+  assert.equal((await f.seedPreviousAttachment(random(),Buffer.concat([png,Buffer.from('<svg/>')]))).status,415);
+  assert.equal((await f.seedPreviousAttachment(random(),Buffer.alloc(4*1024*1024+1))).status,413);
+  assert.equal((await f.seedPreviousAttachment('https://external.test/image',png)).status,400);
   assert.equal((await f.bucket.list()).objects.length,0);
   assert.equal((await f.historyRoute().GET(f.request('/api/erp-assistant/history?userId=U2'))).status,400);
   assert.equal((await f.historyRoute().GET(f.request('/api/erp-assistant/history',{headers:{'sec-fetch-site':'cross-site'}}))).status,403);
@@ -204,25 +218,25 @@ test('real JPEG and WebP uploads respect same-request identity, quota and the fe
   const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAADAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCZAKIZ/9k=','base64');
   const webp=Buffer.from('UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoCAAMAAUAmJaACdLoAA5gA/vBTH+j64RZGX/7Gb/56P/z0f6hgAA==','base64');
   const id=random();
-  assert.equal((await f.upload(id,jpeg,{type:'image/jpeg'})).status,201);
-  assert.equal((await f.upload(id,webp,{type:'image/webp'})).status,409);
-  assert.equal((await f.upload(random(),webp,{type:'image/webp'})).status,201);
+  assert.equal((await f.seedPreviousAttachment(id,jpeg,{type:'image/jpeg'})).status,201);
+  assert.equal((await f.seedPreviousAttachment(id,webp,{type:'image/webp'})).status,409);
+  assert.equal((await f.seedPreviousAttachment(random(),webp,{type:'image/webp'})).status,201);
   await assert.rejects(()=>f.history.beginAssistantTurn('U1',{requestId:random(),question:'عدم مالکیت درخواست',imageId:id,mode:'chat'}),/INVALID_ARGUMENTS/);
   await assert.rejects(()=>f.history.beginAssistantTurn('U1',{requestId:id,question:'حالت ناسازگار',imageId:id}),/INVALID_ARGUMENTS/);
-  for(let i=0;i<6;i++)assert.equal((await f.upload(random())).status,201);
-  assert.equal((await f.upload(random())).status,429);
-  assert.equal((await f.upload(id,jpeg,{type:'image/jpeg'})).status,201);
-  assert.equal((await f.upload(id,jpeg,{type:'image/jpeg',session:'s2'})).status,201);
+  for(let i=0;i<6;i++)assert.equal((await f.seedPreviousAttachment(random())).status,201);
+  assert.equal((await f.seedPreviousAttachment(random())).status,429);
+  assert.equal((await f.seedPreviousAttachment(id,jpeg,{type:'image/jpeg'})).status,201);
+  assert.equal((await f.seedPreviousAttachment(id,jpeg,{type:'image/jpeg',session:'s2'})).status,201);
   process.env.BPA_ERP_ASSISTANT_ENABLED='0';
-  assert.equal((await f.upload(random(),png,{session:'s2'})).status,503);
+  assert.equal((await f.upload(random(),png,{session:'s2'})).status,400);
   assert.equal((await f.imageGet(id)).status,200);
   assert.equal((await f.historyGet()).status,200);
   process.env.BPA_ERP_ASSISTANT_ENABLED='1';
   delete process.env.BPA_ERP_ASSISTANT_OPENAI_API_KEY;
-  assert.equal((await f.upload(random(),png,{session:'s2'})).status,503);
+  assert.equal((await f.upload(random(),png,{session:'s2'})).status,400);
   process.env.BPA_ERP_ASSISTANT_OPENAI_API_KEY='sk-proj-'+'fixture'.repeat(8);
   f.sql.exec("INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('U2','purchase',0,0,0,0,'U1')");
-  assert.equal((await f.upload(random(),png,{session:'s2'})).status,201);
+  assert.equal((await f.seedPreviousAttachment(random(),png,{session:'s2'})).status,201);
   assert.equal((await f.bucket.list()).objects.length,10);
 });
 
@@ -253,7 +267,7 @@ test('an ERP turn rejects idempotent replay after its saved authorization scope 
   assert.deepEqual(await f.history.beginAssistantTurn('U1',{...base,accessFingerprint:'b'.repeat(64)}),{status:'access_changed'});
   assert.deepEqual(await f.history.beginAssistantTurn('U1',{...base,accessFingerprint:undefined}),{status:'access_changed'});
   const next = await f.history.beginAssistantTurn('U1',{...base,requestId:random()});
-  assert.deepEqual(next.history,[{question:base.question,answer:'',mode:'erp',hadImage:false,hasSources:true}]);
+  assert.deepEqual(next.history,[]);
 });
 
 

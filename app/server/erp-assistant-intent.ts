@@ -10,7 +10,7 @@ const reportVocabulary = [
 ];
 const explanatoryQuestion = /(?:چیست|یعنی\s*چه|توضیح\s*بده|^how\s*to\b|^what\s*is\b|^ch[iı]e\b)/i;
 const reportReference = /\b[A-Z]{2,}[-\s]?[A-Z0-9]*\d[A-Z0-9-]*\b|[0-9۰-۹]{4}[-/][0-9۰-۹]{1,2}|(?:امروز|دیروز|این هفته|ماه جاری|آخرین)/;
-const excelFormat = '(?:اکسل|\\b(?:excel{1,2}|xlsx)\\b)';
+const excelFormat = '(?:اکسل|\\b(?:excel{1,2}e?|xlsx)\\b)';
 const pdfFormat = '(?:پی\\s*دی\\s*اف|\\bpdf\\b)';
 
 function normalizedQuestion(question: string) {
@@ -33,6 +33,7 @@ export function assistantRequestsPreviousReport(question: string) {
   const make = '(?:کن(?:\\s*بده)?|بده|بساز|بفرست|می\\s*خوام|kon(?:\\s+bede)?|bede|besaz|befrest)';
   const same = '(?:همین|همان|همون|این|اون)\\s*(?:گزارش|نتیجه|فایل)?\\s*(?:رو|را|و)?';
   const sameLatin = '(?:hamin|hamoon|hamun|in|oon|un)\\s+(?:gozaresh|natije|file)(?:o|ro)?(?:\\s+ro)?';
+  if(new RegExp('^'+formats+'\\s+(?:bede|besaz|befrest|کن|بده|بفرست)\\s+(?:ino|in[o]?|hamino|همینو|اینو|این را)$','i').test(text))return true;
   return new RegExp('^(?:' + same + '|' + sameLatin + ')\\s*(?:(?:به|be)\\s*)?' + formats + '(?:\\s*' + make + ')?$', 'i').test(text)
     || new RegExp('^' + formats + '\\s*ش?(?:و|رو)?\\s*' + make + '$', 'i').test(text)
     || new RegExp('^(?:export\\s+)?(?:the\\s+)?(?:same|this|that|hamin)\\s+(?:report|file|gozaresh)\\s+(?:(?:as|in)\\s+)?' + formats + '$', 'i').test(text);
@@ -52,4 +53,8 @@ export function assistantReportClarification(question: string) {
   return /موجودی|کاردکس|انبار|\b(?:inventory|stock|mojoo?di\w*|anbar\w*)\b/i.test(normalizedQuestion(question))
     ? 'برای تهیهٔ گزارش موجودی، نام یا کد دقیق کالا را بفرستید. اگر انبار یا بازهٔ مشخصی مدنظر است، آن را هم بنویسید.'
     : 'برای خواندن این گزارش، نام بخش و کد، تاریخ یا بازهٔ موردنظر را مشخص کنید.';
+}
+
+export function assistantReferencesPreviousSubject(question: string) {
+  return /همان|همون|همین|قبلی|جزئیاتش|ریز[‌ ]?(?:تر|ش)|ادامه|\b(?:same|previous|those|these|it|ham[oui]+n|hamin|ghabli|jozeyat)\b/i.test(question);
 }
