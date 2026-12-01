@@ -7,7 +7,14 @@ import { authorizeWorkspaceReport, loadWorkspaceReport, parseWorkspaceSpec, type
 import { assistantGlobalEvidenceKind, assistantStockSummaryTool, loadAssistantGlobalStockReport, parseAssistantGlobalSpec, recheckAssistantGlobalSpec, type AssistantGlobalSpec } from './erp-assistant-global-read';
 import type { AssistantReport } from '../lib/erp-assistant-report';
 
-export type AssistantReportAccessSpec = FinishedGoodsAccessSpec | OperationalReportAccessSpec | SensitiveSpec | WorkspaceReportAccessSpec | AssistantGlobalSpec;
+type WarehouseReportPair = {
+  kind: 'warehouse-stock-pair';
+  accountId: string;
+  summary: OperationalReportAccessSpec;
+  detail: OperationalReportAccessSpec;
+};
+
+export type AssistantReportAccessSpec = WarehouseReportPair | FinishedGoodsAccessSpec | OperationalReportAccessSpec | SensitiveSpec | WorkspaceReportAccessSpec | AssistantGlobalSpec;
 export type AssistantSavedReport = {
   kind: AssistantReportAccessSpec['kind'];
   access: AssistantReportAccessSpec;
@@ -22,6 +29,27 @@ export const assistantOutputAction = (format: AssistantFileFormat) => format ===
 export const supportsAssistantReportFile = (access: AssistantReportAccessSpec) =>
   access.kind !== assistantGlobalEvidenceKind || access.query.tool === assistantStockSummaryTool;
 
+function warehousePair(summary: OperationalReportAccessSpec, detail: OperationalReportAccessSpec): WarehouseReportPair | null {
+  const code = summary.filters.warehouseCode;
+  if (summary.resource !== 'reports/inventory' || detail.resource !== 'inventory-items' ||
+      !code || detail.filters.warehouseCode !== code || summary.accountId !== detail.accountId ||
+      Object.keys(summary.filters).length !== 1 || Object.keys(detail.filters).length !== 1) return null;
+  return {kind:'warehouse-stock-pair', accountId:summary.accountId, summary, detail};
+}
+
+// A warehouse balance and its underlying stock rows are two views of the same
+// selection. Other combinations need clarification before a follow-up export.
+export function assistantPriorDownload(reports: AssistantSavedReport[]): AssistantSavedReport | null {
+  if (reports.length === 1) return reports[0];
+  if (reports.length !== 2) return null;
+  const specs = reports.map(report => report.access);
+  const summary = specs.find(spec => spec.kind === 'operational-report' && spec.resource === 'reports/inventory');
+  const detail = specs.find(spec => spec.kind === 'operational-report' && spec.resource === 'inventory-items');
+  if (summary?.kind !== 'operational-report' || detail?.kind !== 'operational-report') return null;
+  const access = warehousePair(summary, detail);
+  return access ? {kind:access.kind, access, formats:[], fileBase:'موجودی-انبار-'+summary.filters.warehouseCode} : null;
+}
+
 export function assistantSavedReport(value: unknown): AssistantSavedReport | null {
   if (!value || typeof value !== 'object') return null;
   const report = value as Partial<AssistantSavedReport>;
@@ -29,11 +57,14 @@ export function assistantSavedReport(value: unknown): AssistantSavedReport | nul
     || report.formats.length > 2 || !report.formats.every(isAssistantFileFormat) || typeof report.fileBase !== 'string'
     || !/^[\p{L}\p{N}\p{M} _.\u200c-]{1,120}$/u.test(report.fileBase)) return null;
   try {
-    const access = report.access.kind === 'finished-goods-stock' ? parseFinishedGoodsSpec(report.access)
+    const access = report.access.kind === 'warehouse-stock-pair'
+      ? warehousePair(parseOperationalReportSpec(report.access.summary),parseOperationalReportSpec(report.access.detail))
+      : report.access.kind === 'finished-goods-stock' ? parseFinishedGoodsSpec(report.access)
       : report.access.kind === 'workspace-report' ? parseWorkspaceSpec(report.access)
       : report.access.kind === 'operational-report' ? parseOperationalReportSpec(report.access)
       : report.access.kind === assistantGlobalEvidenceKind ? parseAssistantGlobalSpec(report.access)
       : parseSensitiveSpec(report.access);
+    if (access?.accountId !== report.access.accountId) return null;
     if (access && !supportsAssistantReportFile(access) && report.formats.length) return null;
     return access ? { kind: access.kind, access, formats: [...new Set(report.formats)], fileBase: report.fileBase } : null;
   } catch {
@@ -48,8 +79,11 @@ export function assistantArtifactRef(requestId: string, index: number, report: A
 
 export function assistantReportAccess(request?: Request): AssistantReportAccessCheck {
   const withinRead = new Map<string, Promise<boolean>>();
-  return function check(access, action) {
+  return function check(access, action): Promise<boolean> {
     if (!request) return Promise.resolve(false);
+    if (access.kind === 'warehouse-stock-pair') {
+      return Promise.all([check(access.summary, action), check(access.detail, action)]).then(values => values.every(Boolean));
+    }
     const { readAt:_readAt, fingerprint, ...scope } = access;
     const verifiesSnapshot = access.kind === 'sensitive-report' || access.kind === 'operational-report' || access.kind === assistantGlobalEvidenceKind;
     const key = JSON.stringify([action, scope, verifiesSnapshot ? fingerprint : null]);
@@ -72,6 +106,13 @@ export function assistantReportAccess(request?: Request): AssistantReportAccessC
 }
 
 export async function loadAssistantReport(request: Request, spec: AssistantReportAccessSpec, format: AssistantFileFormat): Promise<AssistantReport> {
+  if (spec.kind === 'warehouse-stock-pair') {
+    const [summary, detail] = await Promise.all([
+      loadOperationalReport(request, spec.summary, format),
+      loadOperationalReport(request, spec.detail, format),
+    ]);
+    return {...summary, additionalSections:[detail]};
+  }
   if (spec.kind === assistantGlobalEvidenceKind) return loadAssistantGlobalStockReport(request, spec, format);
   if (spec.kind === 'finished-goods-stock') return loadFinishedGoodsReport(request, spec, format);
   if (spec.kind === 'workspace-report') return loadWorkspaceReport(request, spec, format);
@@ -83,12 +124,15 @@ export async function assistantReportWorkbook(report: AssistantReport) {
   const xlsxModule = await import('xlsx-js-style');
   const XLSX = (('default' in xlsxModule && xlsxModule.default) || xlsxModule) as typeof xlsxModule;
   const book = XLSX.utils.book_new();
+  const sections=[report,...(report.additionalSections??[])];
+  for (const section of sections) {
+    XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
+      section.columns.map(column=>column.label),
+      ...section.rows.map(row=>section.columns.map(column=>row[column.key]??'')),
+    ]),sections.length===1?'گزارش':section.title.slice(0,31));
+  }
   XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
-    report.columns.map(column=>column.label),
-    ...report.rows.map(row=>report.columns.map(column=>row[column.key]??'')),
-  ]),'گزارش');
-  XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
-    ['عنوان',report.title],['منبع',report.sourceLabel],['زمان خواندن',report.readAt],
+    ...sections.flatMap(section=>[['عنوان',section.title],['منبع',section.sourceLabel],['زمان خواندن',section.readAt]]),
   ]),'منبع');
   return erpWorkbookBytes(XLSX,book);
 }

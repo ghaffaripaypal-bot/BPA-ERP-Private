@@ -5,7 +5,7 @@ import { getRuntimeD1 } from '../../db/runtime-schema';
 import { assistantImageRef } from './erp-assistant-images';
 import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { AssistantPrivateIssue, assistantUuid, conversationKey } from './erp-assistant-private-http';
-import { assistantReportAccess, assistantReportFiles, assistantSavedReport, supportsAssistantReportFile, type AssistantReportAccessCheck,
+import { assistantPriorDownload, assistantReportAccess, assistantReportFiles, assistantSavedReport, supportsAssistantReportFile, type AssistantReportAccessCheck,
   type AssistantSavedReport } from './erp-assistant-artifacts';
 
 export type AssistantTurn = AssistantStoredTurn;
@@ -189,9 +189,11 @@ export async function beginAssistantTurn(owner: string, input: {
       if (!visible[index] || entry.mode !== 'erp' || entry.imageId) continue;
       const evidence = await visibleEvidence(entry, check);
       const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
-      if (reports?.length !== 1) continue;
-      const access = reports[0].access;
-      const selector = 'query' in access ? access.query
+      const report = assistantPriorDownload(reports??[]);
+      if (!report) continue;
+      const access = report.access;
+      const selector = access.kind==='warehouse-stock-pair' ? {resource:access.detail.resource,filters:access.detail.filters}
+        : 'query' in access ? access.query
         : 'resource' in access ? { resource: access.resource, filters: access.filters }
         : 'selector' in access ? { resource: access.selector, filters: access.filters }
         : { resource: access.kind, productId: access.productId, family: access.family };
@@ -278,8 +280,9 @@ export async function readAssistantPreviousReport(owner: string, conversationId:
   if (!visible || !requiredTaskIds) return { status: 'denied' };
   const evidence = turnEvidence(row);
   const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
-  if (!evidence || reports?.length !== 1) return { status: 'missing' };
-  return { status: 'ready', report: reports[0], evidence:evidence.reports.filter(report => !supportsAssistantReportFile(report.access)),
+  const report = assistantPriorDownload(reports??[]);
+  if (!evidence || !report) return { status: 'missing' };
+  return { status: 'ready', report, evidence:evidence.reports.filter(report => !supportsAssistantReportFile(report.access)),
     sources: evidence.sources, requiredTaskIds };
 }
 

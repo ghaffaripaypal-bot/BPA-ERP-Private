@@ -22,7 +22,8 @@ export function assertAssistantPdfIdle() {
 
 export async function renderAssistantReportPdf(report: AssistantReport): Promise<Blob> {
   const instant = reportInstantIso(report.readAt);
-  if (!instant || !report.columns.length || report.rows.length > 500) {
+  const sections=[report,...(report.additionalSections??[])];
+  if (!instant || sections.some(section=>!reportInstantIso(section.readAt) || !section.columns.length || section.rows.length>500)) {
     throw new Error('INVALID_ASSISTANT_PDF_REPORT');
   }
   assertAssistantPdfIdle();
@@ -53,44 +54,48 @@ async function renderPdf(report: AssistantReport, instant: string): Promise<Blob
     footer: { position: 'absolute', left: 30, right: 30, bottom: 20, textAlign: 'center', direction: 'ltr', color: '#345a67' },
   });
 
-  const weights = report.columns.map(column => column.type === 'text' ? 1.3 : 1);
-  const totalWeight = weights.reduce((total, weight) => total + weight, 0);
-  const row = (rowValues?: AssistantReport['rows'][number], index = -1) => element(
-    View,
-    { key: index, wrap: false, style: rowValues ? styles.row : [styles.row, styles.heading] },
-    report.columns.map((column, position) => {
-      const value = rowValues?.[column.key];
-      const text = !rowValues ? column.label
-        : value === null || value === undefined ? '—'
-        : typeof value === 'number' ? quantity.format(value)
-        : column.type === 'date' ? displayDigits(value)
-        : value;
-      const leftToRight = rowValues && (column.type !== 'text' || /^[\x20-\x7e]+$/.test(text));
-      return element(Text, {
-        key: column.key,
-        style: [styles.cell, { width: 100 * weights[position] / totalWeight + '%', direction: leftToRight ? 'ltr' : 'rtl' }],
-      }, text);
-    }),
-  );
+  function sectionPage(report: AssistantReport) {
+    const weights = report.columns.map(column => column.type === 'text' ? 1.3 : 1);
+    const totalWeight = weights.reduce((total, weight) => total + weight, 0);
+    const row = (rowValues?: AssistantReport['rows'][number], index = -1) => element(
+      View,
+      { key: index, wrap: false, style: rowValues ? styles.row : [styles.row, styles.heading] },
+      report.columns.map((column, position) => {
+        const value = rowValues?.[column.key];
+        const text = !rowValues ? column.label
+          : value === null || value === undefined ? '—'
+          : typeof value === 'number' ? quantity.format(value)
+          : column.type === 'date' ? displayDigits(value)
+          : value;
+        const leftToRight = rowValues && (column.type !== 'text' || /^[\x20-\x7e]+$/.test(text));
+        return element(Text, {
+          key: column.key,
+          style: [styles.cell, { width: 100 * weights[position] / totalWeight + '%', direction: leftToRight ? 'ltr' : 'rtl' }],
+        }, text);
+      }),
+    );
 
+    return element(Page, {
+      key:report.title,
+      size: 'A4', orientation: report.columns.length > 5 ? 'landscape' : 'portrait', style: styles.page,
+    },
+      element(View, { fixed: true, style: styles.header },
+        element(Text, { style: styles.title }, report.title),
+        element(Text, { style: styles.source }, 'منبع گزارش · ' + report.sourceLabel),
+        element(Text, { style: styles.source }, 'زمان خواندن به وقت تهران'),
+        element(Text, { style: styles.readAt }, formatReportInstant(new Date(report.readAt))),
+        row(),
+      ),
+      report.rows.map(row),
+      !report.rows.length && element(Text, { style: styles.source }, 'ردیفی در دامنهٔ این گزارش پیدا نشد.'),
+      element(Text, { fixed: true, style: styles.footer, render: ({ pageNumber, totalPages }) =>
+        displayDigits(pageNumber + ' / ' + totalPages) }),
+    );
+  }
   const readAt = new Date(instant);
   const pdf = element(Document, {
-    title: report.title, author: 'BPA ERP', language: 'fa', creationDate: readAt, modificationDate: readAt,
-  }, element(Page, {
-    size: 'A4', orientation: report.columns.length > 5 ? 'landscape' : 'portrait', style: styles.page,
-  },
-    element(View, { fixed: true, style: styles.header },
-      element(Text, { style: styles.title }, report.title),
-      element(Text, { style: styles.source }, 'منبع گزارش · ' + report.sourceLabel),
-      element(Text, { style: styles.source }, 'زمان خواندن به وقت تهران'),
-      element(Text, { style: styles.readAt }, formatReportInstant(readAt)),
-      row(),
-    ),
-    report.rows.map(row),
-    !report.rows.length && element(Text, { style: styles.source }, 'ردیفی در دامنهٔ این گزارش پیدا نشد.'),
-    element(Text, { fixed: true, style: styles.footer, render: ({ pageNumber, totalPages }) =>
-      displayDigits(pageNumber + ' / ' + totalPages) }),
-  ));
+    title: report.title, author:'BPA ERP', language:'fa', creationDate:readAt, modificationDate:readAt,
+  }, [report,...(report.additionalSections??[])].map(sectionPage));
 
   return new Blob([new Uint8Array(await renderToBuffer(pdf))], { type: 'application/pdf' });
 }

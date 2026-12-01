@@ -104,13 +104,17 @@ export async function discoverFinishedStockSelection(
   return {choices};
 }
 
-export async function readFinishedWarehouseIds(db: D1Database, user: AuthUser) {
+export async function readFinishedWarehouses(db: D1Database, user: AuthUser) {
   const scope = stockScope(user);
   const {results} = await db.prepare(
-    `SELECT w.id FROM warehouses w WHERE ${finishedWarehouse} AND ${scope.sql} ORDER BY w.id LIMIT ?`,
-  ).bind(...scope.args, maximumFinishedWarehouses + 1).all<{id: string}>();
+    `SELECT w.id,w.code FROM warehouses w WHERE ${finishedWarehouse} AND ${scope.sql} ORDER BY w.id LIMIT ?`,
+  ).bind(...scope.args, maximumFinishedWarehouses + 1).all<{id: string; code: string}>();
   if (results.length > maximumFinishedWarehouses) throw new FinishedGoodsError('REPORT_TOO_LARGE', 413);
-  return results.map(row => row.id);
+  return results;
+}
+
+export async function readFinishedWarehouseIds(db: D1Database, user: AuthUser) {
+  return (await readFinishedWarehouses(db, user)).map(row => row.id);
 }
 
 type StockWireRow = {
