@@ -161,9 +161,13 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
       async *respond({question}) {
         if(question.includes('خطا'))throw Error('SYNTHETIC_PRIVATE_ERROR');
         const result=yield {type:'tool',name:'monthly_production_shortages',args:{planCode:'AP-DEMO-09'}};
+        const [plan]=result.data.plans;
+        assert.equal(plan.complete,false);
+        const estimate=plan.reasons.find(reason=>reason.code==='current-bom-estimate');
+        assert.ok(estimate);
         yield {type:'delta',text:'برنامهٔ نمونه ' + result.data.totalPlans + ' ردیف دارد. '};
         await pause;
-        yield {type:'delta',text:result.data.plans[0].reasons[0].label};
+        yield {type:'delta',text:estimate.label};
       },
     };
     const height=width===390?844:950;
@@ -174,12 +178,13 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
     await submit(panel,question,'کسری برنامهٔ آزمایشی AP-DEMO-09 چیست؟');
     await panel.getByText('برنامهٔ نمونه 1 ردیف دارد.',{exact:true}).waitFor();
     assert.equal(await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).isVisible(),true);
-    assert.equal(await panel.getByText(/نسخهٔ دقیق BOM/).count(),0);
+    const estimate=panel.getByText(/برآوردی بر پایهٔ نسخهٔ فعال محصول است/);
+    assert.equal(await estimate.count(),0);
     await openSources(panel, { latest:true });
     const readable=['h2','textarea','.erp-assistant-chat-question','.erp-assistant-chat-text','.erp-assistant-source a','time'];
     const partialContrast=await panelContrast(panel,readable);
     finish();
-    await panel.getByText(/نسخهٔ دقیق BOM ثبت نشده/).waitFor();
+    await estimate.waitFor();
     const stamp=await panel.locator('time[datetime]').getAttribute('datetime');
     assert.equal(new Date(stamp).toISOString(),stamp);
     const completedContrast=await panelContrast(panel,readable);

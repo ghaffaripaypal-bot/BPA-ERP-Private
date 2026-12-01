@@ -110,9 +110,12 @@ test('desktop planner receives actual held and shortage results, source links an
   await monthly(panel);
   const plan=await monthlyResponse;
   assert.equal(plan.status(),200);
-  assert.equal((await plan.json()).tool,'monthly_production_shortages');
+  const report=await plan.json();
+  assert.equal(report.tool,'monthly_production_shortages');
+  assert.equal(report.data.plans[0].complete,false);
+  assert.ok(report.data.plans[0].reasons.some(reason=>reason.code==='current-bom-estimate'));
   await panel.getByText('AP-DEMO-09',{exact:true}).waitFor();
-  await panel.getByText(/نسخهٔ دقیق BOM ثبت نشده/).first().waitFor();
+  await panel.getByText(/برآوردی بر پایهٔ نسخهٔ فعال محصول است/).first().waitFor();
   const link=panel.getByRole('link',{name:'کسری قطعات برنامهٔ تولید',exact:true});
   assert.equal(await link.getAttribute('href'),'/?view=plan');
   const lightContrast = await contrast(panel);
