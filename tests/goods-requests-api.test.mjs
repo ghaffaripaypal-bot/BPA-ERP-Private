@@ -80,11 +80,13 @@ test('requester, keeper and real ledger: issue six, buy four, receive goods and 
  await result(await api.post('purchase-requests',freeBuy),201);
  let detail=await result(await api.get('?id='+id),200);assert.equal(detail.row.delivered,6);assert.equal(detail.purchases.length,1);assert.equal(detail.deliveries[0].lot,'fixture-lot');
  // Purchase receipt is independently covered in purchase-receipts-api. Seed the result at this integration boundary.
- sql.prepare("UPDATE purchase_requests SET status='received' WHERE id=?").run(purchaseRequest.id);
+ sql.prepare("UPDATE purchase_requests SET status='received',approval_comment='private-buyer-note' WHERE id=?").run(purchaseRequest.id);
  sql.exec("UPDATE inventory_items SET current_qty=4 WHERE id='fixture-row';INSERT INTO inventory_movements(id,movement_type,item_id,warehouse_id,item_name,unit,quantity,lot_number,movement_date,created_by_user_id,created_by_name) VALUES('fixture-receipt','in','fixture-row','fixture-wh','قطعه واقعی','عدد',4,'fixture-lot','1405/09/10','fixture','fixture')");
  await result(await api.post('warehouses',delivery(0,4)),409);
  await result(await api.post('warehouses',delivery(2,4)),201);
  api.actor(employee);detail=await result(await api.get('?id='+id),200);
+ assert.ok(!JSON.stringify(detail).includes('private-buyer-note'));
+ assert.ok(!JSON.stringify(await result(await api.get(''),200)).includes('private-buyer-note'));
  assert.equal(detail.row.delivered,detail.row.quantity);assert.equal(detail.deliveries.length,2);
  assert.equal(sql.prepare("SELECT count(*) n FROM inventory_movements WHERE reference_no=? AND requester_user_id=? AND deliverer_user_id=?").get(id,employee.id,keeper.id).n,2);
 });
