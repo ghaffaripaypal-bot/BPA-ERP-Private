@@ -146,7 +146,7 @@ export async function assemblyConversionStatements(db,p){
  const priorTyvek=priorDetails.trocarTyvekApproval;
  const tyvekPolicy=trocarTyvekRoute(route.entity_key);
  const tyvekProduct=!p.captureInputs&&route.kind==='ready'&&tyvekPolicy&&(!p.restored||priorTyvek)
-   ?await trocarTyvekProduct(db,p.productName,tyvekPolicy):null;
+   ?await trocarTyvekProduct(db,p.productName,tyvekPolicy,{restored:p.restored}):null;
  if(priorTyvek&&!tyvekProduct)throw Object.assign(Error('محصول و مرحلهٔ سند دارای مصرف تایوک قابل تغییر نیست.'),{status:409});
  const tyvek=tyvekProduct?trocarTyvekCatalog(catalog,assembly.id,priorTyvek,tyvekPolicy):null;
  let inputs=selected?(await db.prepare('SELECT e.*,i.quantity,i.source_row FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>{

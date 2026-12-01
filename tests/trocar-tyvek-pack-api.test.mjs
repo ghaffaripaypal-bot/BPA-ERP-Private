@@ -121,6 +121,37 @@ const rollRoutes=[
  ['BPO-12','تروکار 12 اپتیک','بسته بندی تروکار اپتیکال - ولو 4 تکه',346],
  ['BPO-12','تروکار 12 اپتیک','بسته بندی تروکار اپتیکال - ولو یک تکه',358],
 ];
+for(const [moduleName,row] of [['بسته بندی 12 دوقلو - ولو یک تکه',297],['بسته بندی 12 دوقلو - ولو 4 تکه',307]]){
+ test('BPD-12 '+moduleName+' follows the pinned active BOM and reverses the printed pieces once',async t=>{
+  const f=await setup(t);
+  f.sql.exec(`
+   INSERT INTO products(id,code,name,family) VALUES('DOUBLE12','BPD-12','تروکار 12 دوقلو','تروکار');
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('REV12','DOUBLE12',5,'active');
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-EE20C015-6','ET056','تایوک چاپ‌دار تروکار سایز 12','عدد');
+   INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,quantity,unit) VALUES('BAG','REV12','تایوک چاپ‌دار تروکار سایز 12','ET056','CAT-EE20C015-6','1','عدد');
+   INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty) VALUES('PRINTED12','TEST-AM','تایوک چاپ‌دار تروکار سایز 12','عدد','CAT-EE20C015-6','TEST-PRINTED-12',5);
+  `);
+  const entity=f.sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES('LOCAL-TYVEK',?,'trocar',?,?,?,?)");
+  entity.run('trocar:'+moduleName,moduleName,'ready','عدد','linked');
+  entity.run('trocar:تایوک 12','تایوک 12','raw','','unit_or_code_missing');
+  f.sql.prepare("INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('LOCAL-TYVEK',?,'trocar:تایوک 12',0.04,?)").run('trocar:'+moduleName,row);
+  const entry={...f.entry,productName:'تروکار 12 دوقلو',moduleName,totalCount:3,healthyCount:3};
+  const shortage=await ok(await f.preview({...entry,totalCount:6,healthyCount:6}));
+  assert.equal(shortage.ready,false);
+  assert.deepEqual(shortage.preview.inputs.map(x=>[x.catalogCode,x.requiredQty,x.availableQty,x.shortage]),[['ET056',6,5,1]]);
+  const key=crypto.randomUUID(),id=(await ok(await f.post(entry,{actor,key}),201)).record.id;
+  await ok(await f.post(entry,{actor,key}));
+  assert.equal(f.qty('PRINTED12'),2);
+  f.sql.exec("UPDATE bom_lines SET quantity='2' WHERE id='BAG'");
+  const drift=await f.preview(entry);
+  assert.match(JSON.stringify(await drift.json()),/ET056/);
+  assert.equal(f.qty('PRINTED12'),2);
+  await ok(await f.post({...entry,action:'update',id,expectedRevision:0,reason:'اصلاح شمارش',totalCount:2,healthyCount:2},{actor}));
+  await ok(await f.cancel(id));
+  assert.equal(f.qty('PRINTED12'),5);
+  assert.equal(f.qty('LOCAL-ET058'),5);
+ });
+}
 for(const [productCode,productName,moduleName,row] of rollRoutes)test(productCode+' '+moduleName+' consumes, revises and cancels fractional ET054 once',async t=>{
  const f=await setup(t),canonicalName='تایوک تروکار عرض ۱۵';
  f.sql.prepare("INSERT INTO products(id,code,name,family) VALUES('LOCAL-ROLL-PRODUCT',?,?,'تروکار')").run(productCode,productName);
