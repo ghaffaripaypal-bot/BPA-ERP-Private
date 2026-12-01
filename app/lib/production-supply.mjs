@@ -1,3 +1,4 @@
+import {applyPlanningColorPool,isCatalogProductionColor,isGenericPlanningColor,planningStaplerSource} from './planning-generic-inputs.mjs';
 import {steelMandrelContents,steelMandrelFlow} from './steel-mandrel-pin.mjs';
 import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
@@ -18,7 +19,7 @@ export async function supplyOrder(db,value){
  return{id:o.id,orderCode:o.orderCode??o.order_code,productName:o.productName??o.product_name,bomRevisionId:o.bomRevisionId??o.bom_revision_id,bomRevisionNo:o.bomRevisionNo??o.bom_revision_no,targetCount:Number(o.targetCount??o.target_count),workDate:o.workDate??o.work_date,status:o.status||'released',planId:o.planId??o.plan_id};
 }
 export function createSupplyReadCache(){
- return {rawStock:new Map(),orphanedStock:undefined,installed:undefined,catalog:undefined,allCatalog:undefined,bomLinked:undefined,washes:undefined,
+ return {rawStock:new Map(),orphanedStock:undefined,installed:undefined,catalog:undefined,colorMembers:undefined,allCatalog:undefined,bomLinked:undefined,washes:undefined,
   assemblyOptions:new Map(),assemblyEntities:new Map(),assemblyEdges:new Map(),bomLines:new Map(),bomRevisionNo:new Map(),mandrelContents:new Map()};
 }
 async function cachedInstalled(db,cache){
@@ -53,12 +54,13 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
  }
  return applyReservationStock(raw,excludeOrderId);
 }
-/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
+/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,planSourceReview?:boolean,explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
 export async function supplyForOrder(db,value,supplyOptions={}){
- const {virtualUsed=new Map(),warehouseIds=null,stockScope='operational',monthlyDemand=false,explainCoverage=false,cache}=supplyOptions;
+ const {virtualUsed=new Map(),warehouseIds=null,stockScope='operational',monthlyDemand=false,planSourceReview=false,explainCoverage=false,cache}=supplyOptions;
+ const planningInputs=stockScope==='all-active'&&planSourceReview;
  const revisionRow=await cachedInstalled(db,cache)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null,readRevision=revisionRow?.revision??0;
  const order=await supplyOrder(db,value);
- const catalog=cache?(cache.catalog??=await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1')):await all(db,'SELECT id,code,name,base_unit baseUnit FROM inventory_catalog WHERE is_active=1');
+ const catalog=cache?(cache.catalog??=await all(db,'SELECT id,code,name,category,base_unit baseUnit FROM inventory_catalog WHERE is_active=1')):await all(db,'SELECT id,code,name,category,base_unit baseUnit FROM inventory_catalog WHERE is_active=1');
  const linked=cache?(cache.bomLinked??=(await all(db,'PRAGMA table_info(bom_lines)')).some(c=>c.name==='catalog_item_id')):(await all(db,'PRAGMA table_info(bom_lines)')).some(c=>c.name==='catalog_item_id');
  const bomKey=order.bomRevisionId+'|'+(linked?1:0);
  const source=cache?.bomLines.has(bomKey)?cache.bomLines.get(bomKey):(await all(db,`SELECT b.id,b.bom_revision_id bomRevisionId,b.section,b.item_name itemName,b.item_code itemCode,${linked?'b.catalog_item_id':"''"} catalogItemId,b.quantity,b.unit,b.notes,p.policy el009LinePolicy FROM bom_lines b LEFT JOIN el009_line_policy p ON p.line_id=b.id WHERE b.bom_revision_id=? ORDER BY b.id`,order.bomRevisionId));
@@ -69,9 +71,12 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const produced=monthlyDemand?{qty:0}:await db.prepare("SELECT COALESCE(SUM(total_count),0) qty FROM workflow_records WHERE form_type='production' AND result<>'cancelled' AND work_order_code IN (?,?)").bind(order.orderCode,order.id).first();
  const options=await assemblyRouteOptions(db,order.productName),rawCatalog=options.active?await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog'):[];
  const entities=options.active?(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)):[],edges=options.active?await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId):[];
- const approved=approvedBomSource(order,source,catalog,{entities,edges});
+ const flow={entities,edges};
+ const resolvedSource=planningInputs?source.map(line=>planningStaplerSource(order,line,catalog,flow)):source;
+ const approved=approvedBomSource(order,resolvedSource,catalog,flow);
+ const colorSource=planningInputs?approved.lines.filter(isGenericPlanningColor):[];
  const remainingTarget=Math.max(0,order.targetCount-Number(produced?.qty||0)),issues=[...approved.issues],grouped=new Map(),ambiguous=new Set();
- for(const line of approved.lines){if(line.sourceIssue){issues.push({lineId:line.id,itemName:line.itemName,reason:line.sourceIssue});continue;}if(line.moduleReference)continue;const matches=line.catalogItemId?catalog.filter(c=>c.id===line.catalogItemId):catalog.filter(c=>line.itemCode&&c.code.toUpperCase()===line.itemCode.toUpperCase());const c=matches.length===1?matches[0]:null;
+ for(const line of approved.lines){if(colorSource.includes(line))continue;if(line.sourceIssue){issues.push({lineId:line.id,itemName:line.itemName,reason:line.sourceIssue});continue;}if(line.moduleReference)continue;const matches=line.catalogItemId?catalog.filter(c=>c.id===line.catalogItemId):catalog.filter(c=>line.itemCode&&c.code.toUpperCase()===line.itemCode.toUpperCase());const c=matches.length===1?matches[0]:null;
   const checked=safeBomAmount({...line,productName:order.productName,catalogItemId:c?.id||''},catalog);
   if(!c||!checked.valid){if(c)ambiguous.add(c.id);issues.push({lineId:line.id,itemName:line.itemName,reason:!c?'کد کالا به‌طور یکتا به کاتالوگ متصل نیست.':checked.reason});continue;}
   if(!checked.amount)continue;
@@ -211,6 +216,20 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    line.physicalStockCeiling=physicalStockCeiling;
    line.preproductionCeiling=preproductionCeilings.get(line.catalogItemId);
   }
+ }
+ if(colorSource.length){
+  let members=cache?.colorMembers;
+  if(!members){
+   const delivered=new Set((await all(db,`SELECT DISTINCT i.catalog_item_id FROM injection_material_requests r
+    JOIN inventory_items i ON i.id=r.delivered_color_item_id WHERE r.delivered_color_grams>0
+     AND r.status IN ('delivered','part_consumed','consumed','closed')`)).map(item=>item.catalog_item_id));
+   members=catalog.filter(item=>isCatalogProductionColor(item)||delivered.has(item.id));
+   if(cache)cache.colorMembers=members;
+  }
+  const orphaned=warehouseIds?[]:cache?.orphanedStock??await all(db,`SELECT i.catalog_item_id,i.item_name FROM inventory_items i
+   LEFT JOIN warehouses w ON w.id=i.warehouse_id WHERE w.id IS NULL AND i.current_qty<>0`);
+  const pool=applyPlanningColorPool({source:colorSource,members,stocks,orphaned,allocations,remainingTarget,readyCount,issues});
+  if(pool)grouped.set('',pool);
  }
  if(revisionRow&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==readRevision)throw Error('PRODUCTION_RESERVATION_CONFLICT');
  const ownReservedByItemId=new Map(stocks.map(s=>[s.id,s.ownReserved]));

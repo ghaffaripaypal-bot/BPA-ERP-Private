@@ -23,7 +23,10 @@ const projectionState=(db,withPlanIdentity=false)=>db.prepare(`SELECT
  (SELECT json_group_array(json_array(version_id,entity_key,name,family,kind,catalog_id,catalog_code,unit,stock_status)) FROM (SELECT * FROM assembly_flow_entities ORDER BY version_id,entity_key)) flowEntities,
  (SELECT json_group_array(json_array(version_id,parent_key,component_key,quantity)) FROM (SELECT * FROM assembly_flow_inputs ORDER BY version_id,parent_key,component_key)) flowInputs,
  (SELECT json_group_array(json_array(item_id,version_id,entity_key)) FROM (SELECT * FROM assembly_flow_stock_entities ORDER BY item_id)) flowStock,
- (SELECT json_group_array(json_array(id,work_order,product_name,record_mode)) FROM (SELECT m.id,m.work_order,m.product_name,m.record_mode FROM module_records m JOIN inventory_items i ON i.id='ASMOUT-'||m.id ORDER BY m.id)) moduleOrigins
+ (SELECT json_group_array(json_array(id,work_order,product_name,record_mode)) FROM (SELECT m.id,m.work_order,m.product_name,m.record_mode FROM module_records m JOIN inventory_items i ON i.id='ASMOUT-'||m.id ORDER BY m.id)) moduleOrigins,
+ (SELECT json_group_array(catalog_item_id) FROM (SELECT DISTINCT i.catalog_item_id FROM injection_material_requests r
+   JOIN inventory_items i ON i.id=r.delivered_color_item_id WHERE r.delivered_color_grams>0
+    AND r.status IN ('delivered','part_consumed','consumed','closed') ORDER BY i.catalog_item_id)) deliveredColors
  `).first();
 export {projectionState as captureProductionPlanShortageState};
 async function assertProjectionState(db,before,withPlanIdentity=false){
@@ -78,7 +81,7 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
  let part;
  try{
   part=await supplyForOrder(db,{...plan,orderCode:plan.planCode,planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,status:'active'},
-   {stockScope:'all-active',monthlyDemand:true,cache:createSupplyReadCache()});
+   {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,cache:createSupplyReadCache()});
  }catch(error){if(conflict(error))throw changed();throw error;}
  await assertProjectionState(db,before);
  const lines=documentedLines([part],false);
@@ -153,11 +156,16 @@ async function readPlanProjection(db,withPlanIdentity=false){
   FROM production_orders o WHERE o.status<>'cancelled' ORDER BY o.created_at,o.id`);
  const byPlan=new Map(plans.map(p=>[p.id,{plan:p,parts:[],issues:[]}])),virtualUsed=new Map();let sharedUnsafe=false;
  async function append(value,monthlyDemand=false){
-  const p=await supplyForOrder(db,value,{stockScope:'all-active',virtualUsed,monthlyDemand,cache});
+  const p=await supplyForOrder(db,value,{stockScope:'all-active',planSourceReview:true,virtualUsed,monthlyDemand,cache});
   // Identical netting to the issued-order projection: own reservations are already
   // excluded from everyone else's free balance; free stock is assigned only once.
   // ownReserved comes from the same stock snapshot already loaded inside supplyForOrder.
-  for(const a of p.allocations){const own=Number(p.ownReservedByItemId?.get(a.itemId)||0);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+Math.max(0,a.quantity-own));}
+  const assigned=new Map();
+  for(const a of p.allocations)assigned.set(a.itemId,(assigned.get(a.itemId)||0)+a.quantity);
+  for(const [itemId,quantity] of assigned){
+   const own=Number(p.ownReservedByItemId?.get(itemId)||0);
+   virtualUsed.set(itemId,(virtualUsed.get(itemId)||0)+Math.max(0,quantity-own));
+  }
   const selected=byPlan.get(p.planId);if(selected){selected.parts.push(p);selected.issues.push(...p.issues);}return p;
  }
  const ordersById=new Map(orders.map(order=>[order.id,order]));
