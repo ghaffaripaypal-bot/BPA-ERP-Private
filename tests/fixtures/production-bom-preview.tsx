@@ -4,7 +4,7 @@ import {ProductionOrdersView} from '../../app/components/workspaces/ProductionOr
 import type {FactoryUser,CatalogProduct,BomRevision,BomLine,ProductionPlanRecord,ProductionOrder} from '../../app/components/workspaces/WorkspaceTypes';
 import '../../app/globals.css';import '../../app/release-theme.css';
 if(location.hostname!=='127.0.0.1')throw Error('Local fixture only');
-const planner:FactoryUser={id:'usr-abdoli',username:'synthetic-planner',email:'',mobile:'',isActive:1,displayName:'برنامه‌ریز آزمایشی',roleTitle:'مسئول برنامه‌ریزی',permissions:[{roleTitle:'مسئول برنامه‌ریزی',viewId:'work-orders',canView:1,canRecord:1,canEdit:0,canApprove:0}]};
+const planner:FactoryUser={id:'usr-abdoli',username:'synthetic-planner',email:'',mobile:'',isActive:1,displayName:'برنامه‌ریز آزمایشی',roleTitle:'مسئول برنامه‌ریزی',accessResolved:true,permissions:['work-orders','plan','plan:monthly','material-needs'].map(viewId=>({roleTitle:'مسئول برنامه‌ریزی',viewId,canView:1,canRecord:viewId==='work-orders'?1:0,canEdit:0,canApprove:0}))};
 const executor:FactoryUser={id:'SYN-executor',username:'synthetic-executor',email:'',mobile:'',displayName:'مجری آزمایشی',roleTitle:'سرپرست تولید',isActive:1};
 const products:CatalogProduct[]=[{id:'SYN-P',name:'محصول آزمایشی',code:'SYN-P',family:'آزمایشی',variant:'',bomStatus:'ready',createdAt:'2026-11-03',isActive:1},{id:'SYN-Q',name:'محصول دوم آزمایشی',code:'SYN-Q',family:'آزمایشی',variant:'',bomStatus:'ready',createdAt:'2026-11-03',isActive:1}];
 const revisionMetadata={notes:'',createdByName:planner.displayName,createdAt:'2026-11-03'};

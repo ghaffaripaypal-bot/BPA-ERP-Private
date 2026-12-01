@@ -41,3 +41,17 @@ test('missing on-hand evidence does not hide material or claim its stock is zero
   const row = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1];
   assert.match(row || '', /ماده با اطلاعات ناقص[\s\S]*نامشخص[\s\S]*نامشخص/);
 });
+
+test('monthly estimate keeps SKU, stock, need, shortage and active BOM visible in an incomplete plan',()=>{
+ const html=render({...base,summary:{complete:false,estimatedBomRevisionNo:5,issues:[{reason:'کد کالا نامشخص است',itemName:'قطعه خام'}],lines:[
+  {catalogItemId:'C',itemCode:'PT-C',itemName:'قطعه آزمایشی',unit:'عدد',required:20,stock:14,
+   shortage:null,shortageMin:6,shortageMax:20,estimatedShortage:9},
+ ]}});
+ assert.match(html,/برآورد با نسخهٔ فعال ۵/);
+ assert.match(html,/جزئیات موجودی و نیاز/);
+ assert.match(html,/قطعه خام · کد کالا نامشخص است/);
+ assert.match(html,/PT-C/);
+ assert.match(html,/برآورد کسری با داده‌های مستند/);
+ assert.match(html,/>۹<\/bdi>/);
+ assert.doesNotMatch(html,/کسری قطعات ندارد/);
+});

@@ -163,6 +163,7 @@ for(const [width,restricted] of [[1440,false],[390,false],[390,'material-needs']
   await form.locator('select').first().selectOption(plans[0].id);
   await form.locator('[name=bomRevisionId]').selectOption('R0');
   await form.locator('#production-order-target-count').fill('20');
+  await form.getByRole('region',{name:'کسری قطعات برنامه ماهانه',exact:true}).waitFor();
   const draftScenario=form.getByRole('table',{name:'موجودی و کسری قطعات این ابلاغ'});
   await draftScenario.getByText('قطعهٔ پیش‌نمایش آزمایشی',{exact:true}).waitFor();
   assert.ok(requests.some(path=>path.includes('previewTargetCount=20')));
