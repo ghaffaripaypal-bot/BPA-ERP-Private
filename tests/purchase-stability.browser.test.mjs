@@ -42,7 +42,7 @@ test('purchase remains mounted on refresh and approval stays disabled after SMS 
     await evaluate(client,"document.querySelector('.purchase-table').scrollIntoView({block:'center',behavior:'instant'})");const shot=await client.send('Page.captureScreenshot',{format:'png'});await writeFile(path.join(out,`purchase-${width}.png`),Buffer.from(shot.data,'base64'));
    }
   }
-  await navigate('root-stability.html?view=purchase');await eventually(()=>evaluate(client,"document.querySelector('.purchase-table tbody')?.textContent.includes('DRK-LOCAL-')"),'real Home purchase data');
+  await navigate('root-stability.html?view=purchase&role=keeper');await eventually(()=>evaluate(client,"document.querySelector('.purchase-table tbody')?.textContent.includes('DRK-LOCAL-')"),'real Home purchase data');
   await evaluate(client,"window.__panel=document.querySelector('.purchase-table');window.__reads=Number(document.body.dataset.purchaseReads);window.dispatchEvent(new Event('focus'))");
   await eventually(()=>evaluate(client,"Number(document.body.dataset.purchaseReads)>window.__reads"),'quiet root refresh');assert.equal(await evaluate(client,"document.querySelector('.purchase-table')===window.__panel"),true);
   await eventually(()=>evaluate(client,"!document.querySelector('.data-feedback.loading')"),'refresh settled');

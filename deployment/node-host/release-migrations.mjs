@@ -80,6 +80,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0160-erp-assistant-documents',file:'0160_erp_assistant_documents.sql',mode:'additive'},
  {id:'0161-erp-assistant-aliases',file:'0161_erp_assistant_aliases.sql',mode:'additive'},
  {id:'0162-personnel-supervision-overrides',file:'0162_personnel_supervision_overrides.sql',mode:'additive'},
+ {id:'0163-goods-requests',file:'0163_goods_requests.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -182,6 +183,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const documentDefinitions=migration.id==='0160-erp-assistant-documents'?additiveDefinitions(contents[index],{
      erp_assistant_documents:'table',erp_assistant_documents_daily:'index',erp_assistant_document_turns:'table',
     },documentError):null;
+    const goodsError='GOODS_REQUESTS_SCHEMA_MISMATCH';
+    const goodsDefinitions=migration.id==='0163-goods-requests'?additiveDefinitions(contents[index],{
+     goods_requests:'table',idx_goods_request_owner:'index',goods_request_deliveries:'table',goods_request_purchases:'table',
+    },goodsError):null;
     const aliasError='ERP_ASSISTANT_ALIASES_SCHEMA_MISMATCH';
     let aliasDefinitions=null;
     if(migration.id==='0161-erp-assistant-aliases'){
@@ -196,6 +201,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
      if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
      if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
+     if(goodsDefinitions)verifyAdditiveSchema(database,goodsDefinitions,goodsError);
      if(aliasDefinitions)verifyAdditiveSchema(database,aliasDefinitions,aliasError);
      if(supervisionDefinitions)verifyAdditiveSchema(database,supervisionDefinitions,supervisionError);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
@@ -302,7 +308,8 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     if(changeoverDefinitions)verifyAdditiveSchema(database,changeoverDefinitions,changeoverError);
     if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
     if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
-    if(aliasDefinitions)verifyAdditiveSchema(database,aliasDefinitions,aliasError);
+    if(goodsDefinitions)verifyAdditiveSchema(database,goodsDefinitions,goodsError);
+     if(aliasDefinitions)verifyAdditiveSchema(database,aliasDefinitions,aliasError);
     if(migration.id==='0155-android-push-category-preferences'){
       const code='ANDROID_PUSH_CATEGORY_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{android_push_category_preferences:'table'},code),code);

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
+import {isGoodsKeeper} from '../../lib/jk4-access-names.mjs';
 import {purchaseActionStage,purchaseCanEditRequest,purchaseCanSendBuyerNote,purchaseStageAllows} from '../../lib/purchase-stage-access.mjs';
 import {purchaseBuyerMayReceiveNote,purchaseBuyerNoteStatuses,purchaseCanAddBuyerNote} from '../../lib/purchase-buyer-notes.mjs';
 import {DraftForm,useDraftState,useDraftCommitter} from "../FormDraft";
@@ -233,7 +234,7 @@ export function PurchaseView({
   const canSendBuyerNote = purchaseCanSendBuyerNote(currentUser);
   const isManager = canApprovePurchase || canEditPurchase;
   const canRecordPurchase = userCan(currentUser, "purchase", "record");
-  const isRequester = canRecordPurchase;
+  const isRequester = canRecordPurchase && isGoodsKeeper(currentUser);
   const isAuditOwner = isQaOwner(currentUser);
   const isBuyer = purchaseStageAllows(currentUser,'buy');
   const isWarehouseReceiver = purchaseStageAllows(currentUser,'receive');
@@ -274,7 +275,7 @@ export function PurchaseView({
   const currentActionGuide = isAuditOwner
     ? "درخواست‌های باز تا دریافت کامل در کارپوشه‌اند؛ موارد تحویل‌شده، ردشده و لغوشده در آرشیو قرار می‌گیرند."
     : isBuyer
-    ? "درخواست جدید خودتان را هم می‌توانید ثبت کنید؛ خرید دیگر درخواست‌ها فقط پس از تأیید مدیر با «شروع خرید» و سپس «خرید انجام شد» ادامه می‌یابد."
+    ? "پس از تأیید مدیر، خرید را با «شروع خرید» و سپس «خرید انجام شد» ثبت کنید."
     : isWarehouseReceiver
       ? "درخواست‌های خودتان و خریدهای منتظر تحویل را می‌بینید؛ برای درخواست جدید از دکمهٔ بالا استفاده کنید. هنگام تحویل، Lot هر قلم را ثبت کنید."
       : canApprovePurchase
@@ -304,7 +305,7 @@ export function PurchaseView({
     if (!file) return;
     setUploading(n=>n+1);
     try {
-      const attachment = await uploadPrivateAttachment(file, "purchase");
+      const attachment = await uploadPrivateAttachment(file, "purchase", "", update===setEditRows?editingRequest?.id:"");
       update((all) =>
         all.map((item, rowIndex) =>
           rowIndex === index

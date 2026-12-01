@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { PurchaseView } from "../../app/page";
+import { PurchaseView } from "../../app/components/workspaces/PurchaseView";
 
 window.fetch = async () =>
   new Response(JSON.stringify({ definitions: [] }), {
@@ -9,16 +9,16 @@ window.fetch = async () =>
   });
 
 const requester = {
-  id: "focus-test-requester",
+  id: "usr-ghavamzadeh",
   username: "focus-test-requester",
   displayName: "Focus Test Requester",
-  roleTitle: "Requester",
+  roleTitle: "انباردار کل",
   email: "",
   mobile: "",
   isActive: true,
   permissions: [
     {
-      roleTitle: "Requester",
+      roleTitle: "انباردار کل",
       viewId: "purchase",
       canView: true,
       canRecord: true,

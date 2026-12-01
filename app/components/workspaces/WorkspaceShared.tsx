@@ -417,6 +417,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     group: "انبار",
   },
   { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "انبار" },
+  { id: "goods-requests", label: "درخواست کالا", icon: "▤", group: "خرید و تدارکات" },
   {
     id: "purchase",
     label: "درخواست و پیگیری خرید",
@@ -597,7 +598,7 @@ export function roleVisibleViews(roleTitle: string): Set<View> {
 }
 
 export function userVisibleViews(user: FactoryUser): Set<View> {
-  if (user.permissions?.length) {
+  if (Array.isArray(user.permissions) && (user.permissions.length || user.accessResolved)) {
     const views = new Set(
       user.permissions
         .filter((permission) => Boolean(permission.canView) && roleAllowsView(user.roleTitle, permission.viewId) && (permission.viewId!=="plan" || canReadMonthlyPlan(user)))
@@ -605,6 +606,7 @@ export function userVisibleViews(user: FactoryUser): Set<View> {
     );
     views.add("dashboard");
     views.add("profile");
+    if(user.id)views.add("goods-requests");
     if(permissionAllows(user,"dashboard:tasks"))views.add("tasks");
     if(views.has("inventory-counts") && permissionAllows(user,"inventory-counts","approve"))views.add("inventory-adjustments");
     if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");

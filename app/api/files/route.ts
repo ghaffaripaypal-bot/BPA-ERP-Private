@@ -1,3 +1,4 @@
+import {purchaseCanEditRequestAsync,purchaseStageAllowsAsync} from '../../lib/purchase-stage-access.mjs';
 import { env } from "cloudflare:workers";
 import { canCreatePurchaseRequest, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { purchaseReadScope } from "../../../db/purchase-access";
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
     const url = new URL(request.url);
     const kind = url.searchParams.get("kind");
     const conversationId = url.searchParams.get("conversationId") || "";
+    const purchaseId=kind==='purchase'?(url.searchParams.get('requestId')||'').slice(0,100):'';
     const dispatchId=url.searchParams.get('dispatchId')||'';
     const taskId=kind==='task'?(url.searchParams.get('taskId')||'').slice(0,100):'';
     if (kind !== "chat" && kind !== "purchase" && kind !== "daily-report" && kind !== 'sterile' && kind !== 'task') return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
@@ -56,7 +58,14 @@ export async function POST(request: Request) {
       if(!taskId||!await store.canUploadTaskAttachment(db,context,taskId))return Response.json({error:'اجازهٔ افزودن پیوست به این وظیفه را ندارید.'},{status:403});
     } else {
       await requireRolePermission(user, "purchase", "record");
-      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید برای این حساب مجاز نیست." }, { status: 403 });
+      const denied=()=>Response.json({error:'ثبت پیوست برای این درخواست خرید مجاز نیست.'},{status:403});
+      if(purchaseId){
+        const can=(scope:string,action:'view'|'record'|'approve'|'edit')=>hasRolePermission(user,scope,action);
+        if(!await purchaseCanEditRequestAsync(user,can))return denied();
+        const scope=await purchaseReadScope(user);
+        const row=await getD1().prepare(`SELECT status FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(purchaseId,...scope.args).first<{status:string}>();
+        if(!row||!(row.status==='pending'||row.status==='under_review'&&await purchaseStageAllowsAsync(user,'decision',can)))return denied();
+      }else if(!canCreatePurchaseRequest(user))return denied();
     }
     const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
     if (!files) return Response.json({ error: "فضای فایل هنوز فعال نیست." }, { status: 503 });
@@ -65,7 +74,7 @@ export async function POST(request: Request) {
     // The Worker and DOM declarations describe the same native stream differently.
     await files.put(key, request.body as Parameters<R2Bucket["put"]>[1], {
       httpMetadata: { contentType, contentDisposition: `attachment; filename="${safeName(originalName)}"` },
-      customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", dispatchId, ...(taskId ? { taskId } : {}), originalName, size: String(size) },
+      customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: purchaseId, dispatchId, ...(taskId ? { taskId } : {}), originalName, size: String(size) },
     });
     return Response.json({ attachment: { name: originalName, type: contentType, data: `r2:${key}`, size } }, { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});

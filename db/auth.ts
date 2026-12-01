@@ -8,7 +8,7 @@ import {browserSessionDuration,credentialSessionRevocations,sessionCookieId,sess
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import { isFactoryManager, isSystemOwner, isProductionManager, isProductionPlanner } from "../app/lib/system-access.mjs";
-import { legacyLeaveManagerId, systemOwnerScope } from "../app/lib/jk4-access-names.mjs";
+import { isGoodsKeeper, legacyLeaveManagerId, systemOwnerScope } from "../app/lib/jk4-access-names.mjs";
 import { apiReadScopeViews, isApiReadScope } from "./api-v1-auth";
 
 export type AuthUser = {
@@ -86,7 +86,7 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
   const granted = existing || await permissionsForRole(user.roleTitle);
   // jk4: system-owner is a role grant; a second auditor role holder is no longer all-zeroed.
   const effective=granted;
-  // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
+  // Preserve legacy document visibility and stage operations. Creation has its own keeper check.
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
   const factoryManager=isFactoryManager({...user,permissions:effective});
   const requestPermission=factoryManager?purchase:{...purchase,canView:1,canRecord:1};
@@ -314,7 +314,7 @@ export function roleAllowsWorkflow(user: AuthUser, formType: string) {
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {
-  return Boolean(user.id)&&!isFactoryManager(user);
+  return isGoodsKeeper(user);
 }
 
 export function isPurchaser(user: AuthUser) {

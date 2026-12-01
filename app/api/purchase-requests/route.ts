@@ -1,3 +1,4 @@
+import {goodsPurchase,validateGoodsPurchaseEdit} from '../../lib/goods-requests.mjs';
 import {MILAD_DASHBOARD_USER_ID,dashboardPurchaseStatuses,unreceivedPurchases} from '../../lib/milad-dashboard.mjs';
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql} from '../../lib/injection-return-stock-origin-guards.mjs';
@@ -356,6 +357,7 @@ export async function POST(request: Request) {
         const items=restoreOmittedItemAttachments(readItems(JSON.stringify(raw),action==='create'),previousItems);
         if(!items.length||items.length!==raw.length||items.some(item=>!item.warehouseId||!Number.isFinite(item.quantity)))return Response.json({error:'برای همه اقلام، کالا و مقدار معتبر و انبار مقصد را ثبت کنید.'},{status:400});
         statements.push(...await canonicalPurchaseItems(d1,items,previousItems));
+        if(action==='edit-request')await validateGoodsPurchaseEdit(d1,id,items,previousItems);
         if(action==='create'){
           const quantityIssues=purchaseCreateQuantityIssues(items);
           if(quantityIssues.length)return Response.json({error:quantityIssues[0].message,fieldErrors:Object.fromEntries(quantityIssues.map(issue=>[issue.path,issue.message]))},{status:422});
@@ -387,6 +389,7 @@ export async function POST(request: Request) {
           statements.push(d1.prepare(`INSERT INTO purchase_requests(id,request_no,status,subject,warehouse_id,supplier_name,priority,items,notes,attachment_url,attachment_name,attachment_type,attachment_data,requested_by_user_id,requested_by_name,receipt_tracking_version)
             VALUES(?,?,'pending',?,?,?,?,?,?,'',?,?,?,?,?,1)`).bind(id,requestNo,subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),String(attachment?.name||''),String(attachment?.type||''),stored,user.id,user.displayName));
           statements.push(...sourceStatements);
+          if(payload.goodsRequestId)statements.push(...await goodsPurchase(d1,user,payload,items,id));
           history('create','ثبت درخواست خرید');
           smsRecipients=await purchaseApprovalRecipients(d1);
           for(const recipient of smsRecipients)notification(recipient.id,`purchase-approve-${id}-${recipient.id}`,'تأیید درخواست خرید',`${requestNo} · ${subject}`);

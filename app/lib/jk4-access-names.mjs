@@ -20,6 +20,8 @@ export const cleanroomKeeperSourceRole = 'مسئول انبار کلین‌رو�
  * (not the packaging masters WH-PACK / PACKING, which belong to «مسئول واحد بسته‌بندی»).
  */
 export const materialsKeeperRole = 'انباردار کل';
+export const goodsKeeperId = 'usr-ghavamzadeh';
+export const isGoodsKeeper = user => user?.id === goodsKeeperId && user.roleTitle === materialsKeeperRole;
 export const materialsCustodyScope = 'warehouse:custody-materials';
 export const materialsCustodyLabel = 'مسئولیت انبار مواد و محصول';
 export const materialsCustodyWarehouses = Object.freeze(['WH-RAW', 'WH-CONS', 'WH-LABEL', 'WH-MILL', 'WH-SCRAP', 'WH-FP', 'WH-FIN']);

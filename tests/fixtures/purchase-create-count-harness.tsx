@@ -16,6 +16,6 @@ window.fetch=async(input,init)=>{
  }
  return Response.json({definitions:[],movements:[]});
 };
-const roleTitle='ممیز جامع سامانه',user={id:'requester',displayName:'آزمون',roleTitle,isActive:1,permissions:[{viewId:'purchase',roleTitle,canView:1,canRecord:1,canEdit:1}]};
+const roleTitle='انباردار کل',user={id:'usr-ghavamzadeh',displayName:'آزمون',roleTitle,isActive:1,permissions:[{viewId:'purchase',roleTitle,canView:1,canRecord:1,canEdit:1}]};
 const initialItems=[{catalogItemId:'C',itemCode:'EC1',itemName:'قطعه شمارشی',unit:'عدد',quantity:2.5},{catalogItemId:'D',itemCode:'WG1',itemName:'ماده وزنی',unit:'کیلوگرم',quantity:.1234567}];
 createRoot(document.getElementById('root')!).render(<main style={{padding:16}}><PurchaseView currentUser={user} warehouses={[{id:'W',name:'انبار',isActive:1}]} requests={[]} history={[]} initialShowForm initialItems={initialItems} onChanged={async()=>{}}/></main>);

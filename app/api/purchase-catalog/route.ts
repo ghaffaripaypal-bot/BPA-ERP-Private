@@ -2,7 +2,8 @@ import {getRuntimeD1} from '../../../db/runtime-schema';
 import {requireSessionUser,requireRolePermission} from '../../../db/auth';
 import {normalizeSelectSearch} from '../../lib/select-search.mjs';
 export async function GET(request:Request){try{
- const user=await requireSessionUser(request);await requireRolePermission(user,'purchase','view');
+ const user=await requireSessionUser(request);
+ if(new URL(request.url).searchParams.get('context')!=='goods')await requireRolePermission(user,'purchase','view');
  const params=new URL(request.url).searchParams,q=normalizeSelectSearch(params.get('q')||'');
  if(q.length>120)return Response.json({error:'عبارت جستجو طولانی است.'},{status:400});
  let after='';if(params.get('cursor')){try{const c=JSON.parse(params.get('cursor')!);if(!Array.isArray(c)||c.length!==2||c[0]!==q||typeof c[1]!=='string'||c[1].length>300)throw Error();after=c[1];}catch{return Response.json({error:'صفحه جستجو معتبر نیست.'},{status:400});}}

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
 "use client";
+import {isGoodsKeeper} from './lib/jk4-access-names.mjs';
 import {installNotificationPolling,observePersonalSound,resetSound,soundEnabled} from './lib/personal-sound.mjs';
 import {FormDraftProvider,DraftForm} from './components/FormDraft';
 import {markFormCommitted} from './lib/form-draft-events.mjs';
@@ -1724,6 +1725,7 @@ export const NonconformitiesView = lazy(() => import('./components/workspaces/No
 
 export const TransfersView = lazy(() => import('./components/workspaces/TransfersView').then(module => ({default: module.TransfersView})));
 
+const GoodsRequestsView = lazy(() => import('./components/workspaces/GoodsRequestsView'));
 export const PurchaseView = lazy(() => import('./components/workspaces/PurchaseView').then(module => ({default: module.PurchaseView})));
 
 
@@ -1806,6 +1808,12 @@ export default function Home() {
   const [chatNotificationFocus,setChatNotificationFocus]=useState<{id:string;token:number;messageId?:string}>({id:'',token:0});
   const [taskFocus,setTaskFocus]=useState<{taskId:string;reportId?:string;projectId?:string;token:number}>({taskId:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
+  useEffect(()=>{
+    if(currentUser && purchaseSection==="new" && (!isGoodsKeeper(currentUser)||!userCan(currentUser,"purchase","record"))){
+      setPurchaseSection("requests");
+      if(new URLSearchParams(window.location.search).get("view")==="purchase")replaceAppLocation({},"","/?view=purchase&purchase=requests");
+    }
+  },[currentUser,purchaseSection]);
   const currentAccountId=currentUser?.id;
   const [chartJob,setChartJob]=useState<{account:string;titles:string[]}|null>(null);
   const organizationalTitle=chartJob&&chartJob.account===currentAccountId?chartJob.titles.join('، '):'';
@@ -3201,6 +3209,7 @@ export default function Home() {
     if(opened){setProductionOrderFocusId(orderId);setDailyFormSection("production");replaceAppLocation({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);}
   };
   const openPurchaseRequest = async (items:any[] = []) => {
+    if(!isGoodsKeeper(currentUser)||!currentUser||!userCan(currentUser,"purchase","record"))return;
     if(view==="purchase"&&!(await confirmDiscardUnsavedChanges()))return;
     // Set the destination tab before the async navigation so the newly mounted
     // PurchaseView cannot lose the user's requested form state during loading.
@@ -3293,7 +3302,7 @@ export default function Home() {
     : ["define", "catalog"].includes(tab.id) ? warehousePermissions.canManage || warehousePermissions.canCreate : true);
   const purchaseTabs = [
     { id: "requests", label: "درخواست‌ها" },
-    { id: "new", label: "درخواست جدید" },
+    ...(isGoodsKeeper(currentUser) && userCan(currentUser,"purchase","record") ? [{ id: "new", label: "درخواست جدید" }] : []),
     { id: "history", label: "تاریخچه و آرشیو" },
   ];
 
@@ -3505,7 +3514,7 @@ export default function Home() {
     ),
     "master-definitions": <MasterDefinitionsView currentUser={currentUser} />,
     "material-needs": (
-      <MaterialNeedsWorkspace canCreatePurchase={userCan(currentUser,"purchase","record")} onOpenPurchase={items=>void openPurchaseRequest(items)}/>
+      <MaterialNeedsWorkspace canCreatePurchase={isGoodsKeeper(currentUser) && userCan(currentUser,"purchase","record")} onOpenPurchase={items=>void openPurchaseRequest(items)}/>
     ),
     warehouse: (
       <div className={`warehouse-workspace warehouse-mode-${warehouseSection}`}>
@@ -3658,6 +3667,7 @@ export default function Home() {
         }}
       />
     ),
+    "goods-requests": <GoodsRequestsView key={currentUser.id} canPurchase={userCan(currentUser,"purchase","record")} />,
     purchase: (
       <div className={`purchase-workspace purchase-mode-${purchaseSection}`}>
         <WorkspaceSubnav
