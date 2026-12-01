@@ -114,7 +114,7 @@ export const hasHrReportingLineSql=personSql=>`(
 )`;
 
 export function isWithinFactorySubtreeSql(userSql,personSql){
-  return `(${userSql}=(${hrReviewerSql("''")}) AND EXISTS(
+  return `(${userSql}=(${hrReviewerSql("''")}) AND (EXISTS(
     WITH RECURSIVE team(position_id) AS (
       SELECT id FROM hr_positions WHERE parent_id='${FACTORY_MANAGER_POSITION_ID}' AND is_active=1
       UNION
@@ -124,7 +124,24 @@ export function isWithinFactorySubtreeSql(userSql,personSql){
     JOIN hr_position_assignments a ON a.position_id=t.position_id AND a.ends_at=''
     JOIN personnel target_person ON target_person.id=a.personnel_id AND target_person.is_active=1
     WHERE target_person.id=${personSql}
-  ))`;
+  ) OR EXISTS(
+    WITH RECURSIVE reporting_line(personnel_id,supervisor_user_id) AS (
+      SELECT o.personnel_id,u.id FROM personnel_supervision_overrides o
+      JOIN personnel subject_person ON subject_person.id=o.personnel_id AND subject_person.is_active=1
+      JOIN factory_users u ON u.id=COALESCE(o.acting_supervisor_user_id,o.direct_supervisor_user_id) AND u.is_active=1
+      WHERE o.personnel_id=${personSql} AND ${notSubjectSql('u.id','o.personnel_id')}
+      UNION
+      SELECT o.personnel_id,u.id FROM reporting_line line
+      JOIN daily_report_penalty_links l ON l.user_id=line.supervisor_user_id
+      JOIN personnel p ON p.id=l.personnel_id AND p.is_active=1
+      JOIN personnel_supervision_overrides o ON o.personnel_id=p.id
+      JOIN factory_users u ON u.id=COALESCE(o.acting_supervisor_user_id,o.direct_supervisor_user_id) AND u.is_active=1
+      WHERE (SELECT COUNT(*) FROM daily_report_penalty_links x WHERE x.user_id=l.user_id)=1
+        AND (SELECT COUNT(*) FROM daily_report_penalty_links x WHERE x.personnel_id=l.personnel_id)=1
+        AND ${notSubjectSql('u.id','o.personnel_id')}
+    )
+    SELECT 1 FROM reporting_line WHERE supervisor_user_id=${userSql}
+  )))`;
 }
 
 export function canRegisterForHrTeamSql(userSql,personSql){

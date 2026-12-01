@@ -54,8 +54,8 @@ async function resolveLeaveScope(db,user,canEdit,purpose,getGrants,getVisible) {
 
 function teamRegistrationFence(db,user,access,personnelId){
   if(user.id===factoryManagerAccountId && !access.personnelId){
-    return db.prepare(`SELECT CASE WHEN ${isWithinFactorySubtreeSql('?','?')}
-      THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`).bind(user.id,personnelId);
+    return db.prepare(`SELECT CASE WHEN ${isWithinFactorySubtreeSql('target.user_id','target.personnel_id')}
+      THEN 1 ELSE json('HR_SCOPE_CONFLICT') END FROM (SELECT ? AS user_id,? AS personnel_id) target`).bind(user.id,personnelId);
   }
   return db.prepare(`SELECT CASE WHEN
     (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1

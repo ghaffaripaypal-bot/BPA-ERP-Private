@@ -404,6 +404,29 @@ test('existing mission scope is preserved; overtime grant never authorizes missi
  setActor('usr-azizi');let body=await (await get()).json();assert.equal(body.permissions.canRecordMission,true);assert.equal((await post(work('FOREIGN',{workType:'mission'}))).status,200);assert.equal((await post(work('PER-HR-007',{workType:'mission'}))).status,403);
  for(const id of [manager,rostami]){setActor(id);body=await (await get()).json();assert.equal(body.permissions.canEdit,true);assert.equal(body.permissions.canRecordMission,true);assert.equal(body.personnel.length,people.length);assert.equal((await post(work('PER-HR-007',{workType:'mission'}))).status,200);}
 });
+test('factory manager can register for an override-only HR subtree without changing the general chart',async()=>{
+ await fixture();
+ const reviewer=factoryManager(db);
+ const save=db.prepare('INSERT INTO personnel_supervision_overrides(personnel_id,direct_supervisor_user_id,acting_supervisor_user_id,updated_by_user_id,revision) VALUES(?,?,?,?,1)');
+ save.run('PER-HR-002',reviewer.id,null,manager);
+ save.run('FOREIGN',null,'usr-abdoli',manager);
+ save.run('PER-HR-008','usr-abdoli','usr-karimi',manager);
+ save.run('PER-HR-007','employee',null,manager);
+ const chart=JSON.stringify(db.prepare('SELECT * FROM hr_positions ORDER BY id').all());
+ actor={...reviewer,permissions:reviewer.permissions.filter(row=>row.viewId==='leave')};
+ let team=(await (await get('leaves')).json()).teamPersonnel.map(person=>person.id);
+ assert.ok(team.includes('FOREIGN'));
+ assert.ok(!team.includes('PER-HR-008'));
+ assert.ok(!team.includes('PER-HR-007'));
+ assert.equal((await post(leave('FOREIGN'))).status,200);
+ for(const workType of ['overtime','mission']) assert.equal((await post(work('FOREIGN',{workType}))).status,200);
+ assert.equal((await post(leave('PER-HR-008'))).status,403);
+ assert.equal(JSON.stringify(db.prepare('SELECT * FROM hr_positions ORDER BY id').all()),chart);
+ db.exec("UPDATE factory_users SET is_active=0 WHERE id='usr-abdoli'");
+ team=(await (await get('leaves')).json()).teamPersonnel.map(person=>person.id);
+ assert.ok(!team.includes('FOREIGN'));
+ assert.equal((await post(work('FOREIGN'))).status,403);
+});
 test('Rostami and manager can edit work with revision and reason while creator and prior audit remain immutable',async()=>{
  await fixture();setActor('usr-abdoli');assert.equal((await post(work('PER-HR-007'))).status,200);let row=(await (await get()).json()).rows[0];const original=db.prepare('SELECT * FROM personnel_work_records WHERE id=?').get(row.id);
  for(const id of [rostami,manager]){setActor(id);const response=await post({...work('PER-HR-015'),action:'update-work',id:row.id,expectedRevision:row.revision,reason:'اصلاح ساعت با بررسی سابقه',endTime:id===rostami?'19:00':'19:30'});assert.equal(response.status,200,JSON.stringify(await response.clone().json()));row=(await response.json()).rows.find(r=>r.id===row.id);}

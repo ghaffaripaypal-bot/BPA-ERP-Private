@@ -137,7 +137,9 @@ export async function personnelSupervisionData(db,personnelId){
   if(!await first(db,'SELECT 1 FROM personnel WHERE id=? AND is_active=1',[personnelId]))return null;
   const [stored,supervisors,accounts]=await Promise.all([
     first(db,readOverrideSql,[personnelId]),
-    hrSupervisorsForPerson(db,personnelId),
+    personnelId===factoryManagerPersonnelId
+      ? all(db,`SELECT display_name AS name FROM factory_users WHERE id=(${hrReviewerSql('?')})`,[personnelId])
+      : hrSupervisorsForPerson(db,personnelId),
     all(db,`SELECT u.id,u.display_name AS name FROM factory_users u
       WHERE u.is_active=1 AND ${notSubject('u.id','?')} AND ${validSupervisorAccountSql}
       ORDER BY u.display_name,u.id`,[personnelId]),
