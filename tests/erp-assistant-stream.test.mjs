@@ -280,11 +280,14 @@ test('native report and private-area terms ground auto requests without equippin
   for (const question of ['کنترل کیفیت چیست؟', 'گردش حساب یعنی چه؟', 'سلام، احوالت چطوره؟']) {
     assert.equal(intent.assistantNeedsExactReport(question), false, question);
   }
-  for (const question of ['همین گزارش رو PDF بده', 'اکسلش کن', 'همین گزارش رو PDF و اکسل بده', 'export the same report as PDF']) {
+  for (const question of ['همین گزارش رو PDF بده', 'اکسلش کن', 'همین گزارش رو PDF و اکسل بده', 'export the same report as PDF', 'Hamino pdf o excell bede']) {
     assert.equal(intent.assistantRequestsPreviousReport(question), true, question);
   }
-  for (const question of ['اکسل موجودی انبار', 'همین گزارش رو برای انبار دیگر PDF بده', 'یه راهنما دربارهٔ این گزارش PDF بنویس']) {
+  for (const question of ['اکسل موجودی انبار', 'همین گزارش رو برای انبار دیگر PDF بده', 'یه راهنما دربارهٔ این گزارش PDF بنویس', 'Hamino pdf o excell baraye anbare PACK bede']) {
     assert.equal(intent.assistantRequestsPreviousReport(question), false, question);
+  }
+  for (const question of ['موجودی انبار محصول نهایی سایز ۱۰', 'موجودی WH-FP لات L-1', 'Excell az mojoodie mahsool nahai Forceps 23 bede']) {
+    assert.equal(intent.assistantWarehouseInventory(question), null, question);
   }
 });
 

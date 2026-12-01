@@ -1,5 +1,6 @@
 import { productionStageQuestion } from './erp-assistant-stage-stock';
 import { requireSessionUser } from '../../db/auth';
+import { getRuntimeD1 } from '../../db/runtime-schema';
 import { apiKeyMutationGuard } from '../lib/api-key-http';
 import {
   assistantMessages, assistantQuestionLimit, assistantResponseType,
@@ -9,13 +10,13 @@ import {
 import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { assistantEvidenceText } from './erp-assistant-evidence';
 import { assistantReferencesPreviousSubject, assistantReportClarification,
-  assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport } from './erp-assistant-intent';
+  assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport, assistantWarehouseInventory } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
 import { approvalTool, purchaseTool, taskTool, warehouseTool } from './erp-workspace-read-tools';
 import { assistantReportAccess, assistantReportFiles, assistantSavedReport, loadAssistantReport, supportsAssistantReportFile, type AssistantSavedReport } from './erp-assistant-artifacts';
 import { finishedGoodsStockTool, readFinishedGoodsStock } from './erp-finished-goods-stock';
-import { FinishedGoodsError } from './erp-finished-goods-data';
+import { FinishedGoodsError, readFinishedWarehouses } from './erp-finished-goods-data';
 import { additionalReportDefinitions, readAdditionalReportTool, sensitiveReportTool,
   type AdditionalReportDefinition, type AdditionalReportTool } from './erp-assistant-report-tools';
 import { workspaceReportTool } from './erp-assistant-workspace-report';
@@ -391,6 +392,36 @@ async function* answerFrames(
       yield completed();
       return;
     }
+    const warehouse = assistantWarehouseInventory(turn.question);
+    if (warehouse) {
+      if (!tools.some(tool => tool.name === assistantStockSummaryTool)) throw new AssistantIssue('ACCESS_DENIED');
+      try {
+        const codes = 'code' in warehouse ? [warehouse.code] :
+          (await abortable(readFinishedWarehouses(getRuntimeD1(),await requireSessionUser(request)),signal)).map(row => row.code);
+        if (codes.length !== 1) {
+          await recheck(true);
+          yield {type:'delta',text:codes.length ? 'برای گزارش موجودی، کد انبار محصول نهایی را مشخص کنید.' :
+            'انبار محصول نهایی در محدودهٔ قابل مشاهدهٔ شما پیدا نشد.'};
+        } else {
+          const result = await abortable(readAdditionalReportTool(request,operationalReportTool,
+            {resource:'inventory-items',filters:{warehouseCode:codes[0]}},turn.formats),signal);
+          reports.push(result.report);
+          await recheck(true);
+          yield {type:'source',source:result.source};
+          yield {type:'delta',text:assistantEvidenceText([result.output])};
+          const missing = turn.formats.filter(format=>!result.report.formats.includes(format));
+          if (missing.length) yield {type:'delta',text:'\nمجوز دریافت '+missing.map(format=>format==='xlsx'?'اکسل':'PDF').join(' و ')+' برای این حساب فعال نیست.'};
+        }
+      } catch (error) {
+        if (!(error instanceof OperationalReportError) && !(error instanceof FinishedGoodsError)) throw error;
+        if (error.status===403) throw new AssistantIssue('ACCESS_DENIED');
+        if (error.status===401) throw new AssistantIssue('AUTH_REQUIRED');
+        if (error.code==='REPORT_TOO_LARGE') throw new AssistantIssue('REPORT_TOO_LARGE');
+        throw new AssistantIssue('ERP_UNAVAILABLE');
+      }
+      yield completed();
+      return;
+    }
     response = provider.respond({
       question: turn.question, tools: [...tools,declineTool], signal: providerSignal, context: turn.context,
       allowGeneral:false, toolBudget,
@@ -679,8 +710,8 @@ async function* previousReportFrames(
       }
     }
     signal.throwIfAborted();
-    if (!selected.length) {
-      yield { type: 'delta', text: changed ? assistantMessages.SNAPSHOT_CHANGED : 'مجوز دریافت فایل برای همان گزارش در این حساب فعال نیست.' };
+    if (changed) {
+      yield { type: 'delta', text: assistantMessages.SNAPSHOT_CHANGED };
       yield { type: 'done', mode: 'erp' };
       return;
     }
@@ -689,6 +720,13 @@ async function* previousReportFrames(
     await sameAccess(request, access, signal, true);
     await sameTaskAccess(access.userId, saved.requiredTaskIds, signal);
     await sameReportAccess(request, claim.reports, signal);
+    if (!selected.length) {
+      // Retain this reauthorized selector so a different permitted format can
+      // still be requested immediately after an export-only denial.
+      yield { type: 'delta', text: 'مجوز دریافت فایل برای همان گزارش در این حساب فعال نیست.' };
+      yield { type: 'done', mode: 'erp' };
+      return;
+    }
     for (const source of saved.sources) yield { type: 'source', source };
     yield { type: 'delta', text: selected.length === formats.length ? 'فایل از همان گزارش آماده است.'
       : 'فایل دارای مجوز از همان گزارش آماده است. دریافت قالب دیگر برای این حساب در دسترس نیست.' };

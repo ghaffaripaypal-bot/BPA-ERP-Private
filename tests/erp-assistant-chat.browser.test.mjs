@@ -557,6 +557,32 @@ test('authorized workspace, operational and sensitive citations survive history 
 });
 
 
+test('a phone downloads both formats of the same finished warehouse after a natural follow-up', {timeout:90000}, async t=>{
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{withHistory:true,withGlobalRead:true},'dark');
+  await page.goto(server.origin+'/?demo=stock&mode=chat');
+  const {panel,question}=await open(launcher,page);
+  await submit(panel,question,'Mojoodie anbare mahsool nahai');
+  await panel.locator('.erp-assistant-chat-text').filter({hasText:'WH-FP'}).waitFor();
+  await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+  await submit(panel,question,'Hamino pdf o excell bede');
+  const group=panel.getByRole('group',{name:'فایل‌های گزارش'});
+  for(const [label,format] of [['دریافت اکسل','xlsx'],['دریافت PDF','pdf']]){
+    const pending=page.waitForEvent('download');
+    await group.getByRole('link',{name:label,exact:true}).click();
+    const file=await pending;
+    assert.equal(await file.failure(),null);
+    const bytes=await readFile(await file.path());
+    if(format==='pdf')assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
+    else {
+      const book=XLSX.read(bytes,{type:'buffer'});
+      const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
+      assert.ok(rows.flat().includes('WH-FP'));
+      assert.ok(rows.flat().includes('LOT-FIN-DEMO'));
+      assert.ok(!rows.flat().includes('LOT-PACK-DEMO'));
+    }
+  }
+});
+
 test('on a phone the cannula stage answer and its subsequent file open from the same authorized stock', {timeout:90000}, async t=>{
   const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{
     withHistory:true,withFinishedGoods:true,seed:seedAssistantStageStock,

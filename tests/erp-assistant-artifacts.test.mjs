@@ -276,3 +276,85 @@ test('a failed intervening question cannot turn a previous successful report int
   assert.ok(!next.some(frame=>frame.type==='artifact'));
   assert.doesNotMatch(JSON.stringify(next),/BPD-10|تروکار/);
 });
+test('whole-warehouse request, bilingual follow-up and typed direct export download the entire authorized inventory',async t=>{
+  const f=fixture(t,async function*(){yield {type:'tool',name:'no_erp_evidence',args:{}};},seedAssistantGlobalRead);
+  const add=f.sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty) VALUES(?,'FIN',?,'عدد',?,?)");
+  for(let n=1;n<=103;n++)add.run('FIN-EXAMPLE-'+n,'قطعهٔ نمونه '+n,'EXAMPLE-LOT-'+n,n);
+  const get=f.load('app/api/erp-assistant/export/route.ts').GET;
+  const ask=async(question)=>frames(await f.post(crypto.randomUUID(),question));
+  const first=await ask('Mojoodie anbare mahsool nahai');
+  assert.ok(first.some(fr=>fr.type==='source'),JSON.stringify(first));
+  assert.doesNotMatch(JSON.stringify(first),/LOT-PACK-DEMO/);
+  const files=(await ask('Hamino pdf o excell bede')).filter(fr=>fr.type==='artifact').map(fr=>fr.artifact);
+  assert.deepEqual(files.map(a=>a.format),['xlsx','pdf']);
+  async function checkSheet(file){
+    const res=await get(f.request(file.href));
+    assert.equal(res.status,200);
+    const book=XLSX.read(await res.arrayBuffer(),{type:'array'});
+    const [header,...rows]=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
+    assert.equal(rows.length,105);
+    assert.deepEqual([...new Set(rows.map(r=>r[header.indexOf('انبار')]))],['WH-FP']);
+    assert.ok(rows.some(row=>row.includes('EXAMPLE-LOT-103')&&row.includes(103)));
+    assert.ok(!rows.some(row=>row.includes('LOT-PACK-DEMO')));
+  }
+  await checkSheet(files[0]);
+  const pdf=await get(f.request(files[1].href));
+  assert.equal(pdf.status,200);
+  assert.equal(pdf.headers.get('content-type'),'application/pdf');
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+  const unrelated=await ask('هوای تهران چطور است؟');
+  assert.ok(!unrelated.some(fr=>fr.type==='source'));
+  assert.ok(!(await ask('Hamino pdf o excell bede')).some(fr=>fr.type==='artifact'));
+  const direct=await ask('Excell az mojoodie mahaool nahai bede');
+  assert.deepEqual(direct.filter(fr=>fr.type==='artifact').map(fr=>fr.artifact.format),['xlsx']);
+  await checkSheet(direct.find(fr=>fr.type==='artifact').artifact);
+  const persian=await ask('از موجودی انبار محصول نهایی اکسل و پی دی اف بده');
+  assert.deepEqual(persian.filter(fr=>fr.type==='artifact').map(fr=>fr.artifact.format),['xlsx','pdf']);
+  f.sql.prepare("DELETE FROM access_operation_grants WHERE subject_id=? AND scope='warehouse:stock' AND action='export'").run(role);
+  const noExcel=await ask('همینو اکسل بده');
+  assert.ok(!noExcel.some(fr=>fr.type==='artifact'));
+  assert.match(noExcel.find(fr=>fr.type==='delta').text,/مجوز/);
+  const restricted=await ask('همینو PDF و اکسل بده');
+  assert.deepEqual(restricted.filter(fr=>fr.type==='artifact').map(fr=>fr.artifact.format),['pdf']);
+  assert.equal((await get(f.request(files[0].href))).status,403);
+  f.sql.prepare("DELETE FROM warehouse_user_access WHERE warehouse_id='FIN' AND user_id='other'").run();
+  assert.ok(!(await ask('Mojoodie anbare mahsool nahai')).some(fr=>fr.type==='source'||fr.type==='artifact'));
+  assert.ok(!(await ask('Hamino pdf o excell bede')).some(fr=>fr.type==='artifact'));
+});
+
+test('legacy discovery plus stock summary and lot rows of one warehouse round-trip to two sections in both files',async t=>{
+  const f=fixture(t,async function*(){
+    yield {type:'tool',name:'erp_search',args:{query:'WH-FP',kinds:['warehouses']}};
+    for (const resource of ['reports/inventory','inventory-items']){
+      yield {type:'tool',name:'operational_report',args:{resource,filters:{warehouseCode:'WH-FP'}}};
+    }
+  },seedAssistantGlobalRead);
+  for(const scope of ['plan','plan:monthly','reports'])f.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1)').run('COMP-'+scope,role,scope);
+  for(const action of ['export','print'])f.sql.prepare("INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('role',?,'reports',?,1)").run(role,action);
+  const first=await frames(await f.post(crypto.randomUUID(),'ریز و جمع موجودی محصول نهایی را نشان بده'));
+  assert.ok(first.some(fr=>fr.source?.label==='ردیف‌های موجودی انبار'),JSON.stringify(first));
+  assert.ok(first.some(fr=>fr.source?.label==='گزارش موجودی انبار'),JSON.stringify(first));
+  const result=await frames(await f.post(crypto.randomUUID(),'Hamino pdf o excell bede'));
+  const files=result.filter(fr=>fr.type==='artifact').map(fr=>fr.artifact);
+  assert.deepEqual(files.map(a=>a.format),['xlsx','pdf'],JSON.stringify(result));
+  assert.equal(f.providerCalls(),1);
+  const {GET,HEAD}=f.load('app/api/erp-assistant/export/route.ts');
+  for(const file of files)assert.equal((await HEAD(f.request(file.href,'SYN-other',{method:'HEAD'}))).status,204);
+  const res=await GET(f.request(files[0].href));
+  const book=XLSX.read(await res.arrayBuffer(),{type:'array'});
+  assert.deepEqual(book.SheetNames,['گزارش موجودی انبار','ردیف‌های موجودی انبار','منبع']);
+  const summary=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
+  const detail=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[1]],{header:1});
+  assert.equal(summary.length,3);
+  assert.ok(summary.flat().includes('WH-FP'));
+  assert.ok(detail.flat().includes('LOT-FIN-DEMO'));
+  assert.ok(!JSON.stringify([summary,detail]).includes('LOT-PACK-DEMO'));
+  const pdf=await GET(f.request(files[1].href));
+  assert.equal(pdf.status,200);
+  const bytes=Buffer.from(await pdf.arrayBuffer()).toString('latin1');
+  assert.match(bytes,/\/Type \/Pages\s+\/Count 2\b/);
+  f.sql.prepare("DELETE FROM access_operation_grants WHERE subject_id=? AND scope='reports' AND action='export'").run(role);
+  assert.equal((await GET(f.request(files[0].href))).status,403);
+  assert.equal((await HEAD(f.request(files[1].href,'SYN-other',{method:'HEAD'}))).status,204);
+  assert.equal((await GET(f.request(files[1].href,'SYN-planner'))).status,404);
+});

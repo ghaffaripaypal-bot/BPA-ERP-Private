@@ -29,14 +29,27 @@ export function assistantRequestsPreviousReport(question: string) {
   const text = normalizedQuestion(question).trim().replace(/[؟?!.،]+$/,'');
   if (!assistantRequestedFormats(text).length || reportReference.test(text)) return false;
   const format = '(?:' + excelFormat + '|' + pdfFormat + ')';
-  const formats = format + '(?:\\s*(?:و|and|va|,|،)\\s*' + format + ')?';
+  const formats = format + '(?:\\s*(?:و|and|va|o|,|،)\\s*' + format + ')?';
   const make = '(?:کن(?:\\s*بده)?|بده|بساز|بفرست|می\\s*خوام|kon(?:\\s+bede)?|bede|besaz|befrest)';
   const same = '(?:همین|همان|همون|این|اون)\\s*(?:گزارش|نتیجه|فایل)?\\s*(?:رو|را|و)?';
-  const sameLatin = '(?:hamin|hamoon|hamun|in|oon|un)\\s+(?:gozaresh|natije|file)(?:o|ro)?(?:\\s+ro)?';
+  const sameLatin = '(?:hamin|hamoon|hamun|in|oon|un)(?:o|\\s+(?:gozaresh|natije|file)(?:o|ro)?(?:\\s+ro)?)?';
   if(new RegExp('^'+formats+'\\s+(?:bede|besaz|befrest|کن|بده|بفرست)\\s+(?:ino|in[o]?|hamino|همینو|اینو|این را)$','i').test(text))return true;
   return new RegExp('^(?:' + same + '|' + sameLatin + ')\\s*(?:(?:به|be)\\s*)?' + formats + '(?:\\s*' + make + ')?$', 'i').test(text)
     || new RegExp('^' + formats + '\\s*ش?(?:و|رو)?\\s*' + make + '$', 'i').test(text)
     || new RegExp('^(?:export\\s+)?(?:the\\s+)?(?:same|this|that|hamin)\\s+(?:report|file|gozaresh)\\s+(?:(?:as|in)\\s+)?' + formats + '$', 'i').test(text);
+}
+
+// Match only a complete warehouse inventory request. A product, amount, date,
+// stage or other qualifier must go through the normal scoped report planner.
+export function assistantWarehouseInventory(question: string): {code: string} | {finished: true} | null {
+  const text = normalizedQuestion(question).toLowerCase().replace(/[؟?!.،,]/g,' ').trim();
+  if (!/(?:موجودی|مانده|\b(?:mojo+di(?:e|ye)?|inventory|stock)\b)/.test(text)) return null;
+  const subject = text.replace(new RegExp(excelFormat+'|'+pdfFormat,'gi'),' ').trim().split(/\s+/)
+    .filter(word => !/^(?:موجودی|مانده|انبار|از|را|رو|بده|بفرست|فایل|خروجی|گزارش|لطفا|کن|بگیر|و|کل|همه|mojo+di(?:e|ye)?|anbar(?:e)?|inventory|stock|warehouse|bede|befrest|kon|az|file|gozaresh|lotfan|o|va|and|of|the|export|as|please)$/i.test(word))
+    .join(' ');
+  if (/^wh-[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(subject)) return {code:subject.toUpperCase()};
+  if (/^(?:محصول(?:ات)? نهایی|(?:mah[sa]o+l(?:at)?) naha(?:i+|yi|ee)|finished (?:goods|products))$/i.test(subject)) return {finished:true};
+  return null;
 }
 
 export function assistantRequestedProductionDates(question: string) {

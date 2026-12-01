@@ -1,4 +1,5 @@
 export type AssistantReport = {
+  additionalSections?: AssistantReport[];
   title: string;
   readAt: string;
   sourceLabel: string;
