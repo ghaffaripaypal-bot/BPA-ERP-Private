@@ -3252,6 +3252,7 @@ export default function Home() {
     if (notification.targetView === "purchase" && view === "purchase" && !(await confirmDiscardUnsavedChanges())) return;
     if (!(await navigateTo(notification.targetView, false))) return;
     setNewNotification(null);setInboxOpen(false);
+    if(notification.targetView==='goods-requests'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'goods-requests',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='plan'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'plan',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='tasks'&&notification.targetRecordId)setTaskFocus(current=>({taskId:notification.targetRecordId!,token:current.token+1}));
@@ -3667,7 +3668,7 @@ export default function Home() {
         }}
       />
     ),
-    "goods-requests": <GoodsRequestsView key={currentUser.id} canPurchase={userCan(currentUser,"purchase","record")} />,
+    "goods-requests": <GoodsRequestsView key={currentUser.id} focus={workbenchFocus.view==="goods-requests"?workbenchFocus:undefined} canPurchase={userCan(currentUser,"purchase","record")} />,
     purchase: (
       <div className={`purchase-workspace purchase-mode-${purchaseSection}`}>
         <WorkspaceSubnav

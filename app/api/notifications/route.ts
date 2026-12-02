@@ -116,6 +116,8 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     AND NOT (?='usr-milad-zamani' AND (title='بچ منتظر تأیید QC' OR dedupe_key LIKE 'daily-report-sms:%'))
     ORDER BY julianday(created_at) DESC, id DESC`).bind(user.id,user.id).all<Record<string,unknown>>();
   const stored=results.filter(row=>!miladNotificationMuted(user.id,row));
+  const goodsKeys=stored.filter(row=>row.targetView==='goods-requests').map(row=>String(row.dedupeKey));
+  const goodsTargets=goodsKeys.length?await (await import('../../lib/goods-requests.mjs')).visibleGoodsNotificationTargets(d1,user,goodsKeys):new Map();
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{if(view==='tasks')view='dashboard:tasks';const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
   const purchases = await pendingPurchases(d1,user);
@@ -151,6 +153,10 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   const reviewerId=stored.some(reviewNotice)?await injectionReviewerUserId(d1):null;
   const visible=[];
   for(const row of stored){
+    if(row.targetView==='goods-requests'){
+      if(goodsTargets.has(row.dedupeKey))visible.push(row);
+      continue;
+    }
     if(reviewNotice(row)&&reviewerId!==user.id)continue;
     if(submission(row)&&(!reportId(row)||!reports.has(reportId(row))))continue;
     if((user.id===DAILY_REPORT_COPY_RECIPIENT||receiveAll)&&reportId(row)&&!submission(row)&&reports.get(reportId(row))?.userId!==user.id)continue;
@@ -183,7 +189,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     return {
     ...row,...reportIdentity(row),
     targetRecordType: hrTarget?.section || (row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : ""),
-    targetRecordId: row.targetView === "leave" ? hrTarget?.id || "" : row.targetView === "plan" ? monthlyPlanRecordIdFromNotificationKey(row.dedupeKey,user.id) : row.targetView === "purchase"
+    targetRecordId: row.targetView === "goods-requests" ? goodsTargets.get(row.dedupeKey) : row.targetView === "leave" ? hrTarget?.id || "" : row.targetView === "plan" ? monthlyPlanRecordIdFromNotificationKey(row.dedupeKey,user.id) : row.targetView === "purchase"
       ? purchaseBuyerNoteTarget(row.dedupeKey,user.id)?.requestId || purchaseStageReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseReviewReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
       : row.targetView === "transfer"
         ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id) || qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id)

@@ -6,6 +6,7 @@ import * as purchaseApprovalAudience from '../app/lib/purchase-approval-audience
 import * as purchaseBuyerNotes from '../app/lib/purchase-buyer-notes.mjs';
 import * as purchaseStageAccess from '../app/lib/purchase-stage-access.mjs';
 import test from 'node:test';
+import * as goods from '../app/lib/goods-requests.mjs';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -19,7 +20,7 @@ import * as purchaseReviewReminders from '../db/purchase-review-reminders.mjs';
 const root=new URL('../',import.meta.url);
 function fixture(){const sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-abdoli','abdoli','عبدلی','برنامه‌ریز'),('usr-vahedi','vahedi','واحدی','انبار'),('usr-ghavamzadeh','ghavam','قوام','سرپرست انبارها');INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id) VALUES('clean','WH-CLEAN','کلین‌روم','cleanroom','usr-vahedi');INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name,status) VALUES('req','CR-1','','','محصول','',0,'clean','1405/08/01','usr-ghavamzadeh','قوام','requested');INSERT INTO cleanroom_material_request_history(id,request_id,action,detail,created_by_user_id,created_by_name) VALUES('history','req','delivery','تحویل','usr-vahedi','واحدی');`);
 let user={id:'usr-abdoli',roleTitle:'برنامه‌ریز',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:0,canEdit:0,canApprove:0},{viewId:'plan:monthly',canView:1,canRecord:0,canEdit:0,canApprove:0}]},writes=0;const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async all(){return{results:sql.prepare(q).all(...args)}},async first(){return sql.prepare(q).get(...args)||null},async run(){writes++;return{meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(st){sql.exec('BEGIN');try{for(const s of st)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
-const mocks={'../../lib/milad-notification-policy.mjs':miladNotificationPolicy,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':custody,'../../../db':{getD1:()=>db},'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':{requireSessionUser:async()=>user,hasRolePermission:async()=>true,isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+const mocks={'../../lib/goods-requests.mjs':goods,'../../lib/milad-notification-policy.mjs':miladNotificationPolicy,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':custody,'../../../db':{getD1:()=>db},'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':{requireSessionUser:async()=>user,hasRolePermission:async()=>true,isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
 mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
 mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
 mocks['../../lib/daily-report-recipient.mjs']=dailyReportRecipient;
@@ -44,3 +45,17 @@ test('inbox unread/type/Tehran-day filters apply before pagination and reject ma
 test('read-all and single read are user-only and persist across reload; write failure never claims success',async()=>{const f=fixture();f.notice('own','own',f.user.id,'purchase');f.notice('foreign','foreign','other','purchase');let r=await f.api.POST(new Request('http://test/api',{method:'POST',body:JSON.stringify({action:'read',id:'foreign',userId:'other'})}));assert.equal(r.status,200);assert.equal(f.sql.prepare("SELECT is_read FROM user_notifications WHERE id='foreign'").get().is_read,0);r=await f.api.POST(new Request('http://test/api',{method:'POST',body:JSON.stringify({action:'read-all',userId:'other'})}));assert.equal(r.status,200);assert.equal((await f.get()).find(n=>n.id==='own').isRead,1);assert.equal(f.sql.prepare("SELECT is_read FROM user_notifications WHERE id='foreign'").get().is_read,0);f.sql.exec("CREATE TRIGGER fail_read BEFORE UPDATE ON user_notifications BEGIN SELECT RAISE(ABORT,'local-test-failure'); END;");r=await f.api.POST(new Request('http://test/api',{method:'POST',body:JSON.stringify({action:'read',id:'own'})}));assert.equal(r.status,500);assert.match((await r.json()).error,/ثبت وضعیت اعلان انجام نشد/ );});
 
 test('read-all persists every recovered program beyond100 without regeneration or foreign recipients',async()=>{const f=fixture();for(let i=0;i<115;i++)f.plan('P'+i,'B'+i);const before=await f.get();assert.equal(before.length,115);assert.equal(f.writes(),0);const r=await f.api.POST(new Request('http://test/api',{method:'POST',body:JSON.stringify({action:'read-all'})}));assert.equal(r.status,200);const after=(await r.json()).notifications;assert.equal(after.length,115);assert.ok(after.every(row=>row.isRead===1));assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM user_notifications WHERE user_id=?').get(f.user.id).n,115);const writes=f.writes();assert.equal((await f.get()).filter(row=>!row.isRead).length,0);assert.equal(f.writes(),writes);});
+
+test('goods inbox resolves only scoped manager queues and decisions for the requester',async()=>{
+ const f=fixture(),id='GR-EXAMPLE',reviewer='usr-c25f4657-3';
+ f.sql.prepare("INSERT INTO goods_requests(id,requester_id,requester_name,item_name,unit,quantity) VALUES(?,?,'کاربر','نمونه','عدد',1)").run(id,f.user.id);
+ f.sql.prepare("INSERT INTO goods_request_approvals(goods_request_id,reviewer_id,status) VALUES(?,?,'pending')").run(id,reviewer);
+ f.notice('review','goods-review-'+id,reviewer,'goods-requests');
+ const original=f.user.id;Object.assign(f.user,{id:reviewer,roleTitle:'مدیر کارخانه'});
+ assert.equal((await f.get()).find(n=>n.id==='review')?.targetRecordId,id);
+ f.user.roleTitle='برنامه‌ریز';assert.ok(!(await f.get()).some(n=>n.id==='review'));
+ f.sql.prepare("UPDATE goods_request_approvals SET status='rejected',decided_name='مدیر',decided_by=reviewer_id,decided_at=CURRENT_TIMESTAMP,reason='دلیل'").run();
+ f.user.roleTitle='مدیر کارخانه';assert.ok(!(await f.get()).some(n=>n.id==='review'));
+ f.notice('reject','goods-rejected-'+id,original,'goods-requests');f.user.id=original;
+ assert.equal((await f.get()).find(n=>n.id==='reject')?.targetRecordId,id);
+});

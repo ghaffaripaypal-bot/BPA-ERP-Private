@@ -14,11 +14,11 @@ test('goods request menu and role actions open at desktop and mobile widths',asy
  }
  const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
  const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
- for(const width of [1280,390])for(const role of ['manager','keeper']){
+ for(const width of [1280,390])for(const role of ['manager','keeper','goodsReviewer']){
   const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390});
   try{
    await page.goto(`${origin}/tests/fixtures/root-stability.html?view=goods-requests&role=${role}`,{waitUntil:'domcontentloaded'});
-   await page.getByRole('heading',{name:role==='keeper'?'کارتابل درخواست‌های کالا':'درخواست‌های من'}).waitFor();
+   await page.getByRole('heading',{name:role==='goodsReviewer'?'درخواست‌های کالا برای تأیید مدیر کارخانه':role==='keeper'?'کارتابل درخواست‌های کالا':'درخواست‌های من'}).waitFor();
    await page.getByRole('button',{name:/قطعه نمونه کارتابل/}).click();
    await page.getByRole('region',{name:'جزئیات درخواست کالا'}).waitFor();
    const warehouse=page.getByLabel('انبار تحویل یا مقصد خرید');
@@ -28,7 +28,26 @@ test('goods request menu and role actions open at desktop and mobile widths',asy
     assert.equal(await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).isDisabled(),true);
     await page.getByRole('checkbox',{name:/موجودی قابل‌تحویل/}).check();
     assert.equal(await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).isEnabled(),true);
-   }else assert.equal(await warehouse.count(),0);
+   }else{
+    assert.equal(await warehouse.count(),0);
+    const reject=page.getByRole('button',{name:'رد درخواست',exact:true});
+    if(role==='goodsReviewer'){
+     assert.equal(await reject.isDisabled(),true);
+     if(width===390){
+      await page.getByLabel('علت رد درخواست').fill('شرح نمونه');
+      await reject.click();
+      await page.getByText('رد توسط مدیر کارخانه نمونه · شرح نمونه').waitFor();
+     }else{
+      await page.getByRole('button',{name:'تأیید و ارجاع به انبار'}).click();
+      await page.getByText('تأیید توسط مدیر کارخانه نمونه').waitFor();
+     }
+     assert.equal(await reject.count(),0);
+     await page.getByRole('button',{name:'اعلان‌ها',exact:true}).click();
+     await page.getByText('نتیجه درخواست کالای نمونه',{exact:true}).click();
+     await page.getByText('شرح درخواست آرشیوی',{exact:true}).waitFor();
+     assert.equal(await page.getByRole('button',{name:/کالای خارج از صفحهٔ اول/}).getAttribute('aria-expanded'),'true');
+    }else assert.equal(await reject.count(),0);
+   }
    const link=page.locator('.sidebar a[href="/?view=goods-requests"]');
    const group=page.locator('.sidebar button.nav-group-toggle').filter({hasText:'خرید و تدارکات'});
    if(await group.count()&&await group.getAttribute('aria-expanded')==='false')await group.evaluate(button=>button.click());

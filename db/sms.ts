@@ -19,10 +19,11 @@ function e164Iran(value: string) {
   return `+98${digits}`;
 }
 
-async function sendIpPanelWebservice(settings: SmsSettings, mobile: string, message: string) {
+async function sendIpPanelWebservice(settings: SmsSettings, mobile: string, message: string, requireReceipt = false) {
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER) return { sent: false, reason: "webservice_not_configured" };
   const response = await fetch("https://edge.ippanel.com/v1/api/send", {
     signal: AbortSignal.timeout(20000),
+    redirect: requireReceipt ? "error" : "follow",
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN },
     body: JSON.stringify({
@@ -33,10 +34,20 @@ async function sendIpPanelWebservice(settings: SmsSettings, mobile: string, mess
     }),
   });
   if (!response.ok) {
-    console.error("IP_PANEL_WEBSERVICE_FAILED", { status: response.status, response: (await response.text()).slice(0, 500) });
+    console.error("IP_PANEL_WEBSERVICE_FAILED", { status: response.status });
     return { sent: false, reason: `webservice_http_${response.status}` };
   }
+  if (requireReceipt) {
+    const body = await response.json().catch(() => null) as {data?: {message_outbox_ids?: unknown[]}} | null;
+    const ids = body?.data?.message_outbox_ids;
+    if (!Array.isArray(ids) || !ids.some(id => (typeof id === 'number' && id > 0) || (typeof id === 'string' && /^[1-9][0-9]*$/.test(id))))
+      return {sent: false, reason: 'webservice_unconfirmed'};
+  }
   return { sent: true, reason: "", provider: "ippanel_webservice" };
+}
+
+export function sendGoodsApprovalSms(mobile: string, message: string) {
+  return sendIpPanelWebservice(env as unknown as SmsSettings, mobile, message, true);
 }
 
 function workflowPattern(settings: SmsSettings, event: string) {
