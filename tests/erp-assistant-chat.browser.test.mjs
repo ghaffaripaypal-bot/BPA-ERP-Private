@@ -557,13 +557,13 @@ test('authorized workspace, operational and sensitive citations survive history 
 });
 
 
-test('a phone downloads both formats of the same finished warehouse using only the dedicated inventory grant', {timeout:90000}, async t=>{
+test('a phone downloads the packaged PDF and Excel of the same finished warehouse using only the dedicated inventory grant', {timeout:90000}, async t=>{
   const seed=({sql})=>sql.exec(`DELETE FROM access_operation_grants WHERE scope IN('warehouse','warehouse:stock');
     INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
     VALUES('other','warehouse:inventory-output',1,0,0,0,'test');
     INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES
     ('user','other','warehouse:inventory-output','export',1),('user','other','warehouse:inventory-output','print',1);`);
-  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{withHistory:true,withGlobalRead:true,seed},'dark');
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{withHistory:true,withGlobalRead:true,withBundledPdf:true,seed},'dark');
   await page.goto(server.origin+'/?demo=stock&mode=chat');
   const {panel,question}=await open(launcher,page);
   await submit(panel,question,'Mojoodie anbare mahsool nahai');
@@ -572,9 +572,14 @@ test('a phone downloads both formats of the same finished warehouse using only t
   await submit(panel,question,'Hamino pdf o excell bede');
   const group=panel.getByRole('group',{name:'فایل‌های گزارش'});
   for(const [label,format] of [['دریافت اکسل','xlsx'],['دریافت PDF','pdf']]){
-    const pending=page.waitForEvent('download');
+    const pending=page.waitForEvent('download',{timeout:10000}).catch(()=>null);
+    const response=page.waitForResponse(response=>response.url().includes('/api/erp-assistant/export?')&&
+      new URL(response.url()).searchParams.get('format')===format&&response.request().method()==='GET');
     await group.getByRole('link',{name:label,exact:true}).click();
+    const result=await response;
+    assert.equal(result.status(),200,format+' export on the phone');
     const file=await pending;
+    assert.ok(file,format+' download event');
     assert.equal(await file.failure(),null);
     const bytes=await readFile(await file.path());
     if(format==='pdf')assert.equal(bytes.subarray(0,5).toString(),'%PDF-');

@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { FileBucket } from '../../deployment/node-host/files.mjs';
+import { buildLiaraApplicationBundles } from '../../scripts/lib/liara-application-bundles.mjs';
 import { erpAssistantFixture, assistantDemoActors as actors, seedAssistantFinishedGoods, seedAssistantGlobalRead } from './erp-assistant-data.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -129,7 +130,7 @@ async function forwardAssistant(req, res, reqUrl, handlers) {
   else res.end();
 }
 
-export async function startErpAssistantPreview({ provider, withHistory = false, withFinishedGoods = false, withGlobalRead = false, seed } = {}) {
+export async function startErpAssistantPreview({ provider, withHistory = false, withFinishedGoods = false, withGlobalRead = false, withBundledPdf = false, seed } = {}) {
   const files = await bundlePreview();
   const temp = resolve(tmpdir());
   const folder = withHistory ? await mkdtemp(join(temp, 'bpa-assistant-preview-')) : null;
@@ -140,13 +141,16 @@ export async function startErpAssistantPreview({ provider, withHistory = false, 
     // Availability checks configuration only. All replies come from the injected synthetic provider.
     BPA_ERP_ASSISTANT_OPENAI_API_KEY: 'sk-proj-synthetic_preview_00000',
   } : undefined;
-  let fixture;
+  let fixture, exportStage;
   async function closeFixture() {
     try {
       fixture?.close();
     } finally {
       if (folder && dirname(folder) === temp && basename(folder).startsWith('bpa-assistant-preview-')) {
         await rm(folder, { recursive: true });
+      }
+      if (exportStage && dirname(exportStage) === resolve(root, 'output') && basename(exportStage).startsWith('bpa-assistant-export-')) {
+        await rm(exportStage, { recursive: true });
       }
     }
   }
@@ -174,7 +178,26 @@ export async function startErpAssistantPreview({ provider, withHistory = false, 
       };
       routes.set(chatPath + '/history', fixture.load(new URL('../../app/api/erp-assistant/history/route.ts', import.meta.url)));
       routes.set(chatPath + '/image', fixture.load(new URL('../../app/api/erp-assistant/image/route.ts', import.meta.url)));
-      routes.set(chatPath + '/export', fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url)));
+      const sourceExport = fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url));
+      if (withBundledPdf) {
+        const output = resolve(root, 'output');
+        await mkdir(output, { recursive: true });
+        exportStage = await mkdtemp(join(output, 'bpa-assistant-export-'));
+        const environmentFile = join(exportStage, 'environment.mjs');
+        await copyFile(resolve(root, 'deployment/node-host/environment.mjs'), environmentFile);
+        await buildLiaraApplicationBundles({root, stage:exportStage});
+        const { env } = await import(pathToFileURL(environmentFile).href);
+        Object.assign(env, environment, { DB: fixture.db });
+        const { routes: bundledRoutes } = await import(pathToFileURL(join(exportStage, 'routes.mjs')).href);
+        const packaged = bundledRoutes[chatPath + '/export'];
+        const getExport = (request, method) => {
+          const route = new URL(request.url).searchParams.get('format') === 'pdf' ? packaged : sourceExport;
+          return route[method](request);
+        };
+        routes.set(chatPath + '/export', { HEAD: request => getExport(request, 'HEAD'), GET: request => getExport(request, 'GET') });
+      } else {
+        routes.set(chatPath + '/export', sourceExport);
+      }
       routes.set(chatPath + '/aliases', fixture.load(new URL('../../app/api/erp-assistant/aliases/route.ts', import.meta.url)));
     }
     routes.set(chatPath, createErpAssistantRoutes(provider ?? (withGlobalRead ? globalSampleProvider : sampleProvider), { reserve: async () => {} }, undefined, persistence));
