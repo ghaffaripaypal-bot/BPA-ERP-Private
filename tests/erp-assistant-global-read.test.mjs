@@ -93,6 +93,22 @@ test('stock sums physical rows in the allowed warehouses by stage and unit', asy
   assert.equal(await api.recheckAssistantGlobalSpec(request('a'),result.access),false);
 });
 
+test('a dedicated summary export stays within the current inventory readers and format grants',async t=>{
+  const {api,request,change}=fixture(t),scope='warehouse:inventory-output';
+  const query={kind:'products',code:'PA-BF-23'};
+  const read=()=>api.readAssistantGlobalTool(request('a'),'warehouse_stock_summary',query,['xlsx','pdf']);
+  assert.deepEqual((await read()).formats,[]);
+  change(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('A','${scope}',1,0,0,0,'test');
+    INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('user','A','${scope}','export',1);`);
+  const fresh=await read();assert.deepEqual(fresh.formats,['xlsx']);
+  const report=await api.loadAssistantGlobalStockReport(request('a'),fresh.access,'xlsx');
+  assert.doesNotMatch(JSON.stringify(report.rows),/محرمانه|"quantity":200[},]/);
+  assert.equal(await api.recheckAssistantGlobalSpec(request('a'),fresh.access,'print'),false);
+  assert.equal(await api.recheckAssistantGlobalSpec(request('b'),fresh.access,'export'),false);
+  change("UPDATE role_permissions SET can_view=0 WHERE role_title='نقش موجودی' AND view_id='warehouse:stock'");
+  assert.equal(await api.recheckAssistantGlobalSpec(request('a'),fresh.access,'export'),false);
+});
+
 test('discovery resolves transliterated aliases, reports ambiguous family and scopes sensitive candidates', async t => {
   const {api,request,change}=fixture(t);
   const read = (query,kinds) => api.readAssistantGlobalTool(request('a'),'erp_search',{query,kinds});

@@ -239,6 +239,24 @@ test('changed balances refuse a workbook tied to an older snapshot digest', asyn
   await assert.rejects(f.finishedGoodsWorkbook(f.request(), accessSpec), {code: 'SNAPSHOT_CHANGED'});
 });
 
+test('the inventory-only grant exports finished goods but does not bypass production-date authority',async t=>{
+  const f=fixture(t),scope='warehouse:inventory-output';
+  f.sql.exec("DELETE FROM access_operation_grants WHERE scope IN('warehouse','warehouse:stock','lot-traceability')");
+  const stock=()=>f.readFinishedGoodsStock(f.request(),{product:'Trocar 10D',includeProductionDates:false});
+  assert.equal((await stock()).canExport,false);
+  f.sql.prepare(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('other',?,1,0,0,0,'test')`).run(scope);
+  const grant=f.sql.prepare("INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('user','other',?,?,1)");
+  grant.run(scope,'export');grant.run(scope,'print');
+  const granted=await stock();assert.equal(granted.canExport,true);assert.equal(granted.canPrint,true);
+  const workbook=await f.finishedGoodsWorkbook(f.request(),granted.accessSpec);
+  assert.equal(Buffer.from(workbook.bytes).subarray(0,2).toString(),'PK');
+  const report=await f.loadFinishedGoodsReport(f.request(),granted.accessSpec,'pdf');
+  assert.equal(report.columns.some(column=>column.key==='productionDate'),false);
+  const dated=await f.read();assert.equal(dated.accessSpec.includeProductionDates,true);
+  assert.equal(dated.canExport,false);assert.equal(dated.canPrint,false);
+  await assert.rejects(f.loadFinishedGoodsReport(f.request(),dated.accessSpec,'pdf'),{code:'ACCESS_DENIED'});
+});
+
 test('explicit date selection distinguishes a stock-only request from a denied date request', async t => {
   const f = fixture(t);
   const stockOnly = await f.readFinishedGoodsStock(f.request(), {product: 'Trocar 10D', includeProductionDates: false});

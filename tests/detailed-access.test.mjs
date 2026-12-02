@@ -47,6 +47,29 @@ async function fixture(){
  return {sql,migration,auth,access,user,calls,owner:await user('usr-milad-zamani'),setBeforeBatch(fn){beforeBatch=fn;}};
 }
 
+test('an explicit personal inventory output grant preserves unrelated access and cannot replace stock visibility',async()=>{
+ const f=await fixture();try{
+  const scope='warehouse:inventory-output',id='usr-milad-zamani';
+  f.sql.prepare("UPDATE factory_users SET role_title=? WHERE id='peer'").run(f.owner.roleTitle);
+  const before=await f.access.readDetailedAccess(f.owner,'user',id),otherBefore=await f.user('peer');
+  const rows=[...before.rows,grant(scope,{canRecord:0,canEdit:0,canApprove:0,canExport:1,canPrint:1})];
+  const after=await f.access.saveDetailedAccess(f.owner,{kind:'user',id,revision:before.revision,rows,reason:'آزمون مجوز مستقل موجودی'});
+  assert.equal(after.revision,before.revision+1);
+  assert.deepEqual(after.effective.filter(row=>row.viewId!==scope),before.effective.filter(row=>row.viewId!==scope));
+  assert.deepEqual((await f.user('peer')).permissions,otherBefore.permissions);
+  assert.equal(await f.auth.hasRolePermission(await f.user('peer'),scope,'export'),false);
+  const actor=await f.user(id);
+  for(const action of ['export','print']){
+   assert.equal(await f.auth.hasRolePermission(actor,scope,action),true);
+   for(const name of ['warehouse','warehouse:stock','warehouse:history','warehouse:catalog','reports'])assert.equal(await f.auth.hasRolePermission(actor,name,action),false,name);
+  }
+  const dormant=policy.resolveAccess(actor.roleTitle,before.baseline,[...rows,grant('warehouse:stock',{canView:0})],id);
+  assert.equal(policy.permissionAllows({...actor,permissions:dormant},scope,'export'),false);
+  const legacy=policy.resolveAccess(actor.roleTitle,[grant('warehouse',{canExport:1,canPrint:1})]);
+  assert.equal(policy.permissionAllows({...actor,permissions:legacy},scope,'export'),false);
+  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='KEEP'").get().n,555);
+ }finally{f.sql.close();}
+});
 test('Danesh restrictions affect only the named sections and account; no inventory changes',async()=>{
  const f=await fixture();try{const danesh=await f.user('usr-danesh'),peer=await f.user('peer');
  for(const id of ['module','warehouse:stock','warehouse:in','warehouse:out','warehouse:injection','packaging:authenticity']){

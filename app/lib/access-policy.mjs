@@ -1,4 +1,4 @@
-import {officialInvoicesExportScope,operationFields,pettyCashLedgerExportScope,tehranPaymentsExportScope,supportedOperation} from './access-operations.mjs';
+import {officialInvoicesExportScope,operationFields,pettyCashLedgerExportScope,tehranPaymentsExportScope,supportedOperation,warehouseInventoryOutputScope} from './access-operations.mjs';
 import {roleAllowsView} from './role-policy.mjs';
 import {factoryManagerAccountId} from './factory-hr-approval.mjs';
 import {factoryManagerRole} from './jk4-access-names.mjs';
@@ -9,7 +9,7 @@ export const accessFields = ['canView','canRecord','canEdit','canApprove','canDe
 export const mainAccessViews = ['dashboard','daily-reports','chat','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup'];
 export const extraAccessViews = [factoryManagerScope,'org-chart'];
 export const accessSections = {
- warehouse: [['stock','موجودی انبار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها'],['custody-cleanroom',cleanroomCustodyLabel],['custody-materials',materialsCustodyLabel],['custody-assembly',assemblyCustodyLabel],['manage-settings',warehouseManageSettingsLabel],['existing-network-read',warehouseExistingNetworkReadLabel],['packing-legacy-movement',warehousePackingLegacyMovementLabel],['packing-access-admin',warehousePackingAccessAdminLabel],['catalog-identity-legacy-edit',warehouseCatalogIdentityEditLabel],['historical-operations',warehouseHistoricalOperationsLabel]],
+ warehouse: [['stock','موجودی انبار'],['inventory-output','اکسل و PDF موجودی در دستیار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها'],['custody-cleanroom',cleanroomCustodyLabel],['custody-materials',materialsCustodyLabel],['custody-assembly',assemblyCustodyLabel],['manage-settings',warehouseManageSettingsLabel],['existing-network-read',warehouseExistingNetworkReadLabel],['packing-legacy-movement',warehousePackingLegacyMovementLabel],['packing-access-admin',warehousePackingAccessAdminLabel],['catalog-identity-legacy-edit',warehouseCatalogIdentityEditLabel],['historical-operations',warehouseHistoricalOperationsLabel]],
  packaging: [['batches','ثبت بسته‌بندی محصول نهایی'],['authenticity','درخواست و چاپ برچسب اصالت'],['physical-custody','مسئولیت دریافت بسته‌بندی']],
  purchase: [['decision','تصمیم درخواست خرید'],['buy','انجام خرید'],['receive','دریافت خرید']],
  finance: [['petty-cash-ledger','خروجی دفتر تنخواه خود کاربر'],['tehran-payments','خروجی اکسل پرداخت تهران']],
@@ -39,7 +39,7 @@ const roleOnlyAccessScopes=new Set([warehouseManageSettingsScope,warehouseExisti
 export const isRoleOnlyAccessScope=id=>roleOnlyAccessScopes.has(id);
 // A personal denial can narrow this role grant, but a personal grant cannot create it.
 const jk4ExplicitScopes=new Set([...roleOnlyAccessScopes,systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,dailyReportReceiveAllScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,'packaging:physical-custody']);
-export const isProtectedAccessScope=id=>id===tehranPaymentsExportScope||id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id);
+export const isProtectedAccessScope=id=>id===warehouseInventoryOutputScope||id===tehranPaymentsExportScope||id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id);
 export const accessScopeIds = [...mainAccessViews,...extraAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
 export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
@@ -48,8 +48,13 @@ export function isFactoryManagerTehranAccount(user) {
 }
 // Material requests are also used by the injection daily form. Preserve that
 // existing path without granting inventory movement or warehouse administration.
-function scopeBase(rows,id) {
+function scopeBase(rows,id,requestedStock) {
  const root=rows.find(r=>r.viewId===accessParent(id));
+ if(id===warehouseInventoryOutputScope){
+   const stock=requestedStock??rows.find(r=>r.viewId==='warehouse:stock')??root;
+   const visible=Boolean(root?.canView&&stock?.canView);
+   return {...emptyAccess,canView:visible,canExport:visible,canPrint:visible};
+ }
  if(id===flowReportScope||id===pettyCashLedgerExportScope||id===tehranPaymentsExportScope)return {...emptyAccess,canView:root?.canView,canExport:root?.canView};
  if(id!=='warehouse:injection')return root;
  const forms=rows.find(r=>r.viewId==='forms');
@@ -57,6 +62,7 @@ function scopeBase(rows,id) {
 }
 export function scopeFields(id) {
  if(id==='org-chart')return ['canView','canEdit'];
+ if(id===warehouseInventoryOutputScope)return ['canView','canExport','canPrint'];
  if(id===pettyCashLedgerExportScope||id===tehranPaymentsExportScope)return ['canView','canExport'];
  if(id===monthlyPlanScope)return ['canView','canRecord','canEdit','canApprove'];
  if(id===warehouseManageSettingsScope)return ['canView','canRecord','canEdit'];
@@ -111,7 +117,7 @@ export function resolveAccess(roleTitle,base,overrides=[],userId='') {
  }
  const roots=[...mainAccessViews,...extraAccessViews].map(viewId=>({roleTitle,viewId,...emptyAccess,...source.get(viewId)}));
  return [...roots,...accessScopeIds.filter(id=>id.includes(':')).map(viewId=>{
-   const root=scopeBase(roots,viewId);
+   const root=scopeBase(roots,viewId,viewId===warehouseInventoryOutputScope?source.get('warehouse:stock'):undefined);
    const explicitOnly=isProtectedAccessScope(viewId);
    const allowedFields=explicitOnly?scopeFields(viewId):accessFields;
    const requested=source.get(viewId)||(explicitOnly?emptyAccess:root);
@@ -120,6 +126,10 @@ export function resolveAccess(roleTitle,base,overrides=[],userId='') {
    if(!roleAllowsView(roleTitle,accessParent(row.viewId)))return {...row,...emptyAccess};
    return {...row,...Object.fromEntries(Object.values(operationFields).filter(field=>!scopeFields(row.viewId).includes(field)).map(field=>[field,0]))};
  });
+}
+
+export function inventoryOutputScopeFor(user,action){
+ return permissionAllows(user,warehouseInventoryOutputScope,action)?warehouseInventoryOutputScope:'warehouse:stock';
 }
 export function validateAccessRows(rows) {
  if(!Array.isArray(rows)||rows.length>accessScopeIds.length)throw new Error('فهرست دسترسی معتبر نیست.');

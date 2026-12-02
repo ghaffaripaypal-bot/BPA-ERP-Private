@@ -1,5 +1,6 @@
 import { readStageStock, stageSizeColumn, type StageSelection } from './erp-assistant-stage-stock';
 import {hasRolePermission, requireSessionUser, type AuthUser} from '../../db/auth';
+import {inventoryOutputScopeFor} from '../lib/access-policy.mjs';
 import {getRuntimeD1} from '../../db/runtime-schema';
 import {resourcePredicate} from '../api/v1/_source-policy';
 import {factoryManagerPersonnelId} from '../lib/factory-hr-approval.mjs';
@@ -421,12 +422,13 @@ async function readResult(request: Request, query: Query, readAt: string,
   action: 'view'|'export'|'print' = 'view', requestedFormats: readonly AssistantFileFormat[] = []) {
   request.signal.throwIfAborted();
   const user=await requireSessionUser(request);
-  if (action !== 'view' && (query.tool !== assistantStockSummaryTool || !await hasRolePermission(user,'warehouse:stock',action))) throw denied();
+  const canOutput=(operation:'export'|'print')=>hasRolePermission(user,inventoryOutputScopeFor(user,operation),operation);
+  if (action !== 'view' && (query.tool !== assistantStockSummaryTool || !await canOutput(action))) throw denied();
   const db=getRuntimeD1();
   const result=query.tool===assistantSearchTool ? await discover(db,user,query.input,readAt) : await summarize(db,user,query.input,readAt);
   const formats = query.tool === assistantStockSummaryTool && requestedFormats.length
     ? (await Promise.all(requestedFormats.map(async format =>
-      await hasRolePermission(user,'warehouse:stock',format === 'xlsx' ? 'export' : 'print') ? format : null)))
+      await canOutput(format === 'xlsx' ? 'export' : 'print') ? format : null)))
       .filter(format => format !== null)
     : [];
   request.signal.throwIfAborted();

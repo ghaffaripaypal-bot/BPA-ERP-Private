@@ -6,7 +6,7 @@ import {warehouseActionScope} from '../../db/warehouse-access';
 import {ApiError, mayReadV1Resource, readRows, readV1Selection, v1ResourceSelection, type ResourceReader} from '../api/v1/_phase1';
 import {resourcePredicate} from '../api/v1/_source-policy';
 import {accessParent, permissionAllows} from '../lib/access-policy.mjs';
-import {supportedOperation} from '../lib/access-operations.mjs';
+import {supportedOperation,warehouseInventoryOutputScope} from '../lib/access-operations.mjs';
 import {activeCleanroomCustody, mayReadCleanroomRequests} from '../lib/cleanroom-custody.mjs';
 import {erpWorkbookBytes} from '../lib/erp-workbook.mjs';
 import {canSeeInjectionPlanningQueue, injectionWorkflowUiCapabilities} from '../lib/injection-workflow-policy.mjs';
@@ -76,6 +76,7 @@ function mayView(user: AuthUser, reader: ResourceReader, def: Definition) {
 
 function mayOutput(user: AuthUser, def: Definition, action: 'export' | 'print') {
   const current = access(user);
+  if(def.key==='inventory-items'&&permissionAllows(current,warehouseInventoryOutputScope,action))return true;
   return scopeList(def).every(scope => supportedOperation(scope, action) &&
     (accessParent(scope) !== 'plan' || monthlyPlanPermission(current, action)) && permissionAllows(current, scope, action));
 }

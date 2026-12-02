@@ -557,8 +557,13 @@ test('authorized workspace, operational and sensitive citations survive history 
 });
 
 
-test('a phone downloads both formats of the same finished warehouse after a natural follow-up', {timeout:90000}, async t=>{
-  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{withHistory:true,withGlobalRead:true},'dark');
+test('a phone downloads both formats of the same finished warehouse using only the dedicated inventory grant', {timeout:90000}, async t=>{
+  const seed=({sql})=>sql.exec(`DELETE FROM access_operation_grants WHERE scope IN('warehouse','warehouse:stock');
+    INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+    VALUES('other','warehouse:inventory-output',1,0,0,0,'test');
+    INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES
+    ('user','other','warehouse:inventory-output','export',1),('user','other','warehouse:inventory-output','print',1);`);
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{withHistory:true,withGlobalRead:true,seed},'dark');
   await page.goto(server.origin+'/?demo=stock&mode=chat');
   const {panel,question}=await open(launcher,page);
   await submit(panel,question,'Mojoodie anbare mahsool nahai');

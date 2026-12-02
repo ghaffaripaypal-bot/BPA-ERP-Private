@@ -2,6 +2,7 @@ import type {AuthUser} from '../../db/auth';
 import {hasRolePermission, requireSessionUser} from '../../db/auth';
 import {getRuntimeD1} from '../../db/runtime-schema';
 import {supportedOperation} from '../lib/access-operations.mjs';
+import {inventoryOutputScopeFor} from '../lib/access-policy.mjs';
 import {erpWorkbookBytes} from '../lib/erp-workbook.mjs';
 import {findAssistantAliasRefs, matchesAssistantAliasTarget} from './erp-assistant-aliases';
 import {
@@ -78,7 +79,8 @@ async function liveUser(request: Request) {
 }
 
 async function outputAllowed(user: AuthUser, action: 'export' | 'print', includeDates: boolean) {
-  const scopes = includeDates ? [stockScope, traceScope] : [stockScope];
+  const inventoryScope=inventoryOutputScopeFor(user,action);
+  const scopes = includeDates ? [inventoryScope, traceScope] : [inventoryScope];
   const permissions = await Promise.all(scopes.map(scope =>
     supportedOperation(scope, action) && hasRolePermission(user, scope, action)));
   return permissions.every(Boolean);

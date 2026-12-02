@@ -139,6 +139,33 @@ test('stock filters resolve exact public identities in current warehouse scope, 
   await assert.rejects(f.authorizeOperationalReport(f.request(), result.accessSpec, 'view'), {code: 'ACCESS_DENIED'});
 });
 
+test('a personal inventory output grant works without a warehouse root export and never opens other reports',async t=>{
+  const f=fixture(t),scope='warehouse:inventory-output';
+  f.sql.exec("DELETE FROM access_operation_grants WHERE scope IN('warehouse','warehouse:stock','warehouse:history','warehouse:catalog')");
+  const report=await f.read('inventory-items',{warehouseCode:'WH-VISIBLE'});
+  assert.equal(report.canExport,false);assert.equal(report.canPrint,false);
+  await assert.rejects(f.loadOperationalReport(f.request(),report.accessSpec,'xlsx'),{code:'ACCESS_DENIED'});
+  f.sql.prepare(`INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id) VALUES('other',?,1,0,0,0,'test')`).run(scope);
+  const grant=f.sql.prepare("INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('user','other',?,?,1)");
+  grant.run(scope,'export');
+  const excel=await f.operationalWorkbook(f.request(),report.accessSpec);
+  assert.equal(Buffer.from(excel.bytes).subarray(0,2).toString(),'PK');
+  const book=XLSX.read(excel.bytes);assert.equal(book.SheetNames.length,1);
+  assert.match(JSON.stringify(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]])),/=SIGNED-LOT/);
+  await assert.rejects(f.loadOperationalReport(f.request(),report.accessSpec,'pdf'),{code:'ACCESS_DENIED'});
+  grant.run(scope,'print');
+  const document=await f.loadOperationalReport(f.request(),report.accessSpec,'pdf');
+  assert.deepEqual(document.rows.map(row=>row.warehouseCode),['WH-VISIBLE']);
+  await assert.rejects(f.read('inventory-items',{warehouseCode:'WH-HIDDEN'}),{code:'ACCESS_DENIED'});
+  const user=await f.user();
+  for(const name of ['inventory-catalog','inventory-movements','warehouses']){
+    const entry=f.operationalReportCapabilities(user).find(row=>row.resource===name);
+    assert.ok(entry,name);assert.equal(entry.canExport,false,name);assert.equal(entry.canPrint,false,name);
+  }
+  f.sql.exec("UPDATE warehouses SET keeper_user_id='outside' WHERE id='visible-wh'");
+  await assert.rejects(f.loadOperationalReport(f.request(),report.accessSpec,'xlsx'),{code:'ACCESS_DENIED'});
+});
+
 test('transfer-only accounts read either authorized endpoint and current QC access controls other rows', async t => {
   const f = fixture(t);
   f.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
