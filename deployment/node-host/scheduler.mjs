@@ -17,6 +17,7 @@ export class DurableScheduler {
   if(this.handlers?.['purchase-review-reminder'])jobs.push({id:'purchase-review-reminder:'+hour,kind:'purchase-review-reminder'});
   // Task reminders/escalations: hourly, only during Tehran working hours (07:00–20:30 = 03:30–17:00 UTC).
   if(this.handlers?.['task-escalation']&&minute>=3*60+30&&minute<17*60)jobs.push({id:'task-escalation:'+hour,kind:'task-escalation'});
+  if(this.handlers?.['goods-approval-sms'])jobs.push({id:'goods-approval-sms:'+Math.floor(now/60000),kind:'goods-approval-sms'});
   if(this.handlers?.push)jobs.push({id:'push:'+Math.floor(now/60000),kind:'push'});
   if(this.handlers?.['android-push'])jobs.push({id:'android-push:'+Math.floor(now/60000),kind:'android-push'});
   if(minute>=21*60)jobs.push({id:'daily-backup:'+day,kind:'daily-backup'});

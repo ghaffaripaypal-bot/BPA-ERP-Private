@@ -1,6 +1,8 @@
 import {requireSessionUser} from '../../../db/auth';
 import {getRuntimeD1} from '../../../db/runtime-schema';
-import {createGoods,goodsHistory,listGoods} from '../../lib/goods-requests.mjs';
+import {sendGoodsApprovalSms} from '../../../db/sms';
+import {dispatchGoodsApprovalSms} from '../../../db/goods-approval-sms.mjs';
+import {createGoods,decideGoods,requireGoodsReviewer,goodsHistory,listGoods} from '../../lib/goods-requests.mjs';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 
 const privateHeaders={'Cache-Control':'private, no-store'};
@@ -21,10 +23,18 @@ export async function POST(request:Request){
  try{
   const actor=await requireSessionUser(request),db=getRuntimeD1(),payload=await request.json();
   if(!payload||typeof payload!=='object'||Array.isArray(payload))return Response.json({error:'درخواست معتبر نیست.'},{status:400});
-  const operation=await beginOperation(db,request,actor.id,'goods:create',payload);
-  const respond=async({id}:{id:string})=>Response.json({id},{status:201});
+  const action=payload.action===undefined?'create':payload.action;
+  if(!['create','approve','reject'].includes(action))return Response.json({error:'عملیات درخواست کالا معتبر نیست.'},{status:400});
+  if(action!=='create')requireGoodsReviewer(actor);
+  const operation=await beginOperation(db,request,actor.id,'goods:'+action,payload);
+  const respond=async({id}:{id:string})=>{
+   if(action==='create'){
+    try{await dispatchGoodsApprovalSms(db,id,sendGoodsApprovalSms);}catch{console.error('GOODS_APPROVAL_SMS_DISPATCH_PENDING');}
+   }
+   return Response.json({id},{status:action==='create'?201:200});
+  };
   return await operation.run(async()=>{
-   const {id,statements}=await createGoods(db,actor,payload);
+   const {id,statements}=action==='create'?await createGoods(db,actor,payload):await decideGoods(db,actor,payload);
    await operation.commit(statements,{id});
    return respond({id});
   },respond);

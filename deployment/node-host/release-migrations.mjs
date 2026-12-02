@@ -81,6 +81,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0161-erp-assistant-aliases',file:'0161_erp_assistant_aliases.sql',mode:'additive'},
  {id:'0162-personnel-supervision-overrides',file:'0162_personnel_supervision_overrides.sql',mode:'additive'},
  {id:'0163-goods-requests',file:'0163_goods_requests.sql',mode:'additive'},
+ {id:'0164-goods-request-approvals',file:'0164_goods_request_approvals.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -186,6 +187,8 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const goodsError='GOODS_REQUESTS_SCHEMA_MISMATCH';
     const goodsDefinitions=migration.id==='0163-goods-requests'?additiveDefinitions(contents[index],{
      goods_requests:'table',idx_goods_request_owner:'index',goods_request_deliveries:'table',goods_request_purchases:'table',
+    },goodsError):migration.id==='0164-goods-request-approvals'?additiveDefinitions(contents[index],{
+     goods_request_approvals:'table',idx_goods_approvals_queue:'index',goods_approval_sms:'table',idx_goods_approval_sms_queue:'index',
     },goodsError):null;
     const aliasError='ERP_ASSISTANT_ALIASES_SCHEMA_MISMATCH';
     let aliasDefinitions=null;

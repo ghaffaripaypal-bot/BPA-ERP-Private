@@ -5,7 +5,7 @@ import {JalaliDatePicker,formatNumber,toJalaliString} from './WorkspaceShared';
 import {purchaseQuantity} from '../../lib/purchase-form.mjs';
 
 type Catalog={id:string;code:string;name:string;baseUnit:string};
-type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;purchaseId?:string;purchaseStatus?:string;purchaseNo?:string};
+type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;approvalStatus?:'legacy'|'pending'|'approved'|'rejected';decidedName?:string;decidedAt?:string;decisionReason?:string;purchaseId?:string;purchaseStatus?:string;purchaseNo?:string};
 type Stock={id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number;outboundAvailability?:{maxOutboundQty:number|null};outboundLot?:{blocked:boolean;reason:string}};
 type Warehouse={id:string;name:string;code:string;isActive:number};
 type Inventory={items:Stock[];warehouses:Warehouse[]};
@@ -40,7 +40,7 @@ function NewGoods({onSaved}:{onSaved:()=>void}){
   try{
    const body={itemName:name.trim(),unit:unit.trim(),catalogItemId:catalog?.id||'',quantity,notes:notes.trim()};
    await post('/api/goods-requests',body,key({serial,body}));
-   setCatalog(null);setName('');setUnit('');setQuantity('');setNotes('');setSerial(n=>n+1);setMessage('درخواست برای مسئول انبار ثبت شد.');onSaved();
+   setCatalog(null);setName('');setUnit('');setQuantity('');setNotes('');setSerial(n=>n+1);setMessage('درخواست کالا ثبت شد.');onSaved();
   }catch(error){setMessage(errorText(error));}finally{lock.current=false;setBusy(false);}
  }
  return <form className="panel" onSubmit={submit}><h3>ثبت درخواست کالا</h3><fieldset disabled={busy} className="form-grid">
@@ -49,25 +49,27 @@ function NewGoods({onSaved}:{onSaved:()=>void}){
   <label>واحد<input required maxLength={60} readOnly={Boolean(catalog)} value={unit} onChange={event=>setUnit(event.target.value)}/></label>
   <label>مقدار درخواست<input required inputMode="decimal" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
   <label>توضیح اختیاری<textarea maxLength={1500} value={notes} onChange={event=>setNotes(event.target.value)}/></label>
-  <button className="primary" type="submit">{busy?'در حال ثبت…':'ارسال به مسئول انبار'}</button>
+  <button className="primary" type="submit">{busy?'در حال ثبت…':'ثبت درخواست کالا'}</button>
  </fieldset>{message&&<p role="status">{message}</p>}</form>;
 }
-function RequestDetails({row,keeper,canPurchase,onSaved}:{row:Goods;keeper:boolean;canPurchase:boolean;onSaved:()=>void}){
+function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;keeper:boolean;reviewer:boolean;canPurchase:boolean;onSaved:()=>void}){
  const [history,setHistory]=useState<History|null>(null),[stock,setStock]=useState<Inventory|null>(null),[stockError,setStockError]=useState(''),[error,setError]=useState('');
  const [warehouse,setWarehouse]=useState(''),[itemId,setItemId]=useState(''),[qty,setQty]=useState(''),[confirmed,setConfirmed]=useState(false),[short,setShort]=useState(false);
  const [date,setDate]=useState(()=>toJalaliString(new Date())),[catalog,setCatalog]=useState<Catalog|null>(null),[busy,setBusy]=useState(false);
+ const [reason,setReason]=useState('');
+ const canFulfil=keeper&&(!row.approvalStatus||['legacy','approved'].includes(row.approvalStatus));
  const key=useRequestKey(),lock=useRef(false),remaining=Number((row.quantity-row.delivered).toFixed(3));
  useEffect(()=>{
   const controller=new AbortController(),init={signal:controller.signal};
   void json('/api/goods-requests?id='+encodeURIComponent(row.id),init).then(setHistory).catch(error=>{if(!controller.signal.aborted)setError(errorText(error));});
-  if(keeper&&remaining>0)void json('/api/warehouses?section=out',init).then(data=>{
+  if(canFulfil&&remaining>0)void json('/api/warehouses?section=out',init).then(data=>{
    const permissions=data.permissions;
    const ids=new Set<string>([...permissions.recordWarehouseIds,...permissions.packingMovementWarehouseIds,...permissions.assemblyMovementWarehouseIds]);
    const warehouses:Warehouse[]=data.warehouses.filter((w:Warehouse)=>w.isActive&&!['WH-INJECTION','WH-CLEAN'].includes(w.code)&&ids.has(w.id));
    setStock({items:data.items,warehouses});
   }).catch(error=>{if(!controller.signal.aborted)setStockError(errorText(error));});
   return ()=>controller.abort();
- },[row.id,row.revision,keeper,remaining]);
+ },[row.id,row.revision,canFulfil,remaining]);
  const chosenCatalog=row.catalogItemId||catalog?.id;
  const items=stock?.items.filter(item=>item.warehouseId===warehouse&&item.unit===row.unit&&item.catalogItemId===chosenCatalog&&item.currentQty>0)||[];
  const selected=items.find(item=>item.id===itemId);
@@ -88,11 +90,26 @@ function RequestDetails({row,keeper,canPurchase,onSaved}:{row:Goods;keeper:boole
    onSaved();
   }catch(cause){setError(errorText(cause));}finally{lock.current=false;setBusy(false);}
  }
+ async function decide(action:'approve'|'reject'){
+  if(lock.current)return;
+  lock.current=true;setBusy(true);setError('');
+  try{
+   const body={action,id:row.id,revision:row.revision,...(action==='reject'?{reason:reason.trim()}:{})};
+   await post('/api/goods-requests',body,key(body));onSaved();
+  }catch(cause){setError(errorText(cause));}finally{lock.current=false;setBusy(false);}
+ }
  return <section className="panel" aria-label="جزئیات درخواست کالا">
+  {row.decidedName&&<p>{row.approvalStatus==='rejected'?'رد توسط':'تأیید توسط'} {row.decidedName}{row.decisionReason&&' · '+row.decisionReason}</p>}
+  {reviewer&&row.approvalStatus==='pending'&&<fieldset disabled={busy}>
+   <legend>تصمیم مدیر کارخانه</legend>
+   <button type="button" className="primary" onClick={()=>void decide('approve')}>تأیید و ارجاع به انبار</button>
+   <label>علت رد درخواست<textarea maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>
+   <button type="button" className="secondary" disabled={!reason.trim()} onClick={()=>void decide('reject')}>رد درخواست</button>
+  </fieldset>}
   {row.notes&&<p>{row.notes}</p>}
   {history?.deliveries.map(d=><p key={d.id}>تحویل {formatNumber(d.quantity)} {d.unit} · {d.warehouse} · {d.actor} · {d.date}{d.lot&&<> · Lot <bdi>{d.lot}</bdi></>}</p>)}
   {history?.purchases.map(p=><p key={p.number}>خرید <bdi>{p.number}</bdi> · {formatNumber(p.quantity)} {row.unit} · {names[p.status]||p.status}{p.rejectionReason&&' · دلیل رد: '+p.rejectionReason}</p>)}
-  {keeper&&remaining>0&&<fieldset disabled={busy}>
+  {canFulfil&&remaining>0&&<fieldset disabled={busy}>
    {stockError&&<p role="alert">{stockError}</p>}
    <label>انبار تحویل یا مقصد خرید<select value={warehouse} onChange={e=>{setWarehouse(e.target.value);setItemId('');setConfirmed(false);setShort(false);}}>
     <option value="">انتخاب انبار</option>{stock?.warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
@@ -111,25 +128,37 @@ function RequestDetails({row,keeper,canPurchase,onSaved}:{row:Goods;keeper:boole
   {error&&<p role="alert">{error}</p>}
  </section>;
 }
-export default function GoodsRequestsView({canPurchase}:{canPurchase:boolean}){
- const [rows,setRows]=useState<Goods[]>([]),[more,setMore]=useState(false),[keeper,setKeeper]=useState(false),[selected,setSelected]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(true);
+export default function GoodsRequestsView({canPurchase,focus}:{canPurchase:boolean;focus?:{id:string;token:number}}){
+ const [rows,setRows]=useState<Goods[]>([]),[more,setMore]=useState(false),[keeper,setKeeper]=useState(false),[reviewer,setReviewer]=useState(false),[selected,setSelected]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(true);
+ const [focusedRow,setFocusedRow]=useState<Goods|null>(null),[focusError,setFocusError]=useState('');
  const generation=useRef(0);
+ useEffect(()=>{setSelected(focus?.id||'');setFocusedRow(null);setFocusError('');},[focus]);
+
  const load=useCallback(async(offset=0)=>{
   const id=++generation.current;setError('');setBusy(true);
   try{
    const data=await json('/api/goods-requests?offset='+offset);if(id!==generation.current)return;
    setRows(old=>offset?[...new Map([...old,...data.rows as Goods[]].map(row=>[row.id,row])).values()]:data.rows);
-   setKeeper(data.keeper);setMore(data.hasMore);
+   setKeeper(data.keeper);setReviewer(Boolean(data.reviewer));setMore(data.hasMore);
+   if(!offset&&focus?.id){
+    setFocusError('');
+    if(data.rows.some((row:Goods)=>row.id===focus.id))setFocusedRow(null);
+    else try{
+     const detail=await json('/api/goods-requests?id='+encodeURIComponent(focus.id));
+     if(id===generation.current)setFocusedRow(detail.row.id===focus.id?detail.row:null);
+    }catch(cause){if(id===generation.current){setFocusedRow(null);setFocusError(errorText(cause));}}
+   }
   }catch(cause){if(id===generation.current)setError(errorText(cause));}finally{if(id===generation.current)setBusy(false);}
- },[]);
+ },[focus]);
  useEffect(()=>{void load();},[load]);
+ const shown=focusedRow&&!rows.some(row=>row.id===focusedRow.id)?[focusedRow,...rows]:rows;
  return <section><h2>درخواست کالا</h2><NewGoods onSaved={()=>void load()}/><article className="panel">
-  <h3>{keeper?'کارتابل درخواست‌های کالا':'درخواست‌های من'}</h3>
+  <h3>{reviewer?'درخواست‌های کالا برای تأیید مدیر کارخانه':keeper?'کارتابل درخواست‌های کالا':'درخواست‌های من'}</h3>
   <button type="button" className="secondary" disabled={busy} onClick={()=>void load()}>تازه‌سازی</button>
-  {error&&<p role="alert">{error}</p>}{busy&&<p role="status">در حال دریافت…</p>}{!busy&&!error&&!rows.length&&<p>درخواستی ثبت نشده است.</p>}
-  {rows.map(row=><div key={row.id}><button type="button" className="secondary" aria-expanded={selected===row.id} onClick={()=>setSelected(selected===row.id?'':row.id)}>
-   {row.itemName} · {formatNumber(row.delivered)} از {formatNumber(row.quantity)} {row.unit} · {row.delivered===row.quantity?'تحویل کامل':names[row.purchaseStatus||'']||'در انتظار انبار'}{keeper?' · '+row.requesterName:''}
-  </button>{selected===row.id&&<RequestDetails key={row.id+':'+row.revision} row={row} keeper={keeper} canPurchase={canPurchase} onSaved={()=>void load()}/>}</div>)}
+  {error&&<p role="alert">{error}</p>}{busy&&<p role="status">در حال دریافت…</p>}{!busy&&!error&&!shown.length&&<p>درخواستی ثبت نشده است.</p>}
+  {focusError&&<p role="alert">{focusError}</p>}{shown.map(row=><div key={row.id}><button data-workbench-record={row.id} type="button" className="secondary" aria-expanded={selected===row.id} onClick={()=>setSelected(selected===row.id?'':row.id)}>
+   {row.itemName} · {formatNumber(row.delivered)} از {formatNumber(row.quantity)} {row.unit} · {row.approvalStatus==='pending'?'در انتظار تأیید مدیر کارخانه':row.approvalStatus==='rejected'?'رد شده توسط مدیر کارخانه':row.delivered===row.quantity?'تحویل کامل':names[row.purchaseStatus||'']||'در انتظار انبار'}{keeper||reviewer?' · '+row.requesterName:''}
+  </button>{selected===row.id&&<RequestDetails key={row.id+':'+row.revision+':'+row.approvalStatus} row={row} keeper={keeper} reviewer={reviewer} canPurchase={canPurchase} onSaved={()=>void load()}/>}</div>)}
   {more&&<button className="secondary" disabled={busy} onClick={()=>void load(rows.length)}>نمایش بیشتر</button>}
  </article></section>;
 }

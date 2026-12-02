@@ -7,6 +7,7 @@ import '../../app/release-theme.css';
 import '../../app/appearance.css';
 
 const roles:Record<string,{id:string;displayName:string;roleTitle:string;views:string[]}>= {
+  goodsReviewer:{id:'usr-c25f4657-3',displayName:'مدیر کارخانه نمونه',roleTitle:'مدیر کارخانه',views:[]},
   keeper:{id:'usr-ghavamzadeh',displayName:'انباردار نمونهٔ محلی',roleTitle:'انباردار کل',views:['purchase']},
   manager:{id:'usr-milad-zamani',displayName:'مدیر نمونهٔ محلی',roleTitle:'ممیز جامع سامانه',views:['purchase','module','performance','qc-inspections','finance','reports','progress','monthly-closing','chat']},
   production:{id:'usr-yazdan',displayName:'سرپرست نمونهٔ محلی',roleTitle:'سرپرست تولید',views:['module','work-orders','forms','performance','injection-plan','cleanroom-requests','chat']},
@@ -16,7 +17,9 @@ const roles:Record<string,{id:string;displayName:string;roleTitle:string;views:s
   receiver:{id:'usr-ghavamzadeh',displayName:'دریافت نمونهٔ محلی',roleTitle:'مسئول انبار',views:['purchase','warehouse','chat']},
   finance:{id:'LOCAL-FINANCE',displayName:'مالی نمونهٔ محلی',roleTitle:'مسئول مالی و پرسنل',views:['finance','payroll','chat']},
 };
-const initialRole=new URLSearchParams(location.search).get('role')==='keeper'?'keeper':'manager';
+const requestedRole=new URLSearchParams(location.search).get('role');
+const initialRole=requestedRole==='keeper'||requestedRole==='goodsReviewer'?requestedRole:'manager';
+let goodsDecision='pending',goodsReason='';
 let actor=roles[initialRole],offline=false,theme='light',writeRequests=0;
 const rolePermissions=()=>[...actor.views,'dashboard','profile'].map(viewId=>({roleTitle:actor.roleTitle,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}));
 const currentUser=()=>({...actor,username:'local.fixture',email:'',mobile:'',avatarKey:'',mustChangePin:0,permissions:rolePermissions()});
@@ -24,7 +27,7 @@ const purchaseRecord=(index:number,status='pending')=>({id:'P-'+index,requestNo:
 const allPurchases=()=>Array.from({length:26},(_,index)=>purchaseRecord(index,actor===roles.purchase?(index%2?'purchasing':'approved'):actor===roles.receiver?'purchased':'pending'));
 const assignedOrder={id:'ORDER-LOCAL',orderCode:'ORD-LOCAL-1',planId:'PLAN',planCode:'PLAN-1',productName:'محصول نمونه',bomRevisionId:'BOM',bomRevisionNo:1,workDate:'1405/07/10',lotNumber:'',targetCount:100,responsibleName:'سرپرست نمونهٔ محلی',status:'released',notes:'',createdAt:'2026-10-02 08:00:00',completedDate:'',completedByName:'',closedAt:''};
 const injectionPlan={id:'INJECTION-LOCAL',weekLabel:'هفتهٔ نمونهٔ محلی',planId:'',productName:'محصول نمونه',partName:'قطعهٔ نمونهٔ تزریق',machineCode:'120-1',moldCode:'MOLD',moldName:'قالب نمونه',replacementMoldCode:'',replacementMoldName:'',materialName:'ABS',colorType:'',colorName:'',colorCode:'',startDate:'1405/06/01',endDate:'1405/06/07',targetCount:10,status:'pending_approval',notes:'',announcedByName:'همکار محلی',announcedByUserId:'LOCAL',createdAt:'2026-09-01 08:00:00'};
-const notice=()=>({id:'NOTICE',title:'ابلاغ نمونهٔ محلی',detail:'اعلان خوانده‌شده هم وظیفهٔ باز را نمی‌بندد.',targetView:actor===roles.production?'injection-plan':'purchase',targetRecordId:actor===roles.production?injectionPlan.id:'P-0',isRead:1,createdAt:'2026-10-02 08:00:00'});
+const notice=()=>actor===roles.goodsReviewer?{id:'GOODS-NOTICE',title:'نتیجه درخواست کالای نمونه',detail:'شرح نتیجه',targetView:'goods-requests',targetRecordId:'GR-OLDER',isRead:1,createdAt:'2026-10-02 08:00:00'}:({id:'NOTICE',title:'ابلاغ نمونهٔ محلی',detail:'اعلان خوانده‌شده هم وظیفهٔ باز را نمی‌بندد.',targetView:actor===roles.production?'injection-plan':'purchase',targetRecordId:actor===roles.production?injectionPlan.id:'P-0',isRead:1,createdAt:'2026-10-02 08:00:00'});
 const task=(groupId:string,id:string,label:string,targetView:string,status:string,recordType='')=>({groupId,id,label,detail:'اطلاعات نمونه؛ هیچ سند واقعی ساخته نشده است.',status,createdAt:'2026-10-02 08:00:00',dueDate:'',targetView,section:targetView==='injection-plan'?'schedule':targetView==='warehouse'?'injection':'',targetRecordType:recordType});
 const makeGroup=(id:string,title:string,view:string,rows:any[])=>({id,title,view,section:'',recordType:'',total:rows.length,tasks:rows});
 function workbench(url:URL) {
@@ -61,8 +64,16 @@ window.fetch=async(input,options)=>{
     return response({requests:allPurchases(),history:[],warehouses:[],destinations:[]});
   }
   if(url.pathname==='/api/goods-requests'){
-    const row={id:'GR-LOCAL',itemName:'قطعه نمونه کارتابل',unit:'عدد',quantity:10,delivered:6,revision:1,requesterName:'درخواست‌کننده',catalogItemId:'C',notes:''};
-    return response(url.searchParams.has('id')?{row,purchases:[],deliveries:[]}:{rows:[row],hasMore:false,keeper:actor===roles.keeper});
+    const reviewer=actor===roles.goodsReviewer;
+    if(method==='POST'&&reviewer){
+     const body=JSON.parse(String(options?.body||'{}'));
+     if(goodsDecision!=='pending'||!['approve','reject'].includes(body.action))return response({error:'تصمیم نامعتبر'},409);
+     goodsDecision=body.action==='approve'?'approved':'rejected';goodsReason=body.reason||'';
+     return response({id:'GR-LOCAL'});
+    }
+    const row={approvalStatus:reviewer?goodsDecision:'legacy',decidedName:reviewer&&goodsDecision!=='pending'?actor.displayName:'',decisionReason:goodsReason,id:'GR-LOCAL',itemName:'قطعه نمونه کارتابل',unit:'عدد',quantity:10,delivered:6,revision:1,requesterName:'درخواست‌کننده',catalogItemId:'C',notes:''};
+    if(url.searchParams.get('id')==='GR-OLDER'&&reviewer)return response({row:{...row,id:'GR-OLDER',itemName:'کالای خارج از صفحهٔ اول',notes:'شرح درخواست آرشیوی'},purchases:[],deliveries:[]});
+    return response(url.searchParams.has('id')?{row,purchases:[],deliveries:[]}:{rows:[row],hasMore:false,keeper:actor===roles.keeper,reviewer});
   }
   if(url.pathname==='/api/warehouses'&&url.searchParams.get('section')==='out'){
     return response({warehouses:[{id:'W',code:'WH-CONS',name:'انبار نمونه',isActive:1}],items:[],permissions:{recordWarehouseIds:['W'],packingMovementWarehouseIds:[],assemblyMovementWarehouseIds:[]}});

@@ -59,3 +59,13 @@ test('task escalations run hourly during Tehran working hours only when the bund
  const bundle=(await import('node:fs')).readFileSync(new URL('../scripts/lib/liara-application-bundles.mjs',import.meta.url),'utf8');
  assert.match(bundle,/import \{runTaskEscalations\} from '\.\/db\/task-escalations\.ts'/);
 });
+
+test('goods SMS recovery polls registered production jobs each minute', {skip:!DurableScheduler&&'Install deployment/node-host dependencies'},async()=>{
+ const scheduler=Object.create(DurableScheduler.prototype);scheduler.handlers={};
+ const find=now=>scheduler.due(now).find(j=>j.kind==='goods-approval-sms');
+ assert.equal(find(1000),undefined);
+ const {productionJobHandlers}=await import('../deployment/node-host/jobs.mjs');let calls=0;
+ scheduler.handlers=productionJobHandlers({db:{},store:{},barrier:{run:f=>f()},data:'.',applicationJobs:{runGoodsApprovalSms:()=>{calls++;}}});
+ assert.equal(find(1000).id,find(59999).id);assert.notEqual(find(1000).id,find(60000).id);
+ await scheduler.handlers['goods-approval-sms']();assert.equal(calls,1);
+});

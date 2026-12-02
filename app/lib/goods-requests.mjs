@@ -1,7 +1,8 @@
 import {existingPackingMovementAllowed,historicalWarehouseActionAllowed} from './warehouse-settings.mjs';
 import {prepareOutboundLotGuard} from './outbound-lot-metadata.mjs';
 import {isPurchaseCountUnit} from './purchase-shortage-presentation.mjs';
-import {goodsKeeperId,isGoodsKeeper} from './jk4-access-names.mjs';
+import {factoryManagerAccountId} from './factory-hr-approval.mjs';
+import {factoryManagerRole,goodsKeeperId,isGoodsKeeper} from './jk4-access-names.mjs';
 import {purchaseCreateQuantity,purchaseCreateQuantityIssues} from './purchase-form.mjs';
 import {OperationError} from './operation-state.mjs';
 
@@ -10,8 +11,9 @@ const text=(value,max)=>typeof value==='string'&&value.trim().length<=max?value.
 const fields=`g.id,g.requester_id AS requesterId,g.requester_name AS requesterName,
  g.catalog_item_id AS catalogItemId,g.item_name AS itemName,g.unit,g.quantity,g.delivered,
  g.notes,g.revision,g.created_at AS createdAt,p.id AS purchaseId,p.request_no AS purchaseNo,
- p.status AS purchaseStatus`;
-const join=`FROM goods_requests g LEFT JOIN purchase_requests p ON p.id=(
+ p.status AS purchaseStatus, COALESCE(a.status,'legacy') AS approvalStatus,
+ a.decided_name AS decidedName,a.decided_at AS decidedAt,a.reason AS decisionReason`;
+const join=`FROM goods_requests g LEFT JOIN goods_request_approvals a ON a.goods_request_id=g.id LEFT JOIN purchase_requests p ON p.id=(
  SELECT l.purchase_id FROM goods_request_purchases l WHERE l.goods_request_id=g.id ORDER BY l.revision DESC LIMIT 1)`;
 
 function quantity(value,unit){
@@ -30,21 +32,52 @@ function notify(db,userId,key,title,detail){
 function keeper(user){
  if(!isGoodsKeeper(user))fail('این کار فقط برای مسئول انبار فعال است.',403);
 }
+export function isGoodsReviewer(user){
+ return user?.id===factoryManagerAccountId && user.roleTitle===factoryManagerRole;
+}
+export function requireGoodsReviewer(user){
+ if(!isGoodsReviewer(user))fail('بررسی این درخواست فقط برای مدیر کارخانه فعال است.',403);
+}
+function managerGuard(db){
+ return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id=? AND role_title=? AND is_active=1)
+  THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(factoryManagerAccountId,factoryManagerRole);
+}
+const visible=`(g.requester_id=? OR (?=1 AND (a.status IS NULL OR a.status='approved')) OR (?=1 AND a.reviewer_id=?))`;
+function visibility(user){return [user.id,Number(isGoodsKeeper(user)),Number(isGoodsReviewer(user)),user.id];}
 function revisionGuard(db,row){
  return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM goods_requests WHERE id=? AND revision=?
-   AND delivered<?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(row.id,row.revision,row.quantity);
+   AND delivered<? AND NOT EXISTS(SELECT 1 FROM goods_request_approvals WHERE goods_request_id=? AND status<>'approved'))
+   THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(row.id,row.revision,row.quantity,row.id);
 }
 export async function listGoods(db,user,offset=0){
- const keeperAccess=isGoodsKeeper(user);
- const result=await db.prepare(`SELECT ${fields} ${join} ${keeperAccess?'':'WHERE g.requester_id=?'}
-  ORDER BY (g.delivered<g.quantity) DESC,g.created_at DESC,g.id DESC LIMIT 51 OFFSET ?`)
-  .bind(...(keeperAccess?[]:[user.id]),offset).all();
- return {rows:result.results.slice(0,50),hasMore:result.results.length>50,keeper:keeperAccess};
+ const reviewer=isGoodsReviewer(user);
+ const result=await db.prepare(`SELECT ${fields} ${join} WHERE ${visible}
+  ORDER BY (CASE WHEN ?=1 AND a.status='pending' THEN 0 ELSE 1 END),
+   (g.delivered<g.quantity) DESC,g.created_at DESC,g.id DESC LIMIT 51 OFFSET ?`)
+  .bind(...visibility(user),Number(reviewer),offset).all();
+ return {rows:result.results.slice(0,50),hasMore:result.results.length>50,keeper:isGoodsKeeper(user),reviewer};
 }
 export async function readGoods(db,user,id){
- const row=await db.prepare(`SELECT ${fields} ${join} WHERE g.id=? AND (g.requester_id=? OR ?=1)`).bind(id,user.id,Number(isGoodsKeeper(user))).first();
+ const row=await db.prepare(`SELECT ${fields} ${join} WHERE g.id=? AND ${visible}`).bind(id,...visibility(user)).first();
  if(!row)fail('درخواست کالا پیدا نشد.',404);
  return row;
+}
+// The menu is available to every signed-in employee; each notice still requires its own document scope.
+export async function visibleGoodsNotificationTargets(db,user,keys){
+ if(!keys.length)return new Map();
+ const result=await db.prepare(`WITH keys AS (SELECT value AS key FROM json_each(?))
+  SELECT k.key,g.id FROM keys k
+  LEFT JOIN goods_request_deliveries d ON k.key LIKE 'goods-delivery-%' AND d.movement_id=substr(k.key,16)
+  LEFT JOIN goods_request_purchases l ON k.key LIKE 'goods-purchase-%' AND l.purchase_id=substr(k.key,16)
+  JOIN goods_requests g ON g.id=COALESCE(d.goods_request_id,l.goods_request_id,
+   CASE WHEN k.key LIKE 'goods-review-%' THEN substr(k.key,14)
+    WHEN k.key LIKE 'goods-rejected-%' THEN substr(k.key,16) WHEN k.key LIKE 'goods-request-%' THEN substr(k.key,15) END)
+  LEFT JOIN goods_request_approvals a ON a.goods_request_id=g.id
+  WHERE (k.key LIKE 'goods-review-%' AND ?=1 AND a.reviewer_id=? AND a.status='pending')
+  OR (k.key LIKE 'goods-request-%' AND ?=1 AND (a.status IS NULL OR a.status='approved') AND g.delivered<g.quantity)
+  OR (g.requester_id=? AND ((k.key LIKE 'goods-rejected-%' AND a.status='rejected') OR d.movement_id IS NOT NULL OR l.purchase_id IS NOT NULL))`)
+  .bind(JSON.stringify(keys),Number(isGoodsReviewer(user)),user.id,Number(isGoodsKeeper(user)),user.id).all();
+ return new Map(result.results.map(row=>[row.key,row.id]));
 }
 export async function goodsHistory(db,user,id){
  const row=await readGoods(db,user,id);
@@ -71,14 +104,41 @@ export async function createGoods(db,user,payload){
  }
  if(!name||!unit)fail('نام و واحد کالا را وارد کنید.');
  const qty=quantity(payload.quantity,unit),id='GR-'+crypto.randomUUID(),notes=text(payload.notes,1500);
+ const automatic=isGoodsReviewer(user),status=automatic?'approved':'pending';
  statements.push(db.prepare(`INSERT INTO goods_requests(id,requester_id,requester_name,catalog_item_id,item_name,unit,quantity,notes)
   VALUES(?,?,?,?,?,?,?,?)`).bind(id,user.id,user.displayName,catalogId,name,unit,qty,notes),
-  notify(db,goodsKeeperId,'goods-request-'+id,'درخواست کالا برای بررسی انبار',user.displayName+' · '+name));
+  db.prepare(`INSERT INTO goods_request_approvals(goods_request_id,reviewer_id,status,decided_by,decided_name,decided_at)
+   VALUES(?,?,?,?,?,CASE WHEN ?='approved' THEN CURRENT_TIMESTAMP ELSE '' END)`)
+   .bind(id,factoryManagerAccountId,status,automatic?user.id:'',automatic?user.displayName:'',status));
+ if(automatic){
+  statements.push(managerGuard(db),notify(db,goodsKeeperId,'goods-request-'+id,'درخواست کالا برای بررسی انبار',user.displayName+' · '+name));
+ }else{
+  statements.push(db.prepare('INSERT INTO goods_approval_sms(goods_request_id) VALUES(?)').bind(id),
+   notify(db,factoryManagerAccountId,'goods-review-'+id,'درخواست کالا منتظر تأیید شماست',user.displayName+' · '+name));
+ }
  return {id,statements};
+}
+export async function decideGoods(db,user,payload){
+ requireGoodsReviewer(user);
+ const id=text(payload.id,100),row=await readGoods(db,user,id);
+ const rejected=payload.action==='reject',reason=rejected?text(payload.reason,1000):'';
+ if(rejected&&!reason)fail('علت رد درخواست را بنویسید (حداکثر ۱۰۰۰ نویسه).');
+ if(row.approvalStatus!=='pending'||row.requesterId===user.id||row.revision!==payload.revision)
+  fail('این درخواست در وضعیت قابل بررسی نیست. فهرست را تازه کنید.',409);
+ return {id,statements:[managerGuard(db),
+  db.prepare(`UPDATE goods_request_approvals SET status=?,reason=?,decided_by=?,decided_name=?,decided_at=CURRENT_TIMESTAMP
+   WHERE goods_request_id=? AND reviewer_id=? AND status='pending' AND EXISTS(
+    SELECT 1 FROM goods_requests WHERE id=? AND revision=? AND requester_id<>?)`)
+   .bind(rejected?'rejected':'approved',reason,user.id,user.displayName,id,user.id,id,row.revision,user.id),
+  db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END"),
+  db.prepare("UPDATE goods_approval_sms SET state='cancelled',finished_at=CURRENT_TIMESTAMP WHERE goods_request_id=? AND state='queued'").bind(id),
+  rejected?notify(db,row.requesterId,'goods-rejected-'+id,'درخواست کالای شما رد شد',row.itemName+' · '+reason):
+   notify(db,goodsKeeperId,'goods-request-'+id,'درخواست کالا برای بررسی انبار',row.requesterName+' · '+row.itemName)]};
 }
 async function pending(db,user,payload){
  keeper(user);
  const row=await readGoods(db,user,text(payload.goodsRequestId,100));
+ if(!['approved','legacy'].includes(row.approvalStatus))fail('تحویل و خرید پس از تأیید مدیر کارخانه امکان دارد.',409);
  if(typeof payload.goodsRevision!=='number'||row.revision!==payload.goodsRevision||row.delivered>=row.quantity)
   fail('وضعیت درخواست تغییر کرده است. فهرست را تازه کنید.',409);
  return row;
