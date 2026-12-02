@@ -42,7 +42,11 @@ async function resolveRequestOperation(request){
  const url=new URL(request.url),path=decodeURIComponent(url.pathname).replace(/^\/api\//,'').replace(/\/$/,'');
  let scope=apiScopes[path];
  if(!scope)return url.searchParams.has('purpose')||url.searchParams.get('complete')==='1'||url.searchParams.has('export')||url.searchParams.has('print')?{scope:'invalid',action:'invalid'}:null;
- if(path==='warehouses')scope=url.searchParams.get('action')==='movement-history'||url.searchParams.has('catalogItemId')?'warehouse:history':url.searchParams.has('section')?'warehouse:'+url.searchParams.get('section'):'warehouse:stock';
+ if(path==='warehouses'){
+  const section=url.searchParams.get('section');
+  if('warehouse:'+section===warehouseInventoryOutputScope)return {scope:'invalid',action:'invalid'};
+  scope=url.searchParams.get('action')==='movement-history'||url.searchParams.has('catalogItemId')?'warehouse:history':section!==null?'warehouse:'+section:'warehouse:stock';
+ }
  if(path==='admin/access')scope=url.searchParams.get('kind')==='user'?'admin:users':'admin:roles';
  const purpose=url.searchParams.get('purpose');
  if(purpose&&!['export','print'].includes(purpose))return {scope,action:'invalid'};
