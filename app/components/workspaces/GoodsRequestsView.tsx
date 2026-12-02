@@ -150,7 +150,7 @@ export default function GoodsRequestsView({canPurchase,focus}:{canPurchase:boole
    }
   }catch(cause){if(id===generation.current)setError(errorText(cause));}finally{if(id===generation.current)setBusy(false);}
  },[focus]);
- useEffect(()=>{void load();return ()=>{generation.current++;};},[load]);
+ useEffect(()=>{void load();},[load]);
  const shown=focusedRow&&!rows.some(row=>row.id===focusedRow.id)?[focusedRow,...rows]:rows;
  return <section><h2>درخواست کالا</h2><NewGoods onSaved={()=>void load()}/><article className="panel">
   <h3>{reviewer?'درخواست‌های کالا برای تأیید مدیر کارخانه':keeper?'کارتابل درخواست‌های کالا':'درخواست‌های من'}</h3>
