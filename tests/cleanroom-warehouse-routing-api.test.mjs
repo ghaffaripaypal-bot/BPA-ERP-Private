@@ -4,7 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {cleanroomKeeperRole,materialsKeeperRole,packagingKeeperRole,warehouseExistingNetworkReadScope,warehouseManageSettingsScope,warehousePackingAccessAdminScope,warehousePackingLegacyMovementId,warehousePackingLegacyMovementScope,warehousePackingPrimaryId} from '../app/lib/jk4-access-names.mjs';
-import {enforceRequestOperation} from '../app/lib/access-operations.mjs';
+import {enforceRequestOperation,warehouseInventoryOutputScope} from '../app/lib/access-operations.mjs';
 import {permissionAllows} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,beforeDispatchCommit,writes=0,denied="",strictOperations=false;
@@ -23,6 +23,25 @@ const post=(api,payload)=>api.POST(new Request(strictOperations?'http://localhos
 function fixture(){db?.close();db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','vahedi','واحدی','انبار کلین‌روم'),('usr-ghavamzadeh','ghavam','قوام','سرپرست انبارها');INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id,keeper_name) VALUES('clean','WH-CLEAN','کلین‌روم','cleanroom','usr-vahedi','واحدی'),('assembly','WH-ASSEMBLY','مونتاژ','assembly','','');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('stock','clean','قطعه','عدد',100,'L1');INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name,status) VALUES('req','CR-1','','','محصول','',0,'clean','1405/08/01','supervisor','سرپرست','partially_delivered');INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,item_name,unit,requested_qty,delivered_qty,inventory_item_id,lot_number) VALUES('prior','req','','قطعه','عدد',20,20,'stock','L1'),('pending','req','','قطعه','عدد',0,0,'','');`);actor={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};writes=0;denied="";}
 
 const movement=(warehouseId='clean')=>({action:'record-movement',warehouseId,movementType:'in',itemId:'stock',quantity:3,movementDate:'1405/08/01'});
+test('assistant inventory files do not authorize any generic warehouse API output',async()=>{
+  fixture();
+  actor.permissions=[{viewId:'warehouse',canView:1},{viewId:'warehouse:stock',canView:1},
+    {viewId:'warehouse:history',canView:1},{viewId:warehouseInventoryOutputScope,canView:1,canExport:1,canPrint:1}];
+  strictOperations=true;
+  const report=new URL('http://localhost/api/warehouses?section=inventory-output');
+  try{
+    for(const action of ['export','print']){
+      assert.equal(permissionAllows(actor,warehouseInventoryOutputScope,action),true);
+      report.searchParams.set('purpose',action);
+      assert.equal((await api.GET(new Request(report))).status,403);
+      const cardex=new URL(report);cardex.searchParams.set('warehouseId','clean');cardex.searchParams.set('stockItemId','stock');
+      assert.equal((await api.GET(new Request(cardex))).status,403);
+    }
+    actor.permissions[0].canExport=1;actor.permissions[1].canExport=1;
+    assert.equal((await api.GET(new Request('http://localhost/api/warehouses?section=stock&purpose=export'))).status,200);
+    assert.equal(writes,0);
+  }finally{strictOperations=false;}
+});
 test('warehouse GET capabilities exclude broad former keeper but include active Vahedi without writes',async()=>{fixture();actor={id:'usr-ghavamzadeh',roleTitle:'سرپرست انبارها',displayName:'قوام'};let body=await (await get(api)).json();assert.equal(body.permissions.recordWarehouseIds.includes('clean'),false);assert.equal(writes,0);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};body=await (await get(api)).json();assert.equal(body.permissions.recordWarehouseIds.includes('clean'),true);assert.equal(writes,0);});
 test('manual cleanroom movement rejects broad managers and accepts Vahedi only with role permission',async()=>{fixture();actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};assert.equal((await post(api,movement())).status,403);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};denied='warehouse:record';assert.equal((await post(api,movement())).status,403);denied='';assert.equal((await post(api,movement())).status,201);assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,103);});
 test('initial cleanroom import belongs to Vahedi; raw warehouse import remains available to its manager',async()=>{fixture();db.exec("DELETE FROM inventory_items");const payload={action:'import-initial',warehouseId:'clean',movementDate:'1405/08/01',rows:[{itemCode:'P1',itemName:'قطعه نو',quantity:4}]};actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};assert.equal((await post(api,payload)).status,403);const raw=db.prepare("SELECT id FROM warehouses WHERE code='WH-RAW'").get();assert.equal((await post(api,{...payload,warehouseId:raw.id})).status,201);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};assert.equal((await post(api,payload)).status,201);});
