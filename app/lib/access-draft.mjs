@@ -1,4 +1,5 @@
 import {accessFields,accessScopeIds,accessSections,emptyAccess,scopeFields} from './access-policy.mjs';
+import {warehouseInventoryOutputScope} from './access-operations.mjs';
 
 function fieldDelta(viewId,value) {
  if(!value||typeof value!=='object'||Array.isArray(value))return {};
@@ -34,8 +35,9 @@ export function prepareWarehouseStockView(effective) {
  const viewOnly={...emptyAccess,canView:1};
  const changes={warehouse:viewOnly,'warehouse:stock':viewOnly};
  for(const [section] of accessSections.warehouse){
-  if(section==='stock')continue;
   const viewId='warehouse:'+section;
+  // The assistant output grant never inherits warehouse permissions.
+  if(section==='stock'||viewId===warehouseInventoryOutputScope)continue;
   const previous=byId.get(viewId);
   if(!previous)return {};
   changes[viewId]=Object.fromEntries(scopeFields(viewId).map(field=>[field,Number(Boolean(previous[field]))]));
