@@ -183,12 +183,20 @@ test('report feedback reroutes a blank decline, explains refreshed evidence, and
   const shorter='فقط نکته اصلی رو بگو';
   const later='این توضیحش رو عوض کن';
   const why='پس دلیلش به نظرت چه بوده؟';
+  const weather='آب‌وهوای فردا چطوره؟';
   const thread=crypto.randomUUID();
   let rewrites=0;
   let correctedMiss=false;
   const {f,ask}=setup(t,body=>{
     const messages=body.input.filter(entry=>entry.role==='user');
     const question=messages.at(-1).content[0].text;
+    if(question===weather) {
+      assert.equal(messages.length,1);
+      assert.doesNotMatch(JSON.stringify(body.input),/محصول آزمایشی|۱۴ عدد سالم|۷ قطعهٔ سالم/);
+      if(body.tools.length)return call('no_erp_evidence',{general:'new'});
+      const text='برای وضعیت فردا پیش‌بینی زندهٔ هوا لازم است.';
+      return eventStream([{type:'message',role:'assistant',content:[{type:'output_text',text}]}],text);
+    }
     if(!body.tools.length){
       assert.equal(body.tool_choice,'none');
       assert.equal(messages.length,2);
@@ -235,6 +243,9 @@ test('report feedback reroutes a blank decline, explains refreshed evidence, and
   const cause=await ask(why,'SYN-owner',thread);
   assert.match(cause,/مقدارها به‌تنهایی نمی‌شود علت را تعیین کرد/);
   assert.doesNotMatch(cause,/خاموشی/);
+  const independent=await ask(weather,'SYN-owner',thread);
+  assert.match(independent,/پیش‌بینی زنده/);
+  assert.doesNotMatch(independent,/کلین‌روم|تزریق/);
   assert.equal(rewrites,4);
 });
 
