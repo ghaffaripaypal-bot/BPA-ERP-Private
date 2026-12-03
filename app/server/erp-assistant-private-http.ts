@@ -12,6 +12,7 @@ const errors: Record<string, string> = {
   ALIAS_TARGET_NOT_FOUND: 'رکورد فعال با این کد در دسترس نیست.',
   ALIAS_CONFLICT: 'این نام مستعار قبلاً برای رکورد دیگری تأیید یا رزرو شده است.',
   EXTERNAL_FILE_DISABLED: 'دستیار فقط از داده‌های ثبت‌شده در سامانه گزارش می‌دهد.',
+  SETTINGS_BODY_TOO_LARGE: 'ورودی تنظیمات بیش از حد طولانی است.',
   ALIAS_LIMIT: 'فهرست نام‌های مستعار به سقف ۳۲ مورد رسیده است.',
   ALIAS_BODY_TOO_LARGE: 'ورودی نام مستعار بیش از حد طولانی است.',
   IMAGE_NOT_FOUND: 'پیوست پیدا نشد.',
@@ -54,5 +55,33 @@ export function requireAssistantOrigin(request: Request, writing = false) {
   const origin = request.headers.get('origin');
   if (request.headers.get('sec-fetch-site') === 'cross-site' || ((writing || origin !== null) && origin !== new URL(request.url).origin)) {
     throw new AssistantPrivateIssue('ORIGIN_REQUIRED', 403);
+  }
+}
+
+export async function assistantPrivateBody(request: Request, tooLarge: 'SETTINGS_BODY_TOO_LARGE' | 'ALIAS_BODY_TOO_LARGE') {
+  if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json' || !request.body) {
+    throw new AssistantPrivateIssue('INVALID_ARGUMENTS',400);
+  }
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder('utf-8',{fatal:true});
+  let bytes = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 1024) throw new AssistantPrivateIssue(tooLarge,413);
+      text += decoder.decode(value,{stream:true});
+    }
+    const value: unknown = JSON.parse(text+decoder.decode());
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_ARGUMENTS');
+    return value as Record<string,unknown>;
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    if (error instanceof AssistantPrivateIssue) throw error;
+    throw new AssistantPrivateIssue('INVALID_ARGUMENTS',400);
+  } finally {
+    reader.releaseLock();
   }
 }

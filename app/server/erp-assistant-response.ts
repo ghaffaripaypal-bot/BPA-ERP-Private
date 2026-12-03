@@ -790,22 +790,24 @@ function claimError(status: 'in_progress' | 'conflict' | 'image_not_found' | 'fa
 }
 
 export function createErpAssistantRoutes(
-  provider?: ErpAssistantProvider, usage?: AssistantUsage, responseTimeout = timeoutMs,
+  source?: ErpAssistantProvider | ((userId: string) => Promise<ErpAssistantProvider | undefined>),
+  usage?: AssistantUsage, responseTimeout = timeoutMs,
   history?: AssistantPersistence, timing: { providerIdle?: number; heartbeat?: number } = {},
 ) {
   return {
     async GET(request: Request) {
-      if (provider && usage) {
+      if (source && usage) {
         try {
-          await requireSessionUser(request);
-          return Response.json({ available: true, ...(history && { history: true }), ...(provider.identity && { provider: provider.identity }) }, { headers });
+          const user = await requireSessionUser(request);
+          const provider = typeof source === 'function' ? await source(user.id) : source;
+          if (provider) return Response.json({ available: true, ...(history && { history: true }), ...(provider.identity && { provider: provider.identity }) }, { headers });
         } catch { /* unavailable for this session or scope */ }
       }
       return Response.json({ available: false }, { headers });
     },
 
     async POST(request: Request) {
-      if (!provider) return refusal('ASSISTANT_UNAVAILABLE');
+      if (!source) return refusal('ASSISTANT_UNAVAILABLE');
       if (!usage) return refusal('ASSISTANT_COUNTER_UNAVAILABLE');
       if (request.headers.get('origin') !== new URL(request.url).origin) return refusal('ORIGIN_REQUIRED');
       const guard = apiKeyMutationGuard(request);
@@ -819,6 +821,8 @@ export function createErpAssistantRoutes(
       const reports: AssistantSavedReport[] = [];
       try {
         const user = await abortable(requireSessionUser(request), signal);
+        const provider = typeof source === 'function' ? await abortable(source(user.id),signal) : source;
+        if (!provider) return refusal('ASSISTANT_UNAVAILABLE');
         const input = await readQuestion(request, signal);
         const followUp = assistantRequestsPreviousReport(input.question);
         const access = await abortable(authorize(user),signal);

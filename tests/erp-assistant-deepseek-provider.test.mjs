@@ -25,16 +25,16 @@ function sse(output=[],{model='deepseek-flash',effort='high',delta=''}={}){
   ].map(event=>'data: '+JSON.stringify(event)+'\n\n').join(''),{headers:{'Content-Type':'text/event-stream'}});
 }
 
-test('only explicit DeepSeek selection with its own key becomes available',t=>{
+test('host default still requires its own valid credentials when the account has no saved choice',async t=>{
   const runtime=env=>adapter(t,'erp-assistant-runtime',{
     BPA_ERP_ASSISTANT_OPENAI_API_KEY:openAIKey,BPA_ERP_ASSISTANT_ENABLED:'1',...env,
-  }).erpAssistantRuntime();
-  assert.equal(runtime({BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey}).provider.identity,'openai');
-  assert.equal(runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek'}).provider,undefined);
-  assert.equal(runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:openAIKey}).provider,undefined);
-  assert.equal(runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey,BPA_ERP_ASSISTANT_OPENAI_API_KEY:apiKey}).provider,undefined);
-  assert.equal(runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey}).provider.identity,'deepseek');
-  assert.equal(runtime({BPA_ERP_ASSISTANT_PROVIDER:'unrecognized',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey}).provider,undefined);
+  }).selectedAssistantProvider('other');
+  assert.equal((await runtime({BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey})).identity,'openai');
+  assert.equal(await runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek'}),undefined);
+  assert.equal(await runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:openAIKey}),undefined);
+  assert.equal(await runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey,BPA_ERP_ASSISTANT_OPENAI_API_KEY:apiKey}),undefined);
+  assert.equal((await runtime({BPA_ERP_ASSISTANT_PROVIDER:'deepseek',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey})).identity,'deepseek');
+  assert.equal(await runtime({BPA_ERP_ASSISTANT_PROVIDER:'unrecognized',BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY:apiKey}),undefined);
 });
 
 test('official stateless High Responses retains tool history without exposing private reasoning',async t=>{

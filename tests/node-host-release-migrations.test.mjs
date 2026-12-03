@@ -74,6 +74,25 @@ test('personnel supervision migration is additive, identical in both runtimes an
   await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'PERSONNEL_SUPERVISION_SCHEMA_MISMATCH'});
  }finally{db.close();}
 });
+test('assistant preferences migrate an existing database once and detect drift on replay',async()=>{
+ const {releaseMigrations,applyPublisherReleaseMigrations}=await runner();
+ const migration=releaseMigrations.find(row=>row.id==='0165-erp-assistant-preferences');
+ assert.equal(migration?.mode,'additive');
+ assert.deepEqual(readFileSync(new URL('deployment/node-host/release-migrations/'+migration.file,root)),
+   readFileSync(new URL('drizzle/'+migration.file,root)));
+ const db=fixture();
+ try{
+  const options={...maintenance,migrations:[migration]};
+  const accounts=db.prepare('SELECT id FROM factory_users ORDER BY id').all();
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[migration.id]});
+  db.prepare('INSERT INTO erp_assistant_preferences VALUES(?,?,?,?)').run(accounts[0].id,'deepseek','deepseek-flash','high');
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[]});
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM erp_assistant_preferences').get().n,1);
+  assert.deepEqual(db.prepare('SELECT id FROM factory_users ORDER BY id').all(),accounts);
+  db.exec('ALTER TABLE erp_assistant_preferences ADD COLUMN unexpected TEXT');
+  await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'ERP_ASSISTANT_PREFERENCES_SCHEMA_MISMATCH'});
+ }finally{db.close();}
+});
 test('weight migration rejects orphan references before or after its marker without touching rows',async()=>{
  const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner();
  for(const marked of [false,true]){const db=fixture();try{

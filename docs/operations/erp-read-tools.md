@@ -65,7 +65,7 @@ node --test tests/erp-assistant-preview.browser.test.mjs tests/erp-assistant-cha
 
 ## اتصال مستقیم OpenAI
 
-دستیار از پروژهٔ مستقل شرکت برای ERP استفاده می‌کند. کلید پروژه فقط از `BPA_ERP_ASSISTANT_OPENAI_API_KEY` در تنظیمات خصوصی خوانده می‌شود. شناسهٔ صریح پروژه در `BPA_ERP_ASSISTANT_OPENAI_PROJECT_ID` اختیاری است. مقصد ثابت `https://api.openai.com/v1/responses` است. مدل `gpt-6.2-sol` با استدلال Medium، پردازش Fast و `store:false` درخواست می‌شود. `BPA_ERP_ASSISTANT_ENABLED` پس از تأیید مسیر رسمی پروژه و آزمون اتصال، طبق روال انتشار به `1` می‌رسد. [مدل GPT‑6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) · [حالت Fast](https://developers.openai.com/api/docs/guides/fast-mode)
+دستیار از پروژهٔ مستقل شرکت برای ERP استفاده می‌کند. کلید پروژه فقط از `BPA_ERP_ASSISTANT_OPENAI_API_KEY` در تنظیمات خصوصی خوانده می‌شود. شناسهٔ صریح پروژه در `BPA_ERP_ASSISTANT_OPENAI_PROJECT_ID` اختیاری است. مقصد ثابت `https://api.openai.com/v1/responses` است. پیش‌فرض OpenAI مدل `gpt-6.2-sol`، استدلال متوسط، پردازش Fast و `store:false` است. در تنظیمات شخصی، مدل Sol یا Astra از خانوادهٔ GPT‑6.2 با استدلال کم، متوسط یا زیاد انتخاب می‌شود. `BPA_ERP_ASSISTANT_ENABLED` پس از تأیید مسیر رسمی پروژه و آزمون اتصال، طبق روال انتشار به `1` می‌رسد. [مدل GPT‑6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) · [حالت Fast](https://developers.openai.com/api/docs/guides/fast-mode)
 
 فرمان آزمون اولیه فقط با دادهٔ ساختگی، در حداکثر دو درخواست مدل، یک رفت‌وبرگشت ابزار، پاسخ تدریجی و تأیید مدل، سطح استدلال و حالت پردازش را می‌سنجد. خروجی تنها نتیجهٔ فنی است و تنظیم خصوصی از محیط همان فرایند خوانده می‌شود.
 
@@ -77,7 +77,7 @@ node tests/fixtures/erp-assistant-openai-smoke.mjs
 
 ## اتصال مستقیم DeepSeek
 
-برای انتخاب DeepSeek در میزبان، `BPA_ERP_ASSISTANT_PROVIDER=deepseek` و `BPA_ERP_ASSISTANT_ENABLED=1` را تنظیم کنید و کلید همان سرویس را در راز سروری `BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY` قرار دهید. مقصد ثابت `https://api.deepseek.com/responses` و مدل API برابر `deepseek-flash` با استدلال `high` است. حالت انتخاب‌نشده یا مقدار `openai` از تنظیمات OpenAI استفاده می‌کند. در حالت DeepSeek، نبود کلید اختصاصی دستیار را غیرفعال می‌کند. کلید و شناسهٔ پروژهٔ OpenAI به DeepSeek ارسال نمی‌شود. رابط نام سرویس انتخاب‌شده را برای نشست احراز‌شده نشان می‌دهد. [مستند Responses](https://api-docs.deepseek.com/guides/responses_api/) · [نام مدل](https://api-docs.deepseek.com/quick_start/pricing/)
+برای انتخاب DeepSeek در میزبان، `BPA_ERP_ASSISTANT_PROVIDER=deepseek` و `BPA_ERP_ASSISTANT_ENABLED=1` را تنظیم کنید و کلید همان سرویس را در راز سروری `BPA_ERP_ASSISTANT_DEEPSEEK_API_KEY` قرار دهید. مقصد ثابت `https://api.deepseek.com/responses` است. Flash با استدلال زیاد پیش‌فرض DeepSeek است. کاربر می‌تواند Flash یا V4 Pro و استدلال خاموش، کم، زیاد یا بیشینه را انتخاب کند. انتخاب میزبان پیش‌فرض حساب‌های بدون انتخاب شخصی است. [مستند Responses](https://api-docs.deepseek.com/guides/responses_api/) · [نام مدل](https://api-docs.deepseek.com/quick_start/pricing/)
 
 ورودی DeepSeek برای دستیار ERP از متن پرسش، زمینهٔ مجاز و دادهٔ خواندنی لازم برای همان پاسخ تشکیل می‌شود. دستیار فایل یا تصویر شخصی را به DeepSeek نمی‌فرستد. خروجی‌های Excel و PDF از گزارش‌های مجاز داخل خود ERP ساخته می‌شوند.
 
@@ -107,3 +107,6 @@ Excel به مجوز فعلی خروجی و PDF به مجوز فعلی چاپ ب�
 در بستهٔ لیارا، میزبان Node موتور PDF را از وابستگی نصب‌شده می‌خواند تا دادهٔ یونیکد همراه همان بسته بماند. آزمون مرورگر موبایل در `tests/erp-assistant-chat.browser.test.mjs` فایل PDF موجودی را از مسیر تولیدشده با بسته‌بند لیارا دریافت می‌کند.
 
 هر فرایند Node در هر لحظه یک PDF می‌سازد. درخواست هم‌زمان پاسخ قابل تکرار می‌گیرد و پایان موفق یا ناموفق ساخت، ظرفیت را آزاد می‌کند.
+
+
+تنظیمات دستیار در حساب کاربر ذخیره می‌شود. در هر نوبت، سرور پس از تأیید نشست، سرویس و مدل همان حساب را به کار می‌گیرد. فهرست تنظیمات فقط مدل‌ها، سطح‌های سازگار و وضعیت پیکربندی سرویس را نشان می‌دهد. اگر سرویس منتخب غیرفعال شود، کاربر می‌تواند در تنظیمات سرویس فعال دیگری انتخاب کند. فراخوانی از طریق سرویس دیگر خودکار انجام نمی‌شود. سطح دسترسی به داده‌های کارخانه جداگانه با هر پرسش بررسی می‌شود.

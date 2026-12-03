@@ -2,8 +2,7 @@ import { assistantAttachmentLimit, assistantAttachmentMime, isAssistantImageMime
 import { tehranDay } from '../lib/daily-work-report.mjs';
 import { AssistantIssue, type ErpAssistantProvider } from './erp-assistant-response';
 
-const openAIModel = 'gpt-6.2-sol';
-const deepSeekModel = 'deepseek-flash';
+import { defaultAssistantSelection, parseAssistantSelection, type AssistantSelection } from '../lib/erp-assistant-settings';
 const maximumStreamBytes = 1024 * 1024;
 const maximumRequestBytes = 256 * 1024;
 const conversationInstructions = 'مثل یک گفت‌وگوی عادی، به فارسی روان و متناسب با لحن کاربر پاسخ بده. فارسی محاوره‌ای و فینگلیش را بفهم. ' +
@@ -34,7 +33,7 @@ type JsonRecord = Record<string, unknown>;
 type Profile =
   | { identity: 'openai'; apiKey: string; projectId?: string }
   | { identity: 'deepseek'; apiKey: string };
-type EnvelopeProof = { model: string; tier?: 'fast' | 'priority'; effort: 'medium' | 'high' };
+type EnvelopeProof = { model: string; tier?: 'fast' | 'priority'; effort: string };
 type VerifiedRound = EnvelopeProof & { streamedBeforeCompletion: boolean };
 export type ResponsesTransport = { fetcher?: typeof fetch; onVerified?: (proof: VerifiedRound) => void };
 type ModelInput = Parameters<ErpAssistantProvider['respond']>[0];
@@ -99,12 +98,16 @@ async function* serverEvents(response: Response, signal: AbortSignal) {
   }
 }
 
-function checkEnvelope(response: JsonRecord, complete: boolean, identity: Profile['identity']): EnvelopeProof | null {
+const deepSeekVersions: Record<string, string> = {
+  'deepseek-flash': 'DeepSeek-V4.1-Flash-1017', 'deepseek-v4-pro': 'DeepSeek-V4-Pro-0813',
+};
+function checkEnvelope(response: JsonRecord, complete: boolean, selection: AssistantSelection): EnvelopeProof | null {
+  const { provider: identity, model: wantedModel, reasoning: wantedEffort } = selection;
   const { model, service_tier: tier, reasoning } = response;
-  const matchesModel = identity === 'deepseek' ? model === deepSeekModel || model === 'DeepSeek-V4.1-Flash-1017'
-    : model === openAIModel || (typeof model === 'string' && /^gpt-6\.2-sol-\d{4}-\d{2}-\d{2}$/.test(model));
+  const matchesModel = model === wantedModel || (typeof model === 'string' && (identity === 'deepseek'
+    ? model === deepSeekVersions[wantedModel]
+    : model.startsWith(wantedModel + '-') && /^\d{4}-\d{2}-\d{2}$/.test(model.slice(wantedModel.length + 1))));
   if ((complete || model !== undefined) && !matchesModel) throw new AssistantIssue('PROVIDER_MODEL_UNVERIFIED');
-  const wantedEffort = identity === 'deepseek' ? 'high' : 'medium';
   const effort = reasoning ? record(reasoning).effort : undefined;
   if (identity === 'deepseek') {
     if ((complete || response.store !== undefined) && response.store !== false) throw new AssistantIssue('PROVIDER_STREAM_INVALID');
@@ -125,14 +128,14 @@ const providerProgressDeltas = new Set([
 ]);
 
 async function* readRound(
-  response: Response, signal: AbortSignal, canShowText: boolean, identity: Profile['identity'], onProgress?: () => void,
+  response: Response, signal: AbortSignal, canShowText: boolean, selection: AssistantSelection, onProgress?: () => void,
 ): AsyncGenerator<Delta, ProviderRound | undefined, undefined> {
   let verifiedAtStart = false;
   let streamedBeforeCompletion = false;
   const pendingText: string[] = [];
   for await (const event of serverEvents(response, signal)) {
     if (event.type === 'response.created') {
-      verifiedAtStart = Boolean(checkEnvelope(record(event.response), false, identity));
+      verifiedAtStart = Boolean(checkEnvelope(record(event.response), false, selection));
       onProgress?.();
     }
     if (event.type === 'response.in_progress' || event.type === 'response.output_item.added'
@@ -148,7 +151,7 @@ async function* readRound(
       }
     } else if (event.type === 'response.completed') {
       const complete = record(event.response);
-      const verified = checkEnvelope(complete, true, identity);
+      const verified = checkEnvelope(complete, true, selection);
       if (!verified || complete.status !== 'completed' || !Array.isArray(complete.output) || complete.output.length > 16) {
         throw new AssistantIssue('PROVIDER_STREAM_INVALID');
       }
@@ -197,13 +200,15 @@ function replayItems(output: JsonRecord[], identity: Profile['identity']) {
   });
 }
 
-export function createResponsesProvider(profile: Profile, transport: ResponsesTransport = {}): ErpAssistantProvider {
+export function createResponsesProvider(profile: Profile, transport: ResponsesTransport = {},
+  selection: AssistantSelection = defaultAssistantSelection(profile.identity)): ErpAssistantProvider {
+  if (selection.provider !== profile.identity || !parseAssistantSelection(selection)) throw new AssistantIssue('PROVIDER_CONFIG_INVALID');
   const openAI = profile.identity === 'openai';
   const endpoint = openAI ? 'https://api.openai.com/v1/responses' : 'https://api.deepseek.com/responses';
   const modelOptions = openAI ? {
-    model: openAIModel, reasoning: { effort: 'medium' }, service_tier: 'fast', store: false,
-    include: ['reasoning.encrypted_content'], max_output_tokens: 1500,
-  } : { model: deepSeekModel, reasoning: { effort: 'high' }, max_output_tokens: 8192 };
+    model: selection.model, reasoning: { effort: selection.reasoning }, service_tier: 'fast', store: false,
+    include: ['reasoning.encrypted_content'], max_output_tokens: selection.reasoning === 'high' ? 8192 : 1500,
+  } : { model: selection.model, reasoning: { effort: selection.reasoning }, max_output_tokens: 8192 };
   const fetcher = transport.fetcher ?? fetch;
   async function* respondRounds({tools, signal, beforeModelRequest, onProgress, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
     content: JsonRecord[], attachmentBytes: number): ReturnType<ErpAssistantProvider['respond']> {
@@ -250,7 +255,7 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
 
         const deciding = allowGeneral && tools.length > 0 && !sentToolOutput;
         const pending: Delta[] = [];
-        const round = readRound(response, signal, sentToolOutput || allowGeneral, profile.identity, onProgress);
+        const round = readRound(response, signal, sentToolOutput || allowGeneral, selection, onProgress);
         let frame = await round.next();
         try {
           while (!frame.done) {

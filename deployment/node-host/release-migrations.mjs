@@ -82,6 +82,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0162-personnel-supervision-overrides',file:'0162_personnel_supervision_overrides.sql',mode:'additive'},
  {id:'0163-goods-requests',file:'0163_goods_requests.sql',mode:'additive'},
  {id:'0164-goods-request-approvals',file:'0164_goods_request_approvals.sql',mode:'additive'},
+ {id:'0165-erp-assistant-preferences',file:'0165_erp_assistant_preferences.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -197,6 +198,9 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(createHash('sha256').update(source).digest('hex')!=='65f41ae6d96ba7dd0ddc99c21e669aa6c3a4662195ec00e03ea8f90251c0f19c')throw Error(aliasError);
      aliasDefinitions=additiveDefinitions(source,{erp_assistant_aliases:'table'},aliasError);
     }
+    const preferenceError='ERP_ASSISTANT_PREFERENCES_SCHEMA_MISMATCH';
+    const preferenceDefinitions=migration.id==='0165-erp-assistant-preferences'
+     ?additiveDefinitions(contents[index],{erp_assistant_preferences:'table'},preferenceError):null;
     const supervisionError='PERSONNEL_SUPERVISION_SCHEMA_MISMATCH';
     const supervisionDefinitions=migration.id==='0162-personnel-supervision-overrides'
      ?additiveDefinitions(contents[index],{personnel_supervision_overrides:'table'},supervisionError):null;
@@ -207,6 +211,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(goodsDefinitions)verifyAdditiveSchema(database,goodsDefinitions,goodsError);
      if(aliasDefinitions)verifyAdditiveSchema(database,aliasDefinitions,aliasError);
      if(supervisionDefinitions)verifyAdditiveSchema(database,supervisionDefinitions,supervisionError);
+     if(preferenceDefinitions)verifyAdditiveSchema(database,preferenceDefinitions,preferenceError);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
      if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
@@ -324,6 +329,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],definitions,code),code);
     }
     if(supervisionDefinitions)verifyAdditiveSchema(database,supervisionDefinitions,supervisionError);
+    if(preferenceDefinitions)verifyAdditiveSchema(database,preferenceDefinitions,preferenceError);
     if(migration.id==='0153-org-chart-publications'){
       const code='ORG_CHART_PUBLICATIONS_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{org_chart_publications:'table'},code),code);
