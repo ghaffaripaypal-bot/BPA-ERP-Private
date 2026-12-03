@@ -22,6 +22,7 @@ type Candidate={key:string;name:string};
 function ChartEditor({chart,candidates,onPublished}:{chart:ApprovedChart;candidates:Candidate[];onPublished:(chart:ApprovedChart)=>void}){
  const [slot,setSlot]=useState<Slot|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [choosing,setChoosing]=useState(false),[message,setMessage]=useState('');
+ const [candidateKey,setCandidateKey]=useState('');
  const heading=useRef<HTMLHeadingElement>(null);
  const editButton=useRef<HTMLButtonElement>(null);
  const picker=useRef<HTMLSelectElement>(null);
@@ -38,6 +39,7 @@ function ChartEditor({chart,candidates,onPublished}:{chart:ApprovedChart;candida
  },[slotId,choosing]);
  const [revision,setRevision]=useState('');
  const select=(id:string)=>{
+   setCandidateKey('');
    const row=chart.positions.find(position=>position.id===Number(id));
    setSlot(row?{...row,holderKeys:[...(row.holderKeys||[])]}:null);
    if(!row)return;
@@ -45,14 +47,14 @@ function ChartEditor({chart,candidates,onPublished}:{chart:ApprovedChart;candida
    setChoosing(false);setMessage('');setRevision(chart.revision);setError('');
  };
  const save=async()=>{
-   if(!slot||busy)return;
+   if(!slot||busy||candidateKey)return;
    setBusy(true);setError('');
    try{
      const response=await fetch('/api/payroll?scope=org-chart',{method:'POST',headers:{'Content-Type':'application/json'},
        body:JSON.stringify({action:'edit-published-chart-slot',slotId:slot.id,title:slot.title,parentId:slot.parentId,holderKeys:slot.holderKeys,expectedRevision:revision})});
      const result=await response.json();
      if(!response.ok)throw Error(result.error||'ویرایش جایگاه انجام نشد.');
-     onPublished(result.chart);setMessage('تغییرات «'+slot.title.trim()+'» ثبت شد.');setSlot(null);
+     onPublished(result.chart);setCandidateKey('');setMessage('تغییرات «'+slot.title.trim()+'» ثبت شد.');setSlot(null);
    }catch(e){setError(e instanceof Error?e.message:'ثبت انجام نشد.');}finally{setBusy(false);}
  };
  const selected=slot?.holderKeys??[];
@@ -84,11 +86,16 @@ function ChartEditor({chart,candidates,onPublished}:{chart:ApprovedChart;candida
      <fieldset disabled={busy}><legend>متصدیان جایگاه</legend>
        {selected.length?<ul>{selected.map(key=><li key={key}><span>{names.get(key)}</span>
          <button type="button" className="chart-remove" aria-label={'برداشتن '+names.get(key)} onClick={()=>setSlot({...slot,holderKeys:selected.filter(ref=>ref!==key)})}>برداشتن</button></li>)}</ul>:<p className="sub">متصدی تعیین نشده</p>}
-       <label>افزودن متصدی<select value="" onChange={e=>{if(e.target.value)setSlot({...slot,holderKeys:[...selected,e.target.value]});}}><option value="">انتخاب کنید</option>{candidates.filter(item=>!selected.includes(item.key)).map(item=><option value={item.key} key={item.key}>{item.name}</option>)}</select></label>
+       <label>انتخاب متصدی<select aria-describedby={candidateKey?'chart-candidate-help':undefined} value={candidateKey} onChange={e=>setCandidateKey(e.target.value)}><option value="">انتخاب کنید</option>{candidates.filter(item=>!selected.includes(item.key)).map(item=><option value={item.key} key={item.key}>{item.name}</option>)}</select></label>
+       <button type="button" className="secondary" disabled={!candidateKey||selected.includes(candidateKey)} onClick={()=>{
+         setSlot({...slot,holderKeys:[...selected,candidateKey]});
+         setCandidateKey('');
+       }}>افزودن متصدی</button>
+       {candidateKey&&<p id="chart-candidate-help" className="sub" role="status">برای ثبت جایگاه، «افزودن متصدی» را بزنید یا انتخاب متصدی را پاک کنید.</p>}
      </fieldset>
      {error&&<p role="alert">{error}</p>}
-     <div className="form-actions"><button className="chart-save" type="submit" disabled={busy||!slot.title.trim()}>{busy?'در حال ثبت…':'ثبت تغییرات جایگاه'}</button>
-       <button type="button" disabled={busy} onClick={()=>{setError('');setSlot(null);}}>انصراف</button></div>
+     <div className="form-actions"><button className="chart-save" type="submit" disabled={busy||!!candidateKey||!slot.title.trim()}>{busy?'در حال ثبت…':'ثبت تغییرات جایگاه'}</button>
+       <button type="button" disabled={busy} onClick={()=>{setError('');setCandidateKey('');setSlot(null);}}>انصراف</button></div>
    </form>}
  </div>;
 }

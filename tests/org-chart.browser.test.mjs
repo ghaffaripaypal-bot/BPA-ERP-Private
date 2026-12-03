@@ -18,10 +18,10 @@ test('owner reviews and confirms the display chart; the operational editor remai
     {id:118,parentId:11,title:'کنترل کیفیت',holders:[],vacancy:'explicit'}]};
   const actions=[];
   await page.route('**/api/payroll?scope=org-chart',route=>{
-   if(route.request().method()==='GET')return route.fulfill({json:{canPublishChart:true,permissions:{canEdit:true},positions:[],people:[],accounts:[],unassigned:[]}});
+   if(route.request().method()==='GET')return route.fulfill({json:{canPublishChart:true,permissions:{canEdit:true},positions:[],people:[{id:'P1',fullName:'نفر اول'},{id:'P2',fullName:'نفر دوم'}],accounts:[],unassigned:[]}});
    const body=route.request().postDataJSON();actions.push(body.action);
    if(body.action==='edit-published-chart-slot'){
-     assert.deepEqual(body,{action:'edit-published-chart-slot',slotId:118,title:'کیفیت آزمایشی',parentId:11,holderKeys:[],expectedRevision:chart.revision});
+     assert.deepEqual(body,{action:'edit-published-chart-slot',slotId:118,title:'کیفیت آزمایشی',parentId:11,holderKeys:['person:P2'],expectedRevision:chart.revision});
      return route.fulfill({json:{chart:{...chart,revision:'edited',positions:chart.positions.map(p=>p.id===118?{...p,title:body.title}:p)}}});
    }
    if(body.action==='publish-approved-chart')assert.equal(body.expectedRevision,chart.revision);
@@ -45,14 +45,37 @@ test('owner reviews and confirms the display chart; the operational editor remai
   assert.equal(await editHeading.evaluate(el=>getComputedStyle(el).fontWeight),'400');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.screenshot({path:output+'/published-position-edit-'+width+'.png'});
+  const candidate=page.getByRole('combobox',{name:'انتخاب متصدی'});
+  const add=page.getByRole('button',{name:'افزودن متصدی',exact:true});
+  await candidate.focus();
+  await candidate.press('ArrowDown');
+  await candidate.press('ArrowDown');
+  assert.equal(await candidate.inputValue(),'person:P2');
+  assert.equal(await page.getByRole('button',{name:/برداشتن نفر/}).count(),0);
+  await add.click();
+  await page.getByRole('button',{name:'برداشتن نفر دوم'}).waitFor();
+  assert.equal(await add.isDisabled(),true);
+  await candidate.selectOption('person:P1');
   await page.getByLabel('عنوان سمت').fill('تغییر آزمایشی');
   await page.getByRole('button',{name:'انصراف',exact:true}).click();
   assert.equal(await rowEdit.evaluate(el=>el===document.activeElement),true);
   assert.ok(!actions.includes('edit-published-chart-slot'));
   await page.getByRole('button',{name:'ویرایش چارت سازمانی',exact:true}).click();
   await page.getByLabel('انتخاب جایگاه').selectOption('118');
+  assert.equal(await candidate.inputValue(),'');
+  assert.equal(await page.getByRole('button',{name:/برداشتن نفر/}).count(),0);
+  await candidate.selectOption('person:P2');
+  await add.click();
+  await candidate.selectOption('person:P1');
   await page.getByLabel('عنوان سمت').fill('کیفیت آزمایشی');
-  await page.getByRole('button',{name:'ثبت تغییرات جایگاه'}).click();
+  const save=page.getByRole('button',{name:'ثبت تغییرات جایگاه'});
+  assert.equal(await save.isDisabled(),true);
+  await page.getByRole('status').filter({hasText:'انتخاب متصدی را پاک کنید'}).waitFor();
+  await page.getByLabel('عنوان سمت').press('Enter');
+  await editHeading.waitFor();
+  assert.ok(!actions.includes('edit-published-chart-slot'));
+  await candidate.selectOption('');
+  await save.click();
   await page.getByLabel('درخت چارت مصوب').getByText('کیفیت آزمایشی',{exact:true}).waitFor();
   await page.getByRole('status').filter({hasText:'ثبت شد'}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
