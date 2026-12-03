@@ -706,6 +706,7 @@ export type FormCorrection = {
 };
 
 export type PurchaseRequest = {
+  historyPage?: {nextCursor:string|null;storedMilestones:string[]};
   sourceType?: string; source_type?: string;
   id: string;
   requestNo: string;

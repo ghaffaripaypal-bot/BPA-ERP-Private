@@ -617,6 +617,52 @@ export function PurchaseView({
       setSmsTesting(false);
     }
   };
+  type OlderHistory={seed:string;rows:PurchaseHistory[];nextCursor:string|null};
+  const [olderHistory,setOlderHistory]=useState<Record<string,OlderHistory>>({});
+  const [historyBusy,setHistoryBusy]=useState('');
+  const [archiveHistoryId,setArchiveHistoryId]=useState('');
+  const [historyError,setHistoryError]=useState<{id:string;message:string}|null>(null);
+  const historyRead=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{historyRead.current?.abort();},[currentUser.id,section]);
+  function previousPage(request:PurchaseRequest){
+    const data=olderHistory[request.id];
+    const seed=request.historyPage?.nextCursor;
+    return seed&&data?.seed===JSON.stringify([currentUser.id,seed])?data:null;
+  }
+  function nextHistoryCursor(request:PurchaseRequest){
+    const previous=previousPage(request);
+    return previous?previous.nextCursor:request.historyPage?.nextCursor;
+  }
+  async function loadOlderHistory(request:PurchaseRequest){
+    const cursor=nextHistoryCursor(request),initial=request.historyPage?.nextCursor;
+    if(!cursor||!initial||historyRead.current)return;
+    const controller=new AbortController();historyRead.current=controller;setHistoryBusy(request.id);setHistoryError(null);
+    const seed=JSON.stringify([currentUser.id,initial]);
+    try{
+      const query=new URLSearchParams({requestId:request.id,historyCursor:cursor});
+      const response=await fetch('/api/purchase-requests?'+query,{cache:'no-store',signal:controller.signal});
+      const data=await response.json();
+      if(!response.ok||data.requestId!==request.id||!Array.isArray(data.history)||
+         !data.history.every((event:PurchaseHistory)=>event.purchaseRequestId===request.id)||
+         !(data.nextHistoryCursor===null||typeof data.nextHistoryCursor==='string'&&data.nextHistoryCursor!==cursor))
+        throw Error(data.error||'دریافت تاریخچهٔ قبلی انجام نشد.');
+      if(controller.signal.aborted)return;
+      setOlderHistory(previous=>{
+        const prior=previous[request.id]?.seed===seed?previous[request.id].rows:[];
+        return {...previous,[request.id]:{seed,rows:[...prior,...data.history],nextCursor:data.nextHistoryCursor}};
+      });
+    }catch(cause){if(!controller.signal.aborted)setHistoryError({id:request.id,message:cause instanceof Error?cause.message:'دریافت تاریخچهٔ قبلی انجام نشد.'});}
+    finally{if(historyRead.current===controller){historyRead.current=null;setHistoryBusy('');}}
+  }
+  function historyPager(request:PurchaseRequest){
+    if(!nextHistoryCursor(request))return null;
+    return <div key={request.id} className="no-print">
+      {historyError?.id===request.id&&<p role="alert">{historyError.message}</p>}
+      <button type="button" className="secondary" disabled={Boolean(historyBusy)} onClick={()=>void loadOlderHistory(request)}>
+        {historyBusy===request.id?'در حال دریافت…':'رویدادهای قدیمی‌تر'} · <bdi>{request.requestNo}</bdi>
+      </button>
+    </div>;
+  }
   const historyLabels: Record<string, string> = {
     create: "ثبت درخواست",
     edit: "ویرایش درخواست",
@@ -692,11 +738,23 @@ export function PurchaseView({
         }
         return entries;
       });
-  const displayedHistory = [...history, ...legacyHistory.filter(entry => !history.some(saved => saved.purchaseRequestId === entry.purchaseRequestId && saved.action === entry.action))];
   const requestById = new Map(allRequests.map(request => [request.id, request]));
-  const visibleHistory = displayedHistory.filter(entry => {
+  const savedHistory=[...new Map([...history,...allRequests.flatMap(request=>previousPage(request)?.rows||[])]
+    .filter(entry=>requestById.has(entry.purchaseRequestId)).map(entry=>[entry.id,entry])).values()];
+  const savedActions=new Map<string,Set<string>>();
+  for(const entry of savedHistory){
+    const actions=savedActions.get(entry.purchaseRequestId)||new Set<string>();
+    actions.add(entry.action);savedActions.set(entry.purchaseRequestId,actions);
+  }
+  const displayedHistory=[...savedHistory,...legacyHistory.filter(entry=>
+    !savedActions.get(entry.purchaseRequestId)?.has(entry.action)&&
+    !requestById.get(entry.purchaseRequestId)?.historyPage?.storedMilestones?.includes(entry.action))]
+    .sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id));
+  const historyRequestMatches=(request:PurchaseRequest)=>matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo,delay:requestDelay});
+  const archivedHistory=displayedHistory.filter(entry=>{const request=requestById.get(entry.purchaseRequestId);return request&&isPurchaseTerminal(request.status);});
+  const visibleHistory = archivedHistory.filter(entry => {
     const request = requestById.get(entry.purchaseRequestId);
-    if (request ? !matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo,delay:requestDelay}) : (requestStatusFilter!=="all"||requestPerson||requestFrom||requestTo)) return false;
+    if(!request||!historyRequestMatches(request))return false;
     if (!normalizedRequestQuery) return true;
     return normalizeSelectSearch([
       entry.requestNo,
@@ -708,6 +766,8 @@ export function PurchaseView({
       request?.items,
     ].join(" ")).includes(normalizedRequestQuery);
   });
+  const olderArchives=archivedRequests.filter(request=>historyRequestMatches(request)&&nextHistoryCursor(request));
+  const nextArchive=olderArchives.find(request=>request.id===archiveHistoryId)||olderArchives[0];
   const historyPanel = (
     <>
       <article className="panel table-panel archive-panel purchase-archive">
@@ -788,7 +848,7 @@ export function PurchaseView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(visibleHistory.length)} از {formatNumber(displayedHistory.length)} رویداد
+            {formatNumber(visibleHistory.length)} از {formatNumber(archivedHistory.length)} رویداد بارگیری‌شده
           </span>
         </div>
         <div className="responsive-table">
@@ -804,16 +864,8 @@ export function PurchaseView({
             </thead>
             <tbody>
               {visibleHistory.length ? (
-                [...visibleHistory]
-                  .sort(
-                    (left, right) =>
-                      left.createdAt.localeCompare(right.createdAt) ||
-                      left.id.localeCompare(right.id),
-                  )
-                  .map((entry) => {
-                    const request = allRequests.find(
-                      (item) => item.id === entry.purchaseRequestId,
-                    );
+                visibleHistory.map((entry) => {
+                    const request = requestById.get(entry.purchaseRequestId);
                     return (
                       <tr key={entry.id}>
                         <td>{displayDigits(formatJalaliDateTime(entry.createdAt))}</td>
@@ -839,13 +891,19 @@ export function PurchaseView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    {displayedHistory.length ? "رویدادی با این فیلتر پیدا نشد." : "تاریخچه درخواست‌های جدید از این نسخه ثبت می‌شود."}
+                    {archivedHistory.length ? "در رویدادهای بارگیری‌شده نتیجه‌ای با این فیلتر پیدا نشد." : "تاریخچه درخواست‌های جدید از این نسخه ثبت می‌شود."}
                   </td>
                 </tr>
               )}
             </tbody>
           </CollectionTable>
         </div>
+        {olderArchives.length>1&&<label className="no-print">ادامهٔ تاریخچهٔ درخواست
+          <select value={nextArchive.id} onChange={event=>setArchiveHistoryId(event.target.value)}>
+            {olderArchives.map(request=><option key={request.id} value={request.id}>{request.requestNo} · {request.subject}</option>)}
+          </select>
+        </label>}
+        {nextArchive&&historyPager(nextArchive)}
       </article>
     </>
   );
@@ -1340,16 +1398,17 @@ export function PurchaseView({
             </SortableTable>
           </div>
           <div className="purchase-history-list">
-            <h4>تاریخچه کامل درخواست</h4>
+            <h4>{nextHistoryCursor(detailRequest)?"تاریخچه درخواست":"تاریخچه کامل درخواست"}</h4>
             {displayedHistory
               .filter((entry) => entry.purchaseRequestId === detailRequest.id)
               .map((entry) => (
                 <div key={entry.id}>
                   <b>{entry.createdByName}</b>
-                  <span>{readableHistory(entry)}</span>
+                  <span>{readableHistory(entry)}{historyDetail(entry)!=="—"&&" · "+historyDetail(entry)}</span>
                   <time>{displayDigits(formatJalaliDateTime(entry.createdAt))}</time>
                 </div>
               ))}
+            {historyPager(detailRequest)}
           </div>
         </article>{dialogNode}</DetailDrawer>
       )}

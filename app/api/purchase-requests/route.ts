@@ -160,6 +160,45 @@ function restoreOmittedItemAttachments(items: PurchaseItem[], previousItems: Pur
   });
 }
 
+type PurchaseHistoryEvent={id:string;purchaseRequestId:string;requestNo:string;action:string;comment:string;beforeData:string;afterData:string;createdByName:string;createdAt:string};
+type PurchaseHistoryPage={nextCursor:string|null;storedMilestones:string[]};
+
+// Look up a bounded number of event IDs per visible request before reading the potentially large snapshots.
+// created_at and id together give a stable position even when several events share a second.
+async function readPurchaseHistory(db:D1Database,ids:string[],size:number,canReadSupply:boolean,scope:{sql:string;args:string[]},cursor:string[]|null=null){
+  const pages=new Map<string,PurchaseHistoryPage>(),events:PurchaseHistoryEvent[]=[];
+  if(!ids.length)return {events,pages};
+  const visibleRequests=`SELECT id FROM purchase_requests WHERE id IN (SELECT value FROM json_each(?)) AND (${scope.sql})`;
+  const visibleArgs=[JSON.stringify(ids),...scope.args];
+  const rows=await db.prepare(`SELECT h.id,h.purchase_request_id AS purchaseRequestId,h.request_no AS requestNo,h.action,
+    h.comment,h.before_data AS beforeData,h.after_data AS afterData,h.created_by_name AS createdByName,h.created_at AS createdAt
+    FROM (${visibleRequests}) p CROSS JOIN json_each((SELECT json_group_array(id) FROM
+      (SELECT id FROM purchase_request_history WHERE purchase_request_id=p.id AND action<>'buyer-note'
+       ${cursor?'AND (created_at,id)<(?,?)':''} ORDER BY created_at DESC,id DESC LIMIT ?))) batch
+    JOIN purchase_request_history h ON h.id=batch.value ORDER BY h.created_at DESC,h.id DESC`)
+    .bind(...visibleArgs,...(cursor||[]),size+1).all<PurchaseHistoryEvent>();
+  const counts=new Map<string,number>(),last=new Map<string,PurchaseHistoryEvent>();
+  for(const event of rows.results){
+    const id=event.purchaseRequestId,count=(counts.get(id)||0)+1;
+    counts.set(id,count);
+    if(count<=size){events.push(event);last.set(id,event);}
+    else{
+      const boundary=last.get(id)!;
+      pages.set(id,{nextCursor:JSON.stringify([boundary.createdAt,boundary.id]),storedMilestones:[]});
+    }
+  }
+  // Existing lifecycle fields supplement historical documents that predate the journal.
+  // Never synthesize a milestone whose original event is simply on an older page.
+  if(pages.size&&!cursor){
+    const milestones=await db.prepare(`SELECT DISTINCT purchase_request_id AS requestId,action FROM purchase_request_history
+      WHERE purchase_request_id IN (${visibleRequests})
+      AND action IN ('create','approve','reject','mark-purchased','mark-received')`)
+      .bind(JSON.stringify([...pages.keys()]),...scope.args).all<{requestId:string;action:string}>();
+    for(const row of milestones.results)pages.get(row.requestId)?.storedMilestones.push(row.action);
+  }
+  return {events:canReadSupply?events:redactPurchaseSourceHistory(events),pages};
+}
+
 function todayJalali() {
   const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const value = (type: string) => parts.find((part) => part.type === type)?.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))) || "";
@@ -206,6 +245,16 @@ export async function GET(request: Request) {
     const traceArgs=traceReceiptId?[traceReceiptId]:traceMovementId?[traceMovementId]:[];
     const reportParams=new URL(request.url).searchParams;
 
+    if(reportParams.has('historyCursor')){
+      if(!requestId||[...reportParams.keys()].some(key=>key!=='requestId'&&key!=='historyCursor'))
+        return Response.json({error:'ادامهٔ تاریخچه به یک درخواست مشخص نیاز دارد.'},{status:400});
+      let cursor;try{cursor=reportPageCursor(reportParams.get('historyCursor'));if(!cursor)throw Error();}
+      catch{return Response.json({error:'نشانی صفحهٔ تاریخچه معتبر نیست.'},{status:400});}
+      const visible=await d1.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(requestId,...scope.args).first();
+      if(!visible)return Response.json({error:'درخواست خرید در دامنهٔ مجاز شما پیدا نشد.'},{status:404});
+      const {events,pages}=await readPurchaseHistory(d1,[requestId],80,await hasRolePermission(user,'material-needs','view'),scope,cursor);
+      return Response.json({requestId,history:events,nextHistoryCursor:pages.get(requestId)?.nextCursor??null},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(reportParams.get('dashboard')==='1'){
       const headers={'Cache-Control':'private, no-store'};
       if(user.id!==MILAD_DASHBOARD_USER_ID)return Response.json({error:'دسترسی داشبورد شخصی فعال نیست.'},{status:403,headers});
@@ -237,19 +286,18 @@ export async function GET(request: Request) {
     const pageResult=pageRows(requests.results,page);requests.results=pageResult.rows;
     if(!detail)requests.results=requests.results.map((row:Record<string, any>)=>redactPurchaseListAttachments(row));
     const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);
-    const history = visibleIds.length ? await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
-      before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt
-      FROM purchase_request_history WHERE action<>'buyer-note' AND purchase_request_id IN (${visibleIds.map(() => "?").join(",")}) ORDER BY created_at ASC, id ASC LIMIT 300`).bind(...visibleIds).all() : { results: [] };
+    const canReadSupply=await hasRolePermission(user,'material-needs','view');
+    const {events,pages}=await readPurchaseHistory(d1,visibleIds,detail?80:8,canReadSupply,scope);
+    for(const row of requests.results){if(pages.has(String(row.id)))row.historyPage=pages.get(String(row.id));}
     // Purchase destination metadata only; does not grant inventory access.
     const destinations = await d1.prepare("SELECT id, code, name, is_active as isActive FROM warehouses WHERE is_active = 1 ORDER BY name").all();
-    const canReadSupply=await hasRolePermission(user,'material-needs','view');
     await purchaseReceiptReadback(d1,requests.results);
     await purchaseDelayReadback(d1,requests.results);
     await purchaseReceiptCustodyReadback(d1,requests.results);
     await purchaseSourceReadback(d1,requests.results,canReadSupply,hasBuyerOrReceiver(user)&&await hasRolePermission(user,'purchase','record'));
     await readPurchaseBuyerNotes(d1,requests.results,user.id,purchaseCanSendBuyerNote(user),await canRunPurchaseStage(user,'buy'));
     const sourceWarehouses=canReadSupply?await purchaseSourceWarehouses(d1,user,isProductionManager(user)):[];
-    return Response.json({ ...(page?{pagination:{...page,hasMore:pageResult.hasMore}}:{}),requests: requests.results, history:canReadSupply?history.results:redactPurchaseSourceHistory(history.results), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
+    return Response.json({ ...(page?{pagination:{...page,hasMore:pageResult.hasMore}}:{}),requests: requests.results, history:events.reverse(), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const known=operationErrorResponse(error);if(known)return known;
     if(error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'مجوز این عملیات خرید فعال نیست.'},{status:403});

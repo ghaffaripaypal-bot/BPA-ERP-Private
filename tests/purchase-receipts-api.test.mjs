@@ -9,7 +9,7 @@ const fixtureStages=new Map([['usr-milad-zamani','decision'],['usr-saghian','buy
 globalThis.__shortagePurchase={adapter,stageRows:id=>id==='usr-milad-zamani'?[{viewId:'purchase',canView:1},{viewId:'purchase:decision',canView:1}]:fixtureStages.has(id)?[{viewId:'purchase:'+fixtureStages.get(id),canView:1}]:[],get actor(){
  const stage=fixtureStages.get(actor?.id);
  return actor?{...actor,accessResolved:true,permissions:stage?[{viewId:'purchase:'+stage,canView:1}]:[]}:null;
-},allow:(v,a)=>`${v}:${a}`!==denied};
+},allow:(v,a)=>!(Array.isArray(denied)?denied.includes(`${v}:${a}`):`${v}:${a}`===denied)};
 const auth=data(`export const requireSessionUser=async()=>{if(!globalThis.__shortagePurchase.actor)throw Error('AUTH_REQUIRED');return globalThis.__shortagePurchase.actor};export const hasRolePermission=async(u,v,a)=>globalThis.__shortagePurchase.allow(v,a);export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__shortagePurchase.allow(v,a))throw Error('ROLE_PERMISSION_DENIED')};export const permissionsForUser=async u=>globalThis.__shortagePurchase.stageRows(u.id);export const canCreatePurchaseRequest=()=>true;export const isProductionManager=u=>u.id==='usr-milad-zamani'||u.roleTitle.includes('مدیر تولید');export const isPurchaser=u=>u.id==='usr-saghian';export const isPurchaseWarehouseReceiver=u=>u.id==='usr-ghavamzadeh';`);
 const scope=data(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText);
 async function load(path){let s=readFileSync(new URL(path,root),'utf8').replace(/(['"])cloudflare:workers\1/,JSON.stringify(data('export const env={}'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/auth\1/,JSON.stringify(auth)).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/purchase-access\1/,JSON.stringify(scope)).replace(/(['"])\.\.\/\.\.\/\.\.\/db(?:\/runtime-schema)?\1/,JSON.stringify(data('export const getD1=()=>globalThis.__shortagePurchase.adapter;export const getRuntimeD1=getD1;export const runtimeSchemaErrorMessage=()=>null;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/files\1/,JSON.stringify(data('export const storePrivateAttachment=async(c,n,t,d)=>d;'))).replace(/(['"])\.\.\/\.\.\/\.\.\/db\/sms\1/,JSON.stringify(data('export const sendWorkflowSms=async(mobile,message,kind)=>{(globalThis.__shortagePurchase.sms??=[]).push({mobile,kind});return {sent:false,reason:"test"}};export const workflowSmsDateTime=()=>"test";'))).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText))}
@@ -407,4 +407,55 @@ test('personal purchase snapshot is authorized and uses actual partial receipt b
  assert.equal(body.count,1);
  assert.deepEqual(body.requests.map(row=>[row.id,row.status,row.lines[0].remaining]),[[doc.id,'partially_received','2']]);
  assert.deepEqual(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(doc.id),before);
+});
+
+test('the list, detail and all 301+ journal entries respect purchase scope and private fields across tied timestamps',async()=>{
+ fixture();
+ const first=await create(),second=await create(),other=await create();
+ db.prepare("UPDATE purchase_requests SET requested_by_user_id='reader' WHERE id IN (?,?)").run(first.id,second.id);
+ const add=db.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name,created_at)
+  VALUES(?,?,?,?,?,?,?,'fixture','fixture','2027-01-01 10:00:00')`);
+ const hidden=JSON.stringify({items:JSON.stringify([{orderReferences:['private-order'],itemName:'visible'}])});
+ for(let i=1;i<=305;i++){
+  const id='event-'+String(i).padStart(3,'0');
+  add.run(id,first.id,first.requestNo,'edit',id,hidden,hidden);
+ }
+ add.run('zz-private',first.id,first.requestNo,'buyer-note','private-note',hidden,hidden);
+ add.run('zz-foreign',other.id,other.requestNo,'edit','private-document',hidden,hidden);
+ const originalCount=db.prepare('SELECT COUNT(*) AS n FROM purchase_request_history').get().n;
+ actor={id:'reader',roleTitle:'reader',displayName:'fixture'};denied=['purchase:edit','purchase:approve','material-needs:view'];
+ const get=(query={})=>api.GET(new Request('http://localhost/api/purchase-requests?'+new URLSearchParams(query)));
+ const page=async query=>{
+  const response=await get(query);assert.equal(response.status,200,await response.clone().text());
+  const json=await response.json();assert.doesNotMatch(JSON.stringify(json),/private-note|private-document|private-order|zz-foreign/);
+  return json;
+ };
+ const list=await page({detailPage:'1',pageSize:'100',page:'1',section:'requests'});
+ assert.deepEqual(new Set(list.requests.map(r=>r.id)),new Set([first.id,second.id]));
+ assert.ok(list.history.some(e=>e.purchaseRequestId===second.id&&e.action==='create'));
+ list.requests=list.requests.filter(r=>r.id===first.id);list.history=list.history.filter(e=>e.purchaseRequestId===first.id);
+ assert.equal(list.history.length,8);assert.equal(list.history.at(-1).id,'event-305');
+ assert.ok(list.requests[0].historyPage.storedMilestones.includes('create'));
+ const detail=await page({requestId:first.id});
+ assert.equal(detail.history.length,80);assert.equal(detail.history.at(-1).id,'event-305');
+ add.run('event-306',first.id,first.requestNo,'edit','event-306',hidden,hidden);
+ for(const seed of [list,detail]){
+  const ids=seed.history.map(e=>e.id);let cursor=seed.requests[0].historyPage.nextCursor,requests=0;
+  while(cursor){
+   assert.ok(requests++<5);
+   const more=await page({requestId:first.id,historyCursor:cursor});assert.equal(more.requestId,first.id);
+   ids.push(...more.history.map(e=>e.id));cursor=more.nextHistoryCursor;
+  }
+  assert.equal(ids.length,306);assert.equal(new Set(ids).size,306);
+  assert.ok(!ids.includes('event-306'));assert.ok(ids.includes('event-001'));assert.ok(ids.includes('event-305'));
+ }
+ assert.equal((await page({requestId:first.id})).history.at(-1).id,'event-306');
+ const cursor=list.requests[0].historyPage.nextCursor;
+ assert.equal((await get({requestId:other.id,historyCursor:cursor})).status,404);
+ assert.equal((await get({requestId:first.id,historyCursor:'x'})).status,400);
+ denied.push('purchase:view');assert.equal((await get({requestId:first.id,historyCursor:cursor})).status,403);
+ denied=['purchase:edit','purchase:approve'];
+ const privileged=await(await get({requestId:first.id,historyCursor:cursor})).json();
+ assert.match(JSON.stringify(privileged),/private-order/);assert.doesNotMatch(JSON.stringify(privileged),/private-note|private-document/);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM purchase_request_history').get().n,originalCount+1);
 });
