@@ -5,7 +5,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {loadCandidate, parseReleaseMessage} from './lib/identity.mjs';
 import {createContext} from './lib/context.mjs';
-import {privateDirectory, verifyPrivate} from './lib/private-backup.mjs';
+import {privateDirectory, verifyLinuxPrivateFile, verifyPrivate} from './lib/private-backup.mjs';
 import {captureOnlineSnapshot} from './lib/online-snapshot.mjs';
 import {readJson, writeExclusive, assert, remoteCall} from './lib/io.mjs';
 
@@ -135,6 +135,7 @@ async function transferCiphertext(context, capture) {
     await handle.sync();
   }
   finally { await handle.close(); }
+  verifyLinuxPrivateFile(ciphertext);
   const stat = await fs.lstat(ciphertext), buffer = await fs.readFile(ciphertext);
   assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === capture.bytes && buffer.subarray(0, 8).toString('ascii') === 'BPAFULL1' && digest(buffer) === capture.sha256, 'INDEPENDENT_CIPHERTEXT_DIGEST_MISMATCH');
   verifyPrivate(dir, sid);
@@ -153,6 +154,7 @@ export async function encryptedBackup(repo, {resume = false} = {}) {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (existing) {
     assert(existing.format === 'bpa-scratch-encrypted-backup-v1' && existing.sha256 && existing.ciphertext, 'ENCRYPTED_BACKUP_RECEIPT_INVALID');
+    verifyLinuxPrivateFile(existing.ciphertext);
     const stat = await fs.lstat(existing.ciphertext);
     assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === existing.bytes && digest(await fs.readFile(existing.ciphertext)) === existing.sha256, 'ENCRYPTED_BACKUP_CIPHERTEXT_CHANGED');
     return backupSummary(existing);
