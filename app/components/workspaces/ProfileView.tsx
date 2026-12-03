@@ -8,6 +8,7 @@ import "../../design-system.css";
 import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {readableError} from "../../lib/ui-feedback.mjs";
+import ErpAssistantSettings from '../ErpAssistantSettings';
 import {AppearanceSettings} from '../../components/Appearance';
 import {PersonalSoundPreference} from '../PersonalSoundPreference';
 import {PushPreferences} from '../../components/PushPreferences';
@@ -160,7 +161,7 @@ export function ProfileView({
           <span className="revision-chip">نقش دسترسی · {currentUser.roleTitle}</span></div>
       </div>
 
-      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
+      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],['assistant','دستیار ERP'],['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
       <details className="profile-section" id="profile-account" open><summary>اطلاعات حساب، عکس و رمز عبور</summary>
       <article className="panel profile-photo-panel">
         <div>
@@ -282,6 +283,7 @@ export function ProfileView({
           </div>
         </DraftForm>      </details>
       <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
+      <ErpAssistantSettings key={currentUser.id} />
       <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PersonalSoundPreference key={currentUser.id} userId={currentUser.id}/><PushPreferences /><NativePushPreferences userId={currentUser.id}/></details>
       <details className="profile-section" id="profile-security"><summary>روش ورود، نشست‌ها و تأیید دومرحله‌ای</summary><ActiveSessions key={currentUser.id}/><LoginMethods /><SecondFactorSettings /></details>
         {canManageApi && (<details className="profile-section" id="profile-connections"><summary>اتصال‌های نرم‌افزاری</summary>

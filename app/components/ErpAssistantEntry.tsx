@@ -8,19 +8,28 @@ export default function ErpAssistantEntry({ endpoint = '/api/erp-assistant' }: {
   const [verified, setVerified] = useState<{ endpoint: string; history: boolean; provider?: AssistantProviderIdentity } | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let pending: AbortController | undefined;
     async function check() {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
       try {
         const response = await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
         const status = await response.json();
         if (response.ok && status.available === true && !controller.signal.aborted) {
           const provider = status.provider === 'openai' || status.provider === 'deepseek' ? status.provider : undefined;
           setVerified({ endpoint, history: status.history === true, provider });
+        } else if (!controller.signal.aborted) {
+          setVerified(null);
         }
-      } catch { /* the entry stays hidden until it is available */ }
+      } catch { if (!controller.signal.aborted) setVerified(null); }
     }
     void check();
-    return () => controller.abort();
+    window.addEventListener('bpa:erp-assistant-settings-changed', check);
+    return () => {
+      pending?.abort();
+      window.removeEventListener('bpa:erp-assistant-settings-changed', check);
+    };
   }, [endpoint]);
 
   return verified?.endpoint === endpoint

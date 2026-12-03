@@ -66,3 +66,15 @@
 .profile-workspace .backup-file{position:relative;cursor:pointer}
 .profile-workspace .backup-file input[type=file]{display:block;position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .profile-workspace .backup-file:focus-within{outline:3px solid var(--blue,#246a9b);outline-offset:3px}
+
+.erp-assistant-preferences form{display:grid;gap:14px}
+.erp-assistant-preferences label{display:grid;gap:6px;min-width:0}
+.erp-assistant-preferences .assistant-provider-options{margin:0;padding:0;border:0;min-width:0}
+.assistant-provider-options legend{margin-block-end:6px}
+.assistant-provider-options>div{display:flex;flex-wrap:wrap;gap:8px}
+.erp-assistant-preferences .assistant-provider-options label{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.assistant-provider-options label:has(input:checked){border-color:var(--green);background:var(--surface-soft)}
+.assistant-provider-options input[type=radio]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--green)}
+.erp-assistant-preferences select{width:100%;min-height:44px}
+.erp-assistant-preferences .form-hint{margin-block:16px 0}
+@media(max-width:600px){.erp-assistant-preferences .fields.two{grid-template-columns:minmax(0,1fr)}}
