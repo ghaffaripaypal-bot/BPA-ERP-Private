@@ -1,4 +1,15 @@
-import {readAppPageSource} from './helpers/app-page-source.mjs';
-import test from'node:test';import assert from'node:assert/strict';import ts from'typescript';
-const source=readAppPageSource();
-test('actual Home boot on alerts starts only isolated alert projection plus notifications, never broad warehouse/plans',()=>{const start=source.indexOf('  useEffect(() => {',source.indexOf('const isReportView=')),end=source.indexOf('  useEffect(() => {',source.indexOf('  ]);',start));const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;const calls=[];const deps={useEffect:f=>f(),loggedIn:true,currentUser:{id:'fixture'},isReportView:false,isMaterialNeedsView:false,isMasterDefinitionsView:false,isAlertsView:true,...Object.fromEntries(['refreshPlans','refreshWarehouses','refreshNotifications','refreshAlerts'].map(k=>[k,()=>calls.push(k)]))};new Function(...Object.keys(deps),code)(...Object.values(deps));assert.deepEqual(calls,['refreshAlerts','refreshNotifications']);});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {homeBootstrap} from './helpers/home-bootstrap.mjs';
+
+test('actual Home boot on alerts starts only isolated alert projection plus notifications, never broad warehouse/plans', () => {
+  assert.deepEqual(homeBootstrap('system-alerts').calls, ['refreshAlerts', 'refreshNotifications']);
+});
+
+test('Home skips broad warehouse data for the personal dashboard and loads it for ordinary dashboards and inventory', () => {
+  const ownerId = 'usr-milad-zamani';
+  assert.deepEqual(homeBootstrap('dashboard', ownerId).calls.sort(), ['refreshNotifications', 'refreshPlans']);
+  const sharedReads = ['refreshNotifications', 'refreshPlans', 'refreshWarehouses'];
+  assert.deepEqual(homeBootstrap('dashboard').calls.sort(), sharedReads);
+  assert.deepEqual(homeBootstrap('warehouse', ownerId).calls.sort(), sharedReads);
+});
