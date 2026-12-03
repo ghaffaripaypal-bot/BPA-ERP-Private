@@ -222,14 +222,17 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
     include: ['reasoning.encrypted_content'], max_output_tokens: selection.reasoning === 'high' ? 8192 : 1500,
   } : { model: selection.model, reasoning: { effort: selection.reasoning }, max_output_tokens: 8192 };
   const fetcher = transport.fetcher ?? fetch;
-  async function* respondRounds({tools, signal, beforeModelRequest, onProgress, reportReady, awaitingFormat, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
+  async function* respondRounds({tools, signal, beforeModelRequest, onProgress, reportReady, awaitingFormat, previousDialogueAvailable, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
     content: JsonRecord[], attachmentBytes: number, isolated?:'education'|'general'): ReturnType<ErpAssistantProvider['respond']> {
       const educationInstructions = 'فقط یک توضیح آموزشی کوتاه به فارسی دربارهٔ مفهوم عمومی ERP که کاربر پرسیده بده. با یک تعریف یا تفاوت مستقیم شروع کن. هیچ اطلاعاتی دربارهٔ این شرکت، کارکنان، داده‌ها، موجودی، عدد عملیاتی، مجوز، قابلیت فعلی نرم‌افزار یا مسیر منوی آن در اختیار نداری. دربارهٔ آن‌ها ادعا نکن. لینک نده. اگر درخواست نیازمند اطلاعات این شرکت یا سایت است، فقط مشخص کن چه گزارش یا اطلاعاتی لازم است.';
       const everydayInstructions='با لحن و زبان کاربر پاسخ بده. پرسش‌های عمومی را مستقیم جواب بده، متن خواسته‌شده را بازنویسی یا ترجمه کن. به پایگاه دادهٔ شرکت، ابزار، وب یا اطلاعات لحظه‌ای دسترسی نداری. دربارهٔ رکوردها، افراد، مجوزها یا وضعیت واقعی شرکت ادعا نکن. برای پرسشی که به دادهٔ زنده نیاز دارد این محدودیت را کوتاه بگو. فایل، عملیات انجام‌شده یا منبع نساز.';
       const instructions = !allowGeneral ? reportInstructions : tools.length ? combinedInstructions : chatInstructions;
+      const dialogueContext = previousDialogueAvailable
+        ? ' نوبت قبل همین گفتگو یک پرسش و پاسخ روزمره بود. اگر کاربر به آن اشاره می‌کند یا تغییری در پاسخ می‌خواهد، general=continue را انتخاب کن. اگر موضوع تازه‌ای مطرح می‌کند مطابق درخواست تازه عمل کن. '
+        : '';
       const discovery = tools.some(tool => tool.name === 'erp_search' || tool.name === 'warehouse_stock_summary');
       const input: JsonRecord[] = [
-        { role: 'developer', content: isolated==='general' ? everydayInstructions : isolated==='education' ? educationInstructions : conversationInstructions + instructions + (awaitingFormat?' سؤال قبلی دستیار درخواست انتخاب قالب برای همان گزارش بود: اکسل، PDF یا هر دو. اگر پیام فعلی پاسخ به آن است، قالب‌های خواسته‌شده را به export_previous_report بده. اگر کاربر موضوع را تغییر داده، درخواست جدید او را دنبال کن.':'') + (discovery ? retrievalInstructions : '') + (reportReady ? ' برای هر قسمت سؤال، منبع مجاز همان قسمت را بخوان. finishesQuestion را برای آخرین خوانش لازم، وقتی موفقیت آن همهٔ قسمت‌ها را پوشش می‌دهد، true قرار بده؛ سرور پاسخ مستند را مستقیماً نمایش می‌دهد.' : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
+        { role: 'developer', content: isolated==='general' ? everydayInstructions : isolated==='education' ? educationInstructions : conversationInstructions + instructions + dialogueContext + (awaitingFormat?' سؤال قبلی دستیار درخواست انتخاب قالب برای همان گزارش بود: اکسل، PDF یا هر دو. اگر پیام فعلی پاسخ به آن است، قالب‌های خواسته‌شده را به export_previous_report بده. اگر کاربر موضوع را تغییر داده، درخواست جدید او را دنبال کن.':'') + (discovery ? retrievalInstructions : '') + (reportReady ? ' برای هر قسمت سؤال، منبع مجاز همان قسمت را بخوان. finishesQuestion را برای آخرین خوانش لازم، وقتی موفقیت آن همهٔ قسمت‌ها را پوشش می‌دهد، true قرار بده؛ سرور پاسخ مستند را مستقیماً نمایش می‌دهد.' : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
         ...context.flatMap(({ question, answer }) => [
           { role: 'user', content: question }, ...(answer === undefined ? [] : [{ role: 'assistant', content: answer }]),
         ]),

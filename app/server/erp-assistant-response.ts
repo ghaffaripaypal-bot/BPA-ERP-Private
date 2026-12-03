@@ -120,6 +120,7 @@ export type ErpAssistantProvider = {
     beforeModelRequest: () => Promise<void>;
     onProgress?: () => void;
     awaitingFormat?:boolean;
+    previousDialogueAvailable?:boolean;
     reportReady?: (finishesQuestion:boolean|undefined) => boolean;
     context?: readonly AssistantContextTurn[];
     image?: AssistantProviderImage;
@@ -389,7 +390,6 @@ async function* answerFrames(
   try {
     const auto = turn.mode === 'auto';
     const tools:ToolDefinition[] = turn.mayReadReport ? [...access.tools] : [];
-    if(turn.readSubject && !turn.context?.length)tools.push(previousSubjectTool);
     const canDiscover = tools.some(tool => isGlobalRead(tool.name));
     const toolBudget = canDiscover ? assistantReadBudget : legacyToolCalls;
     const evidence:(ProviderToolResult & {presentation?:ReportPresentation; summary?:string})[]=[];
@@ -503,9 +503,22 @@ async function* answerFrames(
         }
       },
     };
+    const mayUseDialogue = auto && !unavailable && !turn.context?.length && !turn.previousHidden
+      && !turn.previousDeniedTopics?.length && !coverage.missing().length
+      && !assistantNeedsExactReport(turn.question) && !turn.formats.length;
+    const previousDialogue = mayUseDialogue && turn.readDialogue ? await abortable(turn.readDialogue(),signal) : undefined;
+    if(turn.readSubject && !turn.context?.length && !previousDialogue)tools.push(previousSubjectTool);
+    async function generalReply(previous?:AssistantContextTurn) {
+      if(!provider.converse)throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
+      startIdleTimer();
+      const reply=await abortable(provider.converse(turn.question,modelControls,'general',previous),providerSignal).finally(stopIdleTimer);
+      await recheck();
+      turn.isolatedDialogue=true;
+      return reply;
+    }
     response = provider.respond({
       question: turn.question, tools: turn.exportPrevious ? [...tools, exportPreviousTool, declineTool] : [...tools, declineTool], context: turn.context,
-      allowGeneral:false, toolBudget, awaitingFormat:turn.awaitingFormat, reportReady:decision=>coverage.complete(decision),
+      allowGeneral:false, toolBudget, awaitingFormat:turn.awaitingFormat, previousDialogueAvailable:!!previousDialogue, reportReady:decision=>coverage.complete(decision),
       ...modelControls,
     });
     let toolResult: ProviderToolResult | undefined;
@@ -529,7 +542,9 @@ async function* answerFrames(
           :coverage.needsScopeNote()&&sourceLabels.size?'دامنهٔ تأییدشدهٔ این پاسخ: '+[...sourceLabels].join('، ')+'.':'';
         const text=[body||clarification,unavailable,note].filter(Boolean).join('\n');
         if(!body&&!unavailable&&!auto)throw new AssistantIssue('DATA_REQUIRED');
-        yield {type:'delta',text:text || clarification || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
+        const continued = !text && previousDialogue && !grounded && !toolCalls && !consultedSelector
+          ? await generalReply(previousDialogue) : '';
+        yield {type:'delta',text:text || continued || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
         const downloadableReports = reports.filter(report => supportsAssistantReportFile(report.access));
         if (grounded && requestedOutput.size && downloadableReports.length) {
           const missing = [...requestedOutput].filter(format => !downloadableReports.some(report => report.formats.includes(format)));
@@ -602,23 +617,15 @@ async function* answerFrames(
         }
         const generalRequest=event.args && typeof event.args==='object' && !Array.isArray(event.args)
           && Object.keys(event.args).length===1 && 'general' in event.args ? event.args.general : undefined;
-        if(generalRequest==='new' || generalRequest==='continue') {
-          const canConverse=auto && !grounded && !toolCalls && !consultedSelector && !unavailable && !clarification
-            && !turn.context?.length && !turn.previousHidden && !turn.previousDeniedTopics?.length
-            && !coverage.missing().length && !assistantNeedsExactReport(turn.question) && !turn.formats.length;
-          const previous=canConverse && generalRequest==='continue' && turn.readDialogue
-            ? await abortable(turn.readDialogue(),signal) : undefined;
+        const canConverse=mayUseDialogue && !grounded && !toolCalls && !consultedSelector && !clarification;
+        const continueDialogue=generalRequest==='continue' || (reply==='' && previousDialogue && canConverse);
+        if(generalRequest==='new' || continueDialogue) {
           if (!canConverse) {
             reply='برای بررسی اطلاعات ثبت‌شده، نام گزارش یا موضوع موردنظرت را بگو.';
-          } else if (generalRequest==='continue' && !previous) {
+          } else if (continueDialogue && !previousDialogue) {
             reply='کدام متن یا موضوع را می‌گویی؟';
-          } else if(provider.converse) {
-            startIdleTimer();
-            reply=await abortable(provider.converse(turn.question,modelControls,'general',previous),providerSignal).finally(stopIdleTimer);
-            await recheck();
-            turn.isolatedDialogue=true;
           } else {
-            throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
+            reply=await generalReply(continueDialogue ? previousDialogue : undefined);
           }
         }
         if (reply && event.args && typeof event.args==='object' && ('concept' in event.args || 'greeting' in event.args)

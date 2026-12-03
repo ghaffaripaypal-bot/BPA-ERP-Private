@@ -32,7 +32,14 @@ for(const id of ['deepseek','openai']) {
       if(body.tools.length){
         assert.ok(body.tools.find(tool=>tool.name==='no_erp_evidence').parameters.properties.general);
         assert.doesNotMatch(JSON.stringify(body.input),/TEST-GENERAL-SECRET|TEST-UNREADABLE/);
-        return modelResponse(id,body,'',{general:/کوتاه|ساده‌تر/.test(question)?'continue':'new'});
+        if(question.includes('کوتاه') || question.includes('یه مثال')){
+          assert.match(body.input[0].content,/نوبت قبل همین گفتگو یک پرسش و پاسخ روزمره بود/);
+          assert.equal(body.tools.some(tool=>tool.name==='previous_report_subject'),false);
+          assert.equal(body.input.length,2);
+          // A planner can decline ERP reads without selecting a general sub-option.
+          return question.includes('کوتاه') ? modelResponse(id,body,'',{}) : modelResponse(id,body,'');
+        }
+        return modelResponse(id,body,'',{general:question.includes('ساده‌تر')?'continue':'new'});
       }
       assert.equal(body.tool_choice,'none');
       assert.doesNotMatch(JSON.stringify(body.input),/TEST-UNREADABLE|function_call_output|report_selector/);
@@ -42,6 +49,11 @@ for(const id of ['deepseek','openai']) {
         assert.match(body.input[2].content,/پاسخ آزمایشی عمومی/);
         return modelResponse(id,body,'پاسخ کوتاه آزمایشی');
       }
+      if(question.includes('یه مثال')){
+        assert.equal(body.input.length,4);
+        assert.equal(body.input[2].content,'پاسخ کوتاه آزمایشی');
+        return modelResponse(id,body,'مثال آزمایشی');
+      }
       assert.equal(body.input.length,2);
       return modelResponse(id,body,'پاسخ آزمایشی عمومی');
     };
@@ -50,7 +62,7 @@ for(const id of ['deepseek','openai']) {
       : load('erp-assistant-openai').createOpenAIResponsesProvider({apiKey:'sk-proj-TEST-GENERAL-SYNTHETIC'},{fetcher});
     const route=load('erp-assistant-response').createErpAssistantRoutes(provider,{reserve:async()=>{}},undefined,{
       begin:history.beginAssistantTurn,complete:history.completeAssistantTurn,fail:history.failAssistantTurn,
-      previousDialogue:history.readAssistantPreviousDialogue,previousReport:history.readAssistantPreviousReport,
+      previousDialogue:history.readAssistantPreviousDialogue,previousSubject:history.readAssistantPreviousSubject,previousReport:history.readAssistantPreviousReport,
     });
     async function ask(question, conversationId=thread, session='SYN-owner'){
       const res=await route.POST(new Request(origin+'/api/erp-assistant',{method:'POST',
@@ -62,6 +74,7 @@ for(const id of ['deepseek','openai']) {
     }
     assert.equal(await ask('این جمله رو صمیمی‌تر بنویس: فردا تماس می‌گیرم.'),'پاسخ آزمایشی عمومی');
     assert.equal(await ask('کوتاه‌ترش کن'),'پاسخ کوتاه آزمایشی');
+    assert.equal(await ask('یه مثال ازش بزن'),'مثال آزمایشی');
     assert.match(await ask('ساده‌تر بگو',crypto.randomUUID()),/کدام متن/);
     assert.match(await ask('ساده‌تر بگو',thread,assistantDemoActors.planner),/کدام متن/);
     const callsBefore=isolatedCalls;
