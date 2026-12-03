@@ -9,7 +9,7 @@ let db,actor,writes=0,denied="",beforeBatch;
 const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={audit:0,adapter,get user(){return actor;},allow(v,a='view'){return `${v}:${a}`!==denied&&(!actor?.accessResolved||permissionAllows(actor,v,a));}};
 
-const auth=data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__crCustody.allow(v,a))throw new Error("ROLE_PERMISSION_DENIED")};export const hasRolePermission=async(u,v,a)=>globalThis.__crCustody.allow(v,a);export const isProductionManager=u=>u.id==="manager";');
+const auth=data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__crCustody.allow(v,a))throw new Error("ROLE_PERMISSION_DENIED")};export const hasRolePermission=async(u,v,a)=>globalThis.__crCustody.allow(v,a);export const isProductionManager=u=>u.id==="manager";export const roleAllowsWorkflow=(u,t)=>u.roleTitle==="تزریق"&&t==="injection";');
 let scopeSource=readFileSync(new URL('db/warehouse-access.ts',root),'utf8').replace('"./auth"',JSON.stringify(auth)).replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href));
 const scopeUrl=data(ts.transpileModule(scopeSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
 async function loadRoute(path){let s=readFileSync(new URL(path,root),'utf8').replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__crCustody.adapter;'))).replace('"../../../db/runtime-schema"',JSON.stringify(data('export const getRuntimeD1=()=>globalThis.__crCustody.adapter;export {runtimeSchemaErrorMessage} from '+JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)+';'))).replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{globalThis.__crCustody.audit++};'))).replace('"../../../db/auth"',JSON.stringify(auth)).replace('"../../../db/warehouse-access"',JSON.stringify(scopeUrl)).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
@@ -121,4 +121,21 @@ test('stock-location rejects missing stock, invalid locations and permission los
  assert.equal((await post(api,location('clean','c1','A3'))).status,409);
  assert.deepEqual(snapshot(),snapshotAfterRevoke);
  assert.deepEqual((await stockDto()).permissions.stockLocationWarehouseIds,[]);
+});
+
+test('batch suggestions require warehouse, section and forms read grants and apply injection and warehouse scope',async()=>{
+ fixture();
+ db.exec(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,
+  work_date,accepted_count,created_by_user_id,created_by_name) VALUES('source','injection','','','','fixture','1405/09/10',4,'fixture','fixture')`);
+ const request=()=>api.GET(new Request('https://erp.test/api/warehouses?section=suggestions&batches=1'));
+ const before=snapshot(),writeCount=writes;
+ for(const grant of ['warehouse:view','warehouse:suggestions:view','forms:view']){
+  denied=grant;const response=await request();assert.equal(response.status,403);
+  assert.equal((await response.json()).suggestions,undefined);
+ }
+ denied='';assert.deepEqual((await (await request()).json()).suggestions,[]);
+ actor={...actor,roleTitle:'تزریق'};const allowed=await request();assert.equal(allowed.status,200);
+ assert.equal((await allowed.json()).suggestions[0].sourceId,'source');
+ actor={...actor,id:'other'};assert.deepEqual((await(await request()).json()).suggestions,[]);
+ assert.equal(writes,writeCount);assert.deepEqual(snapshot(),before);
 });

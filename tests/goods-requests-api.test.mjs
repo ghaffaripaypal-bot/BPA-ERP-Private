@@ -102,6 +102,23 @@ test('requester, keeper and real ledger: issue six, buy four, receive goods and 
  // Purchase receipt is independently covered in purchase-receipts-api. Seed the result at this integration boundary.
  sql.prepare("UPDATE purchase_requests SET status='received',approval_comment='private-buyer-note' WHERE id=?").run(purchaseRequest.id);
  sql.exec("UPDATE inventory_items SET current_qty=4 WHERE id='fixture-row';INSERT INTO inventory_movements(id,movement_type,item_id,warehouse_id,item_name,unit,quantity,lot_number,movement_date,created_by_user_id,created_by_name) VALUES('fixture-receipt','in','fixture-row','fixture-wh','قطعه واقعی','عدد',4,'fixture-lot','1405/09/10','fixture','fixture')");
+ const purchaseState=async()=>[(await result(await api.get('?id='+id),200)).row.purchaseAction,
+  (await result(await api.get(''),200)).rows.find(row=>row.id===id).purchaseAction];
+ sql.prepare("INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES('rc',?,'rc','key','fixture','fixture','1405/09/10')").run(purchaseRequest.id);
+ sql.prepare(`INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,item_name,unit,warehouse_id,quantity,quantity_text,inventory_item_id,movement_id)
+  VALUES('rc-line','rc',?,'line','قطعه واقعی','عدد','fixture-wh',4,'4','fixture-row','fixture-receipt')`).run(purchaseRequest.id);
+ const state=sql.prepare('UPDATE purchase_requests SET status=? WHERE id=?');
+ for(const [status,action] of [['rejected','buy'],['cancelled','buy'],['partially_received','open'],['received','deliver']]){
+  state.run(status,purchaseRequest.id);assert.deepEqual(await purchaseState(),[action,action]);
+ }
+ const blocked=await result(await api.post('purchase-requests',buy(2,4)),409);
+ assert.match(blocked.error,/خرید قبلی را به درخواست‌کننده تحویل/);
+ // The supplier can finish with less than requested. Once those units have been delivered,
+ // only the true unreceived shortage may be repurchased.
+ sql.exec("UPDATE purchase_receipt_lines SET quantity=2,quantity_text='2' WHERE id='rc-line'; UPDATE goods_requests SET delivered=delivered+2 WHERE id=(SELECT goods_request_id FROM goods_request_purchases WHERE purchase_id=(SELECT request_id FROM purchase_receipts WHERE id='rc'))");
+ assert.deepEqual(await purchaseState(),['buy','buy']);
+ sql.prepare('UPDATE goods_requests SET delivered=6 WHERE id=?').run(id);
+ sql.exec("UPDATE purchase_receipt_lines SET quantity=4,quantity_text='4' WHERE id='rc-line'");
  await result(await api.post('warehouses',delivery(0,4)),409);
  await result(await api.post('warehouses',delivery(2,4)),201);
  api.actor(employee);detail=await result(await api.get('?id='+id),200);

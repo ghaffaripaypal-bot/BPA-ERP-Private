@@ -40,6 +40,28 @@ test('goods request menu and role actions open at desktop and mobile widths',asy
     assert.ok(box&&box.width<=30&&box.height<=30);
     await shortage.check();
     assert.equal(await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).isEnabled(),true);
+    if(width===1280){
+     const toggle=page.getByRole('button',{name:/قطعه نمونه کارتابل/});
+     // The list remains stale while another user records a purchase receipt.
+     await page.evaluate(()=>{
+      const fixtureFetch=window.fetch;
+      window.fetch=async (input,init)=>{
+       const response=await fixtureFetch(input,init),url=new URL(String(input),location.origin);
+       if(url.pathname!=='/api/goods-requests'||!url.searchParams.has('id'))return response;
+       const data=await response.json();
+       return Response.json({...data,row:{...data.row,...JSON.parse(document.body.dataset.testPurchase)}});
+      };
+     });
+     for(const [status,action,hint] of [['received','deliver','خرید قبلی به انبار رسیده است'],['partially_received','open','خرید قبلی هنوز باز است'],
+      ['received','buy',''],['rejected','buy',''],['cancelled','buy','']]){
+      await toggle.click();
+      await page.evaluate(state=>{document.body.dataset.testPurchase=JSON.stringify(state);},{purchaseId:'P',purchaseStatus:status,purchaseAction:action});
+      await toggle.click();await warehouse.selectOption('W');
+      const buyButton=page.getByRole('button',{name:/ثبت درخواست خرید برای/});
+      if(action==='buy')await buyButton.waitFor();
+      else{await page.getByText(hint,{exact:false}).waitFor();assert.equal(await buyButton.count(),0);}
+     }
+    }
    }else{
     assert.equal(await warehouse.count(),0);
     const reject=page.getByRole('button',{name:'رد درخواست',exact:true});

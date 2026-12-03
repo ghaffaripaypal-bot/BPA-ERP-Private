@@ -11,10 +11,13 @@ const text=(value,max)=>typeof value==='string'&&value.trim().length<=max?value.
 const fields=`g.id,g.requester_id AS requesterId,g.requester_name AS requesterName,
  g.catalog_item_id AS catalogItemId,g.item_name AS itemName,g.unit,g.quantity,g.delivered,
  g.notes,g.revision,g.created_at AS createdAt,p.id AS purchaseId,p.request_no AS purchaseNo,
- p.status AS purchaseStatus, COALESCE(a.status,'legacy') AS approvalStatus,
+ p.status AS purchaseStatus,
+ CASE WHEN p.status='received' THEN link.quantity-COALESCE((SELECT SUM(r.quantity)
+  FROM purchase_receipt_lines r WHERE r.request_id=p.id),0) END AS unreceivedPurchaseQty,
+ COALESCE(a.status,'legacy') AS approvalStatus,
  a.decided_name AS decidedName,a.decided_at AS decidedAt,a.reason AS decisionReason`;
-const join=`FROM goods_requests g LEFT JOIN goods_request_approvals a ON a.goods_request_id=g.id LEFT JOIN purchase_requests p ON p.id=(
- SELECT l.purchase_id FROM goods_request_purchases l WHERE l.goods_request_id=g.id ORDER BY l.revision DESC LIMIT 1)`;
+const join=`FROM goods_requests g LEFT JOIN goods_request_approvals a ON a.goods_request_id=g.id LEFT JOIN goods_request_purchases link ON link.purchase_id=(
+ SELECT l.purchase_id FROM goods_request_purchases l WHERE l.goods_request_id=g.id ORDER BY l.revision DESC LIMIT 1) LEFT JOIN purchase_requests p ON p.id=link.purchase_id`;
 
 function quantity(value,unit){
  const qty=purchaseCreateQuantity(value);
@@ -49,18 +52,27 @@ function revisionGuard(db,row){
    AND delivered<? AND NOT EXISTS(SELECT 1 FROM goods_request_approvals WHERE goods_request_id=? AND status<>'approved'))
    THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(row.id,row.revision,row.quantity,row.id);
 }
+function withPurchaseAction({unreceivedPurchaseQty,...row}){
+ const remaining=Number((row.quantity-row.delivered).toFixed(3));
+ let purchaseAction='buy';
+ if(remaining<=0)purchaseAction='complete';
+ else if(row.purchaseStatus==='received'){
+  if(unreceivedPurchaseQty==null||remaining>Number(unreceivedPurchaseQty.toFixed(3)))purchaseAction='deliver';
+ }else if(row.purchaseId&&!['cancelled','rejected'].includes(row.purchaseStatus))purchaseAction='open';
+ return {...row,purchaseAction};
+}
 export async function listGoods(db,user,offset=0){
  const reviewer=isGoodsReviewer(user);
  const result=await db.prepare(`SELECT ${fields} ${join} WHERE ${visible}
   ORDER BY (CASE WHEN ?=1 AND a.status='pending' THEN 0 ELSE 1 END),
    (g.delivered<g.quantity) DESC,g.created_at DESC,g.id DESC LIMIT 51 OFFSET ?`)
   .bind(...visibility(user),Number(reviewer),offset).all();
- return {rows:result.results.slice(0,50),hasMore:result.results.length>50,keeper:isGoodsKeeper(user),reviewer};
+ return {rows:result.results.slice(0,50).map(withPurchaseAction),hasMore:result.results.length>50,keeper:isGoodsKeeper(user),reviewer};
 }
 export async function readGoods(db,user,id){
  const row=await db.prepare(`SELECT ${fields} ${join} WHERE g.id=? AND ${visible}`).bind(id,...visibility(user)).first();
  if(!row)fail('درخواست کالا پیدا نشد.',404);
- return row;
+ return withPurchaseAction(row);
 }
 // The menu is available to every signed-in employee; each notice still requires its own document scope.
 export async function visibleGoodsNotificationTargets(db,user,keys){
@@ -204,12 +216,8 @@ export async function validateGoodsPurchaseEdit(db,id,items,previousItems){
 }
 export async function goodsPurchase(db,user,payload,items,purchaseId){
  const row=await pending(db,user,payload),remaining=Number((row.quantity-row.delivered).toFixed(3)),line=items[0];
- if(row.purchaseId&&!['rejected','cancelled','received'].includes(row.purchaseStatus))fail('برای این درخواست خرید باز وجود دارد.',409);
- if(row.purchaseStatus==='received'){
-  const last=await db.prepare(`SELECT l.quantity AS requested,COALESCE((SELECT SUM(r.quantity) FROM purchase_receipt_lines r WHERE r.request_id=l.purchase_id),0) AS received
-   FROM goods_request_purchases l WHERE l.purchase_id=?`).bind(row.purchaseId).first();
-  if(!last||remaining>Number((last.requested-last.received).toFixed(3)))fail('کالای خرید قبلی را به درخواست‌کننده تحویل دهید.',409);
- }
+ if(row.purchaseAction==='open')fail('برای این درخواست خرید باز وجود دارد.',409);
+ if(row.purchaseAction==='deliver')fail('کالای خرید قبلی را به درخواست‌کننده تحویل دهید.',409);
  if(items.length!==1||!line||line.unit!==row.unit||line.quantity!==remaining||
    (line.catalogItemId||'')!==row.catalogItemId||(!row.catalogItemId&&line.itemName!==row.itemName)||payload.confirmShortage!==true)
   fail('قلم خرید باید مطابق ماندهٔ تأمین‌نشدهٔ درخواست کالا باشد.',409);

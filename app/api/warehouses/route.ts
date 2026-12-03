@@ -1,3 +1,4 @@
+import {readWarehouseSuggestions} from '../../lib/warehouse-suggestions.mjs';
 import {goodsDelivery} from '../../lib/goods-requests.mjs';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {isGoodsKeeper} from '../../lib/jk4-access-names.mjs';
@@ -22,10 +23,12 @@ import {warehouseGuardSql, warehouseGuardReason, withWarehouseDiagnostic} from '
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
-import { AuthUser, hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser } from "../../../db/auth";
+import * as auth from "../../../db/auth";
 import {isFactoryManager} from '../../lib/system-access.mjs';
 import {mixedCatalogIdentity,initialStockExistsSql,initialImportInserts} from '../../lib/warehouse-initial-import.mjs';
 
+type AuthUser = auth.AuthUser;
+const {hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser} = auth;
 const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType,
   keeper_user_id as keeperUserId, keeper_name as keeperName, is_active as isActive,
   created_by_user_id as createdByUserId, created_at as createdAt FROM warehouses`;
@@ -421,6 +424,12 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const section=url.searchParams.get('section');
     if(section)await requireRolePermission(user,'warehouse:'+section,'view');
+    if(section==='suggestions' && url.searchParams.get('batches')==='1'){
+      await requireRolePermission(user,'forms','view');
+      const mayReadInjection=isProductionManager(user)||auth.roleAllowsWorkflow(user,'injection')||user.id==='usr-yazdan';
+      const suggestions=mayReadInjection?await readWarehouseSuggestions(d1,user,isWarehouseManager(user)||isFactoryManager(user)):[];
+      return Response.json({suggestions},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(section==='stock' && url.searchParams.get('report')==='1' && url.searchParams.get('warehouseType')==='finished'){
       const scope=warehouseStockViewScope(user,isWarehouseManager(user)||isFactoryManager(user));
       const where=`w.warehouse_type='finished' AND w.is_active=1 AND ${scope.sql}`;

@@ -47,6 +47,11 @@ import {loadXlsx,writeRtlWorkbook,useActionDialog,userCan,formatNumber,toJalaliS
 import {CatalogIdentityPanel,useMasterDefinitions,formatJalaliDateTime} from './WorkspacePrivate';
 import {InjectionMaterialRequestsPanel} from './InjectionMaterialRequestsPanel';
 
+type WarehouseSuggestion={
+  id:string;sourceId:string;releaseNo:string|null;releaseStatus:string|null;target:string;kind:string;
+  workDate:string;itemName:string;lotNumber:string;unit:string;quantity:number;received:number;expected:number;
+};
+
 export function WarehouseView({
   currentUser,
   users,
@@ -276,56 +281,29 @@ export function WarehouseView({
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
   const editingDisplayNameOnly=Boolean(editingWarehouse && !canManageWarehouse(editingWarehouse.id) &&
     permissions.displayNameIds?.includes(editingWarehouse.id));
-  const warehouseSuggestions = (activeSection === "suggestions" ? workflowRecords : [])
-    .filter(
-      (record) =>
-        record.formType === "injection" &&
-        (record.acceptedCount > 0 || record.scrapCount > 0),
-    )
-    .flatMap((record) => [
-      ...(record.acceptedCount > 0
-        ? [
-            {
-              id: `${record.id}-clean`,
-              itemName:
-                record.moduleName || record.moldCode || record.productName,
-              quantity: record.acceptedCount,
-              unit: "عدد",
-              target: "انبار کلین‌روم",
-              reason: "قطعه سالم تزریق؛ دریافت از سند تولید",
-              lotNumber: record.materialLot,
-              workDate: record.workDate,
-            },
-          ]
-        : []),
-      ...(record.scrapCount > 0
-        ? [
-            {
-              id: `${record.id}-mill`,
-              itemName:
-                record.moduleName || record.moldCode || record.productName,
-              quantity: record.scrapCount,
-              unit: "عدد",
-              target: "انبار آسیاب",
-              reason: "ضایعات پلیمری تزریق",
-              lotNumber: record.materialLot,
-              workDate: record.workDate,
-            },
-          ]
-        : []),
-    ])
-    .filter((suggestion) => {
-      const targetId = activeWarehouses.find(
-        (warehouse) => warehouse.name === suggestion.target,
-      )?.id;
-      return !movements.some(
-        (movement) =>
-          movement.warehouseId === targetId &&
-          movement.itemName === suggestion.itemName &&
-          Number(movement.quantity) >= Number(suggestion.quantity),
-      );
-    })
-    .slice(0, 30);
+  const latestMovementId=movements[0]?.id;
+  const latestWorkflowId=workflowRecords?.[0]?.id;
+  const [suggestions,setSuggestions]=useState<WarehouseSuggestion[]|null>(null);
+  const [suggestionsError,setSuggestionsError]=useState('');
+  const [suggestionsRetry,setSuggestionsRetry]=useState(0);
+  const [suggestionsLimit,setSuggestionsLimit]=useState(30);
+  useEffect(()=>{
+    if(activeSection!=='suggestions')return;
+    const controller=new AbortController();
+    setSuggestions(null);setSuggestionsError('');setSuggestionsLimit(30);
+    async function load(){
+      try{
+        const response=await fetch('/api/warehouses?section=suggestions&batches=1',{cache:'no-store',signal:controller.signal});
+        const data=await response.json();
+        if(!response.ok||!Array.isArray(data.suggestions))throw Error(data.error||'دریافت پیشنهادهای انبار انجام نشد.');
+        if(!controller.signal.aborted)setSuggestions(data.suggestions);
+      }catch(error){
+        if(!controller.signal.aborted)setSuggestionsError(readableError(error instanceof Error?error.message:'دریافت پیشنهادهای انبار انجام نشد.'));
+      }
+    }
+    void load();
+    return ()=>controller.abort();
+  },[activeSection,currentUser.id,historyScopeKey,latestMovementId,latestWorkflowId,suggestionsRetry]);
   const stockForMovement = items.filter(
     (item) =>
       item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0,
@@ -2396,53 +2374,58 @@ export function WarehouseView({
           <div>
             <h3>پیشنهادهای انبار از تولید و QC</h3>
             <p>
-              این‌ها موجودی را جابه‌جا نمی‌کنند؛ مسئول انبار پس از کنترل فیزیکی
-              گردش واقعی را ثبت می‌کند. این پیشنهادها تأیید اجباری QC نیستند.
+              ماندهٔ هر بچ از رسیدهای همان سند محاسبه می‌شود. ثبت دریافت از مسیر دریافت فیزیکی بچ انجام می‌شود.
             </p>
           </div>
-          <span className="badge amber">
-            {formatNumber(warehouseSuggestions.length)} پیشنهاد
-          </span>
+          {suggestions&&<span className="badge amber">{formatNumber(suggestions.length)} پیشنهاد</span>}
         </div>
+        {suggestionsError?<p role="alert">{suggestionsError} <button type="button" onClick={()=>setSuggestionsRetry(n=>n+1)}>تلاش دوباره</button></p>:
+         !suggestions?<p role="status">در حال بررسی اسناد بچ و رسیدهای انبار…</p>:<>
         <div className="responsive-table">
           <SortableTable>
             <thead>
               <tr>
                 <th>تاریخ</th>
                 <th>کالا / قطعه</th>
-                <th>تعداد</th>
+                <th>ماندهٔ دریافت</th>
                 <th>مقصد پیشنهادی</th>
-                <th>علت</th>
-                <th>Lot ماده</th>
+                <th>سند بچ / آمار</th>
+                <th>Lot خروجی</th>
               </tr>
             </thead>
             <tbody>
-              {warehouseSuggestions.length ? (
-                warehouseSuggestions.map((suggestion) => (
+              {suggestions.length ? (
+                suggestions.slice(0,suggestionsLimit).map((suggestion) => (
                   <tr key={suggestion.id}>
                     <td>{displayDigits(normalizeJalaliDate(suggestion.workDate))}</td>
                     <td>
                       <b>{suggestion.itemName}</b>
+                      <div>{suggestion.kind==="injection"?"قطعه سالم تزریق":"ضایعات تزریق"}</div>
                     </td>
                     <td>
                       {formatNumber(suggestion.quantity)} {suggestion.unit}
+                      {suggestion.received>0&&<div>دریافت مستند {formatNumber(suggestion.received)} از {formatNumber(suggestion.expected)}</div>}
                     </td>
                     <td>{suggestion.target}</td>
-                    <td>{suggestion.reason}</td>
+                    <td><bdi>{suggestion.releaseNo||suggestion.sourceId}</bdi>
+                      {!suggestion.releaseNo&&<div>سند بچ پیدا نشد. ابتدا آمار و دریافت قبلی را تطبیق دهید.</div>}
+                      {suggestion.releaseStatus==='received'&&<div>بچ بسته است. مغایرت را با سند انبار تطبیق دهید.</div>}
+                    </td>
                     <td>{suggestion.lotNumber || "—"}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
                   <td colSpan={6} className="empty-cell">
-                    پس از ثبت تزریق، پیشنهاد تحویل قطعه سالم به کلین‌روم یا
-                    ضایعات پلیمری به آسیاب اینجا نمایش داده می‌شود.
+                    در انبارهای مجاز شما بچ تزریق با ماندهٔ دریافت پیدا نشد.
                   </td>
                 </tr>
               )}
             </tbody>
           </SortableTable>
         </div>
+        {suggestions.length>suggestionsLimit&&<button type="button" className="secondary" onClick={()=>setSuggestionsLimit(n=>n+30)}>نمایش پیشنهادهای بیشتر</button>}
+        </>}
       </article>}
       {activeSection === "stock" && <article className="panel table-panel warehouse-stock-table" data-output-scope="warehouse:stock">
         <div className="panel-head">

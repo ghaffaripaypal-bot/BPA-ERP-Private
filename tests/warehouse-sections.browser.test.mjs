@@ -42,7 +42,7 @@ test("warehouse builds only the active section on desktop and mobile", async t =
   const address = vite.httpServer.address();
   assert.equal(typeof address, "object");
   const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE || "playwright");
-  browser = await chromium.launch({ channel: "chrome", headless: true, timeout: 15_000 });
+  browser = await chromium.launch({ channel: process.env.BPA_BROWSER_CHANNEL || "chrome", headless: true, timeout: 15_000 });
   context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
   const page = await context.newPage();
   client = await context.newCDPSession(page);
@@ -115,6 +115,13 @@ test("warehouse builds only the active section on desktop and mobile", async t =
       await evaluate(client, `document.querySelector('[data-section="${section}"]').click()`);
       await eventually(() => evaluate(client, `document.querySelector('${selector}') !== null`), `${section} panel`);
       assert.equal(await evaluate(client, `(() => { const node=document.querySelector('${selector}'); return getComputedStyle(node).display !== 'none'; })()`), true);
+      if(section==='suggestions'){
+        await page.getByText('QC-0',{exact:true}).waitFor();
+        assert.equal(await page.locator('.warehouse-history tbody tr').count(),30);
+        assert.equal(await page.getByText('دریافت مستند ۵ از ۸',{exact:true}).count(),30);
+        await page.getByRole('button',{name:'نمایش پیشنهادهای بیشتر'}).click();
+        await page.getByText('OUT-30',{exact:true}).waitFor();
+      }
     }
     if (width === 390) assert.equal(await evaluate(client, `document.documentElement.scrollWidth <= innerWidth + 2`), true);
     await evaluate(client, `document.querySelector('[data-section="stock"]').click()`);

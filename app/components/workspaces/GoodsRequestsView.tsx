@@ -8,11 +8,11 @@ import {formatNotificationDateTime} from '../../lib/notification-time.mjs';
 import './goods-requests.css';
 
 type Catalog={id:string;code:string;name:string;baseUnit:string};
-type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;createdAt?:string;approvalStatus?:'legacy'|'pending'|'approved'|'rejected';decidedName?:string;decidedAt?:string;decisionReason?:string;purchaseId?:string;purchaseStatus?:string;purchaseNo?:string};
+type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;createdAt?:string;approvalStatus?:'legacy'|'pending'|'approved'|'rejected';decidedName?:string;decidedAt?:string;decisionReason?:string;purchaseId?:string;purchaseStatus?:string;purchaseAction?:'buy'|'deliver'|'open'|'complete';purchaseNo?:string};
 type Stock={id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number;outboundAvailability?:{status:'known'|'unknown';maxOutboundQty:number|null;reason?:string};outboundLot?:{blocked:boolean;reason:string}};
 type Warehouse={id:string;name:string;code:string;isActive:number};
 type Inventory={items:Stock[];warehouses:Warehouse[]};
-type History={deliveries:{id:string;date:string;warehouse:string;actor:string;quantity:number;unit:string;lot:string}[];purchases:{number:string;status:string;quantity:number;rejectionReason?:string}[]};
+type History={row:Goods;deliveries:{id:string;date:string;warehouse:string;actor:string;quantity:number;unit:string;lot:string}[];purchases:{number:string;status:string;quantity:number;rejectionReason?:string}[]};
 const names:Record<string,string>={pending:'منتظر تأیید خرید',under_review:'در حال بررسی خرید',approved:'خرید تأیید شده',rejected:'خرید رد شده',cancelled:'خرید لغو شده',purchasing:'در حال خرید',awaiting_confirmation:'منتظر تأیید خرید',purchased:'منتظر دریافت انبار',partially_received:'بخشی به انبار رسید',received:'خرید به انبار رسید'};
 async function json(url:string,init?:RequestInit){
  const response=await fetch(url,{cache:'no-store',...init});
@@ -66,12 +66,13 @@ function NewGoods({onSaved}:{onSaved:()=>void}){
   <div className="goods-form-footer">{catalog&&<small>کالای انتخاب‌شده: <bdi>{catalog.code}</bdi></small>}<button className="primary" type="submit">{busy?'در حال ثبت…':'ثبت درخواست کالا'}</button></div>
  </fieldset>{message&&<p role="status">{message}</p>}</form>;
 }
-function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;keeper:boolean;reviewer:boolean;canPurchase:boolean;onSaved:()=>void}){
+function RequestDetails({row:listedRow,keeper,reviewer,canPurchase,onSaved}:{row:Goods;keeper:boolean;reviewer:boolean;canPurchase:boolean;onSaved:()=>void}){
  const [history,setHistory]=useState<History|null>(null),[stock,setStock]=useState<Inventory|null>(null),[stockError,setStockError]=useState(''),[error,setError]=useState('');
  const [warehouse,setWarehouse]=useState(''),[itemId,setItemId]=useState(''),[qty,setQty]=useState(''),[confirmed,setConfirmed]=useState(false),[short,setShort]=useState(false);
  const [date,setDate]=useState(()=>toJalaliString(new Date())),[catalog,setCatalog]=useState<Catalog|null>(null),[busy,setBusy]=useState(false);
  const [reason,setReason]=useState(''),[rejecting,setRejecting]=useState(false);
  const quantityHelp=useId(),quantityError=useId(),rejectPanel=useId();
+ const row=history?.row&&history.row.id===listedRow.id&&history.row.revision>=listedRow.revision?history.row:listedRow;
  const canFulfil=keeper&&(!row.approvalStatus||['legacy','approved'].includes(row.approvalStatus));
  const key=useRequestKey(),lock=useRef(false),remaining=Number((row.quantity-row.delivered).toFixed(3));
  useEffect(()=>{
@@ -95,7 +96,7 @@ function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;kee
  const quantityIssue=!qty.trim()?'':!Number.isFinite(entered)?'مقدار مثبت وارد کنید.':
   selected&&required>limit?`حداکثر مقدار قابل ثبت ${formatNumber(limit)} ${row.unit} است.`:'';
  const canDeliver=Boolean(selected&&!selected.outboundLot?.blocked&&(row.catalogItemId||confirmed)&&Number.isFinite(entered)&&required<=limit);
- const canBuy=canPurchase&&(!row.purchaseId||['rejected','cancelled','received'].includes(row.purchaseStatus||''));
+ const canBuy=canPurchase&&Boolean(history?.row)&&(row.purchaseAction==='buy'||(!row.purchaseAction&&!row.purchaseId));
  async function record(event:FormEvent,action:'deliver'|'buy'){
   event.preventDefault();if(lock.current)return;
   lock.current=true;setBusy(true);setError('');
@@ -106,6 +107,7 @@ function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;kee
     await post('/api/warehouses',{...common,action:'record-movement',movementType:'out',warehouseId:warehouse,itemId:selected.id,
      quantity:qty,unit:row.unit,movementDate:date,confirmCatalogId:!row.catalogItemId&&confirmed?selected.catalogItemId:''},key({common,itemId,qty,date}));
    }else{
+    if(!canBuy)throw Error('وضعیت خرید تغییر کرده است. درخواست را تازه‌سازی کنید.');
     const body={...common,action:'create',confirmShortage:short,notes:row.notes,items:[{catalogItemId:row.catalogItemId,itemName:row.itemName,unit:row.unit,quantity:remaining,warehouseId:warehouse}]};
     await post('/api/purchase-requests',body,key(body));
    }
@@ -143,6 +145,8 @@ function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;kee
   {history?.deliveries.map(d=><p key={d.id}>تحویل {formatNumber(d.quantity)} {d.unit} · {d.warehouse} · {d.actor} · {d.date}{d.lot&&<> · Lot <bdi>{d.lot}</bdi></>}</p>)}
   {history?.purchases.map(p=><p key={p.number}>خرید <bdi>{p.number}</bdi> · {formatNumber(p.quantity)} {row.unit} · {names[p.status]||p.status}{p.rejectionReason&&' · دلیل رد: '+p.rejectionReason}</p>)}
   {canFulfil&&remaining>0&&<fieldset className="goods-fulfil" disabled={busy}><legend>اقدام انبار</legend>
+   {row.purchaseAction==='deliver'&&<p>خرید قبلی به انبار رسیده است. برای ثبت تحویل به درخواست‌کننده، انبار و ردیف موجودی را انتخاب کنید.</p>}
+   {row.purchaseStatus==='partially_received'&&<p>خرید قبلی هنوز باز است. می‌توانید مقدار دریافت‌شده را از موجودی به درخواست‌کننده تحویل دهید.</p>}
    {stockError&&<p role="alert">{stockError}</p>}
    <label>انبار تحویل یا مقصد خرید<select value={warehouse} onChange={e=>{setWarehouse(e.target.value);setItemId('');setConfirmed(false);setShort(false);}}>
     <option value="">انتخاب انبار</option>{stock?.warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
@@ -218,7 +222,7 @@ export default function GoodsRequestsView({canPurchase,focus}:{canPurchase:boole
      <span className="goods-status" data-status={row.approvalStatus}>{statusLabel(row)}</span>
      <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="m3 6 5 5 5-5"/></svg>
     </button>
-    {expanded&&<RequestDetails key={row.id+':'+row.revision+':'+row.approvalStatus} row={row} keeper={keeper} reviewer={reviewer} canPurchase={canPurchase} onSaved={()=>void load()}/>}
+    {expanded&&<RequestDetails key={row.id+':'+row.revision+':'+row.approvalStatus+':'+row.purchaseStatus+':'+row.purchaseAction} row={row} keeper={keeper} reviewer={reviewer} canPurchase={canPurchase} onSaved={()=>void load()}/>}
    </div>;
   })}</div>
   {more&&<button className="secondary" disabled={busy} onClick={()=>void load(rows.length)}>نمایش بیشتر</button>}
