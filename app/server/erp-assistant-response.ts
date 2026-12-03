@@ -12,7 +12,7 @@ import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { rememberSubject, type SubjectIndex } from './erp-assistant-subject';
 import { reportCoverage, stillDeniedReportTopics } from './erp-assistant-coverage';
 import { assistantEvidenceText } from './erp-assistant-evidence';
-import { assistantConceptQuestion, assistantChooseExportFormat, assistantChoosesBothFormats, assistantSpecifiesNewSelection, assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
+import { assistantConceptQuestion, assistantNeedsExactReport, assistantChooseExportFormat, assistantChoosesBothFormats, assistantSpecifiesNewSelection, assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
   assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport, assistantWarehouseInventory } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
@@ -94,7 +94,7 @@ const previousSubjectTool = {
 
 const declineTool = {
   name: 'no_erp_evidence',
-  description: 'برای احوال‌پرسی greeting، تعریف کوتاهِ مفهوم شناخته‌شده concept، برای هر توضیح آموزشی یا تفاوت مفهومی ERP دیگر explain=true و برای ابهام مؤثر clarify را انتخاب کن. بدون این سه گزینه فقط برای پرسش عمومی یا خارج از داده‌های ERP، از جمله هوا، وب یا دانسته‌های عمومی، این گزینه را به‌تنهایی انتخاب کن. همچنین اگر خوانندهٔ مجاز مناسبی برای موضوع نداری از این گزینه استفاده کن. داده‌ای خوانده نمی‌شود.',
+  description: 'برای احوال‌پرسی greeting، تعریف کوتاهِ مفهوم شناخته‌شده concept، برای هر توضیح آموزشی یا تفاوت مفهومی ERP دیگر explain=true و برای ابهام مؤثر clarify را انتخاب کن. برای یک گفت‌وگوی روزمره، ترجمه، بازنویسی متن یا پرسش دانستنی مستقل، general=new بده. برای پیگیریِ جواب عمومی قبلی مثل «ساده‌تر بگو» general=continue بده. چیزهایی که فقط با خواندن اطلاعات کارخانه معلوم می‌شوند نیاز به خوانندهٔ مجاز دارند. برای آن‌ها general نده. اگر هیچ خوانندهٔ مربوطی نداری، بدون گزینه برگرد. داده‌ای خوانده نمی‌شود.',
   parameters: {type:'object',properties:dialogueOptions,additionalProperties:false},
 } as const;
 type ToolDefinition = (typeof toolDefinitions)[number] | AdditionalReportDefinition | typeof declineTool | typeof previousSubjectTool | typeof exportPreviousTool;
@@ -111,7 +111,8 @@ export type AssistantContextTurn = { question: string; answer?: string };
 
 export type ErpAssistantProvider = {
   identity?: AssistantProviderIdentity;
-  explainConcept?(question:string, controls:{signal:AbortSignal; beforeModelRequest:()=>Promise<void>; onProgress:()=>void}):Promise<string>;
+  converse?(question:string, controls:{signal:AbortSignal; beforeModelRequest:()=>Promise<void>; onProgress:()=>void},
+    purpose:'education'|'general', previous?:AssistantContextTurn):Promise<string>;
   respond(input: {
     question: string;
     tools: readonly ToolDefinition[];
@@ -160,8 +161,9 @@ type BeginTurn = { status: 'claimed'; history: HistoricContext[]; awaitingFormat
 export type AssistantPersistence = {
   begin: (userId: string, turn: ClaimInput, request?: Request) => Promise<BeginTurn>;
   complete: (userId: string, requestId: string, turn: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[];
-    mode?: AssistantMode; reports?: AssistantSavedReport[]; subjects?:SubjectIndex }) => Promise<boolean>;
+    mode?: AssistantMode; reports?: AssistantSavedReport[]; subjects?:SubjectIndex; isolatedDialogue?:boolean }) => Promise<boolean>;
   fail: (userId: string, requestId: string) => Promise<void>;
+  previousDialogue?: (owner:string, conversationId:string, fingerprint:string|null) => Promise<AssistantContextTurn|undefined>;
   previousSubject?: (userId:string, conversationId:string, fingerprint:string|null, request:Request) => Promise<Extract<BeginTurn,{status:'claimed'}>>;
   previousReport?: (userId: string, conversationId: string, accessFingerprint: string | null) => Promise<AssistantPriorReport>;
 };
@@ -343,6 +345,8 @@ async function readQuestion(request: Request, signal: AbortSignal): Promise<Conv
 type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   context?: AssistantContextTurn[];
   previousHidden?:boolean;
+  readDialogue?:()=>Promise<AssistantContextTurn|undefined>;
+  isolatedDialogue?:boolean;
   readSubject?:()=>Promise<Extract<BeginTurn,{status:'claimed'}>>;
   previousDeniedTopics?:string[];
   subjects?:SubjectIndex;
@@ -414,7 +418,8 @@ async function* answerFrames(
       return;
     }
     const hiddenFollowup=turn.previousHidden && assistantReferencesPreviousSubject(turn.question);
-    if((hiddenFollowup||assistantNeedsPreviousSubject(turn.question))&&!turn.context?.length) {
+    if((hiddenFollowup||assistantNeedsPreviousSubject(turn.question))&&!turn.context?.length &&
+      (hiddenFollowup || !auto || !(await abortable(turn.readDialogue?.() ?? Promise.resolve(undefined),signal)))) {
       const stillDenied=stillDeniedReportTopics(turn.previousDeniedTopics??[],tools);
       let message=sectionDenial(stillDenied);
       if(turn.previousHidden) {
@@ -551,6 +556,10 @@ async function* answerFrames(
         const selector=prior.history.at(-1)?.selector;
         if(!selector) {
           const denied=stillDeniedReportTopics(prior.previousDeniedTopics??[],tools);
+          if(!prior.previousHidden && !denied.length && turn.readDialogue && await abortable(turn.readDialogue(),signal)) {
+            toolResult={tool:event.name,data:{previousTurn:'general_conversation',hasReport:false}};
+            continue;
+          }
           const prompt=denied.length?assistantMessages.ACCESS_DENIED:prior.previousHidden?'دسترسی فعلی به گزارش قبلی قابل تأیید نیست. نام گزارش را بفرستید تا دوباره بررسی کنم.':'کدام گزارش را می‌گویید؟';
           yield {type:'delta',text:prompt};
           yield completed();
@@ -582,14 +591,38 @@ async function* answerFrames(
         if(explanation) {
           if(grounded || unavailable || consultedSelector || turn.context?.length || !assistantConceptQuestion(turn.question)){
             reply='برای بررسی دادهٔ واقعی، نام گزارش و بازه یا کالای موردنظر را مشخص کنید.';
-          } else if (provider.explainConcept) {
+          } else if (provider.converse) {
             startIdleTimer();
-            reply=await abortable(provider.explainConcept(turn.question,modelControls),providerSignal).finally(stopIdleTimer);
+            reply=await abortable(provider.converse(turn.question,modelControls,'education'),providerSignal).finally(stopIdleTimer);
             await recheck();
+            turn.isolatedDialogue=true;
           } else {
             reply='برای این مفهوم توضیح آماده‌ای ندارم.';
           }
         }
+        const generalRequest=event.args && typeof event.args==='object' && !Array.isArray(event.args)
+          && Object.keys(event.args).length===1 && 'general' in event.args ? event.args.general : undefined;
+        if(generalRequest==='new' || generalRequest==='continue') {
+          const canConverse=auto && !grounded && !toolCalls && !consultedSelector && !unavailable && !clarification
+            && !turn.context?.length && !turn.previousHidden && !turn.previousDeniedTopics?.length
+            && !coverage.missing().length && !assistantNeedsExactReport(turn.question) && !turn.formats.length;
+          const previous=canConverse && generalRequest==='continue' && turn.readDialogue
+            ? await abortable(turn.readDialogue(),signal) : undefined;
+          if (!canConverse) {
+            reply='برای بررسی اطلاعات ثبت‌شده، نام گزارش یا موضوع موردنظرت را بگو.';
+          } else if (generalRequest==='continue' && !previous) {
+            reply='کدام متن یا موضوع را می‌گویی؟';
+          } else if(provider.converse) {
+            startIdleTimer();
+            reply=await abortable(provider.converse(turn.question,modelControls,'general',previous),providerSignal).finally(stopIdleTimer);
+            await recheck();
+            turn.isolatedDialogue=true;
+          } else {
+            throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
+          }
+        }
+        if (reply && event.args && typeof event.args==='object' && ('concept' in event.args || 'greeting' in event.args)
+          && !grounded && !toolCalls && !consultedSelector && !turn.context?.length && !turn.previousHidden && !unavailable && !clarification)turn.isolatedDialogue=true;
         if (reply===null) {
           throw new AssistantIssue('INVALID_ARGUMENTS');
         }
@@ -818,7 +851,7 @@ async function* replay(
   }
 }
 
-type Persisted = { owner: string; requestId: string; store: AssistantPersistence; taskIds: Set<string>; reports: AssistantSavedReport[]; subjects:SubjectIndex };
+type Persisted = { turn:ProviderTurn; owner: string; requestId: string; store: AssistantPersistence; taskIds: Set<string>; reports: AssistantSavedReport[]; subjects:SubjectIndex };
 
 async function* previousReportFrames(
   request: Request, input: ConversationInput, access: Authorization, formats: AssistantFileFormat[], claim: Persisted, signal: AbortSignal, selectedReport?: AssistantPriorReport,
@@ -912,6 +945,7 @@ async function* persistFrames(
         saved = await claim.store.complete(claim.owner, claim.requestId, {
           answer, sources: [...sources.values()].slice(-12), requiredTaskIds: [...claim.taskIds],
           ...(frame.mode && { mode: frame.mode }),
+          ...(claim.turn.isolatedDialogue && {isolatedDialogue:true}),
           ...(claim.subjects.size && { subjects:claim.subjects }),
           ...(claim.reports.length > 0 && { reports: claim.reports }),
         });
@@ -996,9 +1030,14 @@ export function createErpAssistantRoutes(
           }
           if (claim.status !== 'claimed') return refusal(claimError(claim.status));
           turn.subjects=new Map();
-          claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds, reports, subjects:turn.subjects };
+          claimed = { turn, owner: access.userId, requestId: input.requestId, store: history, taskIds, reports, subjects:turn.subjects };
           signal.throwIfAborted();
           turn.context = priorContext(claim.history,input.question);
+          if(history.previousDialogue){
+            const load=history.previousDialogue;
+            let prior:Promise<AssistantContextTurn|undefined>|undefined;
+            turn.readDialogue=()=>prior??=load(access.userId,input.conversationId,access.fingerprint);
+          }
           if(history.previousSubject){
             const load=history.previousSubject;
             turn.readSubject=()=>load(access.userId,input.conversationId,access.fingerprint,request);

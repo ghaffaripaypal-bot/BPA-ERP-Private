@@ -21,6 +21,7 @@ const clarificationPrompts = {
   metric: 'کدام عدد گزارش را می‌خواهید؟ مثلاً تعداد کل، تعداد پذیرفته یا ضایعات؟',
 };
 export const dialogueOptions = {
+  general: {type:'string',enum:['new','continue'],description:'درخواست مستقل روزمره یا بازنویسی و ترجمهٔ متن ارسالی: new. پیگیری پاسخ عمومی قبلی: continue. برای داده‌های واقعی این شرکت یا پیگیری گزارش استفاده نکن.'},
   explain: {type:'boolean',description:'برای توضیح عمومی یک مفهوم ERP به زبان خود کاربر true بده؛ فقط وقتی سؤال کاملاً مستقل از داده یا وضعیت این شرکت است. برای راهنمایی دربارهٔ مسیر خاص در سایت یا رکورد واقعی این گزینه مجاز نیست.'},
   concept: {type:'string', enum:Object.keys(conceptDefinitions), description:'برای تعریف یا توضیح مفهومی ERP، مفهوم مرتبط را انتخاب کن. برای پرسش دربارهٔ مقادیر واقعی از ابزار خواندن استفاده کن.'},
   clarify: {type:'string', enum:Object.keys(clarificationPrompts), description:'اگر فقط یک مشخصهٔ ضروری از درخواست معلوم نیست، همان را بپرس.'},

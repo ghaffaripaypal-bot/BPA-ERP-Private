@@ -52,10 +52,16 @@ function sourceRows(value: unknown): AssistantSource[] {
   });
 }
 
+// Mark only answers known to have been composed independently of ERP evidence.
+const isolatedDialogueEvidence = JSON.stringify([{kind:'isolated-dialogue',version:1}]);
+
 type TurnEvidence = { sources: AssistantSource[]; reports: AssistantSavedReport[]; subjects:SubjectIndex };
 
 function turnEvidence(row: TurnRow): TurnEvidence | null {
   try {
+    if (row.sources===isolatedDialogueEvidence && row.mode==='erp' && !row.imageId && row.requiredTaskIds==='[]'){
+      return {sources:[],reports:[],subjects:new Map()};
+    }
     const stored: unknown = JSON.parse(row.sources);
     if (!Array.isArray(stored) || stored.length > maximumEvidence) return null;
     const sources: unknown[] = [];
@@ -198,6 +204,14 @@ export async function readAssistantPreviousSubject(owner:string, conversationId:
   return authorizedSubject(owner,prior?.status==='complete'?[prior]:[],fingerprint,request);
 }
 
+export async function readAssistantPreviousDialogue(owner:string, conversationId:string, fingerprint:string|null) {
+  const prior=await getRuntimeD1().prepare(readTurn + " WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status<>'pending' ORDER BY t.turn_no DESC LIMIT 1")
+    .bind(owner,conversationId).first<TurnRow>();
+  if(!prior || prior.status!=='complete' || prior.mode!=='erp' || prior.imageId || prior.requiredTaskIds!=='[]'
+    || prior.sources!==isolatedDialogueEvidence || !prior.answer || !sameScope(prior,fingerprint))return undefined;
+  return {question:prior.question,answer:prior.answer};
+}
+
 export async function beginAssistantTurn(owner: string, input: {
   requestId: string; question: string; imageId?: string; conversationId?: string; mode?: AssistantRequestMode; accessFingerprint?: string | null;
 }, request?: Request): Promise<AssistantBegin> {
@@ -271,7 +285,7 @@ export async function beginAssistantTurn(owner: string, input: {
 }
 
 export async function completeAssistantTurn(owner: string, requestId: string, output: {
-  answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: Mode; reports?: AssistantSavedReport[]; subjects?:SubjectIndex;
+  answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: Mode; reports?: AssistantSavedReport[]; subjects?:SubjectIndex; isolatedDialogue?:boolean;
 }) {
   const answer = typeof output.answer === 'string' ? output.answer.trim() : '';
   const id = assistantUuid(requestId);
@@ -285,7 +299,8 @@ export async function completeAssistantTurn(owner: string, requestId: string, ou
     return checked.length&&checked.length<=assistantReadBudget?{...source,subjects:checked}:source;
   }), ...reports];
   if (evidence.length > maximumEvidence) return false;
-  const sources = JSON.stringify(evidence);
+  if(output.isolatedDialogue && (evidence.length || required.length || output.mode==='chat'))return false;
+  const sources = output.isolatedDialogue ? isolatedDialogueEvidence : JSON.stringify(evidence);
   if (sources.length > 8192) return false;
   const general = output.mode === 'chat';
   const taskProof = JSON.stringify(required);
