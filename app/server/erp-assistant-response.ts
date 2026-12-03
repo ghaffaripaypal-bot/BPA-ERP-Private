@@ -1125,7 +1125,9 @@ export function createErpAssistantRoutes(
             turn.readSubject=()=>load(access.userId,input.conversationId,access.fingerprint,request);
           }
           turn.awaitingFormat=claim.awaitingFormat;
-          turn.previousReportAvailable=claim.previousReportAvailable;
+          // Only advertise recovery when this persistence adapter can reauthorize
+          // and return a selector. A report cue alone must never trigger a retry.
+          turn.previousReportAvailable=Boolean(turn.readSubject && claim.previousReportAvailable);
           turn.previousHidden=claim.previousHidden;
           turn.previousDeniedTopics=claim.previousDeniedTopics;
         }

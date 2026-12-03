@@ -41,6 +41,8 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
     assert.equal(body.tool_choice,'required');
     const weather=question.includes('هوا');
     if (weather) {
+      assert.ok(!body.tools.some(tool=>tool.name==='previous_report_subject'));
+      assert.doesNotMatch(body.input[0].content,/نوبت قبل همین گفتگو یک گزارش ERP بود/);
       assert.equal(body.input.filter(item=>item.role==='user').length,1);
       assert.ok(!body.input.some(item=>item.role==='assistant'||item.type==='function_call_output'));
     }
@@ -67,7 +69,8 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
   assert.doesNotMatch(JSON.stringify(first),/UNSUPPORTED/);
   const weather=await ask('هوا فردا چطور است؟');
   assert.deepEqual(weather.map(frame=>frame.type),['delta','done']);
-  assert.match(weather[0].text,/اطلاعاتی برای این پرسش پیدا نشد/);
+  assert.match(weather[0].text,/کدام موضوع/);
+  assert.doesNotMatch(weather[0].text,/پیدا نشد/);
   assert.doesNotMatch(JSON.stringify(weather),/BPD-10|تروکار|UNSUPPORTED/);
   const invalidFile=await ask('excelle bede ino');
   assert.ok(!invalidFile.some(frame=>frame.type==='artifact'));

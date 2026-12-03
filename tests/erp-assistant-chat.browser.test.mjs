@@ -338,7 +338,7 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   const saved=panel.getByRole('region',{name:'پیام‌های گفتگو',exact:true}).locator('article.erp-assistant-answer');
   const first='پیام با دریافت سابقه';
   await submit(panel,message,first);
-  await saved.filter({hasText:first}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).waitFor();
+  await saved.filter({hasText:first}).getByText(/کدام موضوع را بررسی کنم/).waitFor();
   assert.equal(await message.inputValue(),'');
   assert.equal(await panel.getByRole('alert').count(),0);
   assert.deepEqual(questions,[first]);
@@ -351,13 +351,13 @@ test('lost final frame recovers from saved history and an unchanged retry replay
   await message.fill('پیش‌نویس پیام بعدی');
   await panel.getByRole('alert').getByText('ارتباط با ERP پیش از پایان پاسخ قطع شد. دوباره تلاش کنید.').waitFor();
   await panel.getByRole('button',{name:'تلاش دوباره',exact:true}).click();
-  await panel.locator('.erp-assistant-answer').filter({hasText:second}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).waitFor();
+  await panel.locator('.erp-assistant-answer').filter({hasText:second}).getByText(/کدام موضوع را بررسی کنم/).waitFor();
   await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
   holdHistory=false;
   resumeHistory();
-  await saved.filter({hasText:second}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).waitFor();
+  await saved.filter({hasText:second}).getByText(/کدام موضوع را بررسی کنم/).waitFor();
   assert.equal(await message.inputValue(),'پیش‌نویس پیام بعدی');
-  assert.equal(await panel.locator('.erp-assistant-answer').filter({hasText:second}).getByText(/اطلاعاتی برای این پرسش پیدا نشد/).count(),1);
+  assert.equal(await panel.locator('.erp-assistant-answer').filter({hasText:second}).getByText(/کدام موضوع را بررسی کنم/).count(),1);
   assert.deepEqual(questions,[first,second]);
   assert.equal(posts.filter(post=>post.question===second).length,2);
   assert.equal(posts[1].requestId,posts[2].requestId);
