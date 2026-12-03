@@ -1,21 +1,47 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import {constants} from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {hash, loadPlatform} from './identity.mjs';
 import {environmentFingerprint} from './deepseek-activation.mjs';
 
-export async function loadLiaraToken() {
+const releaseAccount = 'ghaffaripaypal';
+
+export function assertMountedTokenIdentity(user, expectedEmail) {
+  const email = String(expectedEmail || '').trim().toLowerCase();
+  if (!user?.emailVerifiedAt || !email || email.split('@')[0] !== releaseAccount
+      || email !== String(user.email || '').trim().toLowerCase() || !/^[^@\s]+@[^@\s]+$/.test(email)) {
+    throw Error('CURRENT_DESIGNATED_ACCOUNT_REQUIRED');
+  }
+}
+
+export async function loadLiaraToken(tokenFile = process.env.BPA_LIARA_TOKEN_FILE) {
+  if (tokenFile !== undefined) {
+    if (process.platform !== 'linux' || !path.isAbsolute(tokenFile)) throw Error('PRIVATE_LIARA_TOKEN_FILE_REQUIRED');
+    const file = await fs.open(tokenFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0 || !stat.size || stat.size > 16384) {
+        throw Error('PRIVATE_LIARA_TOKEN_FILE_REQUIRED');
+      }
+      const token = (await file.readFile('utf8')).trim();
+      if (!token || /\s/.test(token)) throw Error('PRIVATE_LIARA_TOKEN_FILE_REQUIRED');
+      return {account: releaseAccount, token, mounted: true};
+    } finally {
+      await file.close();
+    }
+  }
   const auth = JSON.parse(await fs.readFile(path.join(os.homedir(), '.liara-auth.json'), 'utf8'));
   const entry = Object.entries(auth.accounts || {}).find(([, value]) => value.current === true);
-  if (entry?.[0] !== 'ghaffaripaypal' || !entry[1].api_token) throw Error('CURRENT_DESIGNATED_ACCOUNT_REQUIRED');
+  if (entry?.[0] !== releaseAccount || !entry[1].api_token) throw Error('CURRENT_DESIGNATED_ACCOUNT_REQUIRED');
   return {account: entry[0], token: entry[1].api_token};
 }
 
 export async function createContext(repo, {publicationCapacity = true, remoteTimeoutMs = 45000} = {}) {
   const platform = await loadPlatform(repo);
-  const {account, token} = await loadLiaraToken();
+  const {account, token, mounted} = await loadLiaraToken();
   const requireCli = createRequire(pathToFileURL(path.join(repo, 'deployment/liara-tools/package.json')));
   const {createReleaseRemote} = await import(pathToFileURL(path.join(repo, 'scripts/lib/liara-release-exec.mjs')).href);
   const {assertMaintenanceQuota, assertRollbackCapacity} = await import(pathToFileURL(path.join(repo, 'scripts/lib/liara-publication-safety.mjs')).href);
@@ -38,6 +64,7 @@ export async function createContext(repo, {publicationCapacity = true, remoteTim
     api('/v1/projects/' + platform.app + '/releases?page=1&count=100'),
     api('/v1/me'),
   ]);
+  if (mounted) assertMountedTokenIdentity(me.user, process.env.BPA_LIARA_VERIFIED_EMAIL);
   const vars = new Map((project.envs || []).map(row => [row.key, row.value]));
   if (project.project_id !== platform.app || project.status !== 'ACTIVE' || project.scale !== 1 || project.zeroDowntime !== false || vars.get('BPA_ENVIRONMENT') !== 'liara-production' || vars.get('BPA_PRODUCTION_ENABLED') !== '1') {
     throw Error('PRODUCTION_CONFIG_CHANGED');
