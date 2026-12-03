@@ -1,4 +1,5 @@
-import { parsePresentation, presentationSchema, type ReportPresentation } from './erp-assistant-dialogue';
+import type { AssistantFileFormat } from '../lib/erp-assistant-protocol';
+import { parsePresentation, presentationSchema, parseReportFormats, reportFormatsSchema, type ReportPresentation } from './erp-assistant-dialogue';
 import { assistantAttachmentLimit, assistantAttachmentMime, isAssistantImageMime } from '../lib/erp-assistant-attachment';
 import { tehranDay } from '../lib/daily-work-report.mjs';
 import { AssistantIssue, type ErpAssistantProvider } from './erp-assistant-response';
@@ -169,7 +170,7 @@ async function* readRound(
   throw new AssistantIssue('PROVIDER_STREAM_INVALID');
 }
 
-function toolRequest(item: JsonRecord, known: ModelInput['tools']): {type:'tool'; name:ModelInput['tools'][number]['name']; args:unknown; presentation?:ReportPresentation} {
+function toolRequest(item: JsonRecord, known: ModelInput['tools']): {type:'tool'; name:ModelInput['tools'][number]['name']; args:unknown; outputFormats?:AssistantFileFormat[]; presentation?:ReportPresentation} {
   const tool = known.find(candidate => candidate.name === item.name);
   if (!tool) throw new AssistantIssue('TOOL_NOT_ALLOWED');
   if (typeof item.call_id !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(item.call_id)
@@ -189,7 +190,7 @@ function isReader(name:string) {
 
 // The planning flag travels outside the reader payload and never reaches a query.
 function withReadDecision(parameters:Record<string,unknown>) {
-  return {...parameters, properties:{...record(parameters.properties),presentation:presentationSchema,finishesQuestion:{type:'boolean',
+  return {...parameters, properties:{...record(parameters.properties),outputFormats:reportFormatsSchema,presentation:presentationSchema,finishesQuestion:{type:'boolean',
     description:'اگر این خوانش موفق شود، پاسخ همهٔ قسمت‌های پرسش آماده است؟ برای کشف هویت، مقایسهٔ ناتمام، یا هر خوانش بعدی لازم، false بده.'}}};
 }
 
@@ -221,13 +222,13 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
     include: ['reasoning.encrypted_content'], max_output_tokens: selection.reasoning === 'high' ? 8192 : 1500,
   } : { model: selection.model, reasoning: { effort: selection.reasoning }, max_output_tokens: 8192 };
   const fetcher = transport.fetcher ?? fetch;
-  async function* respondRounds({tools, signal, beforeModelRequest, onProgress, reportReady, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
+  async function* respondRounds({tools, signal, beforeModelRequest, onProgress, reportReady, awaitingFormat, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
     content: JsonRecord[], attachmentBytes: number, education=false): ReturnType<ErpAssistantProvider['respond']> {
       const educationInstructions = 'فقط یک توضیح آموزشی کوتاه به فارسی دربارهٔ مفهوم عمومی ERP که کاربر پرسیده بده. با یک تعریف یا تفاوت مستقیم شروع کن. هیچ اطلاعاتی دربارهٔ این شرکت، کارکنان، داده‌ها، موجودی، عدد عملیاتی، مجوز، قابلیت فعلی نرم‌افزار یا مسیر منوی آن در اختیار نداری. دربارهٔ آن‌ها ادعا نکن. لینک نده. اگر درخواست نیازمند اطلاعات این شرکت یا سایت است، فقط مشخص کن چه گزارش یا اطلاعاتی لازم است.';
       const instructions = !allowGeneral ? reportInstructions : tools.length ? combinedInstructions : chatInstructions;
       const discovery = tools.some(tool => tool.name === 'erp_search' || tool.name === 'warehouse_stock_summary');
       const input: JsonRecord[] = [
-        { role: 'developer', content: education ? educationInstructions : conversationInstructions + instructions + (discovery ? retrievalInstructions : '') + (reportReady ? ' برای هر قسمت سؤال، منبع مجاز همان قسمت را بخوان. finishesQuestion را برای آخرین خوانش لازم، وقتی موفقیت آن همهٔ قسمت‌ها را پوشش می‌دهد، true قرار بده؛ سرور پاسخ مستند را مستقیماً نمایش می‌دهد.' : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
+        { role: 'developer', content: education ? educationInstructions : conversationInstructions + instructions + (awaitingFormat?' سؤال قبلی دستیار درخواست انتخاب قالب برای همان گزارش بود: اکسل، PDF یا هر دو. اگر پیام فعلی پاسخ به آن است، قالب‌های خواسته‌شده را به export_previous_report بده. اگر کاربر موضوع را تغییر داده، درخواست جدید او را دنبال کن.':'') + (discovery ? retrievalInstructions : '') + (reportReady ? ' برای هر قسمت سؤال، منبع مجاز همان قسمت را بخوان. finishesQuestion را برای آخرین خوانش لازم، وقتی موفقیت آن همهٔ قسمت‌ها را پوشش می‌دهد، true قرار بده؛ سرور پاسخ مستند را مستقیماً نمایش می‌دهد.' : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
         ...context.flatMap(({ question, answer }) => [
           { role: 'user', content: question }, ...(answer === undefined ? [] : [{ role: 'assistant', content: answer }]),
         ]),
@@ -308,6 +309,13 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
             const checked=parsePresentation(presentation);
             if(!checked)throw new AssistantIssue('INVALID_ARGUMENTS');
             event.presentation=checked;
+            event.args=args;
+          }
+          if(reportReady && isReader(event.name) && event.args && typeof event.args==='object' && !Array.isArray(event.args) && 'outputFormats' in event.args){
+            const {outputFormats,...args}=event.args;
+            const formats=parseReportFormats(outputFormats);
+            if(!formats)throw new AssistantIssue('INVALID_ARGUMENTS');
+            event.outputFormats=formats;
             event.args=args;
           }
           const result = yield event;

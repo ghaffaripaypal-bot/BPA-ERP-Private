@@ -1,4 +1,4 @@
-import { dialogueOptions, dialogueReply, type ReportPresentation } from './erp-assistant-dialogue';
+import { dialogueOptions, dialogueReply, parseReportFormats, reportFormatsSchema, type ReportPresentation } from './erp-assistant-dialogue';
 import { productionStageQuestion } from './erp-assistant-stage-stock';
 import { requireSessionUser } from '../../db/auth';
 import { getRuntimeD1 } from '../../db/runtime-schema';
@@ -12,7 +12,7 @@ import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { rememberSubject, type SubjectIndex } from './erp-assistant-subject';
 import { reportCoverage, stillDeniedReportTopics } from './erp-assistant-coverage';
 import { assistantEvidenceText } from './erp-assistant-evidence';
-import { assistantConceptQuestion, assistantChooseExportFormat, assistantChoosesBothFormats, assistantMayReferToExport, assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
+import { assistantConceptQuestion, assistantChooseExportFormat, assistantChoosesBothFormats, assistantSpecifiesNewSelection, assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
   assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport, assistantWarehouseInventory } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
@@ -82,13 +82,13 @@ const toolDefinitions = [
 
 const exportPreviousTool = {
   name: 'export_previous_report',
-  description: 'فقط اگر کاربر فایلِ همان گزارش قبلی این گفتگو را می‌خواهد انتخاب کن. عبارت فارسی یا فینگلیش می‌تواند غیرمستقیم باشد. اگر کالا، بازه یا فیلتر تغییر کرده یا گزارش تازه‌ای خواسته، ابزار خواندن همان گزارش را انتخاب کن. برای پرسش دربارهٔ فایل از این ابزار استفاده نکن. قالب‌های درخواستی و مجوزشان را سرور تعیین می‌کند.',
-  parameters: noArguments,
+  description: 'فقط اگر کاربر فایلِ همان گزارش قبلی این گفتگو را می‌خواهد انتخاب کن. عبارت فارسی یا فینگلیش می‌تواند غیرمستقیم باشد. اگر کالا، بازه یا فیلتر تغییر کرده یا گزارش تازه‌ای خواسته، ابزار خواندن همان گزارش را انتخاب کن. برای پرسش دربارهٔ فایل از این ابزار استفاده نکن. قالب را از مقصود کاربر (قابل چاپ، قابل محاسبه و مانند آن) یا جوابش به سؤال قالب تشخیص بده. برای گزارش متنی یا فیلتر تازه این ابزار را انتخاب نکن.',
+  parameters:{type:'object',properties:{outputFormats:reportFormatsSchema},additionalProperties:false},
 } as const;
 
 const previousSubjectTool = {
   name:'previous_report_subject',
-  description:'اگر درخواست جدید ادامهٔ گزارش همین گفتگو است (مثلاً بازه یا معیار عوض شده) و موضوع در زمینه نیست، یک بار انتخاب قبلی را بگیر. دادهٔ گزارش را سپس با فیلترهای اصلاح‌شده دوباره بخوان. برای پرسش مستقل یا خروجی فایل از این ابزار استفاده نکن.',
+  description:'اگر درخواست جدید ادامهٔ گزارش همین گفتگو است (مثلاً بازه یا معیار عوض شده) و موضوع در زمینه نیست، یک بار انتخاب قبلی را بگیر. دادهٔ گزارش را سپس با فیلترهای اصلاح‌شده دوباره بخوان. اگر گزارش بدون موضوع خواسته شده، پیش از پرسیدن دوبارهٔ موضوع، انتخاب همین گفتگو را بگیر. فایل قبلی هم می‌تواند همان گزارش باشد. فقط پس از بازخوانی گزارش پاسخ بده. برای پرسش مستقل از این ابزار استفاده نکن.',
   parameters:noArguments,
 } as const;
 
@@ -103,7 +103,7 @@ type ProviderToolResult = { tool: ToolName; data: unknown };
 const isAdditionalReport = (name: ToolName): name is AdditionalReportTool => name === workspaceReportTool || name === sensitiveReportTool || name === operationalReportTool;
 const isGlobalRead = (name: ToolName) => name === assistantSearchTool || name === assistantStockSummaryTool;
 type ProviderEvent =
-  | { type: 'tool'; name: ToolName; args: unknown; presentation?:ReportPresentation }
+  | { type: 'tool'; name: ToolName; args: unknown; outputFormats?:AssistantFileFormat[]; presentation?:ReportPresentation }
   | { type: 'delta'; text: string };
 
 export type AssistantProviderImage = { bytes: Uint8Array; contentType: AssistantAttachmentMime; filename?: string };
@@ -118,6 +118,7 @@ export type ErpAssistantProvider = {
     signal: AbortSignal;
     beforeModelRequest: () => Promise<void>;
     onProgress?: () => void;
+    awaitingFormat?:boolean;
     reportReady?: (finishesQuestion:boolean|undefined) => boolean;
     context?: readonly AssistantContextTurn[];
     image?: AssistantProviderImage;
@@ -152,7 +153,7 @@ type ConversationInput = {
 
 type ClaimInput = ConversationInput & { requestId: string; accessFingerprint?: string | null };
 type HistoricContext = { selector?: string; question: string; answer: string; hadImage: boolean; hasSources: boolean; mode?: AssistantMode };
-type BeginTurn = { status: 'claimed'; history: HistoricContext[]; previousHidden?:true; previousDeniedTopics?:string[] }
+type BeginTurn = { status: 'claimed'; history: HistoricContext[]; awaitingFormat?:true; previousHidden?:true; previousDeniedTopics?:string[] }
   | { status: 'replay'; turn: AssistantStoredTurn; requiredTaskIds?: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
@@ -348,7 +349,8 @@ type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   requiresScope: boolean;
   mayReadReport: boolean;
   formats: AssistantFileFormat[];
-  exportPrevious?: () => AsyncGenerator<AssistantFrame>;
+  awaitingFormat?:boolean;
+  exportPrevious?: (formats:AssistantFileFormat[]) => AsyncGenerator<AssistantFrame>;
 };
 
 function priorContext(history: HistoricContext[], question: string): AssistantContextTurn[] {
@@ -388,6 +390,7 @@ async function* answerFrames(
     const toolBudget = canDiscover ? assistantReadBudget : legacyToolCalls;
     const evidence:(ProviderToolResult & {presentation?:ReportPresentation; summary?:string})[]=[];
     const sourceLabels=new Set<string>();
+    const requestedOutput=new Set<AssistantFileFormat>();
     let clarification='';
     let consultedSelector:string|undefined;
     let grounded = false;
@@ -497,7 +500,7 @@ async function* answerFrames(
     };
     response = provider.respond({
       question: turn.question, tools: turn.exportPrevious ? [...tools, exportPreviousTool, declineTool] : [...tools, declineTool], context: turn.context,
-      allowGeneral:false, toolBudget, reportReady:decision=>coverage.complete(decision),
+      allowGeneral:false, toolBudget, awaitingFormat:turn.awaitingFormat, reportReady:decision=>coverage.complete(decision),
       ...modelControls,
     });
     let toolResult: ProviderToolResult | undefined;
@@ -523,10 +526,10 @@ async function* answerFrames(
         if(!body&&!unavailable&&!auto)throw new AssistantIssue('DATA_REQUIRED');
         yield {type:'delta',text:text || clarification || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
         const downloadableReports = reports.filter(report => supportsAssistantReportFile(report.access));
-        if (grounded && turn.formats.length && downloadableReports.length) {
-          const missing = turn.formats.filter(format => !downloadableReports.some(report => report.formats.includes(format)));
+        if (grounded && requestedOutput.size && downloadableReports.length) {
+          const missing = [...requestedOutput].filter(format => !downloadableReports.some(report => report.formats.includes(format)));
           if (missing.length) yield { type: 'delta', text: '\nمجوز دریافت ' + missing.map(format => format === 'xlsx' ? 'اکسل' : 'PDF').join(' و ') + ' برای این گزارش در این حساب فعال نیست.' };
-        } else if (grounded && turn.formats.length) {
+        } else if (grounded && requestedOutput.size) {
           yield { type: 'delta', text: '\nخروجی فایل برای این گزارش هنوز در دستیار در دسترس نیست.' };
         }
         yield completed();
@@ -559,10 +562,17 @@ async function* answerFrames(
       }
       if (event.type === 'tool' && event.name === exportPreviousTool.name) {
         if (!turn.exportPrevious || toolCalls) throw new AssistantIssue('TOOL_NOT_ALLOWED');
-        if (!event.args || typeof event.args !== 'object' || Array.isArray(event.args) || Object.keys(event.args).length) {
+        if (!event.args || typeof event.args!=='object' || Array.isArray(event.args) || Object.keys(event.args).some(key=>key!=='outputFormats')) {
           throw new AssistantIssue('INVALID_ARGUMENTS');
         }
-        yield* turn.exportPrevious();
+        const formats='outputFormats' in event.args ? parseReportFormats(event.args.outputFormats) : turn.formats;
+        if(!formats)throw new AssistantIssue('INVALID_ARGUMENTS');
+        if(assistantSpecifiesNewSelection(turn.question)){
+          clarification='برای این درخواست باید گزارش بازه یا موضوع جدید دوباره خوانده شود.';
+          toolResult={tool:event.name,data:{status:'NEW_SELECTION_REQUIRED',retry:true}};
+          continue;
+        }
+        yield* turn.exportPrevious(formats);
         return;
       }
       if (event.type === 'tool' && event.name === declineTool.name) {
@@ -601,10 +611,14 @@ async function* answerFrames(
       if (++toolCalls > toolBudget) throw new AssistantIssue('TOOL_LIMIT');
       await recheck(true);
 
+      const requested=event.outputFormats===undefined?turn.formats:parseReportFormats(event.outputFormats);
+      if(!requested)throw new AssistantIssue('INVALID_ARGUMENTS');
+      const outputFormats=turn.subjects?requested:[];
+      for(const format of outputFormats)requestedOutput.add(format);
       const currentRequest = new Request(request.url, { headers: request.headers, signal });
       if (isGlobalRead(event.name)) {
         try {
-          const result = await abortable(readAssistantGlobalTool(currentRequest,event.name,event.args,turn.formats),signal);
+          const result = await abortable(readAssistantGlobalTool(currentRequest,event.name,event.args,outputFormats),signal);
           const fileBase = event.name === assistantStockSummaryTool ? 'موجودی انبار' : 'شواهد خواندن ERP';
           const proof = assistantSavedReport({kind:assistantGlobalEvidenceKind,access:result.access,formats:result.formats,fileBase});
           if (!proof) throw new AssistantIssue('ERP_UNAVAILABLE');
@@ -628,7 +642,7 @@ async function* answerFrames(
       }
       if (event.name === finishedGoodsStockTool) {
         try {
-          const result = await abortable(finishedGoodsResult(currentRequest, turn, event.args), signal);
+          const result = await abortable(finishedGoodsResult(currentRequest, {...turn,formats:outputFormats}, event.args), signal);
           reports.push(result.report);
           grounded = true;
           await recheck();
@@ -665,7 +679,7 @@ async function* answerFrames(
       }
       if (isAdditionalReport(event.name)) {
         try {
-          const result = await abortable(readAdditionalReportTool(currentRequest,event.name,event.args,turn.formats,event.presentation),signal);
+          const result = await abortable(readAdditionalReportTool(currentRequest,event.name,event.args,outputFormats,event.presentation),signal);
           reports.push(result.report);
           grounded = true;
           await recheck();
@@ -989,14 +1003,15 @@ export function createErpAssistantRoutes(
             const load=history.previousSubject;
             turn.readSubject=()=>load(access.userId,input.conversationId,access.fingerprint,request);
           }
+          turn.awaitingFormat=claim.awaitingFormat;
           turn.previousHidden=claim.previousHidden;
           turn.previousDeniedTopics=claim.previousDeniedTopics;
         }
 
         const persistence = claimed;
         if (followUp && !persistence) return refusal('HISTORY_UNAVAILABLE');
-        if (persistence && assistantMayReferToExport(input.question, formats)) {
-          turn.exportPrevious = () => previousReportFrames(request, input, access, formats, persistence, signal);
+        if (persistence?.store.previousReport) {
+          turn.exportPrevious = selected => previousReportFrames(request, input, access, selected, persistence, signal);
         }
         let formatChoice: AssistantPriorReport | undefined;
         if (persistence?.store.previousReport && assistantChoosesBothFormats(input.question)) {

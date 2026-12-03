@@ -1,3 +1,5 @@
+import type { AssistantFileFormat } from '../lib/erp-assistant-protocol';
+
 // The planner selects a response type. Text, quantities and row labels always come
 // from this application or its authorized readers, never from planner output.
 export const conceptDefinitions = {
@@ -53,4 +55,16 @@ export function parsePresentation(input:unknown): ReportPresentation | undefined
   if (op === 'summary' || op === 'countRows') return {operation:op};
   if (typeof column !== 'string' || !column.trim() || column.length > 100) return;
   return {operation:op,column:column.trim()};
+}
+
+export const reportFormatsSchema = {
+  type: 'array', uniqueItems: true, maxItems: 2,
+  items: {type: 'string', enum: ['xlsx','pdf']},
+  description: 'فقط قالب‌هایی که کاربر برای این نتیجه می‌خواهد، با درک معنی و کاربرد گفته‌شده. برای مشاهدهٔ گزارش، مفاهیم فایل یا پاسخ متنی، آرایهٔ خالی بده. نوع فایل یا مجوز را حدس نزن.',
+};
+
+export function parseReportFormats(value:unknown): AssistantFileFormat[] | null {
+  if(!Array.isArray(value) || value.length>2 || new Set(value).size!==value.length) return null;
+  if(!value.every((format):format is AssistantFileFormat=>format==='xlsx'||format==='pdf')) return null;
+  return (['xlsx','pdf'] as const).filter(format=>value.includes(format));
 }

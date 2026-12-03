@@ -52,11 +52,11 @@ export function assistantChoosesBothFormats(question: string) {
   return /^(?:هر\s*(?:دو|۲|2)(?:\s*(?:تا|تاش|شون|ش))?|هردوش|جفت(?:ش|شو|شون)?|both(?: of them)?|har\s*(?:do|2)(?:ta|tash)?|joftesh)(?:\s+(?:رو|را))?(?:\s+(?:بده|بفرست|bede))?[؟?!.]*$/i.test(normalizedQuestion(question).trim());
 }
 
-export function assistantMayReferToExport(question: string, formats: AssistantFileFormat[]) {
-  const text = normalizedQuestion(question);
-  const mentionsFile = formats.length > 0 || /فایل|خروجی|دانلود|\b(?:file|download|fayl)\w*/i.test(text);
-  return mentionsFile && !reportReference.test(text) && !explanatoryQuestion.test(text)
-    && (!assistantNeedsExactReport(text) || assistantReferencesPreviousSubject(text));
+// A date, date range or record code needs a fresh scoped read. A chooser for
+// the previous file is still available for any phrasing that doesn't specify one.
+export function assistantSpecifiesNewSelection(question:string) {
+  return reportReference.test(normalizedQuestion(question)) ||
+    /(?:ماه|هفته|سال)\s*(?:قبل|گذشته|بعد|بعدی)|(?:from|since|between)\s+\d|\b(?:yesterday|tomorrow|today|last (?:week|month|year)|dirooz|emrooz|farda)\b/i.test(normalizedQuestion(question));
 }
 
 // Match only a complete warehouse inventory request. A product, amount, date,

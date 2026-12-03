@@ -20,7 +20,7 @@ export type AssistantPreviousTurn = { question: string; answer: string; mode: Mo
 export type AssistantPriorReport = { status: 'ready'; awaitingFormat?:true; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
   | { status: 'missing' | 'denied' } | {status:'denied_topics';topics:string[]};
 export type AssistantBegin =
-  | { status: 'claimed'; history: AssistantPreviousTurn[]; previousHidden?:true; previousDeniedTopics?:string[] }
+  | { status: 'claimed'; history: AssistantPreviousTurn[]; awaitingFormat?:true; previousHidden?:true; previousDeniedTopics?:string[] }
   | { status: 'replay'; turn: AssistantTurn; requiredTaskIds: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
@@ -160,7 +160,7 @@ async function authorizedSubject(owner:string, recent:TurnRow[], accessFingerpri
     const check = assistantReportAccess(request);
     const prior: AssistantPreviousTurn[] = [];
     for (const [index, entry] of recent.entries()) {
-      if (entry.mode !== 'erp' || entry.imageId) continue;
+      if (entry.status !== 'complete' || entry.mode !== 'erp' || entry.imageId) continue;
       const evidence = visible[index] ? await visibleEvidence(entry, check) : null;
       if (!evidence) {
         return {status:'claimed',history:[],previousHidden:true,previousDeniedTopics:priorReportTopics(entry.question)};
@@ -193,9 +193,9 @@ async function authorizedSubject(owner:string, recent:TurnRow[], accessFingerpri
 // The model can ask for the last subject when an elliptical follow-up does not
 // match a shortcut. Only selectors cross this boundary, after reauthorization.
 export async function readAssistantPreviousSubject(owner:string, conversationId:string, fingerprint:string|null, request:Request) {
-  const prior=await getRuntimeD1().prepare(readTurn + " WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status='complete' ORDER BY t.turn_no DESC LIMIT 1")
+  const prior=await getRuntimeD1().prepare(readTurn + " WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status<>'pending' ORDER BY t.turn_no DESC LIMIT 1")
     .bind(owner,conversationId).first<TurnRow>();
-  return authorizedSubject(owner,prior?[prior]:[],fingerprint,request);
+  return authorizedSubject(owner,prior?.status==='complete'?[prior]:[],fingerprint,request);
 }
 
 export async function beginAssistantTurn(owner: string, input: {
@@ -220,7 +220,7 @@ export async function beginAssistantTurn(owner: string, input: {
   const documentReady = "SELECT document_id FROM erp_assistant_documents WHERE owner_user_id=? AND document_id=? AND status='ready'";
   const attachmentReady = imageReady + ' UNION ALL ' + documentReady;
   const dailyCount = `SELECT COUNT(*) AS count FROM erp_assistant_turns WHERE owner_user_id=? AND created_at>=${lastDay}`;
-  const [ , inserted, , existing, image, history, quota ] = await db.batch([
+  const [ , inserted, , existing, image, history, quota, formatPrompt ] = await db.batch([
     db.prepare(`UPDATE erp_assistant_turns SET status='failed',lease_until=0
       WHERE owner_user_id=? AND conversation_id=? AND status='pending' AND lease_until<=${now}`).bind(owner, conversationId),
     db.prepare(`INSERT INTO erp_assistant_turns(owner_user_id,conversation_id,request_id,mode,question,image_id,access_fingerprint,lease_until)
@@ -236,9 +236,13 @@ export async function beginAssistantTurn(owner: string, input: {
     db.prepare(`${readTurn} WHERE t.owner_user_id=? AND t.request_id=?`).bind(owner, requestId),
     db.prepare(attachmentReady).bind(owner, imageId, owner, imageId),
     db.prepare(`${readTurn} WHERE ?=1 AND t.owner_user_id=? AND t.conversation_id=?
-      AND t.status='complete' ORDER BY t.turn_no DESC LIMIT 1`)
+      AND t.status<>'pending' ORDER BY t.turn_no DESC LIMIT 1`)
       .bind(Number(assistantReferencesPreviousSubject(question) && !assistantRequestsPreviousReport(question)), owner, conversationId),
     db.prepare(dailyCount).bind(owner),
+    // A public conversational cue; no prior report names, rows or claims are returned.
+    db.prepare(`SELECT (status='complete' AND access_fingerprint=? AND mode='erp' AND answer=?) AS awaiting
+      FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND status<>'pending' ORDER BY turn_no DESC LIMIT 1`)
+      .bind(accessFingerprint,assistantChooseExportFormat,owner,conversationId),
   ]);
   const row = existing.results[0] as TurnRow | undefined;
   if (!row) {
@@ -248,7 +252,9 @@ export async function beginAssistantTurn(owner: string, input: {
   if (row.question !== question || (requestedMode !== 'auto' && row.mode !== mode) || row.conversationId !== conversationId || row.imageId !== imageId) return { status: 'conflict' };
   if (!sameScope(row, accessFingerprint)) return { status: 'access_changed' };
   if (inserted.meta.changes === 1) {
-    return authorizedSubject(owner,history.results as TurnRow[],accessFingerprint,request);
+    const context=await authorizedSubject(owner,history.results as TurnRow[],accessFingerprint,request);
+    return (formatPrompt.results[0] as {awaiting?:number}|undefined)?.awaiting===1
+      ? {...context,awaitingFormat:true} : context;
   }
   if (row.status === 'complete') {
     const requiredTaskIds = requiredTasks(row, accessFingerprint);

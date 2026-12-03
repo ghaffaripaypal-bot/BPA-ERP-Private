@@ -25,16 +25,17 @@ function setup(t,respond) {
     begin:history.beginAssistantTurn,complete:history.completeAssistantTurn,fail:history.failAssistantTurn,
     previousSubject:history.readAssistantPreviousSubject,previousReport:history.readAssistantPreviousReport,
   });
-  const ask=async(question,session='SYN-owner')=>{
+  const askFrames=async(question,session='SYN-owner',conversationId='default')=>{
     const response=await gateway.POST(new Request(origin+'/api/erp-assistant',{method:'POST',
       headers:{origin,cookie:'bpa_session='+session,'content-type':'application/json'},
-      body:JSON.stringify({question,mode:'auto',requestId:crypto.randomUUID()})}));
+      body:JSON.stringify({question,mode:'auto',requestId:crypto.randomUUID(),conversationId})}));
     assert.equal(response.status,200);
     const frames=(await response.text()).trim().split('\n').map(JSON.parse);
     assert.equal(frames.at(-1)?.type,'done',JSON.stringify(frames));
-    return frames.filter(f=>f.type==='delta').map(f=>f.text).join('');
+    return frames;
   };
-  return {f,load,ask};
+  const ask=async(...args)=>(await askFrames(...args)).filter(f=>f.type==='delta').map(f=>f.text).join('');
+  return {f,load,ask,askFrames};
 }
 
 test('Finglish report metrics use the whole authorized table and the previous selector can be requested on demand',async t=>{
@@ -114,4 +115,64 @@ test('a planner cannot use the educational channel to answer an operational ques
   const result=await ask('مقدار تولید دیروز چیه؟');
   assert.match(result,/بررسی دادهٔ واقعی/);
   assert.equal(calls,1);
+});
+
+test('the model can choose a fresh filtered spreadsheet, export either previous format by meaning and show the report again without another file',async t=>{
+  const firstDay='1405/08/01', secondDay='1405/08/02';
+  const base=(day)=>({resource:'reports/production',filters:{from:day,to:day},finishesQuestion:true});
+  const first='چند تا قبول شد؟';
+  const noKeywordFile='میشه اون رو جوری بدی که روی کاغذ درست دربیاد؟';
+  const both='دوتاشو کنار هم لازم دارم، مرسی';
+  const newFiltered='واسه دیروز جوری می‌خوام که روی ستون‌ها فرمول بذارم';
+  const show='gozaresh bede';
+  let staleAttempt=false;
+  const {f,askFrames}=setup(t,body=>{
+    const question=body.input.filter(x=>x.role==='user').at(-1).content[0].text;
+    const tool=body.tools.find(x=>x.name==='export_previous_report');
+    assert.deepEqual(tool.parameters.properties.outputFormats.items.enum,['xlsx','pdf']);
+    const previous=body.input.find(r=>r.type==='function_call_output');
+    if(question===show){
+      if(!previous)return call('previous_report_subject',{});
+      const selection=JSON.parse(JSON.parse(previous.output).data.selector);
+      return call('operational_report',{...selection,outputFormats:[],finishesQuestion:true});
+    }
+    if(question===first)return call('operational_report',base(firstDay));
+    if(question===noKeywordFile)return call('export_previous_report',{outputFormats:['pdf']});
+    if(question===both) {
+      assert.match(body.input[0].content,/سؤال قبلی دستیار درخواست انتخاب قالب/);
+      return call('export_previous_report',{outputFormats:['pdf','xlsx']});
+    }
+    if(question===newFiltered){
+      if(!previous){staleAttempt=true;return call('export_previous_report',{outputFormats:['xlsx']});}
+      assert.equal(JSON.parse(previous.output).data.status,'NEW_SELECTION_REQUIRED');
+      return call('operational_report',{...base(secondDay),outputFormats:['xlsx']});
+    }
+    throw Error('unexpected question');
+  });
+  const role=f.sql.prepare("SELECT role_title FROM factory_users WHERE id='usr-milad-zamani'").get().role_title;
+  for(const scope of ['forms','reports']){
+    f.sql.prepare('INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view) VALUES (?,?,?,1)').run('sem-'+scope,role,scope);
+    for(const action of ['export','print'])f.sql.prepare("INSERT OR REPLACE INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES ('role',?,?,?,1)").run(role,scope,action);
+  }
+  const insert=f.sql.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,total_count,accepted_count,created_by_user_id,created_by_name)
+    VALUES (?,'production','PLAN','AP-TEST','DT1',?,?,30,15,'outside','نمونه')`);
+  insert.run('one','محصول اولیه',firstDay);
+  insert.run('two','محصول جدید',secondDay);
+  const links=frames=>frames.filter(x=>x.type==='artifact').map(x=>x.artifact.format);
+  assert.deepEqual(links(await askFrames(first)),[]);
+  assert.deepEqual(links(await askFrames(noKeywordFile)),['pdf']);
+  let visible=await askFrames(show);
+  assert.deepEqual(links(visible),[]);
+  assert.match(JSON.stringify(visible),/محصول اولیه/);
+  const choice=await askFrames('فایلشو بده');
+  assert.match(JSON.stringify(choice),/اکسل، PDF یا هر دو/);
+  assert.deepEqual(links(await askFrames(both)),['xlsx','pdf']);
+  const fresh=await askFrames(newFiltered);
+  assert.ok(staleAttempt);
+  assert.deepEqual(links(fresh),['xlsx']);
+  assert.match(JSON.stringify(fresh),/محصول جدید/);
+  assert.doesNotMatch(JSON.stringify(fresh),/محصول اولیه/);
+  visible=await askFrames(show,'SYN-owner',crypto.randomUUID());
+  assert.deepEqual(links(visible),[]);
+  assert.match(JSON.stringify(visible),/کدام گزارش/);
 });
