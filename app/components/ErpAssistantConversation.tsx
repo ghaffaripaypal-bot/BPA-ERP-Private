@@ -31,7 +31,7 @@ function requestError(error: { code?: unknown } | undefined, fallback: Assistant
 }
 
 const assistantSourceViews = new Set([
-  'admin', 'backup', 'bom', 'chat', 'cleanroom-requests', 'consumption-variance', 'daily-reports', 'dashboard', 'forms',
+  'admin', 'backup', 'bom', 'chat', 'cleanroom-requests', 'consumption-variance', 'daily-reports', 'dashboard', 'forms', 'goods-requests',
   'injection-materials', 'injection-plan', 'inventory-counts', 'leave', 'lot-traceability', 'master-definitions',
   'module', 'monthly-closing', 'nonconformities', 'org-chart', 'packaging', 'payroll', 'qc-inspections',
   'shift-definitions', 'sterile-dispatch', 'tasks', 'tehran-payments', 'transfer', 'work-orders',

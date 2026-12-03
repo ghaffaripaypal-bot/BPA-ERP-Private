@@ -16,7 +16,7 @@ const statusValues = ['todo','doing','waiting','done'];
 const scopeValues = ['mine','accessible'];
 const reportModes = ['mine','inbox'];
 const filterNames: Partial<Record<WorkspaceResource, readonly string[]>> = {
-  tasks: ['scope','status'], projects: ['includeArchived'], 'daily-reports': ['mode','from','to','author','days','includeBody'],
+  'goods-requests':['scope'],tasks: ['scope','status'], projects: ['includeArchived'], 'daily-reports': ['mode','from','to','author','days','includeBody'],
   'monthly-closing': ['month'], 'tehran-monthly-cardex':['month'], notifications: ['unread'],
 };
 
@@ -56,6 +56,10 @@ function parseQuery(input: unknown): WorkspaceReportQuery {
   if (raw.filters !== undefined && (!raw.filters || typeof raw.filters !== 'object' || Array.isArray(raw.filters))) throw invalid();
   const filters = (raw.filters ?? {}) as WorkspaceFilters;
   if (Object.keys(filters).some(key => !(filterNames[resource] ?? []).includes(key))) throw invalid();
+  if(resource==='goods-requests'){
+    if(filters.scope!==undefined&&!scopeValues.includes(filters.scope))throw invalid();
+    return {resource,filters:{scope:filters.scope??'accessible'}};
+  }
   if (resource === 'tasks') {
     if ((filters.scope !== undefined && !scopeValues.includes(filters.scope))
       || (filters.status !== undefined && !statusValues.includes(filters.status))) throw invalid();

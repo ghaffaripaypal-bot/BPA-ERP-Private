@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useId,useRef,useState,type FormEvent} from 'react';
+import {goodsPurchaseStatusNames as names,goodsRequestStatusLabel as statusLabel} from '../../lib/goods-request-status.mjs';
 import {PurchaseCatalogPicker} from '../PurchaseCatalogPicker';
 import {JalaliDatePicker,formatNumber,toJalaliString} from './WorkspaceShared';
 import {purchaseQuantity} from '../../lib/purchase-form.mjs';
@@ -13,18 +14,12 @@ type Stock={id:string;warehouseId:string;catalogItemId:string;itemName:string;un
 type Warehouse={id:string;name:string;code:string;isActive:number};
 type Inventory={items:Stock[];warehouses:Warehouse[]};
 type History={row:Goods;deliveries:{id:string;date:string;warehouse:string;actor:string;quantity:number;unit:string;lot:string}[];purchases:{number:string;status:string;quantity:number;rejectionReason?:string}[]};
-const names:Record<string,string>={pending:'منتظر تأیید خرید',under_review:'در حال بررسی خرید',approved:'خرید تأیید شده',rejected:'خرید رد شده',cancelled:'خرید لغو شده',purchasing:'در حال خرید',awaiting_confirmation:'منتظر تأیید خرید',purchased:'منتظر دریافت انبار',partially_received:'بخشی به انبار رسید',received:'خرید به انبار رسید'};
+
 async function json(url:string,init?:RequestInit){
  const response=await fetch(url,{cache:'no-store',...init});
  const data=await response.json();
  if(!response.ok)throw Error(data.error||'عملیات انجام نشد.');
  return data;
-}
-function statusLabel(row:Goods){
- if(row.approvalStatus==='pending')return 'در انتظار تأیید مدیر کارخانه';
- if(row.approvalStatus==='rejected')return 'رد شده توسط مدیر کارخانه';
- if(row.delivered===row.quantity)return 'تحویل کامل';
- return names[row.purchaseStatus||'']||'در انتظار انبار';
 }
 function freeStock(item:Stock){
  const availability=item.outboundAvailability;

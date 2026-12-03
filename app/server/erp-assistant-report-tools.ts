@@ -34,7 +34,8 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
   }
   if (workspaces.length) definitions.push({
     name:workspaceReportTool,
-    description:'گزارش مجاز وظایف، پروژه‌ها، کار روزانه، چارت سازمانی منتشرشده، بستن ماه، اعلان‌ها یا وضعیت سامانه. ' +
+    description:'برای فهرست و وضعیت درخواست کالا از goods-requests استفاده کن؛ scope=mine فقط درخواست‌های خود کاربر است. ' +
+      'گزارش مجاز وظایف، پروژه‌ها، کار روزانه، چارت سازمانی منتشرشده، بستن ماه، اعلان‌ها یا وضعیت سامانه. ' +
       'برای خلاصهٔ کاردکس مصرف و ضایعات ماهانهٔ تهران از tehran-monthly-cardex با ماه YYYY/MM شمسی استفاده کن. ' +
       'برای گزارش کار یک نفر از daily-reports و author استفاده کن. برای خلاصهٔ محتوای گزارش‌ها includeBody را فعال کن.',
     parameters:{type:'object',properties:{

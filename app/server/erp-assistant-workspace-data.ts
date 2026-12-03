@@ -1,4 +1,6 @@
 import { listRoleAccess, hasRolePermission, type AuthUser } from '../../db/auth';
+import {goodsSummaryRows,goodsSummaryRefsVisible} from '../lib/goods-requests.mjs';
+import {goodsRequestStatusLabel} from '../lib/goods-request-status.mjs';
 import { readBackupHealth } from '../../db/backups';
 import { notificationList } from '../api/notifications/route';
 import type { AssistantReport } from '../lib/erp-assistant-report';
@@ -18,6 +20,7 @@ import {massReferences} from '../lib/tehran-monthly-mass.server.mjs';
 export const workspaceReportDefinitions = {
   tasks: { label: 'وظایف مجاز', view: 'tasks', scope: 'dashboard:tasks', output: false },
   projects: { label: 'پروژه‌های مجاز', view: 'tasks', scope: 'dashboard:tasks', output: false },
+  'goods-requests': {label:'درخواست‌های کالای مجاز',view:'goods-requests',scope:'goods-requests',output:false},
   'daily-reports': { label: 'گزارش کار روزانه', view: 'daily-reports', scope: 'daily-reports', output: true },
   'org-chart': { label: 'چارت سازمانی منتشرشده', view: 'org-chart', scope: 'org-chart', output: false },
   'monthly-closing': { label: 'بستن ماه و گزارش تولید', view: 'monthly-closing', scope: 'monthly-closing', output: true },
@@ -92,6 +95,7 @@ async function monthlyReport(db: D1Database, month: string) {
 
 export async function workspaceViewAllowed(user: AuthUser, resource: WorkspaceResource, filters: WorkspaceFilters = {}) {
   if (resource === 'owner-dashboard') return user.id === ownerAccountId;
+  if (resource === 'goods-requests') return true; // Every signed-in employee has their own goods inbox.
   if (resource === 'notifications') return true; // Notification rows each enforce the current target and recipient.
   if (resource === 'monthly-closing' && !canReadMonthlyPlan(user)) return false;
   if (resource === 'daily-reports' && filters.mode === 'inbox' && !dailyReportInboxAccess(user).allowed) return false;
@@ -99,6 +103,15 @@ export async function workspaceViewAllowed(user: AuthUser, resource: WorkspaceRe
 }
 
 export async function readWorkspaceData(db: D1Database, user: AuthUser, resource: WorkspaceResource, filters: WorkspaceFilters, limit: number): Promise<WorkspaceData> {
+  if(resource==='goods-requests'){
+    const rows:{id:string;itemName:string;unit:string;quantity:number;delivered:number;createdAt:string;approvalStatus:string;purchaseStatus:string|null}[]=
+      await goodsSummaryRows(db,user,filters.scope==='mine',limit);
+    return {columns:[textColumn('item','کالا'),numberColumn('quantity','درخواست‌شده'),numberColumn('delivered','تحویل‌شده'),
+      numberColumn('remaining','ماندهٔ تحویل'),textColumn('unit','واحد'),textColumn('status','وضعیت'),dateColumn('date','تاریخ ثبت')],
+      rows:rows.map(row=>({item:displayText(row.itemName),quantity:row.quantity,delivered:row.delivered,
+        remaining:Number((row.quantity-row.delivered).toFixed(3)),unit:displayText(row.unit),
+        status:goodsRequestStatusLabel(row),date:row.createdAt})),refs:rows.map(row=>row.id)};
+  }
   if (resource === 'tasks') {
     const rows: {id:string;title:string;projectTitle:string;status:string;dueDate:string}[] = await listTasks(db, await taskCtx(db, user), {
       scope: filters.scope === 'accessible' ? 'all' : 'mine', status: filters.status, limit,
@@ -211,6 +224,7 @@ export async function readWorkspaceData(db: D1Database, user: AuthUser, resource
 export async function workspaceRowsStillVisible(db: D1Database, user: AuthUser, resource: WorkspaceResource,
   filters: WorkspaceFilters, refs: string[]) {
   if (!refs.length) return true;
+  if(resource==='goods-requests')return goodsSummaryRefsVisible(db,user,filters.scope==='mine',refs);
   if (resource === 'tasks') return (await readableTaskIds(db, await taskCtx(db,user), refs)).length === refs.length;
   if (resource === 'projects') {
     const context = await taskCtx(db, user);

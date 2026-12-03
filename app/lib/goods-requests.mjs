@@ -73,13 +73,29 @@ function withPurchaseAction({unreceivedPurchaseQty,...row}){
  }else if(row.purchaseId&&!['cancelled','rejected'].includes(row.purchaseStatus))purchaseAction='open';
  return {...row,purchaseAction};
 }
+const inboxOrder=`ORDER BY (CASE WHEN ?=1 AND a.status='pending' THEN 0 ELSE 1 END),
+  (g.delivered<g.quantity) DESC,g.created_at DESC,g.id DESC`;
 export async function listGoods(db,user,offset=0){
  const reviewer=isGoodsReviewer(user);
- const result=await db.prepare(`SELECT ${fields} ${join} WHERE ${visible}
-  ORDER BY (CASE WHEN ?=1 AND a.status='pending' THEN 0 ELSE 1 END),
-   (g.delivered<g.quantity) DESC,g.created_at DESC,g.id DESC LIMIT 51 OFFSET ?`)
+ const result=await db.prepare(`SELECT ${fields} ${join} WHERE ${visible} ${inboxOrder} LIMIT 51 OFFSET ?`)
   .bind(...visibility(user),Number(reviewer),offset).all();
  return {rows:result.results.slice(0,50).map(withPurchaseAction),hasMore:result.results.length>50,keeper:isGoodsKeeper(user),reviewer};
+}
+// Same inbox rules as the workspace. Notes, decisions' free text and linked purchase documents stay outside the assistant projection.
+export async function goodsSummaryRows(db,user,mine,limit){
+ const mineClause=mine?' AND g.requester_id=?':'';
+ const result=await db.prepare(`SELECT g.id,g.item_name AS itemName,g.unit,g.quantity,g.delivered,
+  g.created_at AS createdAt,COALESCE(a.status,'legacy') AS approvalStatus,p.status AS purchaseStatus
+  ${join} WHERE ${visible}${mineClause} ${inboxOrder} LIMIT ?`)
+  .bind(...visibility(user),...(mine?[user.id]:[]),Number(isGoodsReviewer(user)),limit).all();
+ return result.results;
+}
+export async function goodsSummaryRefsVisible(db,user,mine,ids){
+ if(!ids.length)return true;
+ const count=await db.prepare(`SELECT COUNT(*) AS n FROM goods_requests g LEFT JOIN goods_request_approvals a ON a.goods_request_id=g.id
+  WHERE ${visible}${mine?' AND g.requester_id=?':''} AND g.id IN (SELECT value FROM json_each(?))`)
+  .bind(...visibility(user),...(mine?[user.id]:[]),JSON.stringify(ids)).first();
+ return count?.n===ids.length;
 }
 export async function readGoods(db,user,id){
  const row=await db.prepare(`SELECT ${fields} ${join} WHERE g.id=? AND ${visible}`).bind(id,...visibility(user)).first();
