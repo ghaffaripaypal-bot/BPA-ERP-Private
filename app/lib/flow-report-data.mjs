@@ -1,8 +1,6 @@
 import {flowFilter} from './flow-report.mjs';
-import {parseReportDate} from './daily-work-report.mjs';
-import {normalizeDateSql} from './production-period.mjs';
+import {workDatePredicate,workDateRangeValues} from './management-report-filters.mjs';
 import {readyProducts} from './ready-product-packaging-policy.mjs';
-import {reportDayBounds} from './report-day-bounds.mjs';
 // All identifiers below are application constants. Request values are bound.
 const fields={
  bomCutovers:['order_id','revision_id','processed'],
@@ -104,15 +102,14 @@ export async function readFlowSnapshot(db,rawScope){
  const hasWorkflowProgramLinks=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_workflow_program_links'").first();
  const hasEl009Policy=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='el009_order_policy'").first();
  const hasEl009LinePolicy=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='el009_line_policy'").first();
- const gregorian=v=>v?parseReportDate(v).replaceAll('-','/'):'';
- const range=(x,stamp=false)=>{
-  if(stamp)return `((s.fu='' AND s.tu='') OR ((s.fu='' OR datetime(${x})>=s.fu) AND (s.tu='' OR datetime(${x})<s.tu)))`;
-  const date=normalizeDateSql(x);
-  return `((s.fj='' AND s.tj='') OR ((${date}<'1700' AND (s.fj='' OR ${date}>=s.fj) AND (s.tj='' OR ${date}<=s.tj)) OR (${date}>='1700' AND (s.fg='' OR ${date}>=s.fg) AND (s.tg='' OR ${date}<=s.tg))))`;
+ const range=(column,stamp=false)=>{
+  if(!scope.from&&!scope.to)return '1';
+  if(stamp)return `((s.utcStart='' OR datetime(${column})>=s.utcStart) AND (s.utcEnd='' OR datetime(${column})<s.utcEnd))`;
+  return workDatePredicate(column,'s');
  };
  const optionalActivity=alias=>hasConsumption?` OR EXISTS(SELECT 1 FROM production_consumption_receipts cr JOIN production_consumption_lines cl ON cl.receipt_id=cr.id JOIN inventory_movements cm ON cm.id=cl.movement_id WHERE cr.record_id=${alias}.id AND ${range('cm.movement_date')})`:'';
  const product=(x)=>`(s.product='' OR ${x}=s.product)`;
- const ctes=`WITH settings(product,fj,tj,fg,tg,fu,tu) AS (VALUES(?,?,?,?,?,?,?)),
+ const ctes=`WITH settings(product,leapYears,fromDay,toDay,utcStart,utcEnd) AS (VALUES(?,?,?,?,?,?)),
  ready_def AS (SELECT json_extract(value,'$.code') code,json_extract(value,'$.bulkCodes') bulk_codes,json_extract(value,'$.legacyCatalogId') legacy_id FROM json_each(?)),
  ready_catalog AS (SELECT rd.code,c.id catalog_id FROM ready_def rd JOIN inventory_catalog c ON c.code IN(SELECT value FROM json_each(rd.bulk_codes)) CROSS JOIN settings s WHERE c.is_active=1 AND c.base_unit='عدد' AND (c.code<>'ITM-E72434FC' OR c.id=rd.legacy_id) AND (SELECT COUNT(*) FROM inventory_catalog cc WHERE cc.code IN(SELECT value FROM json_each(rd.bulk_codes)))=1 AND (s.product='' OR EXISTS(SELECT 1 FROM products p WHERE p.code=rd.code AND p.name=s.product))),
  scoped_orders AS (SELECT o.* FROM production_orders o CROSS JOIN settings s WHERE ${product('o.product_name')} AND (
@@ -160,7 +157,7 @@ export async function readFlowSnapshot(db,rawScope){
  if(hasWorkflowProgramLinks)arrays.push("'injectionWorkflowPrograms',json((SELECT json_group_array(json_object('workflow_record_id',a.workflow_record_id,'program_row_id',a.program_row_id)) FROM injection_workflow_program_links a))");
  if(hasEl009Policy)arrays.push(jsonRows('el009Policies','el009_order_policy'));
  if(hasEl009LinePolicy)arrays.push(jsonRows('el009LinePolicies','el009_line_policy'));
- const result=await db.prepare(`${ctes} SELECT json_object(${arrays.join(',')}) AS snapshot`).bind(scope.product,scope.from,scope.to,gregorian(scope.from),gregorian(scope.to),scope.from?reportDayBounds(scope.from).start:'',scope.to?reportDayBounds(scope.to).end:'',JSON.stringify(readyProducts)).first();
+ const result=await db.prepare(`${ctes} SELECT json_object(${arrays.join(',')}) AS snapshot`).bind(scope.product,...workDateRangeValues(scope.from,scope.to),JSON.stringify(readyProducts)).first();
  if(!result?.snapshot)throw Error('FLOW_REPORT_INCOMPLETE');
  return scopeFlowSnapshot(JSON.parse(result.snapshot),scope.product);
 }

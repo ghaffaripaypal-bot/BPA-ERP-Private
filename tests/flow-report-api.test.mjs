@@ -28,6 +28,20 @@ test('route denies anonymous, Abdoli and broad roles before business reads, mana
  user={id:'usr-milad-zamani',permissions:[{viewId:'reports',canView:1},{viewId:'reports:flow',canView:1}]};assert.equal((await mod.exports.GET(new Request('https://local/api/flow-report?from=wrong'))).status,400);assert.equal(businessReads,0);assert.equal(metadataReads,0);response=await mod.exports.GET(new Request('https://local/api/flow-report'));assert.equal(response.status,200);assert.equal(businessReads,1);assert.equal(metadataReads,7);assert.match(response.headers.get('cache-control'),/private.*no-store/);
 });
 const insert=(table,row)=>{for(const c of d.prepare('PRAGMA table_info('+table+')').all())if(c.notnull&&c.dflt_value===null&&!(c.name in row))row[c.name]=/INT|REAL/.test(c.type)?0:'';const keys=Object.keys(row);d.prepare('INSERT INTO '+table+'('+keys.join(',')+') VALUES('+keys.map(()=>'?').join(',')+')').run(...Object.values(row));};
+test('one Tehran day includes each dated order regardless of padding or numeral script',async()=>{
+ const product='آزمون تاریخ تطبیق';
+ const orders=[
+  ['short','۱۴۰۵/۹/۳'],['padded','۱۴۰۵/۰۹/۰۳'],['mixed','١٤٠٥-٩-٠٣'],
+  ['prior','1405/9/2'],['next','1405/9/4'],['bad','1405/9/3x']
+ ];
+ for(const [id,date] of orders){
+  insert('production_orders',{id:'range-'+id,order_code:'range-'+id,product_name:product,work_date:date,target_count:1});
+ }
+ const scope={from:'۱۴۰۵/۹/۳',to:'۱۴۰۵/۰۹/۰۳',product};
+ const report=buildFlowReport(await readFlowSnapshot(adapter,scope),scope);
+ assert.deepEqual(report.orders.map(order=>order.id).sort(),['range-mixed','range-padded','range-short']);
+ assert.ok(report.orders.every(order=>order.scheduleDate==='1405/09/03'));
+});
 test('shared material request attributes historical and successor workflows to their own programs in SQLite',async()=>{
  insert('production_orders',{id:'ANCH-O1',order_code:'ANCH-WO1',product_name:'Anchor Product',target_count:80,work_date:'1405/07/01'});
  insert('production_orders',{id:'ANCH-O2',order_code:'ANCH-WO2',product_name:'Anchor Product',target_count:50,work_date:'1405/07/01'});

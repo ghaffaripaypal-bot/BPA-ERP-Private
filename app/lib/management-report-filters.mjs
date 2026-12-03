@@ -56,20 +56,20 @@ export function inReportRange(value,from,to){
  return Boolean(day&&(!a||(validJalaliDay(a)&&day>=a))&&(!b||(validJalaliDay(b)&&day<=b)));
 }
 
-// SQLite has no Persian calendar. Test the stored date parts against their
-// padded/unpadded spellings; CAST alone would accept strings such as "3foo".
-function workDatePredicate(column,from,to){
+export function workDateRangeValues(from,to){
+ if(!from&&!to)return ['[]','','','',''];
  const fromYear=from?Number(from.slice(0,4)):1200,toYear=to?Number(to.slice(0,4)):1699;
  const leap=[];
  for(let year=fromYear;year<=toYear;year++)if(leapYear(year))leap.push(year);
- const jalali=[],instant=[],args=[JSON.stringify(leap)];
- if(from){jalali.push('dayKey>=?');instant.push('utc>=?');args.push(from.replaceAll('/','-'));}
- if(to){jalali.push('dayKey<=?');instant.push('utc<?');args.push(to.replaceAll('/','-'));}
- if(from)args.push(reportDayBounds(from).start);
- if(to)args.push(reportDayBounds(to).end);
+ return [JSON.stringify(leap),from.replaceAll('/','-'),to.replaceAll('/','-'),
+   from?reportDayBounds(from).start:'',to?reportDayBounds(to).end:''];
+}
+// SQLite has no Persian calendar. Compare the parsed parts with their possible
+// spellings before comparing days: CAST alone accepts strings such as "3foo".
+export function workDatePredicate(column,bounds){
  // Materialize the normalized text and parsed key once per row. Inlining
  // would repeat all twenty numeral replacements for each spelling check.
- const sql=`EXISTS(WITH
+ return `EXISTS(WITH
    source(raw) AS MATERIALIZED (SELECT upper(replace(replace(${normalizeTextSql(column)},'/','-'),' ','T'))),
    split AS (SELECT substr(raw,1,instr(raw||'T','T')-1) AS day, substr(raw,instr(raw||'T','T')) AS rawTail FROM source),
    fields AS (SELECT day,CASE WHEN rawTail GLOB '*[+-][0-9][0-9][0-9][0-9]'
@@ -81,17 +81,19 @@ function workDatePredicate(column,from,to){
      AND (tail='' OR (tail GLOB 'T[0-2][0-9]:[0-5][0-9]*' AND substr(tail,2,2)<'24' AND datetime('2000-01-01'||tail) IS NOT NULL)))
    SELECT 1 FROM valid WHERE CASE WHEN y BETWEEN 1200 AND 1699 THEN
      m BETWEEN 1 AND 12 AND d BETWEEN 1 AND CASE WHEN m<=6 THEN 31 WHEN m<12 THEN 30
-       WHEN y IN (SELECT value FROM json_each(?)) THEN 30 ELSE 29 END AND ${jalali.join(' AND ')}
-     ELSE y>=1700 AND date(dayKey,'+0 days')=dayKey AND ${instant.join(' AND ')} END)`;
- return {sql,args};
+       WHEN y IN (SELECT value FROM json_each(${bounds}.leapYears)) THEN 30 ELSE 29 END
+       AND (${bounds}.fromDay='' OR dayKey>=${bounds}.fromDay) AND (${bounds}.toDay='' OR dayKey<=${bounds}.toDay)
+     ELSE y>=1700 AND date(dayKey,'+0 days')=dayKey AND (${bounds}.utcStart='' OR utc>=${bounds}.utcStart)
+       AND (${bounds}.utcEnd='' OR utc<${bounds}.utcEnd) END)`;
 }
 export function progressFilter(params,prefix=''){
  const from=normalizeReportBound(params.get('from')),to=normalizeReportBound(params.get('to')),error=reportRangeError(from,to);if(error)throw Error(error);
  const terms=[],args=[],product=params.get('product')||'';
  if(product){terms.push(`${prefix}product_name = ?`);args.push(product);}
  if(from||to){
-  const range=workDatePredicate(`${prefix}work_date`,from,to);
-  terms.push(range.sql);args.push(...range.args);
+  terms.push(`EXISTS (WITH bounds(leapYears,fromDay,toDay,utcStart,utcEnd) AS (VALUES(?,?,?,?,?))
+    SELECT 1 FROM bounds WHERE ${workDatePredicate(`${prefix}work_date`,'bounds')})`);
+  args.push(...workDateRangeValues(from,to));
  }
  return {where:terms.length?' WHERE '+terms.join(' AND '):'',args};
 }
