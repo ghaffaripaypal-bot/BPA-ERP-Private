@@ -1,24 +1,9 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer as createNetServer } from "node:net";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const evidenceDirectory = process.env.BPA_BROWSER_EVIDENCE_DIR || "";
-
-async function reservePort() {
-  const server = createNetServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  return typeof address === "object" && address ? address.port : 0;
-}
 
 async function eventually(read, description, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
@@ -29,42 +14,6 @@ async function eventually(read, description, timeoutMs = 15_000) {
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
   throw new Error(`Timed out waiting for ${description}; last value: ${String(lastValue)}`);
-}
-
-function connectToPage(webSocketDebuggerUrl) {
-  const socket = new WebSocket(webSocketDebuggerUrl);
-  const pending = new Map();
-  let sequence = 0;
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
-    if (!message.id || !pending.has(message.id)) return;
-    const { resolve, reject } = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.error) reject(new Error(message.error.message));
-    else resolve(message.result);
-  });
-  return {
-    ready: new Promise((resolve, reject) => {
-      socket.addEventListener("open", resolve, { once: true });
-      socket.addEventListener("error", reject, { once: true });
-    }),
-    send(method, params = {}) {
-      const id = ++sequence;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        socket.send(JSON.stringify({ id, method, params }));
-      });
-    },
-    close() {
-      if (socket.readyState === WebSocket.CLOSED) return Promise.resolve();
-      const closed = new Promise((resolve, reject) => {
-        socket.addEventListener("close", resolve, { once: true });
-        socket.addEventListener("error", reject, { once: true });
-      });
-      if (socket.readyState !== WebSocket.CLOSING) socket.close();
-      return closed;
-    },
-  };
 }
 
 async function evaluate(client, expression) {
@@ -121,51 +70,15 @@ async function pointerClick(client, selector) {
 }
 
 test("cleanroom preparation removes and restores draft quantities then sends only omission IDs locally", {timeout:60000,skip:!process.env.BPA_BROWSER_BASE_URL}, async (t) => {
-  let chrome;
-  let client;
-  let profileDirectory;
-  t.after(async () => {
-    if (client) await client.close();
-    if (chrome?.exitCode === null) {
-      const exited = new Promise((resolve, reject) => {
-        chrome.once("exit", resolve);
-        chrome.once("error", reject);
-      });
-      if (!chrome.kill()) throw new Error("Failed to terminate headless Chrome");
-      await exited;
-    }
-    if (profileDirectory) {
-      const resolved = path.resolve(profileDirectory);
-      if (path.dirname(resolved) !== path.resolve(tmpdir()) || !path.basename(resolved).startsWith("bpa-module-helper-")) throw new Error("Unsafe temporary profile path");
-      await rm(resolved, { recursive: true, force: true });
-    }
-  });
   const pageUrl = `${process.env.BPA_BROWSER_BASE_URL || 'http://localhost:4185'}/tests/fixtures/module-regression.html`;
 
-  profileDirectory = await mkdtemp(path.join(tmpdir(), "bpa-module-helper-"));
-  const debuggingPort = await reservePort();
-  chrome = spawn(chromePath, [
-    "--headless=new",
-    `--remote-debugging-port=${debuggingPort}`,
-    `--user-data-dir=${profileDirectory}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-extensions",
-    "--window-size=1440,1100",
-    pageUrl,
-  ], { stdio: "ignore", windowsHide: true });
-  const target = await eventually(async () => {
-    try {
-      const response = await fetch(`http://127.0.0.1:${debuggingPort}/json/list`);
-      const targets = await response.json();
-      return targets.find((entry) => entry.type === "page");
-    } catch {
-      return null;
-    }
-  }, "headless Chrome page target");
-  console.error("BROWSER_PHASE chrome-target");
-  client = connectToPage(target.webSocketDebuggerUrl);
-  await client.ready;
+  const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE || "playwright");
+  const browser = await chromium.launch({ headless: true, channel: process.env.BPA_BROWSER_CHANNEL || "chrome" });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  const page = await context.newPage();
+  const client = await context.newCDPSession(page);
+  await page.goto(pageUrl);
   await client.send("Runtime.enable");
   await client.send("Page.enable");
 
