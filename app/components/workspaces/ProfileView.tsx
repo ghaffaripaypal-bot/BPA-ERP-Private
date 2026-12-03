@@ -8,6 +8,7 @@ import "../../design-system.css";
 import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {readableError} from "../../lib/ui-feedback.mjs";
+import {PersonalRequestArchive} from '../PersonalRequestArchive';
 import ErpAssistantSettings from '../ErpAssistantSettings';
 import {AppearanceSettings} from '../../components/Appearance';
 import {PersonalSoundPreference} from '../PersonalSoundPreference';
@@ -162,7 +163,7 @@ export function ProfileView({
           <span className="revision-chip">نقش دسترسی · {currentUser.roleTitle}</span></div>
       </div>
 
-      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],...(isOwnerAccount ? [['assistant','دستیار ERP']] : []),['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
+      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['requests','آرشیو درخواست‌های من'],['appearance','ظاهر'],...(isOwnerAccount ? [['assistant','دستیار ERP']] : []),['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
       <details className="profile-section" id="profile-account" open><summary>اطلاعات حساب، عکس و رمز عبور</summary>
       <article className="panel profile-photo-panel">
         <div>
@@ -283,6 +284,7 @@ export function ProfileView({
             </button>
           </div>
         </DraftForm>      </details>
+      <PersonalRequestArchive key={currentUser.id}/>
       <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
       {isOwnerAccount && <ErpAssistantSettings key={currentUser.id} />}
       <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PersonalSoundPreference key={currentUser.id} userId={currentUser.id}/><PushPreferences /><NativePushPreferences userId={currentUser.id}/></details>
