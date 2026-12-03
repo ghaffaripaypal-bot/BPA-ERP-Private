@@ -154,6 +154,50 @@ function turn(row: TurnRow, evidence: TurnEvidence | null, artifacts: AssistantA
   return { ...saved, answer:row.answer, sources:evidence.sources, image, ...(artifacts.length > 0 && { artifacts }) };
 }
 
+type SubjectContext = Extract<AssistantBegin,{status:'claimed'}>;
+async function authorizedSubject(owner:string, recent:TurnRow[], accessFingerprint:string|null, request?:Request):Promise<SubjectContext> {
+    const visible = await readableScopes(owner, recent.map(entry => requiredTasks(entry, accessFingerprint)));
+    const check = assistantReportAccess(request);
+    const prior: AssistantPreviousTurn[] = [];
+    for (const [index, entry] of recent.entries()) {
+      if (entry.mode !== 'erp' || entry.imageId) continue;
+      const evidence = visible[index] ? await visibleEvidence(entry, check) : null;
+      if (!evidence) {
+        return {status:'claimed',history:[],previousHidden:true,previousDeniedTopics:priorReportTopics(entry.question)};
+      }
+      const deniedTopics=savedDenialTopics(entry,evidence);
+      if(deniedTopics.length)return {status:'claimed',history:[],previousDeniedTopics:deniedTopics};
+      const selectors:unknown[]=[...evidence.subjects.values()].flat();
+      const reports=evidence.reports.filter(report=>supportsAssistantReportFile(report.access));
+      // A lookup-only turn can supply its authorized search selection when the user
+      // asks for a quantity next. Discovery probes made en route to a report are irrelevant.
+      const contexts=reports.length||selectors.length?reports:evidence.reports;
+      for(const report of contexts){
+        const access=report.access;
+        if(access.kind==='purchase-inbox')continue;
+        if(access.kind==='finished-goods-stock'&&[...evidence.subjects.values()].flat().some(row=>row.tool==='finished_goods_stock_snapshot'))continue;
+        selectors.push(access.kind==='warehouse-stock-pair'?{resource:access.detail.resource,filters:access.detail.filters}
+          :'query' in access?access.query:'resource' in access?{resource:access.resource,filters:access.filters}
+          :'selector' in access?{resource:access.selector,filters:access.filters}
+          :{resource:access.kind,productId:access.productId,family:access.family});
+      }
+      if(!selectors.length)continue;
+      const reference=JSON.stringify(selectors.length===1?selectors[0]:selectors);
+      if (reference.length <= 1600 && !/(?:https?:|www\.|[<>]|\\[rn])/i.test(reference)) {
+        prior.push({ question:'', answer:'', mode:'erp', hadImage:false, hasSources:true, selector:reference });
+      }
+    }
+    return { status: 'claimed', history: prior };
+}
+
+// The model can ask for the last subject when an elliptical follow-up does not
+// match a shortcut. Only selectors cross this boundary, after reauthorization.
+export async function readAssistantPreviousSubject(owner:string, conversationId:string, fingerprint:string|null, request:Request) {
+  const prior=await getRuntimeD1().prepare(readTurn + " WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status='complete' ORDER BY t.turn_no DESC LIMIT 1")
+    .bind(owner,conversationId).first<TurnRow>();
+  return authorizedSubject(owner,prior?[prior]:[],fingerprint,request);
+}
+
 export async function beginAssistantTurn(owner: string, input: {
   requestId: string; question: string; imageId?: string; conversationId?: string; mode?: AssistantRequestMode; accessFingerprint?: string | null;
 }, request?: Request): Promise<AssistantBegin> {
@@ -204,39 +248,7 @@ export async function beginAssistantTurn(owner: string, input: {
   if (row.question !== question || (requestedMode !== 'auto' && row.mode !== mode) || row.conversationId !== conversationId || row.imageId !== imageId) return { status: 'conflict' };
   if (!sameScope(row, accessFingerprint)) return { status: 'access_changed' };
   if (inserted.meta.changes === 1) {
-    const recent = (history.results as TurnRow[]).reverse();
-    const visible = await readableScopes(owner, recent.map(entry => requiredTasks(entry, accessFingerprint)));
-    const check = assistantReportAccess(request);
-    const prior: AssistantPreviousTurn[] = [];
-    for (const [index, entry] of recent.entries()) {
-      if (entry.mode !== 'erp' || entry.imageId) continue;
-      const evidence = visible[index] ? await visibleEvidence(entry, check) : null;
-      if (!evidence) {
-        return {status:'claimed',history:[],previousHidden:true,previousDeniedTopics:priorReportTopics(entry.question)};
-      }
-      const deniedTopics=savedDenialTopics(entry,evidence);
-      if(deniedTopics.length)return {status:'claimed',history:[],previousDeniedTopics:deniedTopics};
-      const selectors:unknown[]=[...evidence.subjects.values()].flat();
-      const reports=evidence.reports.filter(report=>supportsAssistantReportFile(report.access));
-      // A lookup-only turn can supply its authorized search selection when the user
-      // asks for a quantity next. Discovery probes made en route to a report are irrelevant.
-      const contexts=reports.length||selectors.length?reports:evidence.reports;
-      for(const report of contexts){
-        const access=report.access;
-        if(access.kind==='purchase-inbox')continue;
-        if(access.kind==='finished-goods-stock'&&[...evidence.subjects.values()].flat().some(row=>row.tool==='finished_goods_stock_snapshot'))continue;
-        selectors.push(access.kind==='warehouse-stock-pair'?{resource:access.detail.resource,filters:access.detail.filters}
-          :'query' in access?access.query:'resource' in access?{resource:access.resource,filters:access.filters}
-          :'selector' in access?{resource:access.selector,filters:access.filters}
-          :{resource:access.kind,productId:access.productId,family:access.family});
-      }
-      if(!selectors.length)continue;
-      const reference=JSON.stringify(selectors.length===1?selectors[0]:selectors);
-      if (reference.length <= 1600 && !/(?:https?:|www\.|[<>]|\\[rn])/i.test(reference)) {
-        prior.push({ question:'', answer:'', mode:'erp', hadImage:false, hasSources:true, selector:reference });
-      }
-    }
-    return { status: 'claimed', history: prior };
+    return authorizedSubject(owner,history.results as TurnRow[],accessFingerprint,request);
   }
   if (row.status === 'complete') {
     const requiredTaskIds = requiredTasks(row, accessFingerprint);

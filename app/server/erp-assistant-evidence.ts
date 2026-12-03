@@ -1,9 +1,10 @@
+import type { ReportPresentation } from './erp-assistant-dialogue';
 import {assistantAnswerStyle} from './erp-assistant-intent';
 
 // Only the current, authorized reader outputs are used for numbers, dates and
 // causes. The question selects a presentation, never a value to put in the answer.
 type Cells = Record<string,unknown>;
-type Evidence = { tool:string; data:unknown };
+type Evidence = { tool:string; data:unknown; presentation?:ReportPresentation; summary?:string };
 const record=(v:unknown):Cells=>v && typeof v==='object' && !Array.isArray(v)?v as Cells:{};
 const records=(v:unknown):Cells[]=>Array.isArray(v)?v.map(record):[];
 const number=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:12});
@@ -17,7 +18,7 @@ type Style=ReturnType<typeof assistantAnswerStyle>;
 
 // These fields are additive in the native ERP tables. Identifiers, rates,
 // cumulative balances and differently dimensioned quantities must not be added.
-const additiveKeys=new Set(['credit','debit','net','gross','deductions','worked','overtime','minutes','quantity','totalCount','acceptedCount','scrapCount','rejectedCount']);
+const additiveKeys=new Set(['credit','debit','net','gross','deductions','worked','overtime','minutes','quantity','totalCount','acceptedCount','recordCount','repairedCount','healthyCount','scrapCount','rejectedCount']);
 function reportSum(style:Style,columns:Cells[],rows:Cells[],complete:boolean) {
  if(!style.total)return [];
  const numeric=columns.filter(c=>c.type==='number'&&additiveKeys.has(String(c.key)));
@@ -42,6 +43,43 @@ function reportSum(style:Style,columns:Cells[],rows:Cells[],complete:boolean) {
  return ['مجموع '+cell(metric.label)+' در این گزارش '+cell(sum)+(hasUnits?' '+[...units][0]:'')+' است.'];
 }
 
+const rowIdentifiers = ['productName','itemName','workDate','formType','moduleName','warehouseName','requestNo','name','title'];
+function projectedTable(plan:ReportPresentation, columns:Cells[], rows:Cells[], complete:boolean, count:string) {
+ const heading=(c:Cells)=>cell(c.label);
+ if(plan.operation==='countRows')return [count];
+ if(plan.operation==='summary')return [count, ...rows.slice(0,3).map(row=>
+   columns.filter(c=>rowIdentifiers.includes(String(c.key))).map(c=>cell(row[String(c.key)])).filter(Boolean).join(' · ')
+ ).filter(Boolean)];
+ const metric=columns.find(c=>c.type==='number' && (c.key===plan.column || c.label===plan.column));
+ if(!metric)return ['کدام ستون عددی را می‌گویید؟ '+columns.filter(c=>c.type==='number').map(heading).join('، ')];
+ const key=String(metric.key);
+ const label=heading(metric);
+ if(!complete)return ['برای محاسبهٔ '+label+'، همهٔ ردیف‌های منطبق لازم است. بازه یا فیلتر گزارش را محدودتر کنید.'];
+ const hasUnits=columns.some(c=>c.key==='unit');
+ const units=new Set(rows.map(r=>cell(r.unit)));
+ const quantity=key==='quantity'||key==='onHand';
+ if(quantity&&!hasUnits || hasUnits&&(units.size!==1||units.has('')))return ['واحد ردیف‌ها یکسان یا مشخص نیست؛ نتیجهٔ '+label+' قابل تأیید نیست.'];
+ const values=rows.map(row=>row[key]);
+ if(!values.every((v):v is number=>typeof v==='number'&&Number.isFinite(v)))return ['برای بعضی ردیف‌ها '+label+' ثبت نشده است.'];
+ const unit=quantity?[...units][0]:'';
+ if(plan.operation==='sum'){
+   if(!additiveKeys.has(key))return ['جمع‌زدن ستون «'+label+'» برای این گزارش تعریف نشده است.'];
+   let total=0;
+   for(const v of values){
+     if(!Number.isSafeInteger(v)||!Number.isSafeInteger(total+v))return ['جمع دقیق «'+label+'» برای این مقادیر قابل تأیید نیست.'];
+     total+=v;
+   }
+   const stages=new Set(rows.map(r=>r.formType).filter(Boolean));
+   return ['مجموع '+label+' در ردیف‌های گزارش '+amount(total,unit)+' است.', ...(stages.size>1?['این عدد ثبت‌های چند نوع عملیات را شامل می‌شود.']:[])];
+ }
+ const maximum=plan.operation==='maximum';
+ const best=values.reduce((a,b)=>maximum?Math.max(a,b):Math.min(a,b));
+ const tied=rows.filter(r=>r[key]===best);
+ const descriptor=(r:Cells)=>rowIdentifiers.filter(k=>columns.some(c=>c.key===k)).map(k=>cell(r[k])).filter(Boolean).join(' · ');
+ return [(maximum?'بیشترین ':'کمترین ')+label+' در یک ردیف '+amount(best,unit)+' است.',
+   ...tied.slice(0,3).map(descriptor).filter(Boolean), ...(tied.length>3?['این مقدار در '+cell(tied.length)+' ردیف ثبت شده است.']:[])];
+}
+
 function linesFor(result:Evidence,style:Style):string[] {
  const d=record(result.data);
  const limit=style.details?80:style.concise?3:8;
@@ -51,11 +89,19 @@ function linesFor(result:Evidence,style:Style):string[] {
   const columns=records(d.columns).filter(c=>typeof c.key==='string'&&typeof c.label==='string');
   const rows=records(d.rows);
   const clipped=Boolean(d.truncated||d.more);
-  if(!rows.length)return [cell(d.title),missing];
+  if(!rows.length){
+   const zero=result.presentation?.operation==='countRows' && !clipped && (d.count===undefined || d.count===0);
+   return [cell(d.title),zero?'۰ ردیف':missing];
+  }
   const exact=typeof d.count==='number'&&Number.isSafeInteger(d.count)&&d.count>=rows.length?d.count:clipped?undefined:rows.length;
   const count=exact===undefined?'حداقل '+cell(rows.length)+' ردیف در دادهٔ خوانده‌شده':cell(exact)+' ردیف';
+  if(result.presentation){
+   const lines=projectedTable(result.presentation,columns,rows,!clipped&&exact===rows.length,count);
+   return [cell(d.title),...lines];
+  }
   const reasons=columns.filter(c=>/reason|cause|علت|دلیل/i.test(String(c.key)+' '+String(c.label)));
   const sums=reportSum(style,columns,rows,!clipped&&exact===rows.length);
+  if(sums.length&&!style.details&&!style.reasons)return [cell(d.title),...sums];
   return [join([d.title,count]),...sums,...rows.slice(0,limit).map(row=>columns.filter(c=>cell(row[String(c.key)])).map(c=>cell(c.label)+' '+cell(row[String(c.key)])).join(' · ')),
    ...tail(rows.length,clipped||(exact!==undefined&&exact>rows.length)),...cause(rows.slice(0,limit).some(row=>reasons.some(c=>cell(row[String(c.key)]))))];
  }
@@ -114,7 +160,7 @@ export function assistantEvidenceText(evidence:Evidence[],question='') {
  const reports=evidence.filter(result=>result.tool!=='erp_search');
  const style=assistantAnswerStyle(question);
  const selected=reports.length?reports:evidence.slice(-1);
- const sections=selected.map(result=>linesFor(result,style).filter(Boolean).join('\n')).filter(Boolean);
+ const sections=selected.map(result=>result.summary ?? linesFor(result,style).filter(Boolean).join('\n')).filter(Boolean);
  const text=sections.join('\n\n');
  if(text.length<=8500)return text;
  // Make room for each source in a multi-report answer and avoid cutting a cell mid-number.

@@ -1,11 +1,12 @@
 import { createErpAssistantRoutes } from '../../server/erp-assistant-response';
 import { selectedAssistantProvider, assistantUsage } from '../../server/erp-assistant-runtime';
-import { beginAssistantTurn, completeAssistantTurn, failAssistantTurn, readAssistantPreviousReport } from '../../server/erp-assistant-history';
+import { beginAssistantTurn, completeAssistantTurn, failAssistantTurn, readAssistantPreviousSubject, readAssistantPreviousReport } from '../../server/erp-assistant-history';
 
 const history = {
   begin: beginAssistantTurn,
   complete: completeAssistantTurn,
   fail: failAssistantTurn,
+  previousSubject: readAssistantPreviousSubject,
   previousReport: readAssistantPreviousReport,
 };
 

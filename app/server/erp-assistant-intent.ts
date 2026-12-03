@@ -78,9 +78,9 @@ export function assistantRequestedProductionDates(question: string) {
 
 export function assistantConceptQuestion(question:string) {
   const text=normalizedQuestion(question);
-  return /(?:چیست|یعنی\s*چه|چی(?:ه|ست)\s*[؟?]?$|\b(?:what is|what are|how to)\b|\b(?:chie|yani chi)\b)/i.test(text)
-    && !reportReference.test(text) && !assistantRequestedFormats(text).length
-    && !/(?:من|کارمند|پرسنل|وضعیت|مبلغ|سامانه|کارخانه|\bmy\b)/i.test(text);
+  const educational=/(?:چیست|یعنی\s*چ[یه]|چی(?:ه|ست)\s*[؟?]?$|چطور(?:ی)? کار می|چه فرقی|تفاوت|فرق.{1,55}چیه|توضیح (?:بده|بدید)|\b(?:what (?:is|are)|how (?:to|does)|explain|difference between|chie|yani chi|che farghi|fargh.{1,45}chie|tozih bede|tafavot\w*)\b)/i;
+  const operational=/(?:من(?:$|\s)|کارمند|پرسنل|وضعیت|مبلغ|سامانه|سایت|کارخانه|شرکت|حسابم|دیروز|امروز|پارسا[ل]|این ماه|گزارش قبلی|\b(?:my|our|today|yesterday|emrooz|dirooz|sherkat|hesabam)\b|[0-9۰-۹٠-٩])/i;
+  return educational.test(text) && !operational.test(text) && !reportReference.test(text) && !assistantRequestedFormats(text).length;
 }
 
 export function assistantNeedsExactReport(question: string) {

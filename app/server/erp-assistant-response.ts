@@ -1,3 +1,4 @@
+import { dialogueOptions, dialogueReply, type ReportPresentation } from './erp-assistant-dialogue';
 import { productionStageQuestion } from './erp-assistant-stage-stock';
 import { requireSessionUser } from '../../db/auth';
 import { getRuntimeD1 } from '../../db/runtime-schema';
@@ -11,7 +12,7 @@ import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { rememberSubject, type SubjectIndex } from './erp-assistant-subject';
 import { reportCoverage, stillDeniedReportTopics } from './erp-assistant-coverage';
 import { assistantEvidenceText } from './erp-assistant-evidence';
-import { assistantChooseExportFormat, assistantChoosesBothFormats, assistantMayReferToExport, assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
+import { assistantConceptQuestion, assistantChooseExportFormat, assistantChoosesBothFormats, assistantMayReferToExport, assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
   assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport, assistantWarehouseInventory } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
@@ -85,18 +86,24 @@ const exportPreviousTool = {
   parameters: noArguments,
 } as const;
 
+const previousSubjectTool = {
+  name:'previous_report_subject',
+  description:'اگر درخواست جدید ادامهٔ گزارش همین گفتگو است (مثلاً بازه یا معیار عوض شده) و موضوع در زمینه نیست، یک بار انتخاب قبلی را بگیر. دادهٔ گزارش را سپس با فیلترهای اصلاح‌شده دوباره بخوان. برای پرسش مستقل یا خروجی فایل از این ابزار استفاده نکن.',
+  parameters:noArguments,
+} as const;
+
 const declineTool = {
   name: 'no_erp_evidence',
-  description: 'برای پرسش عمومی یا خارج از داده‌های ERP، از جمله هوا، وب یا دانسته‌های عمومی، این گزینه را به‌تنهایی انتخاب کن. همچنین اگر خوانندهٔ مجاز مناسبی برای موضوع نداری از این گزینه استفاده کن. داده‌ای خوانده نمی‌شود.',
-  parameters: noArguments,
+  description: 'برای احوال‌پرسی greeting، تعریف کوتاهِ مفهوم شناخته‌شده concept، برای هر توضیح آموزشی یا تفاوت مفهومی ERP دیگر explain=true و برای ابهام مؤثر clarify را انتخاب کن. بدون این سه گزینه فقط برای پرسش عمومی یا خارج از داده‌های ERP، از جمله هوا، وب یا دانسته‌های عمومی، این گزینه را به‌تنهایی انتخاب کن. همچنین اگر خوانندهٔ مجاز مناسبی برای موضوع نداری از این گزینه استفاده کن. داده‌ای خوانده نمی‌شود.',
+  parameters: {type:'object',properties:dialogueOptions,additionalProperties:false},
 } as const;
-type ToolDefinition = (typeof toolDefinitions)[number] | AdditionalReportDefinition | typeof declineTool | typeof exportPreviousTool;
+type ToolDefinition = (typeof toolDefinitions)[number] | AdditionalReportDefinition | typeof declineTool | typeof previousSubjectTool | typeof exportPreviousTool;
 type ToolName = ToolDefinition['name'];
 type ProviderToolResult = { tool: ToolName; data: unknown };
 const isAdditionalReport = (name: ToolName): name is AdditionalReportTool => name === workspaceReportTool || name === sensitiveReportTool || name === operationalReportTool;
 const isGlobalRead = (name: ToolName) => name === assistantSearchTool || name === assistantStockSummaryTool;
 type ProviderEvent =
-  | { type: 'tool'; name: ToolName; args: unknown }
+  | { type: 'tool'; name: ToolName; args: unknown; presentation?:ReportPresentation }
   | { type: 'delta'; text: string };
 
 export type AssistantProviderImage = { bytes: Uint8Array; contentType: AssistantAttachmentMime; filename?: string };
@@ -104,6 +111,7 @@ export type AssistantContextTurn = { question: string; answer?: string };
 
 export type ErpAssistantProvider = {
   identity?: AssistantProviderIdentity;
+  explainConcept?(question:string, controls:{signal:AbortSignal; beforeModelRequest:()=>Promise<void>; onProgress:()=>void}):Promise<string>;
   respond(input: {
     question: string;
     tools: readonly ToolDefinition[];
@@ -153,6 +161,7 @@ export type AssistantPersistence = {
   complete: (userId: string, requestId: string, turn: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[];
     mode?: AssistantMode; reports?: AssistantSavedReport[]; subjects?:SubjectIndex }) => Promise<boolean>;
   fail: (userId: string, requestId: string) => Promise<void>;
+  previousSubject?: (userId:string, conversationId:string, fingerprint:string|null, request:Request) => Promise<Extract<BeginTurn,{status:'claimed'}>>;
   previousReport?: (userId: string, conversationId: string, accessFingerprint: string | null) => Promise<AssistantPriorReport>;
 };
 
@@ -284,7 +293,7 @@ async function finishedGoodsResult(request: Request, turn: ProviderTurn, args: u
   return { output, source: { label, href, readAt }, report, subject: 'products' in result.preview ? {family:result.preview.familyName} : {product:productCode} };
 }
 
-async function readQuestion(request: Request, signal: AbortSignal): Promise<ConversationInput> {
+async function readQuestion(request: Request, signal: AbortSignal): Promise<ConversationInput & {conversationId:string}> {
   if (!request.body) throw new AssistantIssue('INVALID_ARGUMENTS');
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -333,6 +342,7 @@ async function readQuestion(request: Request, signal: AbortSignal): Promise<Conv
 type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   context?: AssistantContextTurn[];
   previousHidden?:boolean;
+  readSubject?:()=>Promise<Extract<BeginTurn,{status:'claimed'}>>;
   previousDeniedTopics?:string[];
   subjects?:SubjectIndex;
   requiresScope: boolean;
@@ -372,12 +382,14 @@ async function* answerFrames(
   const usageWrites = new Set<Promise<void>>();
   try {
     const auto = turn.mode === 'auto';
-    const tools = turn.mayReadReport ? access.tools : [];
+    const tools:ToolDefinition[] = turn.mayReadReport ? [...access.tools] : [];
+    if(turn.readSubject && !turn.context?.length)tools.push(previousSubjectTool);
     const canDiscover = tools.some(tool => isGlobalRead(tool.name));
     const toolBudget = canDiscover ? assistantReadBudget : legacyToolCalls;
-    const evidence:ProviderToolResult[]=[];
+    const evidence:(ProviderToolResult & {presentation?:ReportPresentation; summary?:string})[]=[];
     const sourceLabels=new Set<string>();
     let clarification='';
+    let consultedSelector:string|undefined;
     let grounded = false;
     let lastChecked = 0;
     async function recheck(requiresScope = turn.requiresScope || grounded) {
@@ -465,9 +477,8 @@ async function* answerFrames(
       yield completed();
       return;
     }
-    response = provider.respond({
-      question: turn.question, tools: turn.exportPrevious ? [...tools, exportPreviousTool, declineTool] : [...tools, declineTool], signal: providerSignal, context: turn.context,
-      allowGeneral:false, toolBudget, reportReady:decision=>coverage.complete(decision),
+    const modelControls = {
+      signal:providerSignal,
       onProgress: () => { if (idleTimer !== undefined && !providerSignal.aborted) startIdleTimer(); },
       beforeModelRequest: async () => {
         await recheck();
@@ -478,7 +489,16 @@ async function* answerFrames(
         void reservation.then(settled, settled);
         await abortable(reservation, providerSignal);
         await recheck();
+        if(consultedSelector && turn.readSubject){
+          const current=await abortable(turn.readSubject(),providerSignal);
+          if(current.history.at(-1)?.selector!==consultedSelector)throw new AssistantIssue('ACCESS_DENIED');
+        }
       },
+    };
+    response = provider.respond({
+      question: turn.question, tools: turn.exportPrevious ? [...tools, exportPreviousTool, declineTool] : [...tools, declineTool], context: turn.context,
+      allowGeneral:false, toolBudget, reportReady:decision=>coverage.complete(decision),
+      ...modelControls,
     });
     let toolResult: ProviderToolResult | undefined;
     let toolCalls = 0;
@@ -520,6 +540,23 @@ async function* answerFrames(
         if(outputLength>maxOutput)throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
         continue;
       }
+      if(event.type==='tool' && event.name===previousSubjectTool.name) {
+        if(!turn.readSubject || consultedSelector || grounded || turn.context?.length || !event.args || Array.isArray(event.args)
+          || typeof event.args!=='object' || Object.keys(event.args).length)throw new AssistantIssue('INVALID_ARGUMENTS');
+        const prior=await abortable(turn.readSubject(),signal);
+        await recheck(true);
+        const selector=prior.history.at(-1)?.selector;
+        if(!selector) {
+          const denied=stillDeniedReportTopics(prior.previousDeniedTopics??[],tools);
+          const prompt=denied.length?assistantMessages.ACCESS_DENIED:prior.previousHidden?'دسترسی فعلی به گزارش قبلی قابل تأیید نیست. نام گزارش را بفرستید تا دوباره بررسی کنم.':'کدام گزارش را می‌گویید؟';
+          yield {type:'delta',text:prompt};
+          yield completed();
+          return;
+        }
+        consultedSelector=selector;
+        toolResult={tool:event.name,data:{selector}};
+        continue;
+      }
       if (event.type === 'tool' && event.name === exportPreviousTool.name) {
         if (!turn.exportPrevious || toolCalls) throw new AssistantIssue('TOOL_NOT_ALLOWED');
         if (!event.args || typeof event.args !== 'object' || Array.isArray(event.args) || Object.keys(event.args).length) {
@@ -529,15 +566,29 @@ async function* answerFrames(
         return;
       }
       if (event.type === 'tool' && event.name === declineTool.name) {
-        if (!event.args || typeof event.args!=='object' || Array.isArray(event.args) || Object.keys(event.args).length) {
+        let reply=dialogueReply(event.args);
+        const explanation=reply===null && event.args && typeof event.args==='object' && !Array.isArray(event.args)
+          && Object.keys(event.args).length===1 && 'explain' in event.args && event.args.explain===true;
+        if(explanation) {
+          if(grounded || unavailable || consultedSelector || turn.context?.length || !assistantConceptQuestion(turn.question)){
+            reply='برای بررسی دادهٔ واقعی، نام گزارش و بازه یا کالای موردنظر را مشخص کنید.';
+          } else if (provider.explainConcept) {
+            startIdleTimer();
+            reply=await abortable(provider.explainConcept(turn.question,modelControls),providerSignal).finally(stopIdleTimer);
+            await recheck();
+          } else {
+            reply='برای این مفهوم توضیح آماده‌ای ندارم.';
+          }
+        }
+        if (reply===null) {
           throw new AssistantIssue('INVALID_ARGUMENTS');
         }
         // A decline is a routing decision for a new question. A rejected interpretation after a read
         // must not persist a partial source or start a downloadable report.
         if (grounded) throw new AssistantIssue('DATA_REQUIRED');
         const missing=coverage.missing();
-        const note=clarification || (missing.length ? 'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.' : '');
-        yield {type:'delta',text:[unavailable,note].filter(Boolean).join('\n') || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
+        const note=clarification || (!reply && missing.length ? 'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.' : '');
+        yield {type:'delta',text:[unavailable,note].filter(Boolean).join('\n') || reply || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
         yield completed();
         return;
       }
@@ -561,7 +612,7 @@ async function* answerFrames(
           grounded = true;
           await recheck();
           toolResult = result.output;
-          evidence.push(toolResult);
+          evidence.push({...toolResult,presentation:event.presentation});
           coverage.include(event.name,event.args);
           for (const source of result.sourceList) {sourceLabels.add(source.label);yield {type:'source',source};}
           continue;
@@ -582,7 +633,7 @@ async function* answerFrames(
           grounded = true;
           await recheck();
           toolResult = result.output;
-          evidence.push(toolResult);
+          evidence.push({...toolResult,presentation:event.presentation});
           coverage.include(event.name,event.args);
           rememberSubject(turn.subjects,result.source.href,event.name,result.subject);
           sourceLabels.add(result.source.label);
@@ -614,12 +665,12 @@ async function* answerFrames(
       }
       if (isAdditionalReport(event.name)) {
         try {
-          const result = await abortable(readAdditionalReportTool(currentRequest,event.name,event.args,turn.formats),signal);
+          const result = await abortable(readAdditionalReportTool(currentRequest,event.name,event.args,turn.formats,event.presentation),signal);
           reports.push(result.report);
           grounded = true;
           await recheck();
           toolResult = result.output;
-          evidence.push(toolResult);
+          evidence.push({...toolResult,presentation:event.presentation,summary:'summary' in result?result.summary:undefined});
           coverage.include(event.name,event.args);
           sourceLabels.add(result.source.label);
           yield { type:'source',source:result.source };
@@ -674,7 +725,7 @@ async function* answerFrames(
       grounded = true;
       await recheck();
       toolResult = { tool: result.tool, data: result.data };
-      evidence.push(toolResult);
+      evidence.push({...toolResult,presentation:event.presentation});
       coverage.include(event.name,event.args);
       sourceLabels.add(result.source.label);
       rememberSubject(turn.subjects,result.source.href,event.name,event.args);
@@ -934,6 +985,10 @@ export function createErpAssistantRoutes(
           claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds, reports, subjects:turn.subjects };
           signal.throwIfAborted();
           turn.context = priorContext(claim.history,input.question);
+          if(history.previousSubject){
+            const load=history.previousSubject;
+            turn.readSubject=()=>load(access.userId,input.conversationId,access.fingerprint,request);
+          }
           turn.previousHidden=claim.previousHidden;
           turn.previousDeniedTopics=claim.previousDeniedTopics;
         }

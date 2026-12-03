@@ -321,7 +321,7 @@ function requestShape(args: unknown) {
   return {def, filters: operationalFilters(def, input.filters).filters};
 }
 
-export async function readOperationalReport(request: Request, args: unknown) {
+export async function readOperationalReport(request: Request, args: unknown, summarize?: (report:OperationalReport)=>string) {
   const {def, filters} = requestShape(args);
   const readAt = new Date().toISOString();
   const {report, user} = await buildReport(request, def, filters, readAt, 'view');
@@ -336,7 +336,7 @@ export async function readOperationalReport(request: Request, args: unknown) {
     ]))),
   };
   return {
-    preview, source: {label: report.sourceLabel, href: report.sourceHref, readAt, view: def.view, scope: def.scope},
+    preview, ...(summarize && {summary:summarize(report)}), source: {label: report.sourceLabel, href: report.sourceHref, readAt, view: def.view, scope: def.scope},
     accessSpec, canExport: mayOutput(user, def, 'export'), canPrint: mayOutput(user, def, 'print'),
     filename: workbookName(def.key), mediaType: workbookType,
   };

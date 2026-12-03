@@ -1,3 +1,4 @@
+import { parsePresentation, presentationSchema, type ReportPresentation } from './erp-assistant-dialogue';
 import { assistantAttachmentLimit, assistantAttachmentMime, isAssistantImageMime } from '../lib/erp-assistant-attachment';
 import { tehranDay } from '../lib/daily-work-report.mjs';
 import { AssistantIssue, type ErpAssistantProvider } from './erp-assistant-response';
@@ -168,7 +169,7 @@ async function* readRound(
   throw new AssistantIssue('PROVIDER_STREAM_INVALID');
 }
 
-function toolRequest(item: JsonRecord, known: ModelInput['tools']) {
+function toolRequest(item: JsonRecord, known: ModelInput['tools']): {type:'tool'; name:ModelInput['tools'][number]['name']; args:unknown; presentation?:ReportPresentation} {
   const tool = known.find(candidate => candidate.name === item.name);
   if (!tool) throw new AssistantIssue('TOOL_NOT_ALLOWED');
   if (typeof item.call_id !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(item.call_id)
@@ -182,9 +183,13 @@ function toolRequest(item: JsonRecord, known: ModelInput['tools']) {
   }
 }
 
+function isReader(name:string) {
+  return name!=='no_erp_evidence' && name!=='previous_report_subject' && name!=='export_previous_report';
+}
+
 // The planning flag travels outside the reader payload and never reaches a query.
 function withReadDecision(parameters:Record<string,unknown>) {
-  return {...parameters, properties:{...record(parameters.properties),finishesQuestion:{type:'boolean',
+  return {...parameters, properties:{...record(parameters.properties),presentation:presentationSchema,finishesQuestion:{type:'boolean',
     description:'اگر این خوانش موفق شود، پاسخ همهٔ قسمت‌های پرسش آماده است؟ برای کشف هویت، مقایسهٔ ناتمام، یا هر خوانش بعدی لازم، false بده.'}}};
 }
 
@@ -217,11 +222,12 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
   } : { model: selection.model, reasoning: { effort: selection.reasoning }, max_output_tokens: 8192 };
   const fetcher = transport.fetcher ?? fetch;
   async function* respondRounds({tools, signal, beforeModelRequest, onProgress, reportReady, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
-    content: JsonRecord[], attachmentBytes: number): ReturnType<ErpAssistantProvider['respond']> {
+    content: JsonRecord[], attachmentBytes: number, education=false): ReturnType<ErpAssistantProvider['respond']> {
+      const educationInstructions = 'فقط یک توضیح آموزشی کوتاه به فارسی دربارهٔ مفهوم عمومی ERP که کاربر پرسیده بده. با یک تعریف یا تفاوت مستقیم شروع کن. هیچ اطلاعاتی دربارهٔ این شرکت، کارکنان، داده‌ها، موجودی، عدد عملیاتی، مجوز، قابلیت فعلی نرم‌افزار یا مسیر منوی آن در اختیار نداری. دربارهٔ آن‌ها ادعا نکن. لینک نده. اگر درخواست نیازمند اطلاعات این شرکت یا سایت است، فقط مشخص کن چه گزارش یا اطلاعاتی لازم است.';
       const instructions = !allowGeneral ? reportInstructions : tools.length ? combinedInstructions : chatInstructions;
       const discovery = tools.some(tool => tool.name === 'erp_search' || tool.name === 'warehouse_stock_summary');
       const input: JsonRecord[] = [
-        { role: 'developer', content: conversationInstructions + instructions + (discovery ? retrievalInstructions : '') + (reportReady ? ' برای هر قسمت سؤال، منبع مجاز همان قسمت را بخوان. finishesQuestion را برای آخرین خوانش لازم، وقتی موفقیت آن همهٔ قسمت‌ها را پوشش می‌دهد، true قرار بده؛ سرور پاسخ مستند را مستقیماً نمایش می‌دهد.' : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
+        { role: 'developer', content: education ? educationInstructions : conversationInstructions + instructions + (discovery ? retrievalInstructions : '') + (reportReady ? ' برای هر قسمت سؤال، منبع مجاز همان قسمت را بخوان. finishesQuestion را برای آخرین خوانش لازم، وقتی موفقیت آن همهٔ قسمت‌ها را پوشش می‌دهد، true قرار بده؛ سرور پاسخ مستند را مستقیماً نمایش می‌دهد.' : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
         ...context.flatMap(({ question, answer }) => [
           { role: 'user', content: question }, ...(answer === undefined ? [] : [{ role: 'assistant', content: answer }]),
         ]),
@@ -235,7 +241,7 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
         const roundTools = remaining > 0 ? tools : [];
         const request = JSON.stringify({
           ...modelOptions, stream: true,
-          input, tools: roundTools.map(tool => ({ type: 'function', ...tool, ...(reportReady && tool.name!=='no_erp_evidence' && tool.name!=='export_previous_report' && {parameters: withReadDecision(tool.parameters)}), ...(openAI && { strict: false }) })),
+          input, tools: roundTools.map(tool => ({ type: 'function', ...tool, ...(reportReady && isReader(tool.name) && {parameters: withReadDecision(tool.parameters)}), ...(openAI && { strict: false }) })),
           tool_choice: roundTools.length ? (sentToolOutput || allowGeneral ? 'auto' : 'required') : 'none',
           ...(openAI && roundTools.length && {parallel_tool_calls:false}),
         });
@@ -291,11 +297,18 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
           ids.add(call.call_id);
           const event = toolRequest(call,tools);
           finishes=undefined;
-          if(reportReady && event.name!=='no_erp_evidence' && event.name!=='export_previous_report' && event.args && typeof event.args==='object' && !Array.isArray(event.args) && 'finishesQuestion' in event.args) {
+          if(reportReady && isReader(event.name) && event.args && typeof event.args==='object' && !Array.isArray(event.args) && 'finishesQuestion' in event.args) {
             if(typeof event.args.finishesQuestion!=='boolean')throw new AssistantIssue('INVALID_ARGUMENTS');
             const {finishesQuestion,...readerArgs}=event.args;
             finishes=finishesQuestion;
             event.args=readerArgs;
+          }
+          if(reportReady && event.args && typeof event.args==='object' && !Array.isArray(event.args) && 'presentation' in event.args && isReader(event.name)) {
+            const {presentation,...args}=event.args;
+            const checked=parsePresentation(presentation);
+            if(!checked)throw new AssistantIssue('INVALID_ARGUMENTS');
+            event.presentation=checked;
+            event.args=args;
           }
           const result = yield event;
           if (!result) throw new AssistantIssue('DATA_REQUIRED');
@@ -309,6 +322,20 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
 
   return {
     identity: profile.identity,
+    async explainConcept(question, controls) {
+      // A fresh, tool-free request. This call cannot see the earlier planner
+      // exchange, previous turns, report results, or the user's permission menu.
+      const round=respondRounds({...controls,question,tools:[],allowGeneral:true,toolBudget:0},
+        [{type:'input_text',text:question}],0,true);
+      let text='';
+      for await(const frame of round) {
+        if(frame.type!=='delta')throw new AssistantIssue('PROVIDER_STREAM_INVALID');
+        text+=frame.text;
+        if(text.length>4000)throw new AssistantIssue('PROVIDER_OUTPUT_LIMIT');
+      }
+      if(!text.trim())throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
+      return text.trim();
+    },
     async *respond(options) {
       const { image } = options;
       const content: JsonRecord[] = [{ type: 'input_text', text: options.question }];

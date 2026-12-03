@@ -1,3 +1,5 @@
+import type { ReportPresentation } from './erp-assistant-dialogue';
+import { assistantEvidenceText } from './erp-assistant-evidence';
 import type { AuthUser } from '../../db/auth';
 import type { AssistantFileFormat, AssistantSource } from '../lib/erp-assistant-protocol';
 import { assistantSavedReport } from './erp-assistant-artifacts';
@@ -66,7 +68,7 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
   return definitions;
 }
 
-export async function readAdditionalReportTool(request: Request, name: AdditionalReportTool, input: unknown, formats: AssistantFileFormat[]) {
+export async function readAdditionalReportTool(request: Request, name: AdditionalReportTool, input: unknown, formats: AssistantFileFormat[], presentation?:ReportPresentation) {
   if (name === workspaceReportTool) {
     const { preview, source, accessSpec, canExport, canPrint, filename } = await readWorkspaceReport(request,input);
     const report = assistantSavedReport({
@@ -78,14 +80,15 @@ export async function readAdditionalReportTool(request: Request, name: Additiona
     return { output:{tool:name,data:preview}, source:citation, report };
   }
   if (name === operationalReportTool) {
-    const { preview, source, accessSpec, canExport, canPrint, filename } = await readOperationalReport(request, input);
+    const { preview, summary, source, accessSpec, canExport, canPrint, filename } = await readOperationalReport(request, input,
+      presentation ? report=>assistantEvidenceText([{tool:name,data:report,presentation}]) : undefined);
     const report = assistantSavedReport({
       kind: accessSpec.kind, access: accessSpec, fileBase: filename.slice(0, -5),
       formats: formats.filter(format => format === 'xlsx' ? canExport : canPrint),
     });
     if (!report) throw new OperationalReportError('REPORT_UNAVAILABLE', 503);
     const citation: AssistantSource = { label: source.label, href: source.href, readAt: source.readAt };
-    return { output: { tool: name, data: preview }, source: citation, report };
+    return { output: { tool: name, data: preview }, source: citation, report, summary };
   }
   const query = parseAssistantSensitiveQuery(input);
   if (!query || 'cursor' in query) throw new AssistantSensitiveReadError('INVALID_ARGUMENTS',400);
