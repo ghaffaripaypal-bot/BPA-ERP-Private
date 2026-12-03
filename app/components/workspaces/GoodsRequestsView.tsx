@@ -1,12 +1,15 @@
 "use client";
-import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {PurchaseCatalogPicker} from '../PurchaseCatalogPicker';
 import {JalaliDatePicker,formatNumber,toJalaliString} from './WorkspaceShared';
 import {purchaseQuantity} from '../../lib/purchase-form.mjs';
+import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
+import {formatNotificationDateTime} from '../../lib/notification-time.mjs';
+import './goods-requests.css';
 
 type Catalog={id:string;code:string;name:string;baseUnit:string};
-type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;approvalStatus?:'legacy'|'pending'|'approved'|'rejected';decidedName?:string;decidedAt?:string;decisionReason?:string;purchaseId?:string;purchaseStatus?:string;purchaseNo?:string};
-type Stock={id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number;outboundAvailability?:{maxOutboundQty:number|null};outboundLot?:{blocked:boolean;reason:string}};
+type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;createdAt?:string;approvalStatus?:'legacy'|'pending'|'approved'|'rejected';decidedName?:string;decidedAt?:string;decisionReason?:string;purchaseId?:string;purchaseStatus?:string;purchaseNo?:string};
+type Stock={id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number;outboundAvailability?:{status:'known'|'unknown';maxOutboundQty:number|null;reason?:string};outboundLot?:{blocked:boolean;reason:string}};
 type Warehouse={id:string;name:string;code:string;isActive:number};
 type Inventory={items:Stock[];warehouses:Warehouse[]};
 type History={deliveries:{id:string;date:string;warehouse:string;actor:string;quantity:number;unit:string;lot:string}[];purchases:{number:string;status:string;quantity:number;rejectionReason?:string}[]};
@@ -16,6 +19,17 @@ async function json(url:string,init?:RequestInit){
  const data=await response.json();
  if(!response.ok)throw Error(data.error||'عملیات انجام نشد.');
  return data;
+}
+function statusLabel(row:Goods){
+ if(row.approvalStatus==='pending')return 'در انتظار تأیید مدیر کارخانه';
+ if(row.approvalStatus==='rejected')return 'رد شده توسط مدیر کارخانه';
+ if(row.delivered===row.quantity)return 'تحویل کامل';
+ return names[row.purchaseStatus||'']||'در انتظار انبار';
+}
+function freeStock(item:Stock){
+ const availability=item.outboundAvailability;
+ return availability?.status==='known' && typeof availability.maxOutboundQty==='number' && Number.isFinite(availability.maxOutboundQty)
+  ? Math.max(0,Math.min(item.currentQty,availability.maxOutboundQty)) : null;
 }
 function errorText(cause:unknown){return cause instanceof Error?cause.message:'ارتباط با سامانه برقرار نشد.';}
 function post(url:string,payload:object,key:string){
@@ -43,20 +57,21 @@ function NewGoods({onSaved}:{onSaved:()=>void}){
    setCatalog(null);setName('');setUnit('');setQuantity('');setNotes('');setSerial(n=>n+1);setMessage('درخواست کالا ثبت شد.');onSaved();
   }catch(error){setMessage(errorText(error));}finally{lock.current=false;setBusy(false);}
  }
- return <form className="panel" onSubmit={submit}><h3>ثبت درخواست کالا</h3><fieldset disabled={busy} className="form-grid">
+ return <form className="panel goods-new" onSubmit={submit}><h3>ثبت درخواست کالا</h3><fieldset disabled={busy} className="goods-entry-grid">
   <PurchaseCatalogPicker key={serial} forGoods freeName={{value:name,onChange:value=>{setName(value);if(catalog)setUnit('');setCatalog(null);}}} onSelect={item=>{setCatalog(item);setName(item.name);setUnit(item.baseUnit);}}/>
-  {catalog&&<small>کد کالا <bdi>{catalog.code}</bdi></small>}
+
   <label>واحد<input required maxLength={60} readOnly={Boolean(catalog)} value={unit} onChange={event=>setUnit(event.target.value)}/></label>
   <label>مقدار درخواست<input required inputMode="decimal" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
-  <label>توضیح اختیاری<textarea maxLength={1500} value={notes} onChange={event=>setNotes(event.target.value)}/></label>
-  <button className="primary" type="submit">{busy?'در حال ثبت…':'ثبت درخواست کالا'}</button>
+  <label className="goods-span">توضیح اختیاری<textarea maxLength={1500} value={notes} onChange={event=>setNotes(event.target.value)}/></label>
+  <div className="goods-form-footer">{catalog&&<small>کالای انتخاب‌شده: <bdi>{catalog.code}</bdi></small>}<button className="primary" type="submit">{busy?'در حال ثبت…':'ثبت درخواست کالا'}</button></div>
  </fieldset>{message&&<p role="status">{message}</p>}</form>;
 }
 function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;keeper:boolean;reviewer:boolean;canPurchase:boolean;onSaved:()=>void}){
  const [history,setHistory]=useState<History|null>(null),[stock,setStock]=useState<Inventory|null>(null),[stockError,setStockError]=useState(''),[error,setError]=useState('');
  const [warehouse,setWarehouse]=useState(''),[itemId,setItemId]=useState(''),[qty,setQty]=useState(''),[confirmed,setConfirmed]=useState(false),[short,setShort]=useState(false);
  const [date,setDate]=useState(()=>toJalaliString(new Date())),[catalog,setCatalog]=useState<Catalog|null>(null),[busy,setBusy]=useState(false);
- const [reason,setReason]=useState('');
+ const [reason,setReason]=useState(''),[rejecting,setRejecting]=useState(false);
+ const quantityHelp=useId(),quantityError=useId(),rejectPanel=useId();
  const canFulfil=keeper&&(!row.approvalStatus||['legacy','approved'].includes(row.approvalStatus));
  const key=useRequestKey(),lock=useRef(false),remaining=Number((row.quantity-row.delivered).toFixed(3));
  useEffect(()=>{
@@ -73,6 +88,13 @@ function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;kee
  const chosenCatalog=row.catalogItemId||catalog?.id;
  const items=stock?.items.filter(item=>item.warehouseId===warehouse&&item.unit===row.unit&&item.catalogItemId===chosenCatalog&&item.currentQty>0)||[];
  const selected=items.find(item=>item.id===itemId);
+ const available=selected?freeStock(selected):null;
+ const limit=selected?Math.min(remaining,available??selected.currentQty):0;
+ const entered=purchaseQuantity(qty);
+ const required=requiredOutboundStock(qty,entered);
+ const quantityIssue=!qty.trim()?'':!Number.isFinite(entered)?'مقدار مثبت وارد کنید.':
+  selected&&required>limit?`حداکثر مقدار قابل ثبت ${formatNumber(limit)} ${row.unit} است.`:'';
+ const canDeliver=Boolean(selected&&!selected.outboundLot?.blocked&&(row.catalogItemId||confirmed)&&Number.isFinite(entered)&&required<=limit);
  const canBuy=canPurchase&&(!row.purchaseId||['rejected','cancelled','received'].includes(row.purchaseStatus||''));
  async function record(event:FormEvent,action:'deliver'|'buy'){
   event.preventDefault();if(lock.current)return;
@@ -80,7 +102,7 @@ function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;kee
   try{
    const common={goodsRequestId:row.id,goodsRevision:row.revision};
    if(action==='deliver'){
-    if(!selected)throw Error('ردیف موجودی را انتخاب کنید.');
+    if(!selected||!canDeliver)throw Error(quantityIssue||'ردیف و مقدار قابل تحویل را بررسی کنید.');
     await post('/api/warehouses',{...common,action:'record-movement',movementType:'out',warehouseId:warehouse,itemId:selected.id,
      quantity:qty,unit:row.unit,movementDate:date,confirmCatalogId:!row.catalogItemId&&confirmed?selected.catalogItemId:''},key({common,itemId,qty,date}));
    }else{
@@ -98,28 +120,54 @@ function RequestDetails({row,keeper,reviewer,canPurchase,onSaved}:{row:Goods;kee
    await post('/api/goods-requests',body,key(body));onSaved();
   }catch(cause){setError(errorText(cause));}finally{lock.current=false;setBusy(false);}
  }
- return <section className="panel" aria-label="جزئیات درخواست کالا">
+ return <section className="goods-detail" aria-label="جزئیات درخواست کالا">
+  <dl className="goods-facts">
+   <div><dt>درخواست‌کننده</dt><dd>{row.requesterName}</dd></div>
+   <div><dt>مقدار درخواستی</dt><dd>{formatNumber(row.quantity)} {row.unit}</dd></div>
+   <div><dt>تحویل‌شده</dt><dd>{formatNumber(row.delivered)} {row.unit}</dd></div>
+   <div><dt>ماندهٔ درخواست</dt><dd>{formatNumber(remaining)} {row.unit}</dd></div>
+  </dl>
+  {row.notes&&<div className="goods-note"><span>توضیح درخواست</span><p>{row.notes}</p></div>}
   {row.decidedName&&<p>{row.approvalStatus==='rejected'?'رد توسط':'تأیید توسط'} {row.decidedName}{row.decisionReason&&' · '+row.decisionReason}</p>}
-  {reviewer&&row.approvalStatus==='pending'&&<fieldset disabled={busy}>
+  {reviewer&&row.approvalStatus==='pending'&&<fieldset className="goods-decision" disabled={busy}>
    <legend>تصمیم مدیر کارخانه</legend>
-   <button type="button" className="primary" onClick={()=>void decide('approve')}>تأیید و ارجاع به انبار</button>
-   <label>علت رد درخواست<textarea maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>
-   <button type="button" className="secondary" disabled={!reason.trim()} onClick={()=>void decide('reject')}>رد درخواست</button>
+   <div className="goods-actions">
+    <button type="button" className="primary" onClick={()=>void decide('approve')}>تأیید و ارجاع به انبار</button>
+    <button type="button" className="secondary goods-reject-trigger" aria-expanded={rejecting} aria-controls={rejectPanel} onClick={()=>setRejecting(!rejecting)}>{rejecting?'انصراف از رد':'رد با ذکر علت'}</button>
+   </div>
+   <div id={rejectPanel} hidden={!rejecting}>
+    <label>علت رد درخواست<textarea maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>
+    <button type="button" className="secondary goods-reject-trigger" disabled={!reason.trim()} onClick={()=>void decide('reject')}>رد درخواست</button>
+   </div>
   </fieldset>}
-  {row.notes&&<p>{row.notes}</p>}
   {history?.deliveries.map(d=><p key={d.id}>تحویل {formatNumber(d.quantity)} {d.unit} · {d.warehouse} · {d.actor} · {d.date}{d.lot&&<> · Lot <bdi>{d.lot}</bdi></>}</p>)}
   {history?.purchases.map(p=><p key={p.number}>خرید <bdi>{p.number}</bdi> · {formatNumber(p.quantity)} {row.unit} · {names[p.status]||p.status}{p.rejectionReason&&' · دلیل رد: '+p.rejectionReason}</p>)}
-  {canFulfil&&remaining>0&&<fieldset disabled={busy}>
+  {canFulfil&&remaining>0&&<fieldset className="goods-fulfil" disabled={busy}><legend>اقدام انبار</legend>
    {stockError&&<p role="alert">{stockError}</p>}
    <label>انبار تحویل یا مقصد خرید<select value={warehouse} onChange={e=>{setWarehouse(e.target.value);setItemId('');setConfirmed(false);setShort(false);}}>
     <option value="">انتخاب انبار</option>{stock?.warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
    {warehouse&&<><form onSubmit={e=>void record(e,'deliver')}><h4>تحویل از موجودی</h4>
     {!row.catalogItemId&&<><PurchaseCatalogPicker forGoods onSelect={item=>{setCatalog(item);setConfirmed(false);setItemId('');}}/>
      {catalog&&<label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>کالای {catalog.code} · {catalog.name} با شرح درخواست و واحد آن تطبیق دارد.</label>}</>}
-    <label>ردیف موجودی و Lot<select value={itemId} onChange={e=>setItemId(e.target.value)}><option value="">انتخاب ردیف موجودی</option>{items.map(i=><option key={i.id} value={i.id} disabled={i.outboundLot?.blocked}>{i.itemName} · {i.lotNumber||'بدون Lot'} · موجودی {formatNumber(i.currentQty)} {i.unit}{i.outboundLot?.blocked?' · '+i.outboundLot.reason:''}</option>)}</select></label>
-    <label>مقدار تحویل واقعی<input required inputMode="decimal" value={qty} onChange={e=>setQty(e.target.value)}/></label>
+    <label>ردیف موجودی و Lot<select value={itemId} onChange={e=>setItemId(e.target.value)}>
+     <option value="">انتخاب ردیف موجودی</option>
+     {items.map(item=><option key={item.id} value={item.id} disabled={item.outboundLot?.blocked}>
+      {item.itemName} · {item.lotNumber||'بدون Lot'} · موجودی {formatNumber(item.currentQty)} {item.unit}{item.outboundLot?.blocked?' · '+item.outboundLot.reason:''}
+     </option>)}
+    </select></label>
+    <label>مقدار تحویل واقعی<input required inputMode="decimal" value={qty} onChange={e=>setQty(e.target.value)}
+     aria-invalid={Boolean(quantityIssue)} aria-describedby={quantityIssue?quantityHelp+' '+quantityError:quantityHelp}/></label>
+    <p id={quantityHelp} className="goods-stock-help" aria-live="polite">
+     {selected?<>
+      <span>موجودی این Lot: {formatNumber(selected.currentQty)} {row.unit}</span>
+      {available===null?<span>موجودی آزاد پس از رزرو نامشخص است؛ هنگام ثبت بررسی می‌شود.</span>:
+       <span>قابل خروج پس از رزرو: {formatNumber(available)} {row.unit}</span>}
+      <span>{available===null?'سقف بر اساس موجودی فیزیکی و ماندهٔ درخواست':'سقف تحویل این درخواست'}: {formatNumber(limit)} {row.unit}</span>
+     </>:'برای دیدن سقف تحویل، ردیف موجودی را انتخاب کنید.'}
+    </p>
+    {quantityIssue&&<p id={quantityError} className="goods-error" aria-live="polite">{quantityIssue}</p>}
     <JalaliDatePicker label="تاریخ تحویل" name="movementDate" value={date} onChange={setDate} required/>
-    <button className="primary" disabled={!selected||selected.outboundLot?.blocked||(!row.catalogItemId&&!confirmed)||!Number.isFinite(purchaseQuantity(qty))||purchaseQuantity(qty)>remaining}>ثبت تحویل و خروج از انبار</button>
+    <button className="primary" disabled={!canDeliver}>ثبت تحویل و خروج از انبار</button>
    </form>{canBuy&&<form onSubmit={e=>void record(e,'buy')}><h4>خرید ماندهٔ درخواست</h4>
     <label><input type="checkbox" required checked={short} onChange={e=>setShort(e.target.checked)}/>موجودی قابل‌تحویل را بررسی و تحویل‌های انجام‌شده را ثبت کردم.</label>
     <button className="secondary" disabled={!short}>ثبت درخواست خرید برای {formatNumber(remaining)} {row.unit}</button>
@@ -152,13 +200,29 @@ export default function GoodsRequestsView({canPurchase,focus}:{canPurchase:boole
  },[focus]);
  useEffect(()=>{void load();},[load]);
  const shown=focusedRow&&!rows.some(row=>row.id===focusedRow.id)?[focusedRow,...rows]:rows;
- return <section><h2>درخواست کالا</h2><NewGoods onSaved={()=>void load()}/><article className="panel">
-  <h3>{reviewer?'درخواست‌های کالا برای تأیید مدیر کارخانه':keeper?'کارتابل درخواست‌های کالا':'درخواست‌های من'}</h3>
-  <button type="button" className="secondary" disabled={busy} onClick={()=>void load()}>تازه‌سازی</button>
+ const inbox=<article className="panel goods-inbox" key="inbox">
+  <header className="goods-inbox-head">
+   <h3>{reviewer?'درخواست‌های کالا برای تأیید مدیر کارخانه':keeper?'کارتابل درخواست‌های کالا':'درخواست‌های من'}</h3>
+   <button type="button" className="secondary" disabled={busy} onClick={()=>void load()}>تازه‌سازی</button>
+  </header>
   {error&&<p role="alert">{error}</p>}{busy&&<p role="status">در حال دریافت…</p>}{!busy&&!error&&!shown.length&&<p>درخواستی ثبت نشده است.</p>}
-  {focusError&&<p role="alert">{focusError}</p>}{shown.map(row=><div key={row.id}><button data-workbench-record={row.id} type="button" className="secondary" aria-expanded={selected===row.id} onClick={()=>setSelected(selected===row.id?'':row.id)}>
-   {row.itemName} · {formatNumber(row.delivered)} از {formatNumber(row.quantity)} {row.unit} · {row.approvalStatus==='pending'?'در انتظار تأیید مدیر کارخانه':row.approvalStatus==='rejected'?'رد شده توسط مدیر کارخانه':row.delivered===row.quantity?'تحویل کامل':names[row.purchaseStatus||'']||'در انتظار انبار'}{keeper||reviewer?' · '+row.requesterName:''}
-  </button>{selected===row.id&&<RequestDetails key={row.id+':'+row.revision+':'+row.approvalStatus} row={row} keeper={keeper} reviewer={reviewer} canPurchase={canPurchase} onSaved={()=>void load()}/>}</div>)}
+  {focusError&&<p role="alert">{focusError}</p>}
+  <div className="goods-list">{shown.map(row=>{
+   const expanded=selected===row.id;
+   return <div key={row.id} className="goods-row">
+    <button data-workbench-record={row.id} type="button" className="goods-row-toggle" aria-expanded={expanded} onClick={()=>setSelected(expanded?'':row.id)}>
+     <span className="goods-row-info"><strong>{row.itemName}</strong>
+      <span className="goods-meta">{(keeper||reviewer)&&row.requesterName+' · '}{formatNumber(row.quantity)} {row.unit}
+       {row.createdAt&&' · '+formatNotificationDateTime(row.createdAt)}</span>
+     </span>
+     <span className="goods-status" data-status={row.approvalStatus}>{statusLabel(row)}</span>
+     <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="m3 6 5 5 5-5"/></svg>
+    </button>
+    {expanded&&<RequestDetails key={row.id+':'+row.revision+':'+row.approvalStatus} row={row} keeper={keeper} reviewer={reviewer} canPurchase={canPurchase} onSaved={()=>void load()}/>}
+   </div>;
+  })}</div>
   {more&&<button className="secondary" disabled={busy} onClick={()=>void load(rows.length)}>نمایش بیشتر</button>}
- </article></section>;
+ </article>;
+ const form=<NewGoods key="form" onSaved={()=>void load()}/>;
+ return <section className="goods-workspace"><h2>درخواست کالا</h2>{reviewer||keeper?[inbox,form]:[form,inbox]}</section>;
 }

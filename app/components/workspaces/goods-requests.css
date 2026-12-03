@@ -1,0 +1,99 @@
+.goods-workspace {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+}
+.goods-workspace h2, .goods-workspace h3, .goods-workspace h4 { margin: 0; }
+.goods-workspace .panel { margin: 0; min-inline-size: 0; }
+.goods-workspace fieldset { margin: 0; min-inline-size: 0; }
+.goods-entry-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: .85rem;
+  padding: 1rem 0 0;
+  border: 0;
+}
+.goods-entry-grid label, .goods-decision label, .goods-fulfil label { display: grid; gap: .35rem; }
+.goods-entry-grid > div > label[for] { display: block; margin-block-end: .35rem; }
+.goods-workspace :is(input:not([type=checkbox]), select, textarea) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+.goods-new textarea, .goods-decision textarea { min-block-size: 4.25rem; }
+.goods-workspace .goods-span, .goods-form-footer { grid-column: 1 / -1; }
+.goods-form-footer, .goods-inbox-head, .goods-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.goods-form-footer { justify-content: flex-end; }
+.goods-form-footer small { margin-inline-end: auto; }
+.goods-inbox-head { justify-content: space-between; margin-block-end: 1rem; }
+.goods-list { display: grid; gap: .6rem; }
+.goods-row {
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--surface);
+  min-inline-size: 0;
+}
+.goods-workspace .goods-row-toggle {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  padding: .8rem 1rem;
+  inline-size: 100%;
+  border: 0;
+  border-radius: .75rem;
+  text-align: start;
+  background: var(--surface-soft);
+  color: var(--ink);
+  white-space: normal;
+}
+.goods-row-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.goods-row-toggle svg { flex: none; }
+.goods-row-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.goods-row-info { flex: 1; display: grid; gap: .2rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.goods-meta, .goods-facts dt, .goods-note > span { color: var(--muted); font-size: .86rem; }
+.goods-status { border-radius: .45rem; padding: .15rem .55rem; background: var(--info-bg); color: var(--ink); font-size: .84rem; }
+.goods-status[data-status=pending] { background: var(--warning-bg); color: var(--warning); }
+.goods-status[data-status=rejected] { background: var(--danger-bg); color: var(--danger-ink); }
+.goods-detail { padding: 1rem; display: grid; gap: .9rem; }
+.goods-detail p { margin: 0; overflow-wrap: anywhere; }
+.goods-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap: .65rem; }
+.goods-facts dd { margin: .2rem 0 0; color: var(--ink); overflow-wrap: anywhere; }
+.goods-note { border-inline-start: 2px solid var(--border); padding-inline-start: .65rem; }
+.goods-decision, .goods-fulfil { border: 1px solid var(--border); border-radius: .6rem; padding: .75rem; }
+.goods-detail legend { padding-inline: .35rem; }
+.goods-decision [id]:not([hidden]) { display: grid; gap: .55rem; margin-block-start: .75rem; }
+.goods-decision [id] button { justify-self: start; }
+.goods-workspace .goods-reject-trigger { color: var(--danger-ink); }
+.goods-fulfil form { display: grid; gap: .6rem; border-block-start: 1px solid var(--border); margin-block-start: .85rem; padding-block-start: .85rem; }
+.goods-fulfil form > button { justify-self: start; }
+.goods-fulfil label:has(input[type=checkbox]) { display: flex; align-items: center; gap: .5rem; }
+.goods-fulfil label > input[type=checkbox] {
+  flex: 0 0 1.3rem;
+  inline-size: 1.3rem;
+  block-size: 1.3rem;
+  min-inline-size: 1.3rem;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.goods-stock-help { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .6rem .75rem; background: var(--surface-soft); border-radius: .45rem; }
+.goods-workspace .goods-error { color: var(--danger-ink); }
+@media (max-width: 650px) {
+  .goods-entry-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .goods-entry-grid > :first-child { grid-column: 1 / -1; }
+  .goods-detail { padding: .75rem; }
+  .goods-workspace .goods-row-toggle {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: .45rem;
+    padding: .7rem;
+  }
+  .goods-status { grid-column: 1; justify-self: start; }
+  .goods-row-toggle svg { grid-column: 2; grid-row: 1 / 3; }
+}

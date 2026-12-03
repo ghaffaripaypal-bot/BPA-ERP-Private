@@ -636,10 +636,13 @@ export function Login({
         <div className="lg-main">
           <div className="login-card lg-card">
             <h1 className="lg-title">خوش آمدید</h1>
-            <p className="lg-lede">
-              نام کاربری یا شماره موبایل و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
-              اعمال می‌شود.
-            </p>
+            {!secondFactor && (
+              <p className="lg-lede">
+                {loginMethod === "password"
+                  ? "شناسهٔ حساب و رمز ورود خود را وارد کنید."
+                  : "برای ورود، کد یک‌بارمصرف به شمارهٔ تأییدشدهٔ حساب شما پیامک می‌شود."}
+              </p>
+            )}
             {sessionExpired&&<p className="lg-notice" role="status">نشست ورود پایان یافته یا بسته شده است؛ دوباره وارد شوید.</p>}
             {!secondFactor&&onSmsLogin&&<div className="lg-tabs" role="group" aria-label="روش ورود"><button type="button" className="lg-tab" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M17 6l2 2M14 9l2 2"/></svg>ورود با رمز</button><button type="button" className="lg-tab" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>ورود پیامکی</button></div>}
             {!secondFactor&&<form id="login-form" className="lg-form" onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>

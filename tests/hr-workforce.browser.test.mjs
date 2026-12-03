@@ -7,7 +7,7 @@ const values=select=>select.locator('option').evaluateAll(options=>options.map(o
 
 test('workforce overtime, personal mission and manager edits retain their separate personnel scopes',{timeout:180000},async t=>{
  const server=await startPushFixtureServer();t.after(()=>server.close());
- const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
  await mkdir('output/hr-workforce-20261025',{recursive:true});
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:950}}),errors=[];
@@ -18,6 +18,10 @@ test('workforce overtime, personal mission and manager edits retain their separa
   await person.waitFor({timeout:30000}).catch(async()=>{await page.screenshot({path:`output/hr-workforce-20261025/browser-failure-${width}.png`,fullPage:true});throw Error(JSON.stringify({errors,body:await page.locator('body').innerText()}));});
   assert.deepEqual(await values(person),['','SELF','ASSEMBLY','INJECTION']);
   assert.equal(await type.inputValue(),'overtime');
+  const workDate=page.locator('input[name="workDate"]'),today=await workDate.inputValue();
+  await page.getByRole('button',{name:'باز کردن تقویم تاریخ کارکرد'}).click();
+  await page.getByRole('button',{name:'فردا',exact:true}).click();
+  assert.ok(await workDate.inputValue()>today);
   await person.selectOption('INJECTION');await type.selectOption('mission');
   assert.deepEqual(await values(person),['','SELF']);assert.equal(await person.inputValue(),'');
   assert.equal(await person.evaluate(select=>select.validity.valueMissing),true);

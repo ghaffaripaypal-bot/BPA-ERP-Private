@@ -1,5 +1,6 @@
 import {approvedOvertimeEvidenceSql,refreshWorkPayroll} from './payroll-overtime.mjs';
-import {actualDateError} from './factory-integrity.mjs';
+import {productionDateKey} from './factory-integrity.mjs';
+import {parseReportDate} from './daily-work-report.mjs';
 import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
 import {hrSubmissionRouting,leaveReviewContext} from './leave-approval.mjs';
 import {workApprovalFields,canReviewWork,workReviewAuthorityFence,workDecisionStatement,workReviewNotice} from './hr-org.mjs';
@@ -35,7 +36,7 @@ export async function workRecordData(d1,user,allowRecord=true) {
 function workValues(input) {
   if(typeof input.workType!=='string')fail('نوع کارکرد باید از فهرست انتخاب شود.');
   const date=String(input.workDate||'').trim(),type=String(input.workType||''),start=String(input.startTime||''),end=String(input.endTime||''),notes=String(input.notes||'').trim();
-  const invalid=actualDateError(date);if(invalid)fail(invalid);
+  if(!parseReportDate(productionDateKey(date)))fail('تاریخ درخواست کارکرد معتبر نیست.');
   if(!['overtime','mission'].includes(type)||![start,end].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t)))fail('نوع کارکرد و ساعت‌ها معتبر نیستند.');
   const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));const minutes=toMinutes(end)-toMinutes(start);
   if(minutes<=0||notes.length<3||notes.length>1000)fail('پایان باید بعد از شروع باشد و شرح کار وارد شود.');

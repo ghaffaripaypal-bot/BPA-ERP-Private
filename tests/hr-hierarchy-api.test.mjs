@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {resolveLeaveAccess,canAccessLeavePerson} from '../app/lib/leave-access.mjs';
 import {saveWorkRecord} from '../app/lib/personnel-work.mjs';
+import {todayInTehran} from '../app/lib/factory-integrity.mjs';
 import {backfillHrOrgDefaults} from '../app/lib/hr-org.mjs';
 import {personalSoundSnapshot} from '../app/lib/personal-sound-events.mjs';
 
@@ -159,6 +160,24 @@ test('team work registration remains private in GET and save responses and never
  await fixture();for(const id of people)assert.equal((await post(work(id))).status,200);
  setActor('usr-abdoli');const response=await post(work('PER-HR-007'));assert.equal(response.status,200);const body=await response.json();assert.deepEqual(new Set(body.rows.map(r=>r.personnelId)),new Set(['PER-HR-002','PER-HR-007','PER-HR-011','PER-HR-015']));assert.ok(body.rows.every(r=>typeof r.revision==='string'&&r.revision));assert.equal(body.permissions.canEdit,false);assert.equal(body.permissions.canRecordMission,true);assert.doesNotMatch(JSON.stringify(body),/PRIVATE-|Salary|netPay/);
  assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);assert.equal(db.prepare('SELECT agreed_salary FROM personnel LIMIT 1').get().agreed_salary,999999);
+});
+test('future leave, mission and individual or group overtime stay pending without applying payroll',async()=>{
+ await fixture();
+ setActor('usr-abdoli');
+ const future=todayInTehran(new Date(Date.now()+7*86400000));
+ const person='PER-HR-002';
+ assert.equal((await post({...leave(person),leaveDate:future,leaveEndDate:future})).status,200);
+ for(const workType of ['mission','overtime']){
+  const response=await post(work(person,{workType,workDate:future}));
+  assert.equal(response.status,200,await response.text());
+ }
+ const group=await post({...work('',{workDate:future}),action:'save-work-group',personnelIds:['PER-HR-007','PER-HR-011']});
+ assert.equal(group.status,200,await group.text());
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leaves WHERE leave_date=? AND status='pending_manager'").get(future).n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_work_records WHERE work_date=?').get(future).n,4);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_work_approvals WHERE status='pending_manager'").get().n,4);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_entries').get().n,0);
+ assert.equal((await post(work(person,{workDate:'1450/08/31'}))).status,400);
 });
 test('group overtime commits the selected team atomically and replays only the same membership and details',async()=>{
  await fixture();setActor('usr-abdoli');

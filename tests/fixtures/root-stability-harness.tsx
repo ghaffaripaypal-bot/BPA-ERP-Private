@@ -1,10 +1,13 @@
 import{useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import Home from '../../app/page';
 import {workbenchPeriod} from '../../app/lib/workbench-data.mjs';
+import '../../app/theme-tokens.css';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 import '../../app/appearance.css';
+import '../../app/form-review.css';
+import '../../app/design-system.css';
+import Home from '../../app/page';
 
 const roles:Record<string,{id:string;displayName:string;roleTitle:string;views:string[]}>= {
   goodsReviewer:{id:'usr-c25f4657-3',displayName:'مدیر کارخانه نمونه',roleTitle:'مدیر کارخانه',views:[]},
@@ -63,6 +66,10 @@ window.fetch=async(input,options)=>{
     if(url.searchParams.has('requestId'))return response({requests:allPurchases().filter(row=>row.id===url.searchParams.get('requestId')),history:[]});
     return response({requests:allPurchases(),history:[],warehouses:[],destinations:[]});
   }
+  if(url.pathname==='/api/purchase-catalog'){
+    const item={id:'C',code:'LOCAL-C',name:'قطعه نمونه کارتابل',baseUnit:'عدد'};
+    return response({items:item.name.includes(url.searchParams.get('q')||'')?[item]:[],nextCursor:null});
+  }
   if(url.pathname==='/api/goods-requests'){
     const reviewer=actor===roles.goodsReviewer;
     if(method==='POST'&&reviewer){
@@ -71,12 +78,15 @@ window.fetch=async(input,options)=>{
      goodsDecision=body.action==='approve'?'approved':'rejected';goodsReason=body.reason||'';
      return response({id:'GR-LOCAL'});
     }
-    const row={approvalStatus:reviewer?goodsDecision:'legacy',decidedName:reviewer&&goodsDecision!=='pending'?actor.displayName:'',decisionReason:goodsReason,id:'GR-LOCAL',itemName:'قطعه نمونه کارتابل',unit:'عدد',quantity:10,delivered:6,revision:1,requesterName:'درخواست‌کننده',catalogItemId:'C',notes:''};
+    const row={approvalStatus:reviewer?goodsDecision:'legacy',decidedName:reviewer&&goodsDecision!=='pending'?actor.displayName:'',decisionReason:goodsReason,id:'GR-LOCAL',itemName:'قطعه نمونه کارتابل',unit:'عدد',quantity:10,delivered:reviewer?0:6,revision:1,requesterName:'درخواست‌کنندهٔ نمونه',catalogItemId:'C',notes:'برای آماده‌سازی سفارش نمونه'};
     if(url.searchParams.get('id')==='GR-OLDER'&&reviewer)return response({row:{...row,id:'GR-OLDER',itemName:'کالای خارج از صفحهٔ اول',notes:'شرح درخواست آرشیوی'},purchases:[],deliveries:[]});
     return response(url.searchParams.has('id')?{row,purchases:[],deliveries:[]}:{rows:[row],hasMore:false,keeper:actor===roles.keeper,reviewer});
   }
   if(url.pathname==='/api/warehouses'&&url.searchParams.get('section')==='out'){
-    return response({warehouses:[{id:'W',code:'WH-CONS',name:'انبار نمونه',isActive:1}],items:[],permissions:{recordWarehouseIds:['W'],packingMovementWarehouseIds:[],assemblyMovementWarehouseIds:[]}});
+    return response({warehouses:[{id:'W',code:'WH-CONS',name:'انبار نمونه',isActive:1}],items:[{
+      id:'I-GOODS',warehouseId:'W',catalogItemId:'C',itemName:'قطعه نمونه کارتابل',unit:'عدد',lotNumber:'LOT-LOCAL',currentQty:8,
+      outboundAvailability:{status:'known',maxOutboundQty:2,pooledAvailableQty:2,pooledReservedQty:6}
+    }],permissions:{recordWarehouseIds:['W'],packingMovementWarehouseIds:[],assemblyMovementWarehouseIds:[]}});
   }
   if(url.pathname==='/api/profile')return response({user:currentUser()});
   if(url.pathname==='/api/master-definitions')return response({definitions:[]});

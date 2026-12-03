@@ -13,7 +13,7 @@ test('goods request menu and role actions open at desktop and mobile widths',asy
   origin=`http://127.0.0.1:${server.httpServer.address().port}`;
  }
  const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
- const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'chrome',headless:true});t.after(()=>browser.close());
  for(const width of [1280,390])for(const role of ['manager','keeper','goodsReviewer']){
   const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390});
   try{
@@ -24,14 +24,28 @@ test('goods request menu and role actions open at desktop and mobile widths',asy
    const warehouse=page.getByLabel('انبار تحویل یا مقصد خرید');
    if(role==='keeper'){
     await warehouse.selectOption('W');
+    await page.getByLabel('ردیف موجودی و Lot').selectOption('I-GOODS');
+    const quantity=page.getByLabel('مقدار تحویل واقعی');
+    const deliver=page.getByRole('button',{name:'ثبت تحویل و خروج از انبار'});
+    await page.getByText('قابل خروج پس از رزرو: ۲ عدد',{exact:true}).waitFor();
+    await quantity.fill('۴');
+    await page.getByText('حداکثر مقدار قابل ثبت ۲ عدد است.',{exact:true}).waitFor();
+    assert.equal(await deliver.isDisabled(),true);
+    await quantity.fill('۲');
+    assert.equal(await deliver.isEnabled(),true);
     await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).waitFor();
     assert.equal(await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).isDisabled(),true);
-    await page.getByRole('checkbox',{name:/موجودی قابل‌تحویل/}).check();
+    const shortage=page.getByRole('checkbox',{name:/موجودی قابل‌تحویل/});
+    const box=await shortage.boundingBox();
+    assert.ok(box&&box.width<=30&&box.height<=30);
+    await shortage.check();
     assert.equal(await page.getByRole('button',{name:/ثبت درخواست خرید برای/}).isEnabled(),true);
    }else{
     assert.equal(await warehouse.count(),0);
     const reject=page.getByRole('button',{name:'رد درخواست',exact:true});
     if(role==='goodsReviewer'){
+     const rejectToggle=page.getByRole('button',{name:'رد با ذکر علت'});
+     await rejectToggle.click();
      assert.equal(await reject.isDisabled(),true);
      if(width===390){
       await page.getByLabel('علت رد درخواست').fill('شرح نمونه');
@@ -46,7 +60,23 @@ test('goods request menu and role actions open at desktop and mobile widths',asy
      await page.getByText('نتیجه درخواست کالای نمونه',{exact:true}).click();
      await page.getByText('شرح درخواست آرشیوی',{exact:true}).waitFor();
      assert.equal(await page.getByRole('button',{name:/کالای خارج از صفحهٔ اول/}).getAttribute('aria-expanded'),'true');
-    }else assert.equal(await reject.count(),0);
+    }else{
+     assert.equal(await reject.count(),0);
+     const name=page.getByRole('combobox',{name:'نام کالا'});
+     const options=page.getByRole('listbox',{name:'پیشنهادهای کالای موجود'});
+     if(width===1280){
+      const nameBox=await name.boundingBox(),unitBox=await page.getByLabel('واحد',{exact:true}).boundingBox();
+      assert.ok(nameBox&&unitBox&&Math.abs(nameBox.y-unitBox.y)<6,'item and unit fields must align on desktop');
+     }
+     await name.fill('قطعه');
+     await options.getByRole('option').first().click();
+     assert.equal(await name.inputValue(),'قطعه نمونه کارتابل');
+     // A parent-controlled label update used to launch a second search after 250ms.
+     await page.waitForTimeout(600);
+     assert.equal(await name.getAttribute('aria-expanded'),'false');
+     await name.fill('نمونه');
+     await options.getByRole('option').first().waitFor();
+    }
    }
    const link=page.locator('.sidebar a[href="/?view=goods-requests"]');
    const group=page.locator('.sidebar button.nav-group-toggle').filter({hasText:'خرید و تدارکات'});

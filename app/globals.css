@@ -2819,6 +2819,21 @@ textarea:focus {
   color: var(--accent);
   font-size: 20px;
 }
+.calendar-head-labeled {
+  grid-template-columns: auto 1fr auto;
+}
+.calendar-head-labeled button {
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.calendar-shortcuts {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 6px;
+}
+.calendar-shortcuts button {
+  font-size: 13px;
+}
 .calendar-head b {
   font-size: 12px;
 }

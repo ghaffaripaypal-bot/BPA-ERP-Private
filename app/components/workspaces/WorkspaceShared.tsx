@@ -824,6 +824,7 @@ export function JalaliDatePicker({
   label,
   required = false,
   allowTextInput = false,
+  showTomorrow = false,
   name = "",
   defaultValue = "",
   value: controlledValue,
@@ -832,6 +833,7 @@ export function JalaliDatePicker({
   label: string;
   required?: boolean;
   allowTextInput?: boolean;
+  showTomorrow?: boolean;
   name?: string;
   defaultValue?: string;
   value?: string;
@@ -929,11 +931,11 @@ export function JalaliDatePicker({
     setOpen(false);
   };
 
-  const goToday = () => {
-    const [year, month] = todayValue.split("/").map(Number);
+  const chooseShortcut = (date: string) => {
+    const [year, month] = date.split("/").map(Number);
     setViewYear(year);
     setViewMonth(month);
-    chooseDate(todayValue);
+    chooseDate(date);
     setOpen(false);
   };
 
@@ -969,16 +971,16 @@ export function JalaliDatePicker({
         </button>
         {open && (
           <div className="calendar-popover" role="dialog" aria-label={`تقویم ${label}`}>
-            <div className="calendar-head">
+            <div className={showTomorrow ? "calendar-head calendar-head-labeled" : "calendar-head"}>
               <button type="button" aria-label="ماه بعد" onClick={() => changeMonth(1)}>
-                ‹
+                {showTomorrow ? "ماه بعد" : "‹"}
               </button>
               <b>
                 {jalaliMonths[viewMonth - 1]}{" "}
                 {viewYear.toLocaleString("fa-IR", { useGrouping: false })}
               </b>
               <button type="button" aria-label="ماه قبل" onClick={() => changeMonth(-1)}>
-                ›
+                {showTomorrow ? "ماه قبل" : "›"}
               </button>
             </div>
             <div className="calendar-week">
@@ -1012,9 +1014,14 @@ export function JalaliDatePicker({
                 },
               )}
             </div>
-            <button type="button" className="calendar-today" onClick={goToday}>
-              امروز · {todayValue}
-            </button>
+            <div className={showTomorrow ? "calendar-shortcuts" : undefined}>
+              <button type="button" className="calendar-today" onClick={() => chooseShortcut(todayValue)}>
+                امروز · {displayDigits(todayValue)}
+              </button>
+              {showTomorrow && <button type="button" className="calendar-today" onClick={() => chooseShortcut(toJalaliString(new Date(Date.now() + 86_400_000)))}>
+                فردا
+              </button>}
+            </div>
           </div>
         )}
       </div>

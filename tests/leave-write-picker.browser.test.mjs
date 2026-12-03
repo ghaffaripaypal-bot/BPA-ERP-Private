@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
-const base='http://127.0.0.1:4185/tests/fixtures/leave-write.html';
+const origin=process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:4185';
+if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('Local fixture only');
+const base=origin+'/tests/fixtures/leave-write.html';
 
 test('FIN17 leave picker limits writes to self while preserving readable team history at desktop and mobile',{timeout:90000},async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'msedge'});
@@ -30,8 +32,17 @@ test('FIN17 fixed all-person writers search name and Persian code without choosi
   await select.selectOption('TEAM');await search.fill('۰۰۱۲۳');
   assert.equal(await select.inputValue(),'TEAM');assert.equal(await form.locator('input[name=notes]').inputValue(),'پیش‌نویس محفوظ');
   assert.ok((await select.innerText()).includes('00123 · شخص خود'));assert.equal(await select.locator('option[value=INACTIVE]').count(),0);
+  const start=form.locator('input[name=leaveDate]'),end=form.locator('input[name=leaveEndDate]');
+  const today=await start.inputValue();
+  await form.getByRole('button',{name:'باز کردن تقویم از تاریخ'}).click();
+  const calendar=form.getByRole('dialog',{name:'تقویم از تاریخ'});
+  await calendar.getByRole('button',{name:'ماه بعد'}).click();
+  await calendar.getByRole('button',{name:'۱',exact:true}).click();
+  const selected=await start.inputValue();
+  assert.ok(selected>today);assert.equal(await end.inputValue(),selected);
   await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();await page.waitForFunction(()=>window.__leaveWrites.length===1);
   const payload=await page.evaluate(()=>window.__leaveWrites[0]);assert.equal(payload.personnelId,'TEAM');assert.equal(payload.notes,'پیش‌نویس محفوظ');assert.equal(await select.inputValue(),'');
+  assert.equal(payload.leaveDate,selected.replace(/[۰-۹]/g,digit=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))));assert.equal(payload.leaveEndDate,payload.leaveDate);
   const history=page.locator('.payroll-leave-history');if(width===390)await history.locator('tbody tr').filter({hasText:'شخص بایگانی'}).getByRole('button',{name:'نمایش جزئیات'}).click();
   await history.getByRole('button',{name:/ویرایش مرخصی شخص بایگانی/}).click();assert.equal(await select.inputValue(),'INACTIVE');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.close();

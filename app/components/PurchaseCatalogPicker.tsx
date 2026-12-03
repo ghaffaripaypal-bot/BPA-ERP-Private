@@ -5,12 +5,13 @@ type FreeName={value:string;onChange:(name:string)=>void};
 export function PurchaseCatalogPicker({onSelect,freeName,forGoods=false}:{forGoods?:boolean;onSelect:(item:Item)=>void;freeName?:FreeName}){
  const [search,setSearch]=useState(''),[items,setItems]=useState<Item[]>([]),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[active,setActive]=useState(-1);const generation=useRef(0),id=useId();
  const [searched,setSearched]=useState(false);
+ const [dismissed,setDismissed]=useState(false);
  const query=freeName?.value??search,label=freeName?'نام کالا':'جستجوی کالای پایه';
  const change=freeName?.onChange??setSearch;
  useEffect(()=>{
   const token=++generation.current;
   setItems([]);setCursor(null);setActive(-1);setError('');setBusy(false);setSearched(false);
-  if(query.trim().length<2)return;
+  if(dismissed||query.trim().length<2)return;
   const controller=new AbortController();
   const timer=setTimeout(async()=>{
    if(token!==generation.current)return;
@@ -31,9 +32,9 @@ export function PurchaseCatalogPicker({onSelect,freeName,forGoods=false}:{forGoo
    }
   },250);
   return()=>{controller.abort();clearTimeout(timer);};
- },[query,forGoods]);
+ },[query,forGoods,dismissed]);
  const closeSuggestions=()=>{++generation.current;setItems([]);setCursor(null);setActive(-1);setError('');setBusy(false);setSearched(false);};
- const choose=(item:Item)=>{closeSuggestions();onSelect(item);setSearch('');};
+ const choose=(item:Item)=>{setDismissed(true);closeSuggestions();onSelect(item);setSearch('');};
  const more=async()=>{if(!cursor||busy)return;const token=generation.current;setBusy(true);try{const response=await fetch('/api/purchase-catalog?'+new URLSearchParams(forGoods?{q:query,cursor,context:'goods'}:{q:query,cursor}));const data=await response.json();if(!response.ok)throw Error(data.error||'جستجو انجام نشد.');if(!Array.isArray(data.items))throw Error(data.error||'جستجو انجام نشد.');if(token===generation.current){setItems(old=>[...old,...data.items]);setCursor(data.nextCursor);}}catch(cause){if(token===generation.current)setError(cause instanceof Error?cause.message:'جستجو انجام نشد.');}finally{if(token===generation.current)setBusy(false);}};
  const canSubmitName='نام واردشده قابل ثبت است.';
  let status=error|| (searched&&!items.length?'نتیجه‌ای یافت نشد.':'');
@@ -45,7 +46,7 @@ export function PurchaseCatalogPicker({onSelect,freeName,forGoods=false}:{forGoo
    aria-autocomplete="list" aria-controls={id+'-list'} aria-expanded={items.length>0}
    aria-activedescendant={active>=0?id+'-'+active:undefined} autoComplete="off" value={query}
    placeholder={freeName?'نام کالا':'حداقل دو حرف از نام یا کد'} required={Boolean(freeName)}
-   onChange={e=>{closeSuggestions();change(e.currentTarget.value);}}
+   onChange={e=>{setDismissed(false);closeSuggestions();change(e.currentTarget.value);}}
    onKeyDown={e=>{
     if(e.key==='ArrowDown'&&items.length){e.preventDefault();setActive(n=>Math.min(n+1,items.length-1));}
     else if(e.key==='ArrowUp'&&items.length){e.preventDefault();setActive(n=>Math.max(n-1,0));}
@@ -53,7 +54,7 @@ export function PurchaseCatalogPicker({onSelect,freeName,forGoods=false}:{forGoo
      if(active>=0&&items[active]){e.preventDefault();choose(items[active]);}
      else if(!freeName)e.preventDefault();
     }else if(e.key==='Escape'){
-     closeSuggestions();
+     setDismissed(true);closeSuggestions();
      if(!freeName)setSearch('');
     }
    }}/>
