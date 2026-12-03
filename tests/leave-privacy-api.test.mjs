@@ -154,3 +154,40 @@ test('unrelated payroll and attendance imports cannot revert a concurrent author
  beforeWriteBatch=()=>db.exec("UPDATE attendance_records SET hourly_leave_minutes=60,status='مرخصی اصلاح تازه' WHERE id='ATT'");assert.equal((await post({action:'import-attendance',rows:[{deviceCode:'OTHER',personnelName:'دیگری',workDate:'1405/07/20',status:'حاضر',hourlyLeaveMinutes:0,workedMinutes:480}]})).status,200);const row=db.prepare("SELECT status,hourly_leave_minutes,worked_minutes FROM attendance_records WHERE id='ATT'").get();assert.equal(row.status,'مرخصی اصلاح تازه');assert.equal(row.hourly_leave_minutes,60);assert.equal(row.worked_minutes,480);
 });
 test('attendance reassignment cannot cross into newly private foreign history between preflight and write',async()=>{await fixture();db.exec(`INSERT INTO attendance_records(id,personnel_id,personnel_name,device_code,work_date,status,created_by_user_id,created_by_name) VALUES('LEGACY','OTHER','دیگری','LEGACY','1405/07/20','حاضر','manager','مدیر');`);beforeWriteBatch=()=>db.exec("UPDATE attendance_records SET status='مرخصی تازه ثبت‌شده',hourly_leave_minutes=42 WHERE id='LEGACY'");assert.equal((await post({action:'import-attendance',rows:[{deviceCode:'LEGACY',personnelName:'خود',workDate:'1405/07/20',status:'حاضر',hourlyLeaveMinutes:0}]})).status,409);const row=db.prepare("SELECT personnel_id,status,hourly_leave_minutes FROM attendance_records WHERE id='LEGACY'").get();assert.equal(row.personnel_id,'OTHER');assert.equal(row.hourly_leave_minutes,42);assert.equal(row.status,'مرخصی تازه ثبت‌شده');});
+
+test('attendance import rolls back changed and new days when its receipt fails, then persists one receipt on retry',async()=>{
+  await fixture();
+  const payload = {
+    action:'import-attendance', sourceFile:'atomic-fixture.xlsx', periodLabel:'1405/07',
+    rows:[
+      {deviceCode:'SELF',personnelName:'خود',workDate:'1405/07/20',workedMinutes:420},
+      {deviceCode:'OTHER',personnelName:'دیگری',workDate:'1405/07/21',workedMinutes:350},
+    ],
+  };
+  db.exec(`INSERT INTO attendance_records(id,personnel_id,personnel_name,device_code,work_date,worked_minutes,created_by_user_id,created_by_name)
+    VALUES('existing','SELF','خود','SELF','1405/07/20',75,'older','Older');
+    CREATE TRIGGER reject_receipt BEFORE INSERT ON payroll_import_batches WHEN NEW.import_type='attendance'
+    BEGIN SELECT RAISE(ABORT,'synthetic receipt failure'); END;`);
+  const days = () => db.prepare('SELECT * FROM attendance_records ORDER BY id').all();
+  const before = days();
+  assert.equal((await post(payload)).status,500);
+  assert.deepEqual(days(),before);
+  assert.equal(db.prepare('SELECT count(*) n FROM payroll_import_batches').get().n,0);
+  db.exec(`DROP TRIGGER reject_receipt;
+    CREATE TRIGGER reject_import_audit BEFORE INSERT ON audit_events WHEN NEW.action='import_attendance'
+    BEGIN SELECT RAISE(ABORT,'synthetic audit failure'); END;`);
+  assert.equal((await post(payload)).status,500);
+  assert.deepEqual(days(),before);
+  assert.equal(db.prepare('SELECT count(*) n FROM payroll_import_batches').get().n,0);
+  db.exec('DROP TRIGGER reject_import_audit');
+  const response = await post(payload);
+  assert.equal(response.status,200,await response.clone().text());
+  assert.deepEqual(days().map(day=>day.worked_minutes).sort(),[350,420]);
+  const receipts = db.prepare("SELECT id,total_rows,matched_rows,unmatched_rows FROM payroll_import_batches WHERE import_type='attendance'").all();
+  assert.equal(receipts.length,1);
+  const {id:batchId,...counts} = receipts[0];
+  assert.deepEqual(counts,{total_rows:2,matched_rows:2,unmatched_rows:0});
+  const audits = db.prepare("SELECT after_data FROM audit_events WHERE action='import_attendance'").all();
+  assert.equal(audits.length,1);
+  assert.equal(JSON.parse(audits[0].after_data).batchId,batchId);
+});

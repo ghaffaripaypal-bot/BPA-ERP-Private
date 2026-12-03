@@ -1,4 +1,5 @@
 import { hrReviewerSql, ownerAccountId } from './factory-hr-approval.mjs';
+import { isUserSupervisorOfSql } from './hr-position-tree.mjs';
 import { injectionExecutorUserId, injectionWorkflowScopes } from './injection-workflow-policy.mjs';
 import { purchaseApprovalAudienceAllows, purchaseApprovalPendingStatuses } from './purchase-approval-audience.mjs';
 import { personalTaskSummary, personalUnreadMentions, taskContext } from './task-store.mjs';
@@ -25,23 +26,30 @@ async function purchaseDecisions(db, user, can) {
 }
 
 async function hrDecisions(db, user, can) {
-  if (!await can('leave') || !await can('leave', 'approve')) return null;
-  // The same reviewer predicate fences approval writes. The beneficiary, rather
-  // than the request creator, determines whether this account is the reviewer.
-  const reviewer = hrReviewerSql('r.personnel_id');
+  if (!await can('leave')) return null;
+  // Supervisor decisions use the effective reporting line. Without a personnel link,
+  // HR also withholds the supervisor's own submissions to prevent self-review.
+  const canApproveFinal = await can('leave', 'approve');
   const { results } = await db.prepare(
-    `WITH requests AS (
-      SELECT r.id, r.personnel_name AS name, r.leave_date AS workDate, r.created_at AS createdAt, 'leave' AS kind
-      FROM personnel_leaves r JOIN personnel person ON person.id=r.personnel_id AND person.is_active=1
-      WHERE r.status='pending_manager' AND ?=(${reviewer})
+    `WITH actor AS (
+      SELECT u.id, EXISTS(SELECT 1 FROM daily_report_penalty_links l WHERE l.user_id=u.id) AS linked
+      FROM factory_users u WHERE u.id=? AND u.is_active=1
+    ), requests AS (
+      SELECT r.id, r.personnel_id, r.created_by_user_id, r.status, r.personnel_name AS name,
+        r.leave_date AS workDate, r.created_at AS createdAt, 'leave' AS kind
+      FROM personnel_leaves r WHERE r.status IN ('pending_supervisor','pending_manager')
       UNION ALL
-      SELECT r.id, r.personnel_name AS name, r.work_date AS workDate, r.created_at AS createdAt, r.work_type AS kind
+      SELECT r.id, r.personnel_id, r.created_by_user_id, a.status, r.personnel_name AS name,
+        r.work_date AS workDate, r.created_at AS createdAt, r.work_type AS kind
       FROM personnel_work_records r JOIN personnel_work_approvals a ON a.work_id=r.id
-      JOIN personnel person ON person.id=r.personnel_id AND person.is_active=1
-      WHERE a.status='pending_manager' AND r.work_type IN ('overtime','mission') AND ?=(${reviewer})
+      WHERE a.status IN ('pending_supervisor','pending_manager') AND r.work_type IN ('overtime','mission')
     )
-    SELECT *, COUNT(*) OVER() AS total FROM requests ORDER BY createdAt, id LIMIT 6`
-  ).bind(user.id, user.id).all();
+    SELECT r.id, r.name, r.kind, r.workDate, COUNT(*) OVER() AS total FROM requests r
+    JOIN personnel person ON person.id=r.personnel_id AND person.is_active=1 CROSS JOIN actor
+    WHERE CASE r.status WHEN 'pending_manager' THEN ? AND actor.id=(${hrReviewerSql('r.personnel_id')})
+      ELSE (actor.linked OR r.created_by_user_id<>actor.id) AND ${isUserSupervisorOfSql('actor.id','r.personnel_id')} END
+    ORDER BY r.createdAt, r.id LIMIT 6`
+  ).bind(user.id, Number(canApproveFinal)).all();
   const labels = { leave: 'مرخصی', overtime: 'اضافه‌کاری', mission: 'مأموریت' };
   return {
     count: Number(results[0]?.total || 0),

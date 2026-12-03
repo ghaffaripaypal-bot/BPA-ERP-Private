@@ -957,16 +957,16 @@ export async function POST(request: Request) {
             integer(row, "workedMinutes"), integer(row, "overtimeMinutes"), integer(row, "undertimeMinutes"), integer(row, "delayMinutes"),
             integer(row, "earlyLeaveMinutes"), integer(leaveValues, "hourlyLeaveMinutes"), text(payload, "sourceFile"), user.id, user.displayName));
       }
-      await d1.batch(statements);
       const batchId = `IMP-${crypto.randomUUID()}`; const unmatchedRows = datedRows.length - matchedRows;
-      await d1.prepare(`INSERT INTO payroll_import_batches (id, import_type, period_label, source_file, total_rows, matched_rows,
+      statements.push(d1.prepare(`INSERT INTO payroll_import_batches (id, import_type, period_label, source_file, total_rows, matched_rows,
         unmatched_rows, detail_json, created_by_user_id, created_by_name) VALUES (?, 'attendance', ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(batchId, text(payload, "periodLabel"), text(payload, "sourceFile"), datedRows.length, matchedRows, unmatchedRows,
-          JSON.stringify([...unmatched].slice(0, 100)), user.id, user.displayName).run();
-      operationSummary = { type: "attendance-import", totalRows: datedRows.length, matchedRows, unmatchedRows, omittedRows, unmatched: [...unmatched].slice(0, 20) };
-      await writeAudit(user, { area: "payroll", action: "import_attendance", entityType: "attendance", entityId: text(payload, "sourceFile"),
+          JSON.stringify([...unmatched].slice(0, 100)), user.id, user.displayName));
+      statements.push(audit.prepareAudit(d1,user, { area: "payroll", action: "import_attendance", entityType: "attendance", entityId: text(payload, "sourceFile"),
         summary: `${datedRows.length} ردیف حضور‌وغیاب وارد شد؛ ${matchedRows} ردیف تطبیق یافت`,
-        after: { rows: datedRows.length, matchedRows, unmatchedRows, sourceFile: text(payload, "sourceFile") } });
+        after: { batchId, rows: datedRows.length, matchedRows, unmatchedRows, sourceFile: text(payload, "sourceFile") } }));
+      await d1.batch(statements);
+      operationSummary = { type: "attendance-import", totalRows: datedRows.length, matchedRows, unmatchedRows, omittedRows, unmatched: [...unmatched].slice(0, 20) };
     } else if (action === "import-payroll") {
       const {rows, omittedRows} = importRowWindow(payload.rows, PAYROLL_IMPORT_ROW_LIMIT) as {rows: Array<Record<string, unknown>>; omittedRows: number};
       const periodLabel = text(payload, "periodLabel");
