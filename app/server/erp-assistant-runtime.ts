@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { ownerAccountId } from '../lib/factory-hr-approval.mjs';
 import { getD1 } from '../../db';
 import { assistantModels, defaultAssistantSelection, parseAssistantSelection, type AssistantSelection, type AssistantSettings } from '../lib/erp-assistant-settings';
 import { configuredDeepSeekAssistant } from './erp-assistant-deepseek';
@@ -27,16 +28,16 @@ function resolveProvider(config: ReturnType<typeof configuration>, choice: Assis
   return choice.provider === 'deepseek' ? configuredDeepSeekAssistant(config,choice) : configuredOpenAIAssistant(config,choice);
 }
 
-async function currentSelection(userId: string, config: ReturnType<typeof configuration>) {
+async function currentSelection(config: ReturnType<typeof configuration>) {
   const row = await getD1().prepare('SELECT provider,model,reasoning FROM erp_assistant_preferences WHERE owner_user_id=?')
-    .bind(userId).first<AssistantSelection>();
+    .bind(ownerAccountId).first<AssistantSelection>();
   return row ? parseAssistantSelection(row) : hostDefault(config);
 }
 
-export async function selectedAssistantProvider(userId: string) {
+export async function selectedAssistantProvider() {
   const config = configuration();
   if (config.BPA_ERP_ASSISTANT_ENABLED !== '1' || !hostDefault(config)) return undefined;
-  const selection = await currentSelection(userId,config);
+  const selection = await currentSelection(config);
   return selection ? resolveProvider(config,selection) : undefined;
 }
 
@@ -47,18 +48,18 @@ function settingsFor(config: ReturnType<typeof configuration>, selected: Assista
   return { selected, providers };
 }
 
-export async function readAssistantSettings(userId: string) {
+export async function readAssistantSettings() {
   const config = configuration();
-  return settingsFor(config,await currentSelection(userId,config));
+  return settingsFor(config,await currentSelection(config));
 }
 
-export async function saveAssistantSettings(userId: string, input: unknown) {
+export async function saveAssistantSettings(input: unknown) {
   const selected = parseAssistantSelection(input);
   if (!selected) throw new AssistantPrivateIssue('INVALID_ARGUMENTS',400);
   const config = configuration();
   if (!hostDefault(config) || !resolveProvider(config,selected)) throw new AssistantPrivateIssue('ASSISTANT_UNAVAILABLE',503);
   await getD1().prepare(`INSERT INTO erp_assistant_preferences(owner_user_id,provider,model,reasoning) VALUES(?,?,?,?)
     ON CONFLICT(owner_user_id) DO UPDATE SET provider=excluded.provider,model=excluded.model,reasoning=excluded.reasoning`)
-    .bind(userId,selected.provider,selected.model,selected.reasoning).run();
+    .bind(ownerAccountId,selected.provider,selected.model,selected.reasoning).run();
   return settingsFor(config,selected);
 }

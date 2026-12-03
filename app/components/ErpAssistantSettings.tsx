@@ -109,10 +109,10 @@ function SettingsForm() {
   return <article className="panel erp-assistant-preferences" dir="rtl">
     {settings ? <>
       <div className="panel-head"><div>
-        <h3>سرویس پاسخ‌گویی این حساب</h3>
+        <h3>مدل پاسخ‌گویی برای همهٔ کاربران</h3>
         <p>{active && selected
           ? <>انتخاب فعال · <bdi>{assistantProviderLabels[selected.provider]}</bdi> · <bdi>{selected.model}</bdi> · استدلال {reasoningLabels[selected.reasoning] ?? selected.reasoning}</>
-          : 'سرویس فعالی برای این حساب در دسترس نیست.'}</p>
+          : 'سرویس فعالی برای دستیار در دسترس نیست.'}</p>
       </div></div>
       <DraftForm draftId="settings:erp-assistant" onSubmit={save}>
         <fieldset className="assistant-provider-options" disabled={saving || !first}>

@@ -13,7 +13,7 @@ const providers = [
   ]},
 ];
 
-test('personal assistant settings save each provider/model/effort, survive refresh, update chat and handle denied or unavailable access', {timeout:120_000}, async t => {
+test('owner-only assistant settings save each provider/model/effort, survive refresh, update chat and handle denied or unavailable access', {timeout:120_000}, async t => {
   const fixture = await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom','react-dom/client','xlsx-js-style','qrcode']});
   t.after(() => fixture.close());
   const {chromium} = await import(process.env.BPA_PLAYWRIGHT_MODULE || 'playwright');
@@ -96,10 +96,18 @@ test('personal assistant settings save each provider/model/effort, survive refre
   assert.equal(await openai.isDisabled(),true);
   assert.equal(await save.isDisabled(),true);
   denied = true;
-  await page.goto(url.href+'&limited=1');
+  await page.reload();
   await showSettings();
   await section.getByRole('alert').filter({hasText:'این حساب به تنظیمات دستیار دسترسی ندارد.'}).waitFor();
   assert.equal(await section.getByRole('combobox').count(),0);
+  const ownerReads = reads;
+  denied = false;
+  await page.goto(url.href+'&limited=1');
+  await page.locator('.erp-assistant-launcher').waitFor();
+  await page.locator('#profile-security').waitFor({state:'attached'});
+  assert.equal(await page.getByRole('button',{name:'بازکردن دستیار ERP'}).count(),0);
+  assert.equal(await section.count(),0);
+  assert.equal(reads,ownerReads);
   assert.equal(writes,3);
   assert.ok(reads >= 3);
 });

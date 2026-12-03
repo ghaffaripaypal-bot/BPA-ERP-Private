@@ -1,17 +1,19 @@
+import { ownerAccountId } from '../../../lib/factory-hr-approval.mjs';
 import { requireSessionUser } from '../../../../db/auth';
 import { readAssistantSettings, saveAssistantSettings } from '../../../server/erp-assistant-runtime';
 import { AssistantPrivateIssue, assistantPrivateBody, assistantPrivateError, assistantPrivateJson, requireAssistantOrigin } from '../../../server/erp-assistant-private-http';
 
-async function settingsSession(request: Request, writing = false) {
+async function requireSettingsOwner(request: Request, writing = false) {
   requireAssistantOrigin(request,writing);
+  const user = await requireSessionUser(request);
+  if (user.id !== ownerAccountId) throw new AssistantPrivateIssue('ACCESS_DENIED',403);
   if (new URL(request.url).search) throw new AssistantPrivateIssue('INVALID_ARGUMENTS',400);
-  return requireSessionUser(request);
 }
 
 export async function GET(request: Request) {
   try {
-    const user = await settingsSession(request);
-    return assistantPrivateJson(await readAssistantSettings(user.id));
+    await requireSettingsOwner(request);
+    return assistantPrivateJson(await readAssistantSettings());
   } catch (error) {
     return assistantPrivateError(error);
   }
@@ -19,8 +21,8 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const user = await settingsSession(request,true);
-    return assistantPrivateJson(await saveAssistantSettings(user.id,await assistantPrivateBody(request,'SETTINGS_BODY_TOO_LARGE')));
+    await requireSettingsOwner(request,true);
+    return assistantPrivateJson(await saveAssistantSettings(await assistantPrivateBody(request,'SETTINGS_BODY_TOO_LARGE')));
   } catch (error) {
     return assistantPrivateError(error);
   }
