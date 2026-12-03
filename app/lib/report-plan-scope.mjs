@@ -1,7 +1,6 @@
 import { activeModuleRecordSql } from './module-cancellation-state.mjs';
 import {productionPeriod,productionMonthForDate,latinDigits,jalaliMonths} from './production-period.mjs';
 import {reportDate} from './management-report-filters.mjs';
-import {parseReportDate} from './daily-work-report.mjs';
 
 // Monthly-plan cohort KPIs. This does not describe QC release, packaging receipts,
 // cleanroom documentary totals, or inventory. Those retain their own definitions.
@@ -47,11 +46,8 @@ function sourcePlanMonth(value){
 const sum=(rows,key)=>rows.some(row=>row[key]===null)?null:rows.reduce((n,row)=>{const next=n+row[key];return Number.isSafeInteger(next)?next:NaN;},0);
 const safeSum=(rows,key)=>{const n=sum(rows,key);return Number.isFinite(n)?n:null;};
 function productionDate(value){
- const raw=latinDigits(value??'').trim().replaceAll('-','/');
- if(!/^\d{4}\/\d{2}\/\d{2}$/.test(raw))return '';
- // The existing validator accepts Gregorian yyyy-mm-dd and real Jalali dates.
- const valid=parseReportDate(Number(raw.slice(0,4))>=1700?raw.replaceAll('/','-'):raw);
- return valid?reportDate(raw):'';
+ const raw=latinDigits(value??'').trim();
+ return /^\d{4}[/-]\d{1,2}[/-]\d{1,2}$/.test(raw)?reportDate(raw):'';
 }
 function planProduct(p,orders){
  const child_orders=orders.filter(o=>o.plan_id===p.id).map(o=>({order_id:o.id,bom_revision_id:o.bom_revision_id,product_id:o.product_id||null,bom_product_id:o.bom_product_id||null}));

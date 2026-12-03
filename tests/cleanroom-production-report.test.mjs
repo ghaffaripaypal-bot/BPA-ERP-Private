@@ -45,3 +45,14 @@ test('missing source quantity is unknown in cleanroom aggregate, rows and export
  const sheets=cleanroomReportSheets(r,{});assert.equal(sheets[0].rows[1][1],'نامشخص');assert.equal(sheets[1].rows.find(r=>r[5]==='X')[2],'نامشخص');
  const zero=cleanroomProductionReport([{...records[0],acceptedCount:0}],{});assert.equal(zero.quantity,0);
 });
+
+test('mixed-width records for the same production day count once and the tenth sorts after the third',()=>{
+ const fixture=['۱۴۰۵/۹/۳','1405/09/03','1405/9/10'].map((workDate,i)=>({...rows[0],id:String(i),workDate,acceptedCount:i+1,repairedCount:0}));
+ const summary=cleanroomProductionReport(fixture,{from:'۱۴۰۵/۹/۳',to:'1405/09/10'});
+ assert.deepEqual(summary.records.map(row=>row.id),['2','1','0']);
+ assert.equal(summary.packagingDays,2);
+ assert.equal(summary.quantity,6);
+ const third=cleanroomProductionReport(fixture,{from:'1405/09/03',to:'1405/09/03'});
+ assert.equal(third.packagingDays,1);
+ assert.equal(third.quantity,3);
+});

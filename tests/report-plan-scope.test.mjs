@@ -36,6 +36,17 @@ test('canonical scope defaults Tehran current month, strict duplicates/invalid f
  for(const q of ['period=1405/13','period=1405/08/01','period=2026/10','period=1405/8','include_overdue=maybe','include_overdue=-1','period=1405/08&period=1405/07','product_id=a&product_id=b','from=1405/08/99'])assert.throws(()=>scope(q),q);
  assert.equal(parsePlanScope(new URLSearchParams(),new Date('2026-10-22T20:45:00Z')).period,'1405/08');
 });
+test('monthly production KPIs include old single-digit Jalali days and keep the original records intact',async()=>{
+ d.exec('SAVEPOINT date_width');
+ try {
+  d.prepare("UPDATE workflow_records SET work_date='۱۴۰۵/۸/۱' WHERE id='W0'").run();
+  const before=hash(),result=await readPlanKpis(adapter,scope(),new Date('2026-10-23T12:00:00Z'));
+  assert.equal(result.produced_in_period,13409);
+  assert.equal(result.today_produced,13409);
+  assert.equal(hash(),before);
+ } finally { d.exec('ROLLBACK TO date_width; RELEASE date_width'); }
+});
+
 test('historical PDF values are synthetic fixtures; overdue is older active cohort with separate documentary production',async()=>{
  const before=hash(),a=await readPlanKpis(adapter,scope()),b=await readPlanKpis(adapter,scope('include_overdue=true'));
  assert.deepEqual([a.plan_count,a.target,a.produced],[14,48072,13409]);assert.deepEqual([b.plan_count,b.target,b.produced],[15,56072,14409]);

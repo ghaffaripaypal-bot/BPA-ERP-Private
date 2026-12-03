@@ -1,27 +1,98 @@
-import {latinDigits,normalizeDateSql} from './production-period.mjs';
-import {parseReportDate} from './daily-work-report.mjs';
+import {latinDigits,normalizeTextSql} from './production-period.mjs';
+import {validReportDate} from './daily-work-report.mjs';
 import {reportDayBounds} from './report-day-bounds.mjs';
+
 const calendar=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'});
-export function reportDate(value){
+const pad=value=>String(value).padStart(2,'0');
+function calendarParts(date){
+ return Object.fromEntries(calendar.formatToParts(date).map(part=>[part.type,part.value]));
+}
+function persianDay(date){
+ const p=calendarParts(date);
+ return `${p.year}/${p.month}/${p.day}`;
+}
+// March 25 is already in Farvardin. Step back its day number to inspect
+// the last day of the preceding Esfand using the same ICU calendar as the UI.
+const leapYears=new Map();
+function leapYear(year){
+ if(!leapYears.has(year)){
+  const farvardin=Date.UTC(year+622,2,25,12);
+  const end=farvardin-Number(calendarParts(new Date(farvardin)).day)*86400000;
+  leapYears.set(year,Number(calendarParts(new Date(end)).day)===30);
+ }
+ return leapYears.get(year);
+}
+export function normalizeReportBound(value){
  const raw=latinDigits(value||'').trim();
- if(/^1[2-6]\d\d[/-]/.test(raw))return raw.slice(0,10).replaceAll('-','/');
- const date=new Date(raw.replace(' ','T')+(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(raw)?'Z':''));
- if(!Number.isFinite(date.getTime()))return '';
- const parts=Object.fromEntries(calendar.formatToParts(date).map(p=>[p.type,p.value]));
- return `${parts.year}/${parts.month}/${parts.day}`;
+ return raw.replace(/^(1[2-6]\d{2})\/(\d{1,2})\/(\d{1,2})$/,(_,year,month,day)=>`${year}/${pad(month)}/${pad(day)}`);
+}
+function validJalaliDay(key){
+ if(!/^1[2-6]\d{2}\/\d\d\/\d\d$/.test(key))return false;
+ const [year,month,day]=key.split('/').map(Number);
+ if(month<1||month>12||day<1||day>31)return false;
+ return month<=6||day<=29||(day===30&&(month!==12||leapYear(year)));
+}
+const datePattern=/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T]((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?)(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/i;
+export function reportDate(value){
+ if(value instanceof Date)return Number.isFinite(value.getTime())?persianDay(value):'';
+ const match=datePattern.exec(latinDigits(value||'').trim());
+ if(!match)return '';
+ const [,year,month,day,time,zone]=match;
+ if(zone&&zone.length>1&&Number(zone.slice(1,3))>14)return '';
+ const key=`${year}/${pad(month)}/${pad(day)}`;
+ if(Number(year)<1700)return validJalaliDay(key)?key:'';
+ const date=key.replaceAll('/','-');
+ if(!validReportDate(date))return '';
+ const instant=new Date(`${date}T${time||'00:00'}${zone||'Z'}`);
+ return Number.isFinite(instant.getTime())?persianDay(instant):'';
 }
 export function reportRangeError(from,to){
- const a=latinDigits(from||''),b=latinDigits(to||'');
- if([a,b].some(value=>value&&(!/^1[2-6]\d{2}\/\d{2}\/\d{2}$/.test(value)||!parseReportDate(value))))return 'تاریخ شمسی معتبر انتخاب کنید.';
+ const a=normalizeReportBound(from),b=normalizeReportBound(to);
+ if((a&&!validJalaliDay(a))||(b&&!validJalaliDay(b)))return 'تاریخ شمسی معتبر انتخاب کنید.';
  return a&&b&&a>b?'تاریخ پایان نباید پیش از تاریخ شروع باشد.':'';
 }
-export const inReportRange=(value,from,to)=>{const date=reportDate(value);return !!date&&(!from||date>=latinDigits(from))&&(!to||date<=latinDigits(to));};
+export function inReportRange(value,from,to){
+ const day=reportDate(value),a=normalizeReportBound(from),b=normalizeReportBound(to);
+ return Boolean(day&&(!a||(validJalaliDay(a)&&day>=a))&&(!b||(validJalaliDay(b)&&day<=b)));
+}
+
+// SQLite has no Persian calendar. Test the stored date parts against their
+// padded/unpadded spellings; CAST alone would accept strings such as "3foo".
+function workDatePredicate(column,from,to){
+ const fromYear=from?Number(from.slice(0,4)):1200,toYear=to?Number(to.slice(0,4)):1699;
+ const leap=[];
+ for(let year=fromYear;year<=toYear;year++)if(leapYear(year))leap.push(year);
+ const jalali=[],instant=[],args=[JSON.stringify(leap)];
+ if(from){jalali.push('dayKey>=?');instant.push('utc>=?');args.push(from.replaceAll('/','-'));}
+ if(to){jalali.push('dayKey<=?');instant.push('utc<?');args.push(to.replaceAll('/','-'));}
+ if(from)args.push(reportDayBounds(from).start);
+ if(to)args.push(reportDayBounds(to).end);
+ // Materialize the normalized text and parsed key once per row. Inlining
+ // would repeat all twenty numeral replacements for each spelling check.
+ const sql=`EXISTS(WITH
+   source(raw) AS MATERIALIZED (SELECT upper(replace(replace(${normalizeTextSql(column)},'/','-'),' ','T'))),
+   split AS (SELECT substr(raw,1,instr(raw||'T','T')-1) AS day, substr(raw,instr(raw||'T','T')) AS rawTail FROM source),
+   fields AS (SELECT day,CASE WHEN rawTail GLOB '*[+-][0-9][0-9][0-9][0-9]'
+     THEN substr(rawTail,1,length(rawTail)-2)||':'||substr(rawTail,-2) ELSE rawTail END AS tail,CAST(substr(day,1,4) AS INTEGER) AS y,CAST(substr(day,6) AS INTEGER) AS m,
+     CAST(substr(day,6+instr(substr(day,6),'-')) AS INTEGER) AS d FROM split),
+   keys AS MATERIALIZED (SELECT *, printf('%04d-%02d-%02d',y,m,d) AS dayKey FROM fields),
+   valid AS (SELECT *,datetime(dayKey||tail) AS utc FROM keys WHERE day IN
+     (dayKey,printf('%04d-%d-%02d',y,m,d),printf('%04d-%02d-%d',y,m,d),printf('%04d-%d-%d',y,m,d))
+     AND (tail='' OR (tail GLOB 'T[0-2][0-9]:[0-5][0-9]*' AND substr(tail,2,2)<'24' AND datetime('2000-01-01'||tail) IS NOT NULL)))
+   SELECT 1 FROM valid WHERE CASE WHEN y BETWEEN 1200 AND 1699 THEN
+     m BETWEEN 1 AND 12 AND d BETWEEN 1 AND CASE WHEN m<=6 THEN 31 WHEN m<12 THEN 30
+       WHEN y IN (SELECT value FROM json_each(?)) THEN 30 ELSE 29 END AND ${jalali.join(' AND ')}
+     ELSE y>=1700 AND date(dayKey,'+0 days')=dayKey AND ${instant.join(' AND ')} END)`;
+ return {sql,args};
+}
 export function progressFilter(params,prefix=''){
- const from=params.get('from')||'',to=params.get('to')||'',error=reportRangeError(from,to);if(error)throw Error(error);
+ const from=normalizeReportBound(params.get('from')),to=normalizeReportBound(params.get('to')),error=reportRangeError(from,to);if(error)throw Error(error);
  const terms=[],args=[],product=params.get('product')||'';
  if(product){terms.push(`${prefix}product_name = ?`);args.push(product);}
- const date=normalizeDateSql(`${prefix}work_date`);
- for(const [value,op] of [[from,'>='],[to,'<=']])if(value){terms.push(`((${date} < '1700' AND ${date} ${op} ?) OR (${date} >= '1700' AND ${date} ${op} ?))`);args.push(latinDigits(value),parseReportDate(value).replaceAll('-','/'));}
+ if(from||to){
+  const range=workDatePredicate(`${prefix}work_date`,from,to);
+  terms.push(range.sql);args.push(...range.args);
+ }
  return {where:terms.length?' WHERE '+terms.join(' AND '):'',args};
 }
 export function reportPageCursor(raw){
@@ -34,7 +105,7 @@ export function auditInstantSql(column='created_at'){
 }
 
 export function auditPageQuery(params){
- const from=params.get('from')||'',to=params.get('to')||'',error=reportRangeError(from,to);if(error)throw Error(error);
+ const from=normalizeReportBound(params.get('from')),to=normalizeReportBound(params.get('to')),error=reportRangeError(from,to);if(error)throw Error(error);
  const terms=[],args=[],area=(params.get('area')||'').slice(0,80);
  if(area){terms.push('area = ?');args.push(area);}
  const user=(params.get('user')||'').slice(0,160),search=(params.get('q')||'').slice(0,300).trim();

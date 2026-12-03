@@ -1,6 +1,5 @@
-import {reportDate,reportRangeError,inReportRange} from './management-report-filters.mjs';
+import {reportDate,reportRangeError,inReportRange,normalizeReportBound} from './management-report-filters.mjs';
 import {formatReportInstant} from './report-time.mjs';
-import {latinDigits} from './production-period.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 import {decodeModuleDetails} from './module-context.mjs';
@@ -13,7 +12,7 @@ const measured=(value,unit='عدد محصول')=>value===null?{value:null,unit,s
 const unknown=reason=>({value:null,unit:'عدد محصول',state:'unknown',reason});
 const na=()=>({value:null,unit:'',state:'not_applicable',reason:'این مسیر مرحلهٔ تولید/مونتاژ ندارد.'});
 export function flowFilter(params){
- const from=latinDigits(params.get('from')||''),to=latinDigits(params.get('to')||''),product=(params.get('product')||'').trim();
+ const from=normalizeReportBound(params.get('from')),to=normalizeReportBound(params.get('to')),product=(params.get('product')||'').trim();
  const error=reportRangeError(from,to);if(error)throw Error(error);if(product.length>200)throw Error('محصول معتبر انتخاب کنید.');return {from,to,product};
 }
 export function buildFlowReport(input,scope={}){

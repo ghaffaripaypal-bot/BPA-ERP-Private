@@ -12,7 +12,7 @@ import '../../components/collection-filter-status.css';
 import {loadReportData,reportSources} from '../../lib/management-report-data.mjs';
 import {createDisplayClock,observeDisplayFetch,displayClockLabel} from '../../lib/display-clock.mjs';
 import type {DisplayClock,ClockReading} from '../../lib/display-clock.mjs';
-import {reportRangeError,inReportRange} from '../../lib/management-report-filters.mjs';
+import {reportRangeError,inReportRange,reportDate} from '../../lib/management-report-filters.mjs';
 import {reportLabel,reportTimestamp} from '../../lib/report-labels.mjs';
 import {formatReportInstant} from '../../lib/report-time.mjs';
 import {ReportTable} from '../../components/ReportTable';
@@ -41,7 +41,7 @@ import {
 
 
 import type {ModuleRecord,FactoryUser,AuditEvent,Warehouse,InventoryItem,InventoryMovement,PurchaseRequest,QcInspection,Nonconformity,InjectionMaterialRequest,ProductionPlanRecord,WorkflowRecord,ManagementReportTab} from './WorkspaceTypes';
-import {loadXlsx,writeRtlWorkbook,formatNumber,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
+import {loadXlsx,writeRtlWorkbook,formatNumber,toJalaliString,JalaliDatePicker} from "./WorkspaceShared";
 import {AuditReport,FlowReconciliationReport,ProductionKpiScopePanel} from './WorkspacePrivate';
 
 
@@ -232,7 +232,7 @@ export function ManagementReportsView({
                 "ضایعات",
               ],
               ...injectionRows.map((row) => [
-                row.workDate,
+                reportDate(row.workDate),
                 row.machineCode,
                 row.moldCode,
                 row.moduleName || row.productName,
@@ -484,7 +484,7 @@ export function ManagementReportsView({
         </article>
         <article className="panel table-panel"><div className="panel-head"><h2>ریز ثبت‌های تولید کلین‌روم</h2><p>مرتب‌شده از جدیدترین تاریخ تولید؛ همه ردیف‌های بازه در اکسل می‌آیند.</p></div>
           <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>شماره لات</th><th>دستور تولید</th></tr></thead><tbody>
-            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}{Number(row.revision)>0&&<small className="table-subline">ویرایش‌شده ({reportNumber(Number(row.revision))})</small>}</td><td>{cleanroomProductionQuantity(row)===null?"نامشخص":reportNumber(cleanroomProductionQuantity(row)!)}</td><td><ReportSourceLink kind="lot" id={cleanroomProductionLot(row)}>{cleanroomProductionLot(row)||'—'}</ReportSourceLink></td><td><ReportSourceLink kind="order" id={row.productionOrderId}>{row.workOrderCode||'—'}</ReportSourceLink></td></tr>)}
+            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(reportDate(row.workDate))}</td><td>{row.productName||'نامشخص'}{Number(row.revision)>0&&<small className="table-subline">ویرایش‌شده ({reportNumber(Number(row.revision))})</small>}</td><td>{cleanroomProductionQuantity(row)===null?"نامشخص":reportNumber(cleanroomProductionQuantity(row)!)}</td><td><ReportSourceLink kind="lot" id={cleanroomProductionLot(row)}>{cleanroomProductionLot(row)||'—'}</ReportSourceLink></td><td><ReportSourceLink kind="order" id={row.productionOrderId}>{row.workOrderCode||'—'}</ReportSourceLink></td></tr>)}
           </tbody></ReportTable></div>
         </article>
       </>}
@@ -529,7 +529,7 @@ export function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <ReportTable label="نتایج گزارش" chart={{title:"تولید سالم و ضایعات تزریق",series:["سالم", "ضایعات"],rows:Object.fromEntries(injectionRows.map(row=>[row.id,{label:`${row.workDate} · ${row.moduleName||row.productName}`,unit:"عدد",values:[row.acceptedCount,row.scrapCount]}]))}}>
+              <ReportTable label="نتایج گزارش" chart={{title:"تولید سالم و ضایعات تزریق",series:["سالم", "ضایعات"],rows:Object.fromEntries(injectionRows.map(row=>[row.id,{label:`${reportDate(row.workDate)} · ${row.moduleName||row.productName}`,unit:"عدد",values:[row.acceptedCount,row.scrapCount]}]))}}>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -543,7 +543,7 @@ export function ManagementReportsView({
                 <tbody>
                   {injectionRows.map((row) => (
                     <tr key={row.id} data-chart-key={row.id}>
-                      <td>{displayDigits(normalizeJalaliDate(row.workDate))}</td>
+                      <td>{displayDigits(reportDate(row.workDate))}</td>
                       <td>
                         <b>{row.machineCode || "—"}</b>
                         <small className="table-subline">

@@ -16,3 +16,15 @@ test('audit filters run before the row limit with Tehran midnight UTC boundaries
 });
 
 test('Gregorian URL dates cannot silently filter Jalali rows to zero',()=>{assert.match(reportRangeError('2026-10-19',''),/شمسی/);assert.match(reportRangeError('1405-07-27',''),/شمسی/);});
+
+test('report keys normalize historical digit widths and reject malformed dates without rolling days forward',()=>{
+ for(const value of ['۱۴۰۵/۹/۳','1405/9/03','١٤٠٥-٠٩-٣','1405/09/03'])assert.equal(reportDate(value),'1405/09/03',value);
+ for(const value of ['1405/00/10','1405/07/31','1404/12/30','1405/9/30foo','2026-02-30','tomorrow','0'])assert.equal(reportDate(value),'',value);
+ assert.equal(reportDate('۱۴۰۳/۱۲/۳۰'),'1403/12/30');
+ assert.equal(reportRangeError('۱۴۰۵/۹/۳','1405/9/10'),'');
+ assert.equal(inReportRange('۱۴۰۵/۹/۳','1405/9/3','۱۴۰۵/۹/۱۰'),true);
+ assert.equal(inReportRange('1405/9/3','1405/9/10',''),false);
+ assert.equal(inReportRange('1405/09/03','','bad'),false);
+ assert.equal(reportDate('2026-10-19T23:59:59+03:30'),'1405/07/27');
+ assert.equal(reportDate('2026-10-19 20:30:00.100'),'1405/07/28');
+});

@@ -1,5 +1,5 @@
 import {latinDigits,normalizeDateSql} from './production-period.mjs';
-import {reportRangeError} from './management-report-filters.mjs';
+import {normalizeReportBound,reportRangeError} from './management-report-filters.mjs';
 import {parseReportDate} from './daily-work-report.mjs';
 
 const defaults={type:'all',warehouseId:'',catalogItemId:'',from:'',to:'',q:'',sort:'date',direction:'desc'};
@@ -15,8 +15,8 @@ export function readWarehouseLedgerFilters(params,prefix='') {
   if(values.length)filters[key]=values[0];
  }
  filters.q=filters.q.slice(0,100);
- filters.from=latinDigits(filters.from).trim().replaceAll('-','/');
- filters.to=latinDigits(filters.to).trim().replaceAll('-','/');
+ filters.from=normalizeReportBound(filters.from.trim().replaceAll('-','/'));
+ filters.to=normalizeReportBound(filters.to.trim().replaceAll('-','/'));
  if(!types.includes(filters.type)||!sorts.includes(filters.sort)||!['asc','desc'].includes(filters.direction))error='نوع یا ترتیب فیلتر گردش معتبر نیست.';
  if([filters.warehouseId,filters.catalogItemId].some(id=>id.length>200))error='شناسهٔ فیلتر گردش معتبر نیست.';
  error=error||reportRangeError(filters.from,filters.to);

@@ -66,3 +66,9 @@ test('an empty window preserves available selectors while producing no device co
   assert.equal(all.machines.find(machine => machine.id === '').name, 'دستگاه نامشخص');
   assert.equal(all.rows.length, 2);
 });
+
+test('mixed-width injection records stay in the selected day for all digit sets',()=>{
+ const records=['۱۴۰۵/۹/۳','١٤٠٥/٠٩/٣','1405/09/10'].map((workDate,i)=>record(String(i),{workDate}));
+ const result=injectionReport(records,{...filters,from:'۱۴۰۵/۹/۳',to:'1405/09/03'},definitions);
+ assert.deepEqual(result.rows.map(row=>[row.record.id,row.date]),[['0','1405/09/03'],['1','1405/09/03']]);
+});

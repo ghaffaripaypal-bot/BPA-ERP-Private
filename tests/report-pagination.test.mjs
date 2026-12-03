@@ -18,3 +18,29 @@ test('progress product and Jalali range filter before the order limit',()=>{
  const q=progressFilter(new URLSearchParams({product:'الف',from:'1405/07/27',to:'1405/07/27'}));
  assert.equal(db.prepare('SELECT * FROM orders'+q.where+' LIMIT 200').all(...q.args).length,2);db.close();
 });
+
+test('SQL production filters select the same Tehran day as the report before pagination',()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec('CREATE TABLE records(work_date TEXT,product_name TEXT)');
+  const add=db.prepare("INSERT INTO records VALUES (?,'test')");
+  const dates=['۱۴۰۵/۷/۲۸','١٤٠٥-٧-٢٨','1405/07/28','1405/07/2','1405/7/29','2026-10-20','2026/10/20','2026-10-19 20:30:00','2026-10-19T20:29:59Z','2026-10-20T23:00:00+05:00','2026-10-20 21:00:00','1405/7/28garbage','2026-10-20t02:00:00+0330','2026-10-19T20:29:59.99999Z'];
+  dates.forEach(value=>add.run(value));
+  const q=progressFilter(new URLSearchParams({from:'۱۴۰۵/۷/۲۸',to:'1405/07/28'}),'w.');
+  assert.deepEqual(db.prepare('SELECT work_date FROM records w'+q.where+' ORDER BY rowid').all(...q.args).map(row=>row.work_date),
+    [dates[0],dates[1],dates[2],dates[5],dates[6],dates[7],dates[9],dates[12]]);
+ }finally{db.close();}
+});
+
+test('open-ended production ranges exclude invalid days and use the actual last day of Esfand',()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec('CREATE TABLE orders(work_date TEXT)');
+  const add=db.prepare('INSERT INTO orders VALUES(?)');
+  for(const date of ['۱۴۰۳/۱۲/۳۰','1404/12/29','1404/12/30','1404/13/1','1404/7/31','2026-02-30','1404/12/junk'])add.run(date);
+  for(const params of [{from:'1403/12/29'},{to:'۱۴۰۴/۱۲/۲۹'}]){
+   const filter=progressFilter(new URLSearchParams(params));
+   assert.deepEqual(db.prepare('SELECT work_date FROM orders'+filter.where+' ORDER BY rowid').all(...filter.args).map(r=>r.work_date),['۱۴۰۳/۱۲/۳۰','1404/12/29']);
+  }
+ }finally{db.close();}
+});

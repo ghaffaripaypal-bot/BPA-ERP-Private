@@ -1,5 +1,5 @@
-import {reportDate,inReportRange,reportRangeError} from './management-report-filters.mjs';
-import {jalaliMonthDays,latinDigits} from './production-period.mjs';
+import {reportDate,inReportRange,reportRangeError,normalizeReportBound} from './management-report-filters.mjs';
+import {jalaliMonthDays} from './production-period.mjs';
 import {jalaliToIso,isoToJalali,addIsoDays} from './task-dates.mjs';
 import {managerSourceQuantity} from './manager-overview-data.mjs';
 import {exactQuantitySum,compareExactQuantity,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
@@ -7,7 +7,7 @@ import {exactQuantitySum,compareExactQuantity,purchaseReceiptOriginalLines} from
 export const MILAD_DASHBOARD_USER_ID='usr-milad-zamani';
 
 export function dashboardRange(mode,selected,end=selected){
- const date=latinDigits(selected||''),last=latinDigits(end||'');
+ const date=normalizeReportBound(selected),last=normalizeReportBound(end);
  if(!date||!last||reportRangeError(date,mode==='custom'?last:''))return null;
  if(mode==='custom')return {from:date,to:last};
  if(mode==='day')return {from:date,to:date};
