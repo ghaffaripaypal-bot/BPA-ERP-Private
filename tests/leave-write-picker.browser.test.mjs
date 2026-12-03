@@ -33,6 +33,8 @@ test('FIN17 fixed all-person writers search name and Persian code without choosi
   assert.equal(await select.inputValue(),'TEAM');assert.equal(await form.locator('input[name=notes]').inputValue(),'پیش‌نویس محفوظ');
   assert.ok((await select.innerText()).includes('00123 · شخص خود'));assert.equal(await select.locator('option[value=INACTIVE]').count(),0);
   const start=form.locator('input[name=leaveDate]'),end=form.locator('input[name=leaveEndDate]');
+  assert.equal(await start.isEditable(),false);
+  assert.equal(await end.isEditable(),false);
   const today=await start.inputValue();
   await form.getByRole('button',{name:'باز کردن تقویم از تاریخ'}).click();
   const calendar=form.getByRole('dialog',{name:'تقویم از تاریخ'});

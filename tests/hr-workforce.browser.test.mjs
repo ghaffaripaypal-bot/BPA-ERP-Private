@@ -19,6 +19,7 @@ test('workforce overtime, personal mission and manager edits retain their separa
   assert.deepEqual(await values(person),['','SELF','ASSEMBLY','INJECTION']);
   assert.equal(await type.inputValue(),'overtime');
   const workDate=page.locator('input[name="workDate"]'),today=await workDate.inputValue();
+  assert.equal(await workDate.isEditable(),false);
   await page.getByRole('button',{name:'باز کردن تقویم تاریخ کارکرد'}).click();
   await page.getByRole('button',{name:'فردا',exact:true}).click();
   assert.ok(await workDate.inputValue()>today);
@@ -41,12 +42,18 @@ test('workforce overtime, personal mission and manager edits retain their separa
   person=dialog.locator('select[name="personnelId"]');type=dialog.locator('select[name="workType"]');
   assert.equal(await person.inputValue(),'ASSEMBLY');assert.equal(await type.inputValue(),'overtime');
   await type.selectOption('mission');assert.deepEqual(await values(person),['','SELF','ASSEMBLY','INJECTION']);assert.equal(await person.inputValue(),'ASSEMBLY');
+  const editDate=dialog.locator('input[name=workDate]');
+  assert.equal(await editDate.isEditable(),false);
+  await dialog.getByRole('button',{name:'باز کردن تقویم تاریخ کارکرد'}).click();
+  const calendar=dialog.getByRole('dialog',{name:'تقویم تاریخ کارکرد'});
+  await calendar.getByRole('button',{name:'ماه بعد'}).click();
+  await calendar.getByRole('button',{name:'۱',exact:true}).click();
   await dialog.getByLabel('شرح کار',{exact:true}).fill('اصلاح مجاز مدیر با حفظ دامنه');
   await dialog.getByLabel('علت اصلاح',{exact:true}).fill('تطبیق سابقه ساعت ثبت‌شده');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await page.screenshot({path:`output/hr-workforce-20261025/manager-workforce-edit-${width}.png`,fullPage:true});
   await dialog.getByRole('button',{name:'ذخیره با سابقه',exact:true}).click();await dialog.waitFor({state:'detached'});
-  const writes=await page.evaluate(()=>window.__hrWorkWrites);assert.equal(writes.length,1);assert.equal(writes[0].action,'update-work');assert.equal(writes[0].personnelId,'ASSEMBLY');assert.equal(writes[0].workType,'mission');assert.equal(writes[0].expectedRevision,'revision-1');
+  const writes=await page.evaluate(()=>window.__hrWorkWrites);assert.equal(writes.length,1);assert.equal(writes[0].action,'update-work');assert.equal(writes[0].personnelId,'ASSEMBLY');assert.equal(writes[0].workType,'mission');assert.equal(writes[0].expectedRevision,'revision-1');assert.equal(writes[0].workDate,'1405/09/01');
   await page.getByRole('row').filter({hasText:'کارکرد تزریق ثبت‌شده'}).getByRole('button',{name:'ویرایش کارکرد',exact:true}).click();
   assert.equal(await dialog.locator('select[name="workType"]').inputValue(),'mission');assert.equal(await dialog.locator('select[name="personnelId"]').inputValue(),'INJECTION');
   await dialog.getByRole('button',{name:'انصراف',exact:true}).click();assert.deepEqual(errors,[]);await page.close();

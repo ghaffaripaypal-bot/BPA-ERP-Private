@@ -823,7 +823,7 @@ export function findGregorianDate(year: number, month: number, day: number) {
 export function JalaliDatePicker({
   label,
   required = false,
-  allowTextInput = false,
+  allowTextInput = required,
   showTomorrow = false,
   name = "",
   defaultValue = "",
@@ -950,9 +950,9 @@ export function JalaliDatePicker({
           value={displayDigits(value)}
           required={required}
           aria-required={required}
-          readOnly={!required && !allowTextInput}
-          onChange={(event) => { if (required || allowTextInput) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
-          pattern={required || allowTextInput ? "[0-9۰-۹]{4}/(0[1-9]|1[0-2]|۰[۱-۹]|۱[۰-۲])/(0[1-9]|[12][0-9]|3[01]|۰[۱-۹]|[۱۲][۰-۹]|۳[۰۱])" : undefined}
+          readOnly={!allowTextInput}
+          onChange={(event) => { if (allowTextInput) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
+          pattern={allowTextInput ? "[0-9۰-۹]{4}/(0[1-9]|1[0-2]|۰[۱-۹]|۱[۰-۲])/(0[1-9]|[12][0-9]|3[01]|۰[۱-۹]|[۱۲][۰-۹]|۳[۰۱])" : undefined}
           placeholder={required?displayDigits(todayValue):"انتخاب تاریخ"}
           onClick={() => {
             if(!open){const date=normalizeJalaliDate(value||todayValue);const [year,month]=(reportRangeError(date,"")?todayValue:date).split("/").map(Number);setViewYear(year);setViewMonth(month);}
