@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 
-test('profile archive shows personal request decisions, dates and earlier pages on phone and desktop', {timeout: 120000}, async t => {
+test('employees open their personal archive under payroll without access to salary or team data on phone and desktop', {timeout: 120000}, async t => {
   const fixture = await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom','react-dom/client','xlsx-js-style','qrcode']});
   t.after(() => fixture.close());
   const {chromium} = await import(process.env.BPA_PLAYWRIGHT_MODULE || 'playwright');
@@ -16,6 +16,14 @@ test('profile archive shows personal request decisions, dates and earlier pages 
   for (const width of [390,1440]) {
     const page = await browser.newPage({viewport:{width,height:900}});
     let reads = 0;
+    const user = {id:'LOCAL-ARCHIVE',displayName:'کارمند نمونه',roleTitle:'کارمند تولید',permissions:[{viewId:'dashboard',canView:1}],accessResolved:true};
+    const salaryReads = [];
+    await page.route('**/api/**', route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/auth/me' || url.pathname === '/api/profile') return route.fulfill({json:{user}});
+      if (url.pathname === '/api/payroll' && url.searchParams.get('scope') !== 'my-chart-titles') salaryReads.push(url.search);
+      return route.fulfill({json:{groups:[],items:[],metrics:[],notifications:[],definitions:[],records:[],warehouses:[],users:[],preferences:{},devices:[]}});
+    });
     await page.route('**/api/profile/requests*', route => {
       reads++;
       const earlier = new URL(route.request().url()).searchParams.has('cursor');
@@ -23,12 +31,19 @@ test('profile archive shows personal request decisions, dates and earlier pages 
         rows:earlier?[{...base,id:'old',kind:'overtime',status:'registered',reviewedAt:null}]:
           [base,{...base,id:'approved',kind:'overtime',status:'registered',startTime:'16:00',endTime:'17:30'}]}});
     });
-    await page.goto(fixture.url+'/tests/fixtures/profile-accessibility.html?request-archive&limited');
-    const entry = page.getByRole('button',{name:'بازکردن آرشیو درخواست‌های من'});
-    await entry.waitFor();
+    await page.goto(fixture.url+'/tests/fixtures/planning-manual-refresh.html?view=profile');
+    await page.getByRole('heading',{name:'پروفایل کارمند نمونه'}).waitFor();
+    assert.equal(await page.locator('.content').getByText(/آرشیو (مرخصی|درخواست)/).count(),0);
     assert.equal(reads,0);
-    await entry.click();
-    const archive = page.locator('#profile-requests');
+    const menu = page.getByRole('navigation',{name:'منوی اصلی سامانه'});
+    const drawer = page.getByRole('button',{name:'باز و بسته کردن منوی اصلی'});
+    if (width===390 && await drawer.getAttribute('aria-expanded')==='false') await drawer.click();
+    await menu.getByRole('button',{name:'حقوق و دستمزد',exact:true}).click();
+    assert.equal(await menu.locator('a[href="/?view=payroll"], a[href="/?view=leave"]').count(),0);
+    await menu.getByRole('link',{name:/آرشیو مرخصی و اضافه‌کاری من/}).click();
+    const archive = page.getByRole('region',{name:'آرشیو مرخصی و اضافه‌کاری من'});
+    await archive.waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('view'),'payroll-requests');
     await archive.getByText('نمونهٔ دلیل رد',{exact:false}).waitFor();
     await archive.getByText('۱۴۰۵/۰۹/۰۳',{exact:true}).first().waitFor();
     await archive.getByText('تأیید نهایی',{exact:false}).waitFor();
@@ -43,6 +58,7 @@ test('profile archive shows personal request decisions, dates and earlier pages 
     await archive.getByRole('button',{name:'صفحهٔ قبل'}).click();
     await archive.getByText('نمونهٔ دلیل رد',{exact:false}).waitFor();
     assert.equal(reads,3);
+    assert.deepEqual(salaryReads,[]);
     await page.close();
   }
 });

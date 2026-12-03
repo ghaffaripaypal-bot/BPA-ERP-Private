@@ -71,17 +71,12 @@ function ArchivePage({cursor, previous, next, pageNumber}: {
   </>;
 }
 
-function ArchiveHistory() {
+export function PersonalRequestArchive() {
   const [cursors, setCursors] = useState(['']);
   const cursor = cursors[cursors.length - 1];
-  return <article className="panel"><ArchivePage key={cursor} cursor={cursor} pageNumber={cursors.length}
-    previous={() => setCursors(pages => pages.slice(0, -1))} next={token => setCursors(pages => [...pages, token])}/></article>;
-}
-
-export function PersonalRequestArchive() {
-  const [open, setOpen] = useState(false);
-  return <details id="profile-requests" className="profile-section" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>آرشیو مرخصی و اضافه‌کاری من</summary>
-    {open && <ArchiveHistory/>}
-  </details>;
+  return <section className="stack" aria-labelledby="archive-title">
+    <h1 id="archive-title">آرشیو مرخصی و اضافه‌کاری من</h1>
+    <article className="panel"><ArchivePage key={cursor} cursor={cursor} pageNumber={cursors.length}
+    previous={() => setCursors(pages => pages.slice(0, -1))} next={token => setCursors(pages => [...pages, token])}/></article>
+  </section>;
 }

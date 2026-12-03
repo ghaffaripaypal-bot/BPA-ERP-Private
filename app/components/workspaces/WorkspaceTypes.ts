@@ -58,6 +58,7 @@ export type View =
   | "performance"
   | "payroll"
   | "leave"
+  | "payroll-requests"
   | "org-chart"
   | "shift-definitions"
   | "system-alerts"

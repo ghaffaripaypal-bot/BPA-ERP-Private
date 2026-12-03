@@ -1767,6 +1767,7 @@ export {DeferredManagementReportsView as ManagementReportsView} from './componen
 
 export const FinanceView = lazy(() => import('./components/workspaces/FinanceView').then(module => ({default: module.FinanceView})));
 
+const PersonalRequestArchive = lazy(() => import("./components/PersonalRequestArchive").then(module => ({default: module.PersonalRequestArchive})));
 export const PayrollView = lazy(() => import('./components/workspaces/PayrollView').then(module => ({default: module.PayrollView})));
 export const OrgChartView = lazy(() => import('./components/workspaces/OrgChartView').then(module => ({default: module.OrgChartView})));
 
@@ -3817,6 +3818,7 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
+    "payroll-requests": <PersonalRequestArchive key={currentUser.id} />,
     payroll: <PayrollView canViewOrgChart={allowedViews.has("org-chart")} initialTab={payrollSection} onTabChange={section => {
       setPayrollSection(section);
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);

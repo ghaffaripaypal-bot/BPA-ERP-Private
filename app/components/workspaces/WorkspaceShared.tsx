@@ -467,6 +467,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     group: "حقوق و دستمزد",
   },
   {id:"leave",label:"مرخصی، اضافه‌کاری و مأموریت",icon:"◷",group:"حقوق و دستمزد"},
+  {id:"payroll-requests",label:"آرشیو مرخصی و اضافه‌کاری من",icon:"◷",group:"حقوق و دستمزد"},
   {id:"org-chart",label:"چارت سازمانی و سِمت‌ها",icon:"◷",group:"تعاریف پایه"},
   {
     id: "shift-definitions",
@@ -606,7 +607,10 @@ export function userVisibleViews(user: FactoryUser): Set<View> {
     );
     views.add("dashboard");
     views.add("profile");
-    if(user.id)views.add("goods-requests");
+    if(user.id){
+      views.add("goods-requests");
+      views.add("payroll-requests");
+    }
     if(permissionAllows(user,"dashboard:tasks"))views.add("tasks");
     if(views.has("inventory-counts") && permissionAllows(user,"inventory-counts","approve"))views.add("inventory-adjustments");
     if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");

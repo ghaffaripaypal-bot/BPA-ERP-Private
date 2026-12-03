@@ -17,7 +17,7 @@ test('base definitions keep their routes, permissions and actual desktop/mobile 
     origin = 'http://127.0.0.1:' + server.httpServer.address().port;
     t.after(() => server.close());
   }
-  const browser = await chromium.launch({channel:'msedge',headless:true});
+  const browser = await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});
   t.after(() => browser.close());
   for (const width of [1440,390]) {
     const page = await browser.newPage({viewport:{width,height:900}});
@@ -74,7 +74,10 @@ test('base definitions keep their routes, permissions and actual desktop/mobile 
     await showMenu();
     await item(baseGroup,'shift-definitions').waitFor();
     assert.equal(await item(baseGroup,'org-chart').count(),0);
-    assert.equal(await menu.getByRole('button',{name:payrollGroup}).count(),0);
+    await menu.getByRole('button',{name:payrollGroup}).click();
+    await item(payrollGroup,'payroll-requests').waitFor();
+    assert.equal(await item(payrollGroup,'payroll').count(),0);
+    assert.equal(await item(payrollGroup,'leave').count(),0);
     grants=[];
     const priorShiftReads=payrollRequests.filter(x=>x==='shifts').length;
     await open('shift-definitions');
