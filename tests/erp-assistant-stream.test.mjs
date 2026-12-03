@@ -131,7 +131,8 @@ test('one composer routes general chat and grounded ERP without trusting a user-
   });
   for (const actor of ['limited','planner']) {
     const general = await frames(await handlers.POST(request({ actor, body: { mode: 'auto', question: 'سلام، خوبی؟' } })));
-    assert.match(general[0].text,/اطلاعاتی برای این پرسش پیدا نشد/);
+    assert.match(general[0].text,/کدام موضوع/);
+    assert.doesNotMatch(general[0].text,/پیدا نشد/);
     assert.deepEqual(general.at(-1),{type:'done',mode:'erp'});
     assert.doesNotMatch(JSON.stringify(general),/پاسخ نمونه/);
     assert.equal(seen.at(-1).question, 'سلام، خوبی؟');
@@ -407,7 +408,7 @@ test('provider progress renews the idle budget while blank heartbeats keep a qui
     },
   })).text();
   assert.deepEqual(body.split('\n').filter(Boolean).map(JSON.parse),[
-    {type:'delta',text:'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'},{type:'done',mode:'erp'},
+    {type:'delta',text:'می‌خوای کدام موضوع را بررسی کنم یا کدام بخش جواب قبلی را بیشتر توضیح بدهم؟'},{type:'done',mode:'erp'},
   ]);
 });
 
@@ -582,7 +583,8 @@ test('a provider with obligatory tools can decline an unrelated follow-up withou
   }},{reserve:async()=>{}},undefined,store);
   const output=await frames(await gateway.POST(request({body:{mode:'auto',requestId:crypto.randomUUID(),question:'هوای فردای تهران چطوره؟'}})));
   assert.deepEqual(output.map(frame=>frame.type),['delta','done']);
-  assert.match(output[0].text,/اطلاعاتی برای این پرسش پیدا نشد/);
+  assert.match(output[0].text,/کدام موضوع/);
+  assert.doesNotMatch(output[0].text,/پیدا نشد/);
   assert.doesNotMatch(JSON.stringify(output),/PRIVATE|موجودی/);
   assert.equal(asked,1);
 });

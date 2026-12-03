@@ -20,7 +20,7 @@ export type AssistantPreviousTurn = { question: string; answer: string; mode: Mo
 export type AssistantPriorReport = { status: 'ready'; awaitingFormat?:true; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
   | { status: 'missing' | 'denied' } | {status:'denied_topics';topics:string[]};
 export type AssistantBegin =
-  | { status: 'claimed'; history: AssistantPreviousTurn[]; awaitingFormat?:true; previousHidden?:true; previousDeniedTopics?:string[] }
+  | { status: 'claimed'; history: AssistantPreviousTurn[]; awaitingFormat?:true; previousReportAvailable?:true; previousHidden?:true; previousDeniedTopics?:string[] }
   | { status: 'replay'; turn: AssistantTurn; requiredTaskIds: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
@@ -254,9 +254,10 @@ export async function beginAssistantTurn(owner: string, input: {
       .bind(Number(assistantReferencesPreviousSubject(question) && !assistantRequestsPreviousReport(question)), owner, conversationId),
     db.prepare(dailyCount).bind(owner),
     // A public conversational cue; no prior report names, rows or claims are returned.
-    db.prepare(`SELECT (status='complete' AND access_fingerprint=? AND mode='erp' AND answer=?) AS awaiting
+    db.prepare(`SELECT (status='complete' AND access_fingerprint=? AND mode='erp' AND answer=?) AS awaiting,
+      (status='complete' AND access_fingerprint=? AND mode='erp' AND image_id IS NULL AND sources NOT IN ('[]',?)) AS hasReport
       FROM erp_assistant_turns WHERE owner_user_id=? AND conversation_id=? AND status<>'pending' ORDER BY turn_no DESC LIMIT 1`)
-      .bind(accessFingerprint,assistantChooseExportFormat,owner,conversationId),
+      .bind(accessFingerprint,assistantChooseExportFormat,accessFingerprint,isolatedDialogueEvidence,owner,conversationId),
   ]);
   const row = existing.results[0] as TurnRow | undefined;
   if (!row) {
@@ -267,8 +268,8 @@ export async function beginAssistantTurn(owner: string, input: {
   if (!sameScope(row, accessFingerprint)) return { status: 'access_changed' };
   if (inserted.meta.changes === 1) {
     const context=await authorizedSubject(owner,history.results as TurnRow[],accessFingerprint,request);
-    return (formatPrompt.results[0] as {awaiting?:number}|undefined)?.awaiting===1
-      ? {...context,awaitingFormat:true} : context;
+    const cue=formatPrompt.results[0] as {awaiting?:number;hasReport?:number}|undefined;
+    return {...context,...(cue?.awaiting===1 && {awaitingFormat:true}),...(cue?.hasReport===1 && {previousReportAvailable:true})};
   }
   if (row.status === 'complete') {
     const requiredTaskIds = requiredTasks(row, accessFingerprint);

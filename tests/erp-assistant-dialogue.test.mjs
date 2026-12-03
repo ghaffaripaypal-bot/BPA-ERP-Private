@@ -176,3 +176,74 @@ test('the model can choose a fresh filtered spreadsheet, export either previous 
   assert.deepEqual(links(visible),[]);
   assert.match(JSON.stringify(visible),/کدام گزارش/);
 });
+
+test('report feedback reroutes a blank decline, explains refreshed evidence, and never swaps numbers or invents a cause',async t=>{
+  const first='Tolide azar';
+  const complaint='In alan che jvbie?';
+  const shorter='فقط نکته اصلی رو بگو';
+  const later='این توضیحش رو عوض کن';
+  const why='پس دلیلش به نظرت چه بوده؟';
+  const thread=crypto.randomUUID();
+  let rewrites=0;
+  let correctedMiss=false;
+  const {f,ask}=setup(t,body=>{
+    const messages=body.input.filter(entry=>entry.role==='user');
+    const question=messages.at(-1).content[0].text;
+    if(!body.tools.length){
+      assert.equal(body.tool_choice,'none');
+      assert.equal(messages.length,2);
+      const facts=JSON.parse(messages[0].content).facts.map(row=>row.fact).join('\n');
+      assert.match(facts,/۱۴ عدد سالم/);
+      assert.match(facts,/۷ قطعهٔ سالم/);
+      assert.doesNotMatch(facts,/PRIVATE|function_call/);
+      rewrites++;
+      const text=question===later?'در کلین‌روم ۷ عدد سالم به علت خاموشی خط تولید شد.':
+        JSON.stringify({style:question===shorter?'short':'clarify',focus:[0],...(question===why && {explanation:'cause'})});
+      return eventStream([{type:'message',role:'assistant',content:[{type:'output_text',text}]}],text);
+    }
+    const last=body.input.filter(r=>r.type==='function_call_output').at(-1);
+    if(question===first)return call('operational_report',{resource:'reports/production',filters:{month:'آذر ۱۴۰۵'},finishesQuestion:true});
+    assert.match(body.input[0].content,/نوبت قبل همین گفتگو یک گزارش ERP بود/);
+    if(question===complaint&&!last)return call('no_erp_evidence',{});
+    if(last && JSON.parse(last.output).data.status==='REPORT_CONTEXT_AVAILABLE')correctedMiss=true;
+    if(!last||JSON.parse(last.output).data.status==='REPORT_CONTEXT_AVAILABLE')return call('previous_report_subject',{intent:'revise'});
+    const prior=JSON.parse(JSON.parse(last.output).data.selector);
+    assert.deepEqual(prior,{resource:'reports/production',filters:{from:'1405/09/01',to:'1405/09/30'}});
+    return call('operational_report',{...prior,finishesQuestion:true});
+  });
+  const role=f.sql.prepare("SELECT role_title FROM factory_users WHERE id='usr-milad-zamani'").get().role_title;
+  const grant=f.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES (?,?,?,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1');
+  for(const scope of ['forms','reports'])grant.run('revise-'+scope,role,scope);
+  const row=f.sql.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,
+    total_count,accepted_count,repaired_count,created_by_user_id,created_by_name) VALUES (?,?,'SYN-PLAN','SYN-AP','TEST',?,'1405/09/01',?,?,0,'outside','PRIVATE')`);
+  row.run('prod','production','محصول آزمایشی',14,14);
+  row.run('injected','injection','قطعه آزمایشی',7,7);
+  const original=await ask(first,'SYN-owner',thread);
+  assert.match(original,/۱۴ عدد سالم/);
+  const correction=await ask(complaint,'SYN-owner',thread);
+  assert.match(correction,/مقدار تولید کلین‌روم از جمع محصول سالم و تعمیری/);
+  assert.match(correction,/۱۴ عدد سالم/);
+  assert.doesNotMatch(correction,/پیدا نشد|قطعه آزمایشی/);
+  assert.ok(correctedMiss);
+  const brief=await ask(shorter,'SYN-owner',thread);
+  assert.ok(brief.length<correction.length);
+  assert.match(brief,/۱۴ عدد سالم/);
+  const malicious=await ask(later,'SYN-owner',thread);
+  assert.doesNotMatch(malicious,/در کلین‌روم ۷|خاموشی/);
+  assert.match(malicious,/۱۴ عدد سالم/);
+  assert.match(malicious,/۷ قطعهٔ سالم/);
+  const cause=await ask(why,'SYN-owner',thread);
+  assert.match(cause,/مقدارها به‌تنهایی نمی‌شود علت را تعیین کرد/);
+  assert.doesNotMatch(cause,/خاموشی/);
+  assert.equal(rewrites,4);
+});
+
+test('general table summaries label example values and tell the reader when there are more rows', t=>{
+  const {load}=setup(t,()=>{throw Error('unexpected network')});
+  const result=load('erp-assistant-evidence').assistantEvidenceText([{tool:'workspace_report',presentation:{operation:'summary'},
+    data:{title:'فهرست کالا',columns:[{key:'name',label:'نام'},{key:'quantity',label:'مقدار',type:'number'},{key:'unit',label:'واحد'}],
+      rows:[{name:'کالای آزمایشی',quantity:0,unit:'عدد'}],count:4}}]);
+  assert.match(result,/۴ ردیف/);
+  assert.match(result,/مقدار ۰ · واحد عدد/);
+  assert.match(result,/چند ردیف نمونه/);
+});

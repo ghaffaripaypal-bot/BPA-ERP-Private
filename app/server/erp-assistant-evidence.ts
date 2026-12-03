@@ -1,4 +1,5 @@
 import type { ReportPresentation } from './erp-assistant-dialogue';
+import {reportLabel} from '../lib/report-labels.mjs';
 import {assistantAnswerStyle} from './erp-assistant-intent';
 
 // Only the current, authorized reader outputs are used for numbers, dates and
@@ -47,9 +48,17 @@ const rowIdentifiers = ['productName','itemName','workDate','formType','moduleNa
 function projectedTable(plan:ReportPresentation, columns:Cells[], rows:Cells[], complete:boolean, count:string) {
  const heading=(c:Cells)=>cell(c.label);
  if(plan.operation==='countRows')return [count];
- if(plan.operation==='summary')return [count, ...rows.slice(0,3).map(row=>
-   columns.filter(c=>rowIdentifiers.includes(String(c.key))).map(c=>cell(row[String(c.key)])).filter(Boolean).join(' · ')
- ).filter(Boolean)];
+ if(plan.operation==='summary'){
+   const shown=rows.slice(0,3);
+   const fields=columns.filter(c=>rowIdentifiers.includes(String(c.key))||c.type==='number'||['status','unit'].includes(String(c.key)));
+   const selected=fields.length?fields:columns;
+   return [count,...shown.map(row=>selected.map(column=>{
+     const raw=cell(row[String(column.key)]);
+     const label=raw && (column.key==='status'||column.key==='formType') ? reportLabel(raw) : raw;
+     return raw ? cell(column.label)+' '+(typeof label==='string'?label:raw) : '';
+   }).filter(Boolean).join(' · ')).filter(Boolean),
+   ...(!complete||rows.length>shown.length?['فقط چند ردیف نمونه نمایش داده شده است.']:[])];
+ }
  const metric=columns.find(c=>c.type==='number' && (c.key===plan.column || c.label===plan.column));
  if(!metric)return ['کدام ستون عددی را می‌گویید؟ '+columns.filter(c=>c.type==='number').map(heading).join('، ')];
  const key=String(metric.key);

@@ -88,8 +88,8 @@ const exportPreviousTool = {
 
 const previousSubjectTool = {
   name:'previous_report_subject',
-  description:'اگر درخواست جدید ادامهٔ گزارش همین گفتگو است (مثلاً بازه یا معیار عوض شده) و موضوع در زمینه نیست، یک بار انتخاب قبلی را بگیر. دادهٔ گزارش را سپس با فیلترهای اصلاح‌شده دوباره بخوان. اگر گزارش بدون موضوع خواسته شده، پیش از پرسیدن دوبارهٔ موضوع، انتخاب همین گفتگو را بگیر. فایل قبلی هم می‌تواند همان گزارش باشد. فقط پس از بازخوانی گزارش پاسخ بده. برای پرسش مستقل از این ابزار استفاده نکن.',
-  parameters:noArguments,
+  description:'اگر درخواست جدید ادامهٔ گزارش همین گفتگو است (مثلاً بازه یا معیار عوض شده) و موضوع در زمینه نیست، یک بار انتخاب قبلی را بگیر. دادهٔ گزارش را سپس با فیلترهای اصلاح‌شده دوباره بخوان. اگر گزارش بدون موضوع خواسته شده، پیش از پرسیدن دوبارهٔ موضوع، انتخاب همین گفتگو را بگیر. فایل قبلی هم می‌تواند همان گزارش باشد. فقط پس از بازخوانی گزارش پاسخ بده. برای اعتراض یا درخواست توضیح، خلاصه‌کردن یا بازنویسی پاسخ گزارش قبلی، intent=revise بده و سپس همان گزارش را با ابزار مجاز بخوان. برای پرسش مستقل از این ابزار استفاده نکن.',
+  parameters:{type:'object',properties:{intent:{type:'string',enum:['revise']}},additionalProperties:false},
 } as const;
 
 const declineTool = {
@@ -112,7 +112,7 @@ export type AssistantContextTurn = { question: string; answer?: string };
 export type ErpAssistantProvider = {
   identity?: AssistantProviderIdentity;
   converse?(question:string, controls:{signal:AbortSignal; beforeModelRequest:()=>Promise<void>; onProgress:()=>void},
-    purpose:'education'|'general', previous?:AssistantContextTurn):Promise<string>;
+    purpose:'education'|'general'|'report', previous?:AssistantContextTurn):Promise<string>;
   respond(input: {
     question: string;
     tools: readonly ToolDefinition[];
@@ -121,6 +121,7 @@ export type ErpAssistantProvider = {
     onProgress?: () => void;
     awaitingFormat?:boolean;
     previousDialogueAvailable?:boolean;
+    previousReportAvailable?:boolean;
     reportReady?: (finishesQuestion:boolean|undefined) => boolean;
     context?: readonly AssistantContextTurn[];
     image?: AssistantProviderImage;
@@ -155,7 +156,7 @@ type ConversationInput = {
 
 type ClaimInput = ConversationInput & { requestId: string; accessFingerprint?: string | null };
 type HistoricContext = { selector?: string; question: string; answer: string; hadImage: boolean; hasSources: boolean; mode?: AssistantMode };
-type BeginTurn = { status: 'claimed'; history: HistoricContext[]; awaitingFormat?:true; previousHidden?:true; previousDeniedTopics?:string[] }
+type BeginTurn = { status: 'claimed'; history: HistoricContext[]; awaitingFormat?:true; previousReportAvailable?:true; previousHidden?:true; previousDeniedTopics?:string[] }
   | { status: 'replay'; turn: AssistantStoredTurn; requiredTaskIds?: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
@@ -355,6 +356,7 @@ type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   mayReadReport: boolean;
   formats: AssistantFileFormat[];
   awaitingFormat?:boolean;
+  previousReportAvailable?:boolean;
   exportPrevious?: (formats:AssistantFileFormat[]) => AsyncGenerator<AssistantFrame>;
 };
 
@@ -364,6 +366,48 @@ function priorContext(history: HistoricContext[], question: string): AssistantCo
   // answers, previous user messages or external attachment text.
   return history.flatMap(turn => turn.mode === 'erp' && turn.hasSources && !turn.hadImage && turn.selector
     ? [{question:turn.selector}] : []).slice(-1);
+}
+
+const noReadClarification='می‌خوای کدام موضوع را بررسی کنم یا کدام بخش جواب قبلی را بیشتر توضیح بدهم؟';
+
+const commonExplanations={
+  coverage:'این نتیجه از ردیف‌های منطبق با فیلتر گزارش در محدودهٔ دسترسی تو به دست آمده.',
+  cause:'از مقدارها به‌تنهایی نمی‌شود علت را تعیین کرد. برای توضیح علت باید دلیل ثبت‌شده یا مبنای مقایسه داشته باشیم.',
+};
+const productionExplanations={
+  ...commonExplanations,
+  records:'ردیف‌های گزارش به تفکیک روز، محصول و نوع عملیات گروه‌بندی می‌شوند. مقدار تولید کلین‌روم از جمع محصول سالم و تعمیری به دست می‌آید. قطعات تزریق و نمونه‌های کنترل کیفیت جدا حساب می‌شوند.',
+  stages:'کلین‌روم محصول اعلام می‌کند، تزریق قطعه می‌شمارد و کنترل کیفیت نمونه را بررسی می‌کند. جمع این سه مرحله تعداد محصول نهایی را نشان نمی‌دهد.',
+  composition:'در تولید اعلام‌شدهٔ کلین‌روم، محصول سالم و محصول تعمیری هر دو به حساب می‌آیند. تعداد سالم به‌تنهایی فقط بخشی از این مقدار است.',
+};
+type ExplanationKey=keyof typeof productionExplanations;
+type ReportExplanationPlan = { style:'clarify'|'short'|'direct'; focus:number[]; explanation?:ExplanationKey };
+
+function renderExplanation(planText:string,body:string,production:boolean) {
+  // Select whole statements; a model cannot assign a verified number to a different
+  // product or stage. Keep report headings and qualifications with the selected lines.
+  let plan:ReportExplanationPlan;
+  try { plan=JSON.parse(planText); } catch { return body; }
+  const lines=body.split('\n');
+  if(!plan || !['clarify','short','direct'].includes(plan.style) || !Array.isArray(plan.focus)
+      || !plan.focus.length || plan.focus.length>lines.length || Object.keys(plan).some(k=>!['style','focus','explanation'].includes(k))
+      || !plan.focus.every(i=>Number.isSafeInteger(i)&&i>=0&&i<lines.length&&lines[i]))return body;
+  let index=0;
+  const included=new Set(plan.focus);
+  const sections=body.split('\n\n').map(section=>{
+    const group=section.split('\n');
+    const chosen=group.map((_,i)=>included.has(index+i));
+    index+=group.length+1;
+    if(!chosen.some(Boolean))return '';
+    return group.filter((line,i)=>i===0||chosen[i]||
+      /نامشخص|ناقص|مبهم|دسترسی|ثبت نشده|مشخص نیست|در منبع|پیدا نشد|بخشی از|حداقل|جمع.{0,18}نیست/.test(line)).join('\n');
+  }).filter(Boolean);
+  if(!sections.length)return body;
+  const explanations:Partial<Record<ExplanationKey,string>>=production?productionExplanations:commonExplanations;
+  if(plan.explanation!==undefined && !Object.hasOwn(explanations,plan.explanation))return body;
+  const lead=plan.explanation ? explanations[plan.explanation] : plan.style==='clarify'
+    ? explanations[production?'records':'coverage'] : '';
+  return [lead,...sections].filter(Boolean).join('\n');
 }
 
 function sectionDenial(labels:string[]) {
@@ -397,6 +441,8 @@ async function* answerFrames(
     const requestedOutput=new Set<AssistantFileFormat>();
     let clarification='';
     let consultedSelector:string|undefined;
+    let reviseReport=false;
+    let retriedRouting=false;
     let grounded = false;
     let lastChecked = 0;
     async function recheck(requiresScope = turn.requiresScope || grounded) {
@@ -507,7 +553,7 @@ async function* answerFrames(
       && !turn.previousDeniedTopics?.length && !coverage.missing().length
       && !assistantNeedsExactReport(turn.question) && !turn.formats.length;
     const previousDialogue = mayUseDialogue && turn.readDialogue ? await abortable(turn.readDialogue(),signal) : undefined;
-    if(turn.readSubject && !turn.context?.length && !previousDialogue)tools.push(previousSubjectTool);
+    if(turn.readSubject && !previousDialogue && (!turn.context?.length || turn.previousReportAvailable))tools.push(previousSubjectTool);
     async function generalReply(previous?:AssistantContextTurn) {
       if(!provider.converse)throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
       startIdleTimer();
@@ -518,7 +564,9 @@ async function* answerFrames(
     }
     response = provider.respond({
       question: turn.question, tools: turn.exportPrevious ? [...tools, exportPreviousTool, declineTool] : [...tools, declineTool], context: turn.context,
-      allowGeneral:false, toolBudget, awaitingFormat:turn.awaitingFormat, previousDialogueAvailable:!!previousDialogue, reportReady:decision=>coverage.complete(decision),
+      // Context lookup and the single routing correction consume planner calls
+      // but never increase the separate cap on actual ERP reads.
+      allowGeneral:false, toolBudget:toolBudget+(turn.previousReportAvailable?2:0), awaitingFormat:turn.awaitingFormat, previousDialogueAvailable:!!previousDialogue, previousReportAvailable:turn.previousReportAvailable, reportReady:decision=>coverage.complete(decision),
       ...modelControls,
     });
     let toolResult: ProviderToolResult | undefined;
@@ -537,14 +585,31 @@ async function* answerFrames(
         && unavailable && grounded && next.value.args && typeof next.value.args==='object' && !Array.isArray(next.value.args) && !Object.keys(next.value.args).length;
       if (next.done || mixedDecline) {
         const missing=coverage.missing();
-        const body=assistantEvidenceText(evidence,turn.question);
+        let body=assistantEvidenceText(evidence,turn.question);
+        if(reviseReport && body && grounded && !missing.length && !unavailable && provider.converse) {
+          await recheck(true);
+          startIdleTimer();
+          try {
+            const lines=body.split('\n');
+            const production=reports.length===1 && reports[0].access.kind==='operational-report' && reports[0].access.resource==='reports/production';
+            const outline=JSON.stringify({facts:lines.map((fact,index)=>({index,fact})),
+              explanations:production?productionExplanations:commonExplanations});
+            const plan=await abortable(provider.converse(turn.question,modelControls,'report',{question:outline}),providerSignal);
+            body=renderExplanation(plan,body,production);
+          } catch (error) {
+            // The authorized report is already available if the optional wording
+            // pass fails. Permission checks still precede delivery of the fallback.
+            if(signal.aborted || ['AUTH_REQUIRED','ACCESS_DENIED'].includes(errorCode(error)))throw error;
+          } finally { stopIdleTimer(); }
+          await recheck(true);
+        }
         const note=missing.length?'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.'
           :coverage.needsScopeNote()&&sourceLabels.size?'دامنهٔ تأییدشدهٔ این پاسخ: '+[...sourceLabels].join('، ')+'.':'';
         const text=[body||clarification,unavailable,note].filter(Boolean).join('\n');
         if(!body&&!unavailable&&!auto)throw new AssistantIssue('DATA_REQUIRED');
         const continued = !text && previousDialogue && !grounded && !toolCalls && !consultedSelector
           ? await generalReply(previousDialogue) : '';
-        yield {type:'delta',text:text || continued || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
+        yield {type:'delta',text:text || continued || (toolCalls ? 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.' : noReadClarification)};
         const downloadableReports = reports.filter(report => supportsAssistantReportFile(report.access));
         if (grounded && requestedOutput.size && downloadableReports.length) {
           const missing = [...requestedOutput].filter(format => !downloadableReports.some(report => report.formats.includes(format)));
@@ -564,8 +629,10 @@ async function* answerFrames(
         continue;
       }
       if(event.type==='tool' && event.name===previousSubjectTool.name) {
-        if(!turn.readSubject || consultedSelector || grounded || turn.context?.length || !event.args || Array.isArray(event.args)
-          || typeof event.args!=='object' || Object.keys(event.args).length)throw new AssistantIssue('INVALID_ARGUMENTS');
+        if(!turn.readSubject || consultedSelector || grounded || !event.args || Array.isArray(event.args)
+          || typeof event.args!=='object' || Object.keys(event.args).some(key=>key!=='intent')
+          || ('intent' in event.args && event.args.intent!=='revise'))throw new AssistantIssue('INVALID_ARGUMENTS');
+        reviseReport='intent' in event.args && event.args.intent==='revise';
         const prior=await abortable(turn.readSubject(),signal);
         await recheck(true);
         const selector=prior.history.at(-1)?.selector;
@@ -617,6 +684,14 @@ async function* answerFrames(
         }
         const generalRequest=event.args && typeof event.args==='object' && !Array.isArray(event.args)
           && Object.keys(event.args).length===1 && 'general' in event.args ? event.args.general : undefined;
+        // An empty decline is a routing miss, not proof of an empty report. Give
+        // the planner one opportunity to interpret the message in its conversation.
+        if(!retriedRouting && turn.previousReportAvailable && !toolCalls && !consultedSelector && !unavailable
+          && (reply==='' || (generalRequest==='continue' && !previousDialogue))) {
+          retriedRouting=true;
+          toolResult={tool:event.name,data:{status:'REPORT_CONTEXT_AVAILABLE',instruction:'اگر کاربر دربارهٔ جواب قبلی حرف می‌زند، previous_report_subject را با intent=revise بگیر و داده را دوباره بخوان. برای سؤال مستقل مسیر مناسب همان سؤال را بگیر.'}};
+          continue;
+        }
         const canConverse=mayUseDialogue && !grounded && !toolCalls && !consultedSelector && !clarification;
         const continueDialogue=generalRequest==='continue' || (reply==='' && previousDialogue && canConverse);
         if(generalRequest==='new' || continueDialogue) {
@@ -638,7 +713,7 @@ async function* answerFrames(
         if (grounded) throw new AssistantIssue('DATA_REQUIRED');
         const missing=coverage.missing();
         const note=clarification || (!reply && missing.length ? 'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.' : '');
-        yield {type:'delta',text:[unavailable,note].filter(Boolean).join('\n') || reply || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
+        yield {type:'delta',text:[unavailable,note].filter(Boolean).join('\n') || reply || (toolCalls ? 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.' : noReadClarification)};
         yield completed();
         return;
       }
@@ -1050,6 +1125,7 @@ export function createErpAssistantRoutes(
             turn.readSubject=()=>load(access.userId,input.conversationId,access.fingerprint,request);
           }
           turn.awaitingFormat=claim.awaitingFormat;
+          turn.previousReportAvailable=claim.previousReportAvailable;
           turn.previousHidden=claim.previousHidden;
           turn.previousDeniedTopics=claim.previousDeniedTopics;
         }
