@@ -9,12 +9,12 @@ import test from "node:test";
 import ts from "typescript";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ownerAccountId as ownerId } from "../app/lib/factory-hr-approval.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const future = "2099-01-01T00:00:00.000Z";
 const draft = { label: "اتصال انبار", scopes: ["warehouse:read"], expiresAt: future };
-const ownerId = "usr-milad-zamani";
 const allViews = ["warehouse", "bom", "purchase", "plan", "reports", "admin"];
 const compiled = new Map();
 
@@ -321,14 +321,17 @@ test("the profile renders the actual panel for the owner and leaves other profil
     ...f.overrides, "./personal-sound-preference.css": {},
   });
   const { NativePushPreferences } = load("app/components/NativePushPreferences.tsx", f.overrides);
+  const {default:ErpAssistantSettings} = load("app/components/ErpAssistantSettings.tsx", f.overrides);
   const loaded = { exports: {} };
-  vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: (name) => require(name), ...React, ...load('app/components/FormDraft.tsx',f.overrides), ...load('app/lib/form-draft-events.mjs',f.overrides), NewPasswordConditions: () => null, AppearanceSettings: () => null, PersonalSoundPreference, NativePushPreferences, PushPreferences: () => null, ActiveSessions: () => null, LoginMethods: () => null, SecondFactorSettings: () => null, isQaOwner: () => false, ApiKeyPanel: f.view.ApiKeyPanel, useActionDialog: () => ({ openDialog: async () => true, dialogNode: null }), console });
+  vm.runInNewContext(code, { ownerAccountId:ownerId, ErpAssistantSettings, module: loaded, exports: loaded.exports, require: (name) => require(name), ...React, ...load('app/components/FormDraft.tsx',f.overrides), ...load('app/lib/form-draft-events.mjs',f.overrides), NewPasswordConditions: () => null, AppearanceSettings: () => null, PersonalSoundPreference, NativePushPreferences, PushPreferences: () => null, ActiveSessions: () => null, LoginMethods: () => null, SecondFactorSettings: () => null, isQaOwner: () => false, ApiKeyPanel: f.view.ApiKeyPanel, useActionDialog: () => ({ openDialog: async () => true, dialogNode: null }), console });
   const props = { currentUser: { id: ownerId, username: "milad", displayName: "Milad", email: "", mobile: "", avatarKey: "", mustChangePin: 0 }, onChanged() {} };
   const owner = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, props));
   assert.ok(owner.includes("فهرست کلیدها")); assert.ok(owner.includes("رمز ورود جدید"));
   assert.ok(owner.includes("صدای اعلان شخصی"));
+  assert.ok(owner.includes("تنظیمات دستیار ERP"));
   const other = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, { ...props, currentUser: { ...props.currentUser, id: "other" } }));
   assert.equal(other.includes("فهرست کلیدها"), false);
+  assert.equal(other.includes("تنظیمات دستیار ERP"), false);
   assert.ok(other.includes("صدای اعلان شخصی"));
 });
 

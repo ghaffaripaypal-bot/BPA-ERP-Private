@@ -23,8 +23,9 @@ export function isPersonnelLinkInput(value) {
     && (value.expectedPersonnelId === null || id(value.expectedPersonnelId));
 }
 
+/** @returns {Promise<{ok:true} | {ok:false,status:number,error:string}>} */
 export async function saveChartPersonnelLink(db, actor, {accountId, personnelId, expectedPersonnelId}) {
-  const conflict = {ok:false,status:409,error:'اتصال یا دسترسی تغییر کرده است. فهرست را تازه کنید و دوباره بررسی کنید.'};
+  const conflict = /** @type {const} */ ({ok:false,status:409,error:'اتصال یا دسترسی تغییر کرده است. فهرست را تازه کنید و دوباره بررسی کنید.'});
   if (actor.id !== ownerAccountId) return {ok:false,status:403,error:'دسترسی مدیریت اتصال فعال نیست.'};
   if ((accountId === factoryManagerAccountId) !== (personnelId === factoryManagerPersonnelId)) {
     return {ok:false,status:409,error:'حساب مدیر کارخانه فقط به پروندهٔ پرسنلی تعیین‌شدهٔ خودش قابل اتصال است.'};
