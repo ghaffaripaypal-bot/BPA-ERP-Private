@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {hash, loadCandidate, manifest, git} from './lib/identity.mjs';
 import {createContext} from './lib/context.mjs';
+import {verifyLinuxPrivateFile} from './lib/private-backup.mjs';
 import {runtimeChunked} from './lib/runtime-chunked.mjs';
 import {archiveCheckCommand} from './lib/archive-check.mjs';
 import {exactReadyMetadata} from './lib/metadata-guard.mjs';
@@ -55,6 +56,7 @@ async function assertPrivateCiphertext(receipt, initial, error = 'FRESH_ENCRYPTE
   assert(receipt.release === initial.baseline.release && receipt.version === initial.baseline.version && receipt.configFingerprint === initial.configFingerprint && receipt.envFingerprint === initial.envFingerprint && new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(receipt.createdAt)) === today && receipt.proof?.stable === true && receipt.proof?.manifestSha256 === receipt.manifestSha256 && Number.isSafeInteger(receipt.proof?.dataVersion) && receipt.productionRestore === false && receipt.backupVolumeWrite === false && receipt.indexWrite === false && Number.isSafeInteger(receipt.tables) && receipt.tables > 0 && Number.isSafeInteger(receipt.objects) && receipt.objects >= 0, error);
   assert(Number.isFinite(age) && age >= 0 && age <= 90 * 60000 && Number.isFinite(receiptAge) && receiptAge >= 0 && receiptAge <= 90 * 60000, 'FRESH_OFFVOLUME_BACKUP_REQUIRED');
   assert(relative && !relative.startsWith('..') && !path.isAbsolute(relative) && /^[a-f0-9]{64}$/.test(receipt.sha256 || '') && /^[a-f0-9]{64}$/.test(receipt.manifestSha256 || ''), 'PRIVATE_ARCHIVE_LOCATION_OR_DIGEST_INVALID');
+  verifyLinuxPrivateFile(local);
   const stat = await fs.lstat(local);
   assert(stat.isFile() && !stat.isSymbolicLink() && stat.size === receipt.bytes && hash(await fs.readFile(local)) === receipt.sha256, 'INDEPENDENT_CIPHERTEXT_HASH_CHANGED');
   return today;
