@@ -478,3 +478,33 @@ test('assignment badge persists until that user reads that particular task',asyn
  assert.equal((await post({action:'assignment-read',taskId,ids})).status,200);
  assert.equal(await counter(),before-ids.length);
 });
+
+test('task report history keeps an older parent with 321 replies and pages every entry under task access',async()=>{
+ setup();const {taskId}=await seedTask({assigneeUserId:'u-op',assigneePositionId:''});
+ const entry=db.prepare(`INSERT INTO task_reports(id,task_id,author_user_id,author_name,body,report_date,created_at)
+ VALUES(?,?,'u-op','آزمون',?,'2026-01-01',?)`);
+ const link=db.prepare('INSERT INTO task_report_replies(report_id,parent_report_id,task_id) VALUES(?,?,?)');
+ entry.run('old-root',taskId,'گزارش اصلی','2020-01-01');entry.run('another-root',taskId,'گزارش پیشین','2019-01-01');
+ for(let i=0;i<321;i++){
+   const id='reply-'+String(i).padStart(3,'0');entry.run(id,taskId,id,'2026-01-01');link.run(id,'old-root',taskId);
+ }
+ const {mergeTaskReportPages}=await import('../app/lib/task-report-pages.mjs');
+ as('op');const detail=await get({scope:'task',taskId});assert.equal(detail.status,200);
+ const first=detail.body.reports[0];assert.equal(first.id,'old-root');assert.equal(first.replies.length,50);
+ assert.equal(first.replies.at(-1).id,'reply-320');assert.equal(first.canEdit,true);
+ let combined=detail.body.reports,cursor=detail.body.nextReportCursor,pages=1;
+ while(cursor){
+   const result=await get({scope:'task-reports',taskId,cursor});assert.equal(result.status,200);
+   combined=mergeTaskReportPages(combined,result.body.reports);cursor=result.body.nextReportCursor;pages++;
+   assert.ok(pages<=7,'pagination must terminate');
+ }
+ assert.equal(pages,7);assert.deepEqual(combined.map(row=>row.id),['old-root','another-root']);
+ assert.deepEqual(combined[0].replies.map(row=>row.id),Array.from({length:321},(_,i)=>'reply-'+String(i).padStart(3,'0')));
+ const deep=(await get({scope:'task',taskId,reportId:'reply-000'})).body;
+ assert.equal(deep.reports[0].replies[0].id,'reply-000');assert.equal(deep.nextReportCursor,detail.body.nextReportCursor);
+ const other=await seedTask({assigneeUserId:'u-op',assigneePositionId:''});
+ const otherPage=await get({scope:'task',taskId:other.taskId,reportId:'reply-000'});assert.equal(otherPage.status,200);assert.deepEqual(otherPage.body.reports,[]);
+ assert.equal((await get({scope:'task-reports',taskId,cursor:'[123]'})).status,400);
+ as('out');assert.equal((await get({scope:'task-reports',taskId,cursor:detail.body.nextReportCursor})).status,404);
+ assert.equal((await get({scope:'task',taskId,reportId:'reply-000'})).status,404);
+});

@@ -7,7 +7,7 @@ import { tehranDay } from "../../lib/daily-work-report.mjs";
 import {
   TaskError, actOnReminder, openProjectChat, addChecklistItem, editTaskReport, normalizeTaskAttachments, addTaskLink, addTaskReport, createProject, createTask, dailyTaskProgress, directory,
   ensureTaskSchema, inbox, listProjects, listTasks, readTaskAssignments, markMentionsSeen, markProjectSeen, moveTask, removeTaskLink, setFollowers,
-  taskContext, taskCounters, taskDetail, toggleChecklistItem, updateProject, updateTask,
+  taskContext, taskCounters, taskDetail, taskReportPage, toggleChecklistItem, updateProject, updateTask,
 } from "../../lib/task-store.mjs";
 
 const TASKS_VIEW = "dashboard:tasks";
@@ -46,7 +46,8 @@ export async function GET(request: Request) {
     }
     if (scope === "directory") return Response.json(await directory(db));
     if (scope === "inbox") return Response.json(await inbox(db, context, { unseenOnly: query.get("unseen") === "1" }));
-    if (scope === "task") return Response.json(await taskDetail(db, context, query.get("taskId") || ""));
+    if (scope === "task") return Response.json(await taskDetail(db, context, query.get("taskId") || "", query.get("reportId") || ""));
+    if (scope === "task-reports") return Response.json(await taskReportPage(db, context, query.get("taskId") || "", query.get("cursor") || ""));
     if (scope === "project") {
       const projectId = query.get("projectId") || "";
       const tasks = await listTasks(db, context, { projectId });

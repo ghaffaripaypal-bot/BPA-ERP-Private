@@ -1,3 +1,4 @@
+import {compareTaskReportCreation} from './task-report-pages.mjs';
 import {unreadMessageSql} from './chat-read-cursor.mjs';
 // Tasks & projects store (phase 1). Works on any D1-compatible binding
 // (Cloudflare D1, the Node host SQLite binding, or a test adapter).
@@ -714,27 +715,66 @@ export async function readTaskAssignments(db,context,taskId,ids){
    AND id IN (SELECT value FROM json_each(?))`).bind(context.user.id,task.id,JSON.stringify(ids)).run();
  return {read:true};
 }
-export async function taskDetail(db,context,taskId){
+const reportFields=`SELECT r.id,r.author_user_id AS authorUserId,r.author_name AS authorName,r.body,
+ r.progress_percent AS progressPercent,r.add_to_daily AS addToDaily,r.report_date AS reportDate,r.created_at AS createdAt,
+ COALESCE(x.parent_report_id,'') AS parentReportId FROM task_reports r
+ LEFT JOIN task_report_replies x ON x.report_id=r.id AND x.task_id=r.task_id`;
+
+function decodeReportCursor(cursor){
+ if(!cursor)return null;
+ try{const fields=JSON.parse(cursor);if(Array.isArray(fields)&&fields.length===2&&fields.every(value=>typeof value==='string'&&value.length>0&&value.length<=120))return fields;}catch{/* Reject malformed cursors. */}
+ fail(400,'نشانی ادامهٔ گزارش معتبر نیست.');
+}
+
+// Page the immutable creation order of all entries. A reply always brings its task-scoped parent,
+// including when the parent is older than this page. Only hydrate files and edits for returned rows.
+async function readReportWindow(db,taskId,userId,participate,cursor,focusReportId=''){
+ const key=decodeReportCursor(cursor),size=50;
+ const rows=await all(db,`${reportFields} WHERE r.task_id=? ${key?'AND (r.created_at,r.id)<(?,?)':''}
+   ORDER BY r.created_at DESC,r.id DESC LIMIT ?`,[taskId,...(key||[]),size+1]);
+ const page=rows.slice(0,size),last=page.at(-1);
+ const byId=new Map(page.map(row=>[row.id,row]));
+ if(focusReportId&&!byId.has(focusReportId)){
+  const focused=await first(db,`${reportFields} WHERE r.task_id=? AND r.id=?`,[taskId,focusReportId]);
+  if(focused)byId.set(focused.id,focused);
+ }
+ const missing=[...new Set([...byId.values()].map(row=>row.parentReportId).filter(id=>id&&!byId.has(id)))];
+ if(missing.length){
+  const parents=await all(db,`${reportFields} WHERE r.task_id=? AND r.id IN (SELECT value FROM json_each(?))`,[taskId,json(missing)]);
+  for(const row of parents)byId.set(row.id,row);
+ }
+ const selected=[taskId,json([...byId.keys()])];
+ const related='WHERE task_id=? AND report_id IN (SELECT value FROM json_each(?))';
+ const [files,edits]=await Promise.all([
+  all(db,`SELECT report_id AS reportId,id,name,type,data,size FROM task_report_attachments ${related} ORDER BY created_at,id`,selected),
+  all(db,`SELECT report_id AS reportId,previous_body AS previousBody,editor_name AS editorName,edited_at AS editedAt FROM task_report_edits ${related} ORDER BY edited_at,id`,selected),
+ ]);
+ for(const row of byId.values())Object.assign(row,{attachments:[],history:[],editedAt:'',canEdit:row.authorUserId===userId&&participate,addToDaily:Boolean(Number(row.addToDaily))});
+ for(const {reportId,...file} of files)byId.get(reportId).attachments.push({...file,size:Number(file.size||0)});
+ for(const {reportId,...edit} of edits){const row=byId.get(reportId);row.history.push(edit);row.editedAt=edit.editedAt;}
+ const ordered=[...byId.values()].sort(compareTaskReportCreation);
+ const reports=ordered.filter(row=>!row.parentReportId).reverse();
+ for(const root of reports)root.replies=[];
+ for(const row of ordered)if(row.parentReportId)byId.get(row.parentReportId)?.replies?.push(row);
+ return {reports,nextReportCursor:rows.length>size?JSON.stringify([last.createdAt,last.id]):null};
+}
+
+export async function taskReportPage(db,context,taskId,cursor){
+ const {task,access}=await requireTask(db,context,taskId,'view');
+ return readReportWindow(db,task.id,context.user.id,access.participate,cursor);
+}
+export async function taskDetail(db,context,taskId,focusReportId=''){
  const {task,access}=await requireTask(db,context,taskId,'view');
  const list=await listTasks(db,{...context,oversight:true},{taskId:task.id,limit:1});
  const followers=await all(db,`SELECT f.user_id AS userId,f.reason,u.display_name AS name,u.role_title AS roleTitle,u.avatar_key AS avatarKey FROM task_followers f JOIN factory_users u ON u.id=f.user_id WHERE f.task_id=? ORDER BY u.display_name`,[task.id]);
  const checklist=await all(db,`SELECT c.id,c.title,c.assignee_user_id AS assigneeUserId,(SELECT display_name FROM factory_users WHERE id=c.assignee_user_id) AS assigneeName,c.due_date AS dueDate,c.is_done AS isDone,c.done_by_name AS doneByName,c.done_at AS doneAt FROM task_checklist_items c WHERE c.task_id=? ORDER BY c.sort_order,c.created_at`,[task.id]);
- const reportRows=await all(db,`SELECT r.id,r.author_user_id AS authorUserId,r.author_name AS authorName,r.body,r.progress_percent AS progressPercent,r.add_to_daily AS addToDaily,r.report_date AS reportDate,r.created_at AS createdAt,
-  COALESCE((SELECT parent_report_id FROM task_report_replies x WHERE x.report_id=r.id),'') AS parentReportId
-  FROM task_reports r WHERE r.task_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 300`,[task.id]);
- const files=await all(db,'SELECT id,report_id AS reportId,name,type,data,size FROM task_report_attachments WHERE task_id=? ORDER BY created_at,id',[task.id]);
- const edits=await all(db,'SELECT report_id AS reportId,previous_body AS previousBody,editor_name AS editorName,edited_at AS editedAt FROM task_report_edits WHERE task_id=? ORDER BY edited_at,id',[task.id]);
- const shapeReport=row=>{const history=edits.filter(edit=>edit.reportId===row.id);return {...row,addToDaily:Boolean(Number(row.addToDaily)),
-  attachments:files.filter(file=>file.reportId===row.id).map(({reportId:_,...file})=>({...file,size:Number(file.size||0)})),
-  editedAt:history.at(-1)?.editedAt||'',history:history.map(({reportId:_,...edit})=>edit),canEdit:row.authorUserId===context.user.id&&access.participate};};
- const replies=reportRows.filter(row=>row.parentReportId).map(shapeReport).reverse();
- const reports=reportRows.filter(row=>!row.parentReportId).slice(0,100).map(row=>({...shapeReport(row),replies:replies.filter(reply=>reply.parentReportId===row.id)}));
+ const {reports,nextReportCursor}=await readReportWindow(db,task.id,context.user.id,access.participate,'',focusReportId);
  const events=await all(db,`SELECT actor_name AS actorName,action,detail,created_at AS createdAt FROM task_events WHERE task_id=? ORDER BY created_at DESC,id DESC LIMIT 50`,[task.id]);
  const project=task.project_id?await first(db,'SELECT id,title,escalation_json AS escalationJson FROM task_projects WHERE id=?',[task.project_id]):null;
  const escalation=project?safeEscalation(project.escalationJson):DEFAULT_ESCALATION.map(step=>({...step}));
  const assignmentNotices=await all(db,`SELECT id FROM user_notifications WHERE ${assignmentNoticeFilter} LIMIT 100`,[context.user.id,task.id]);
  return {assignmentNoticeIds:assignmentNotices.map(row=>row.id),task:list[0],access:{edit:access.edit,participate:access.participate,assignee:access.assignee},
-  followers,checklist:checklist.map(row=>({...row,isDone:Boolean(Number(row.isDone))})),reports,events,escalation};
+  followers,checklist:checklist.map(row=>({...row,isDone:Boolean(Number(row.isDone))})),reports,nextReportCursor,events,escalation};
 }
 export async function inbox(db,context,{unseenOnly=false}={}){
  const me=context.user.id,today=tehranDay();

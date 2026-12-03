@@ -1,5 +1,6 @@
 "use client";
 import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { mergeTaskReportPages } from '../lib/task-report-pages.mjs';
 import { containDialogFocus } from "../lib/dialog-focus.mjs";
 import { normalizeSelectSearch } from "../lib/select-search.mjs";
 import { addIsoDays, displayTaskDate, dueLabel, faDigits, isoToJalali, jalaliToIso, reportStamp, timestampToTehran } from "../lib/task-dates.mjs";
@@ -37,7 +38,7 @@ type Detail = {
   task: TaskRow; access: { edit: boolean; participate: boolean; assignee: boolean };
   followers: { userId: string; reason: string; name: string; roleTitle: string }[];
   checklist: { id: string; title: string; assigneeUserId: string; assigneeName: string; dueDate: string; isDone: boolean; doneByName: string; doneAt: string }[];
-  reports: ReportItem[];
+  reports: ReportItem[]; nextReportCursor?: string|null;
   events: { actorName: string; action: string; detail: string; createdAt: string }[];
   escalation: EscalationStep[];
 };
@@ -51,8 +52,8 @@ const LINK_LABELS: Record<string, string> = { purchase: "درخواست خرید
 const DEFAULT_ESCALATION: EscalationStep[] = [{ target: "supervisor", afterDays: 1 }, { target: "manager", afterDays: 3 }, { target: "factory-manager", afterDays: 5 }];
 const num = (value: number) => faDigits(Number(value || 0).toLocaleString("en-US"));
 
-async function api<T>(input: string, payload?: Record<string, unknown>): Promise<T> {
-  const response = await fetch(input, payload ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), credentials: "same-origin" } : { credentials: "same-origin" });
+async function api<T>(input: string, payload?: Record<string, unknown>,signal?:AbortSignal): Promise<T> {
+  const response = await fetch(input, payload ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), credentials: "same-origin" } : { credentials: "same-origin",signal });
   let body: Record<string, unknown> = {};
   try { body = await response.json(); } catch { body = { error: "پاسخ سرور قابل خواندن نیست. دوباره تلاش کنید." }; }
   if (!response.ok) throw Object.assign(new Error(String(body.error || "درخواست انجام نشد.")), { status: response.status });
@@ -479,8 +480,39 @@ function TaskDetailDrawer({ taskId, focusReportId, today, directory, loadDirecto
   const ref = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; }, [onClose]);
-  const load = useCallback(async () => { try { setDetail(await api<Detail>(`/api/tasks?scope=task&taskId=${encodeURIComponent(taskId)}`)); setError(""); } catch (reason) { setError(reason instanceof Error ? reason.message : "دریافت وظیفه انجام نشد."); } }, [taskId]);
-  useEffect(() => { void load(); }, [load]);
+  const readGeneration=useRef(0);
+  const activeRead=useRef<AbortController|null>(null);
+  const [loadingReports,setLoadingReports]=useState(false);
+  const load = useCallback(async () => {
+    const generation=++readGeneration.current;
+    setLoadingReports(false);
+    const query=new URLSearchParams({scope:'task',taskId});
+    if(focusReportId)query.set('reportId',focusReportId);
+    try {
+      const fresh=await api<Detail>('/api/tasks?'+query,undefined,activeRead.current?.signal);
+      if(readGeneration.current===generation){setDetail(fresh);setError('');}
+    } catch(reason){if(!activeRead.current?.signal.aborted&&readGeneration.current===generation){setDetail(null);setError(reason instanceof Error?reason.message:'دریافت وظیفه انجام نشد.');}}
+  }, [taskId,focusReportId]);
+  useEffect(() => {
+    const controller=new AbortController();
+    activeRead.current=controller;void load();
+    return ()=>controller.abort();
+  }, [load]);
+  const olderReports=async()=>{
+    const cursor=detail?.nextReportCursor;
+    if(!cursor||loadingReports)return;
+    const generation=readGeneration.current;
+    setLoadingReports(true);setError('');
+    try{
+      const query=new URLSearchParams({scope:'task-reports',taskId,cursor});
+      const page=await api<Pick<Detail,'reports'|'nextReportCursor'>>('/api/tasks?'+query,undefined,activeRead.current?.signal);
+      if(generation===readGeneration.current)setDetail(previous=>previous?.nextReportCursor===cursor?
+        {...previous,reports:mergeTaskReportPages(previous.reports,page.reports),nextReportCursor:page.nextReportCursor}:previous);
+    }catch(reason){if(!activeRead.current?.signal.aborted&&generation===readGeneration.current){
+      if([401,403,404].includes((reason as {status:number}).status))setDetail(null);
+      setError(reason instanceof Error?reason.message:'دریافت ادامهٔ گزارش‌ها انجام نشد.');
+    }}finally{if(generation===readGeneration.current)setLoadingReports(false);}
+  };
   useEffect(()=>{
     if(detail?.task.id!==taskId || !detail.assignmentNoticeIds?.length)return;
     const acknowledge=()=>{if(document.visibilityState==="visible")void api("/api/tasks",{action:"assignment-read",taskId,ids:detail.assignmentNoticeIds})
@@ -496,7 +528,8 @@ function TaskDetailDrawer({ taskId, focusReportId, today, directory, loadDirecto
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); release(); };
   }, []);
-  useEffect(() => { if (focusReportId && detail) document.getElementById(`report-${focusReportId}`)?.scrollIntoView({ block: "center" }); }, [focusReportId, detail]);
+  const loadedTaskId=detail?.task.id;
+  useEffect(() => { if (focusReportId && loadedTaskId) document.getElementById(`report-${focusReportId}`)?.scrollIntoView({ block: "center" }); }, [focusReportId, loadedTaskId]);
   const act = async (payload: Record<string, unknown>, message: string) => {
     setBusy(true); setStatus("");
     try { await postTask(payload); await load(); onChanged(); setStatus(message); setStatusError(false); return true; }
@@ -543,11 +576,14 @@ function TaskDetailDrawer({ taskId, focusReportId, today, directory, loadDirecto
             <label className="sr-only" htmlFor="new-checklist">مورد تازهٔ چک‌لیست</label><input id="new-checklist" value={newItem} maxLength={300} onChange={(event) => setNewItem(event.target.value)} placeholder="افزودن مورد…" /><button type="submit" className="secondary" disabled={busy || !newItem.trim()}>افزودن</button></form>}
         </section>
         <section className="rlog" aria-labelledby="reports-title">
-          <div className="rlog-head"><h3 id="reports-title">ثبت گزارش <small>{num(detail.reports.length)} گزارش</small></h3>
+          <div className="rlog-head"><h3 id="reports-title">ثبت گزارش <small>{num(detail.reports.length)} گزارش{detail.nextReportCursor?' در فهرست':''}</small></h3>
             {task.progress >= 0 && <div className="rlog-progress"><span>درصد پیشرفت</span><div className="pj-bar" role="progressbar" aria-valuenow={task.progress} aria-valuemin={0} aria-valuemax={100} aria-label="درصد پیشرفت وظیفه"><i style={{ inlineSize: `${task.progress}%` }} /></div><b>{num(task.progress)}٪</b></div>}</div>
           {detail.access.participate && <ReportComposer taskId={task.id} busy={busy} onSubmit={act} />}
           {detail.reports.length ? <ol className="rlog-list" aria-label="گزارش‌های ثبت‌شده">{detail.reports.map((row) => <ReportEntry key={row.id} row={row} taskId={task.id} landed={focusReportId} busy={busy} canReply={detail.access.participate} onSubmit={act} />)}</ol>
             : <p className="rlog-empty">هنوز گزارشی ثبت نشده است. اولین گزارش پیشرفت یا نظر خود را بنویسید.</p>}
+          {detail.nextReportCursor&&<button type="button" className="secondary" disabled={busy||loadingReports} onClick={()=>void olderReports()}>
+            {loadingReports?'در حال دریافت…':'نمایش گزارش‌ها و پاسخ‌های قدیمی‌تر'}
+          </button>}
         </section>
         <details className="task-history"><summary>تاریخچهٔ تغییرات</summary><ul>{detail.events.map((row, index) => <li key={index}><b>{row.actorName}</b> · {row.action} {row.detail ? `· ${row.detail}` : ""} <small>{timestampToTehran(row.createdAt)}</small></li>)}</ul></details>
         {detail.access.edit && <TaskEditor task={task} today={today} directory={directory} loadDirectory={loadDirectory} busy={busy} onSave={(payload) => void act({ action: "update-task", taskId: task.id, expectedRevision: task.revision, ...payload }, "تغییرات ذخیره شد.")} onAddLink={(kind, refId) => void act({ action: "add-link", taskId: task.id, kind, refId, label: LINK_LABELS[kind] || "" }, "سند پیوند شد.")} onFollowers={(ids) => void act({ action: "set-followers", taskId: task.id, followerUserIds: ids }, "پیگیری‌کننده‌ها به‌روز شد.")} followers={detail.followers.filter((row) => row.reason === "manual" || row.reason === "mention").map((row) => row.userId)} />}
@@ -729,7 +765,7 @@ export default function TasksView({ currentUser, onOpenConversation, focus }: { 
     </article>)}</div> : <div className="panel empty-state"><p>هنوز پروژه‌ای ندارید. پروژه کارهای مرتبط را با زنجیرهٔ ارجاع مشترک کنار هم نگه می‌دارد.</p><button className="primary" type="button" onClick={() => { loadDirectory(); setProjectDialog({}); }}>ساخت پروژه</button></div>)}
     <p className="sr-only" role="status" aria-live="polite">{moveMessage}</p>
     {doneNode}
-    {detail && <ReportDirectory.Provider value={{directory, selfId:currentUser.id, load:loadDirectory}}><TaskDetailDrawer taskId={detail.taskId} focusReportId={detail.reportId} today={today} directory={directory} loadDirectory={loadDirectory} onClose={() => setDetail(null)} onChanged={changed} onOpenConversation={onOpenConversation} /></ReportDirectory.Provider>}
+    {detail && <ReportDirectory.Provider value={{directory, selfId:currentUser.id, load:loadDirectory}}><TaskDetailDrawer key={detail.taskId+':'+(detail.reportId||'')} taskId={detail.taskId} focusReportId={detail.reportId} today={today} directory={directory} loadDirectory={loadDirectory} onClose={() => setDetail(null)} onChanged={changed} onOpenConversation={onOpenConversation} /></ReportDirectory.Provider>}
     {createTask && overview && <CreateTaskDialog today={today} projects={overview.projects} directory={directory} preset={createTask} onClose={() => setCreateTask(null)} onCreated={(taskId) => { setCreateTask(null); changed(); setDetail({ taskId }); }} />}
     {projectDialog && <ProjectDialog today={today} directory={directory} project={projectDialog.project} currentUserId={currentUser.id} onClose={() => setProjectDialog(null)} onSaved={(id) => { setProjectDialog(null); void refresh(); setProjectId(id); }} />}
   </div>;
