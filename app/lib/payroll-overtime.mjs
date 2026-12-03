@@ -1,5 +1,5 @@
-import {productionDateKey} from './factory-integrity.mjs';
-import {jalaliMonthDays,normalizeDateSql} from './production-period.mjs';
+import {reportDate} from './management-report-filters.mjs';
+import {jalaliMonthDays,paddedDateSql} from './production-period.mjs';
 
 // Reprice only the month enrolled by a payroll write or an actual final approval.
 // Work decisions call this in the same D1 batch, after changing status and auditing it.
@@ -11,7 +11,7 @@ export const approvedOvertimeEvidenceSql = `w.work_type='overtime' AND a.status=
         AND e.created_by_user_id=a.final_user_id
         AND json_extract(CASE WHEN json_valid(e.after_data) THEN e.after_data ELSE '{}' END,'$.approvalPolicy')='factory-manager-v1')`;
 
-const normalizedWorkDay=normalizeDateSql('w.work_date');
+const normalizedWorkDay=paddedDateSql('w.work_date');
 export const approvedOvertimeMinutesSql = `SELECT COALESCE(SUM(w.minutes),0)
   FROM personnel_work_records w
   JOIN personnel_work_approvals a ON a.work_id=w.id
@@ -61,7 +61,7 @@ export function payrollSourceStatements(db,person,period,monthlyBase,agreedBasis
 }
 
 export function refreshWorkPayroll(db,person,workDate,{enroll=false}={}) {
-  const period=productionDateKey(workDate).slice(0,7);
+  const period=reportDate(workDate).slice(0,7);
   const statements=[];
   if(enroll) {
     // A partial legacy payslip holds earned pay, not the full monthly rate.

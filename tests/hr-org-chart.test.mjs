@@ -162,7 +162,7 @@ test('pending requests survive missing manager; edit, role revocation and stale 
  assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action IN ('approve_leave','approve_work')").get().n,0);
 });
 
-test('real overtime decision, monthly payroll and material edit are atomic and never count imported minutes twice',async()=>{
+test('real overtime approval calculates payroll once and a general editor cannot reopen the decided request',async()=>{
  schema();seedPeople();const manager=factoryManager(db);
  db.prepare(`INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,work_days,base_salary,overtime_minutes,overtime_amount,gross_pay,net_pay,created_by_user_id,created_by_name)
    VALUES('test-salary','1405/08','ASSEMBLY','آزمون',30,19200000,120,9000,19209000,19209000,'test','test')`).run();
@@ -181,19 +181,10 @@ test('real overtime decision, monthly payroll and material edit are atomic and n
  actor=user('usr-milad-zamani','مدیر کارخانه');
  let approved=(await(await get('work')).json()).rows.find(r=>r.id===row.id);
  const edit={...work('ASSEMBLY'),action:'update-work',id:row.id,endTime:'17:00',expectedRevision:approved.revision,reason:'تصحیح ساعت پایان'};
- db.exec("CREATE TRIGGER test_pricing_failure BEFORE UPDATE OF overtime_amount ON payroll_entries BEGIN SELECT RAISE(ABORT,'synthetic pricing error');END");
- assert.equal((await post(edit,'work')).status,500);
+ assert.equal((await post(edit,'work')).status,409);
  assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=?').get(row.id).status,'registered');
  assert.equal(db.prepare('SELECT end_time AS end FROM personnel_work_records WHERE id=?').get(row.id).end,'18:00');
- assert.equal(salary().amount,280000);
- db.exec("DROP TRIGGER test_pricing_failure");
- assert.equal((await post(edit,'work')).status,200);
- assert.deepEqual({...salary()},{minutes:0,amount:0,net:19200000});
- actor=manager;
- approved=(await(await get('work')).json()).rows.find(r=>r.id===row.id);
- assert.equal(approved.status,'pending_manager');
- assert.equal((await post({...decision,expectedRevision:approved.revision},'work')).status,200);
- assert.deepEqual({...salary()},{minutes:60,amount:140000,net:19340000});
+ assert.deepEqual({...salary()},{minutes:120,amount:280000,net:19480000});
 });
 
 test('final overtime decisions reject exact and partial overlap across different request keys, including a competing final decision',async()=>{
@@ -534,4 +525,90 @@ test('account chart titles require both existing view grants but no chart editin
  assert.deepEqual(titles['usr-abdoli'],['مسئول خرید','مسئول اداری و منابع انسانی']);
  assert.deepEqual(titles.employee,[]);
  assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+});
+
+test('only the final factory manager can adjust pending staff hours, and only the approved minutes reach payroll',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);
+ db.prepare("INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,work_days,base_salary,created_by_user_id,created_by_name) VALUES('hours-salary','1405/08','ASSEMBLY','آزمون',30,19200000,'test','test')").run();
+ actor=user('usr-azizi');
+ const hours={startTime:'10:00',endTime:'12:00'};
+ const leaves=await post(leave('ASSEMBLY',{leaveType:'hourly',...hours}));
+ const leaveRow=(await leaves.json()).leaves.find(r=>r.personnelId==='ASSEMBLY');
+ const workRows=await post(work('ASSEMBLY'),'work');
+ const overtime=(await workRows.json()).rows.find(r=>r.personnelId==='ASSEMBLY');
+ const minuteTotal=()=>db.prepare("SELECT overtime_minutes n FROM payroll_entries WHERE id='hours-salary'").get().n;
+ for(const [kind,row,scope] of [['leave',leaveRow,'leaves'],['work',overtime,'work']]){
+  const fields={action:'adjust-'+kind+'-time',id:row.id,expectedRevision:row.revision,startTime:'11:15',endTime:'12:00'};
+  actor=user('usr-azizi');
+  assert.equal((await post(fields,scope)).status,403);
+  actor=manager;
+  const rowsFrom=body=>kind==='leave'?body.leaves:body.rows;
+  const pending=rowsFrom(await(await get(scope)).json()).find(r=>r.id===row.id);
+  assert.equal(pending.canAdjustTime,true);
+  assert.equal((await post({...fields,endTime:'11:14'},scope)).status,400);
+  assert.equal((await post({...fields,personnelId:'FOREIGN'},scope)).status,400);
+  beforeWrite=()=>db.prepare("UPDATE role_permissions SET can_approve=0 WHERE role_title=?").run(manager.roleTitle);
+  assert.equal((await post(fields,scope)).status,409);
+  db.prepare("UPDATE role_permissions SET can_approve=1 WHERE role_title=?").run(manager.roleTitle);
+  const saved=await post(fields,scope);assert.equal(saved.status,200,await saved.clone().text());
+  const revised=rowsFrom(await saved.json()).find(r=>r.id===row.id);
+  assert.equal(revised.minutes,45);assert.equal(revised.status,'pending_manager');assert.notEqual(revised.revision,row.revision);
+  assert.equal(minuteTotal(),0);
+  assert.equal(db.prepare("SELECT count(*) n FROM personnel_leave_allocations WHERE leave_id=?").get(leaveRow.id).n,kind==='leave'?0:1);
+  const log=db.prepare("SELECT before_data,after_data,created_by_user_id FROM audit_events WHERE entity_id=? AND action=?").get(row.id,'adjust_'+kind+'_time');
+  assert.equal(log.created_by_user_id,manager.id);assert.equal(JSON.parse(log.before_data).minutes,120);assert.equal(JSON.parse(log.after_data).minutes,45);
+  assert.equal((await post({action:'approve-'+kind,id:row.id,expectedRevision:row.revision},scope)).status,409);
+  const final=await post({action:'approve-'+kind,id:row.id,expectedRevision:revised.revision},scope);
+  assert.equal(final.status,200,await final.clone().text());
+  const approved=rowsFrom(await final.json()).find(r=>r.id===row.id);
+  assert.equal(approved.canAdjustTime,false);assert.equal(approved.minutes,45);
+  assert.ok([403,409].includes((await post({...fields,expectedRevision:approved.revision,startTime:'08:00'},scope)).status));
+  actor=user('usr-milad-zamani');
+  const edit={...(kind==='work'?work('ASSEMBLY'):leave('ASSEMBLY',{leaveType:'hourly'})),action:'update-'+kind,id:approved.id,
+    expectedRevision:approved.revision,startTime:'07:00',endTime:'12:00',reason:'آزمون قفل درخواست قطعی'};
+  assert.equal((await post(edit,scope)).status,409);
+  if(kind==='leave')assert.equal((await post({action:'cancel-leave',id:approved.id,expectedRevision:approved.revision,reason:'آزمون'},scope)).status,409);
+
+ }
+ assert.equal(minuteTotal(),45);
+});
+
+test('reviewer time corrections exclude whole-day leave, missions, rejected requests and own requests',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);actor=user('usr-milad-zamani');
+ const daily=(await(await post(leave('ASSEMBLY'))).json()).leaves.find(r=>r.personnelId==='ASSEMBLY');
+ const hourly=(await(await post(leave('PER-HR-011',{leaveType:'hourly',startTime:'08:00',endTime:'10:00'}))).json()).leaves.find(r=>r.personnelId==='PER-HR-011');
+ for(const [person,workType] of [['PER-75fb7cb1-b','overtime'],['ASSEMBLY','mission']])assert.equal((await post(work(person,{workType}),'work')).status,200);
+ actor=manager;
+ const adjust=(kind,row)=>post({action:'adjust-'+kind+'-time',id:row.id,expectedRevision:row.revision,startTime:'07:00',endTime:'08:00'},kind==='leave'?'leaves':'work');
+ for(const row of (await(await get('work')).json()).rows){
+  assert.equal(row.canAdjustTime,false);assert.equal((await adjust('work',row)).status,403);
+ }
+ assert.equal((await adjust('leave',daily)).status,403);
+ const result=await post({action:'reject-leave',id:hourly.id,expectedRevision:hourly.revision,reason:'دلیل آزمایشی'});
+ assert.equal(result.status,200);
+ const rejected=(await result.json()).leaves.find(row=>row.id===hourly.id);
+ assert.ok([403,409].includes((await adjust('leave',rejected)).status));
+});
+
+test('adjusting or approving hours cannot overlap a short Persian archive date and payroll retains its minutes',async()=>{
+ schema();seedPeople();const manager=factoryManager(db);const person='ASSEMBLY',day='1405/09/03';
+ db.prepare("INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,work_days,base_salary,created_by_user_id,created_by_name) VALUES('short-day','1405/09','ASSEMBLY','آزمون',30,19200000,'test','test')").run();
+ for(const kind of ['work','leave']){
+  const scope=kind==='work'?'work':'leaves',lookup=body=>kind==='work'?body.rows:body.leaves;
+  const submit=async(startTime,endTime)=>{
+   actor=user('usr-azizi');
+   const payload=kind==='work'?work(person,{workDate:day,startTime,endTime}):leave(person,{leaveDate:day,leaveType:'hourly',startTime,endTime});
+   const response=await post(payload,scope);assert.equal(response.status,200,await response.clone().text());
+   return lookup(await response.json()).find(r=>r.personnelId===person&&r.startTime===startTime);
+  };
+  const existing=await submit('15:00','16:00'),next=await submit('16:00','17:00');
+  const decision=row=>post({action:'approve-'+kind,id:row.id,expectedRevision:row.revision},scope);
+  actor=manager;assert.equal((await decision(existing)).status,200);
+  if(kind==='work')db.prepare('UPDATE personnel_work_records SET work_date=? WHERE id=?').run('۱۴۰۵/۹/۳',existing.id);
+  else db.prepare('UPDATE personnel_leaves SET leave_date=?,leave_end_date=? WHERE id=?').run('۱۴۰۵/۹/۳','۱۴۰۵/۹/۳',existing.id);
+  const conflict=await post({action:'adjust-'+kind+'-time',id:next.id,expectedRevision:next.revision,startTime:'15:45',endTime:'17:00'},scope);
+  assert.equal(conflict.status,409,await conflict.clone().text());
+  assert.equal((await decision(next)).status,200);
+ }
+ assert.equal(db.prepare("SELECT overtime_minutes n FROM payroll_entries WHERE id='short-day'").get().n,120);
 });

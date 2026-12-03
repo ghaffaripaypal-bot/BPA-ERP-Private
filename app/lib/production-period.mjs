@@ -50,6 +50,16 @@ export function normalizeTextSql(expression){
   return sql;
 }
 export const normalizeDateSql = expression => `replace(substr(${normalizeTextSql(expression)},1,10),'-','/')`;
+// HR archives include date-only Jalali and Gregorian values with variable-width components.
+// Keep the original calendar and return a sortable day key only for recognized spellings.
+export function paddedDateSql(expression){
+  return `(WITH input(raw) AS MATERIALIZED (SELECT replace(${normalizeTextSql(expression)},'-','/')),
+    source(day) AS (SELECT substr(raw,1,instr(replace(raw,' ','T')||'T','T')-1) FROM input),
+    parts AS (SELECT day,CAST(substr(day,1,4) AS INTEGER) AS y,CAST(substr(day,6) AS INTEGER) AS m,
+      CAST(substr(day,6+instr(substr(day,6),'/')) AS INTEGER) AS d FROM source)
+    SELECT printf('%04d/%02d/%02d',y,m,d) FROM parts WHERE m BETWEEN 1 AND 12 AND d BETWEEN 1 AND 31
+      AND day IN (printf('%04d/%02d/%02d',y,m,d),printf('%04d/%d/%02d',y,m,d),printf('%04d/%02d/%d',y,m,d),printf('%04d/%d/%d',y,m,d)))`;
+}
 export function sameProductionMonth(a,b){try{return productionPeriod(a).key===productionPeriod(b).key;}catch{return false;}}
 export function inPeriodSql(expression){const date=normalizeDateSql(expression);return `((${date} >= ? AND ${date} < ?) OR (${date} >= ? AND ${date} < ?))`;}
 export const periodArgs = period => [period.start,period.end,period.gregorianStart,period.gregorianEnd];

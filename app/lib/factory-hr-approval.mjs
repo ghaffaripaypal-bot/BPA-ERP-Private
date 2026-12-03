@@ -36,3 +36,19 @@ export function canFinalizeHr(context,personnelId) {
   if(context.subjectIds.has(personnelId))return false;
   return context.final===(personnelId===factoryManagerPersonnelId?'manager-request':'staff-request');
 }
+
+
+// Timing changes belong to the designated final reviewer's own queue.
+export function canAdjustHrTime(userId, canReview, row) {
+  return userId===factoryManagerAccountId && canReview && row.status==='pending_manager'
+    && (row.workType==='overtime' || (row.leaveType==='hourly' && row.leaveCategory!=='absence'));
+}
+
+export function reviewTimeRange(input) {
+  if(Object.keys(input).some(key=>!['action','id','expectedRevision','startTime','endTime'].includes(key)))return null;
+  const {startTime,endTime}=input;
+  const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
+  if(![startTime,endTime].every(time=>typeof time==='string' && clock.test(time)) || endTime<=startTime)return null;
+  const minutesFromMidnight=time=>Number(time.slice(0,2))*60+Number(time.slice(3));
+  return {startTime,endTime,minutes:minutesFromMidnight(endTime)-minutesFromMidnight(startTime)};
+}

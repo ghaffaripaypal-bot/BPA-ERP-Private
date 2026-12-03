@@ -31,6 +31,7 @@ import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-a
 import {moneyEdit} from "../../lib/money-input.mjs";
 import {leaveCategoryLabels} from "../../lib/personnel-summary.mjs";
 import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "../../lib/payroll-leave.mjs";
+import {HrReviewTimeActions} from '../HrReviewTimeActions';
 import {Time24Picker} from '../../components/Time24Picker';
 import {markFormSaved,requestFormContextChange,requestWorkspaceChange} from "../../lib/form-context.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
@@ -59,7 +60,7 @@ import {loadXlsx,writeRtlWorkbook,useActionDialog,formatNumber,jalaliMonths,toJa
 import {ManualAttendance,PersonnelSummary,formatJalaliDateTime,jalaliDateRange,PayrollPeriodPicker} from './WorkspacePrivate';
 
 
-type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;canCorrectAbsence?:boolean;rejectionReason?:string};
+type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;canAdjustTime?:boolean;reviewClosed?:boolean;canCorrectAbsence?:boolean;rejectionReason?:string};
 type LeaveSupervisors={assigned:{personnelId:string;supervisorUserId:string}[];accounts:{id:string;name:string;role:string}[]};
 type TeamMember = Pick<PersonnelRecord, "id" | "personnelNo" | "fullName" | "department" | "jobTitle">;
 type LeaveWriteScope = { all:boolean; personnelIds:string[] };
@@ -1365,12 +1366,16 @@ export function PayrollView({
                 <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
                 <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}{Number(leave.unpaidMinutes)>0&&<small className="table-subline">بدون حقوق: {formatNumber(leave.unpaidMinutes||0)} دقیقه</small>}</td>
                 <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}{leave.rejectionReason&&<small className="table-subline">دلیل رد · {leave.rejectionReason}</small>}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leaveStatusLabel(leave)}</small></td>
-                <td data-label="عملیات">{leave.canReview?<div className="finance-row-actions">
+                <td data-label="عملیات">{leave.canReview?<HrReviewTimeActions key={leave.revision} startTime={leave.startTime} endTime={leave.endTime} disabled={saving}
+                  onSave={leave.canAdjustTime?async(startTime,endTime)=>{
+                    await mutate({action:"adjust-leave-time",id:leave.id,expectedRevision:leave.revision,startTime,endTime});
+                    setMessage("ساعت مرخصی ذخیره شد. درخواست در انتظار تأیید است.");
+                  }:undefined}>
                   <button type="button" className="primary" disabled={saving} onClick={()=>void decideLeave(leave,false)}>{leave.status==="pending_manager"?"تأیید نهایی":"تأیید سرپرست"}</button>
                   <button type="button" className="secondary red-text" disabled={saving} onClick={()=>void decideLeave(leave,true)}>رد درخواست</button>
-                </div>:<>
+                </HrReviewTimeActions>:<>
                   {leave.canCorrectAbsence&&<button type="button" className="secondary" disabled={saving} onClick={()=>void correctAbsence(leave)}>اصلاح به مرخصی</button>}
-                  {canEditLeavePerson(leave.personnelId)&&["registered","pending_supervisor","pending_manager"].includes(leave.status)?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:!leave.canCorrectAbsence&&"فقط مشاهده"}
+                  {!leave.reviewClosed&&canEditLeavePerson(leave.personnelId)&&["registered","pending_supervisor","pending_manager"].includes(leave.status)?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:!leave.canCorrectAbsence&&"فقط مشاهده"}
                 </>}</td>
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}

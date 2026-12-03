@@ -1,8 +1,10 @@
 import {approvedOvertimeEvidenceSql,refreshWorkPayroll} from './payroll-overtime.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
 import {parseReportDate,validReportDate} from './daily-work-report.mjs';
-import {latinDigits,normalizeDateSql} from './production-period.mjs';
+import {reportDate} from './management-report-filters.mjs';
+import {latinDigits,paddedDateSql} from './production-period.mjs';
 import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
+import {canAdjustHrTime,reviewTimeRange} from './factory-hr-approval.mjs';
 import {hrSubmissionRouting,leaveReviewContext} from './leave-approval.mjs';
 import {workApprovalFields,canReviewWork,workReviewAuthorityFence,workDecisionStatement,workReviewNotice} from './hr-org.mjs';
 
@@ -14,11 +16,12 @@ export async function canRecordPersonnelWork(d1,user) {
   return (await resolveLeaveAccess(d1,user,true,'overtime')).canEdit;
 }
 const revisionColumns=['id','personnel_id','personnel_name','work_type','work_date','start_time','end_time','minutes','notes','request_key','created_by_user_id','created_by_name','created_at'];
-const revisionCount="(SELECT COUNT(*) FROM audit_events a WHERE a.entity_type='personnel_work' AND a.action='update_work' AND a.entity_id=personnel_work_records.id)";
+const revisionCount="(SELECT COUNT(*) FROM audit_events a WHERE a.entity_type='personnel_work' AND a.action IN ('update_work','adjust_work_time') AND a.entity_id=personnel_work_records.id)";
 const workStatus = row => row.status||'registered';
 const workRevision = row => JSON.stringify([...revisionColumns.filter(key=>key!=='request_key'&&key!=='created_by_user_id').map(key=>row[key]),workStatus(row),Number(row.editCount||0)]);
-const workSelect = `SELECT *,${revisionCount} AS editCount,${workApprovalFields} FROM personnel_work_records`;
-const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:productionDateKey(row.work_date)||row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,status:workStatus(row),supervisorUserId:row.supervisorUserId||'',rejectionReason:row.rejectionReason||'',createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
+const workSelect = `SELECT *, (work_type='overtime' AND EXISTS(SELECT 1 FROM personnel_work_approvals a
+  WHERE a.work_id=personnel_work_records.id AND a.status IN ('registered','rejected'))) AS reviewClosed,${revisionCount} AS editCount,${workApprovalFields} FROM personnel_work_records`;
+const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:reportDate(row.work_date)||row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,reviewClosed:Boolean(row.reviewClosed),status:workStatus(row),supervisorUserId:row.supervisorUserId||'',rejectionReason:row.rejectionReason||'',createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
 
 export async function workRecordData(d1,user,allowRecord=true) {
   const scope=await resolveLeaveAccess(d1,user,true,'overtime');
@@ -29,6 +32,7 @@ export async function workRecordData(d1,user,allowRecord=true) {
   const rows=(await d1.prepare(`${workSelect} ORDER BY work_date DESC,created_at DESC,id`).all()).results.flatMap(row=>{
     const view=workResponse(row);
     view.canReview=canReviewWork(context,user.id,{...view,createdByUserId:row.created_by_user_id});
+    view.canAdjustTime=canAdjustHrTime(user.id,view.canReview,view);
     return view.canReview||canAccessLeavePerson(row.work_type==='mission'?missionScope:scope,row.personnel_id)?[view]:[];
   });
   return {personnel,missionPersonnel,rows,permissions:{canRecord:Boolean(allowRecord && scope.canEdit && personnel.length),canEdit:canManageAllLeaves(user),canRecordMission:Boolean(allowRecord && missionScope.canEdit && missionPersonnel.length)}};
@@ -80,7 +84,7 @@ function workSubmissionApproval(d1,id,status,supervisorUserId) {
     .bind(id,status,supervisorUserId,supervisorUserId);
 }
 function matchesWork(row,user,personId,{date,type,start,end,notes}) {
-  return row?.created_by_user_id===user.id&&row.personnel_id===personId&&row.work_type===type&&productionDateKey(row.work_date)===date&&row.start_time===start&&row.end_time===end&&row.notes===notes;
+  return row?.created_by_user_id===user.id&&row.personnel_id===personId&&row.work_type===type&&reportDate(row.work_date)===date&&row.start_time===start&&row.end_time===end&&row.notes===notes;
 }
 export async function saveWorkRecord(d1,user,input) {
   const values=workValues(input),person=await scopedPerson(d1,user,input);
@@ -150,6 +154,7 @@ export async function updateWorkRecord(d1,user,input) {
   if(reason.length<3||reason.length>1000)fail('دلیل ویرایش کارکرد را وارد کنید.');
   const before=await d1.prepare(`${workSelect} WHERE id=?`).bind(id).first();
   if(!before)fail('سابقه کارکرد پیدا نشد.',404);
+  if(before.reviewClosed)fail('بررسی این درخواست تمام شده و ویرایش آن بسته است.',409);
   if(String(input.expectedRevision||'')!==workRevision(before))fail('سابقه کارکرد تغییر کرده است؛ فهرست را تازه کنید.',409);
   const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input,before);
   const after={...workResponse(before),personnelId:person.id,personnelName:person.name,workType:type,workDate:date,startTime:start,endTime:end,minutes,notes};
@@ -180,6 +185,47 @@ export async function updateWorkRecord(d1,user,input) {
 }
 
 
+async function checkOvertimeOverlap(d1,view){
+  const overlapSql=`SELECT 1 FROM personnel_work_records w JOIN personnel_work_approvals a ON a.work_id=w.id
+    WHERE w.personnel_id=? AND ${paddedDateSql('w.work_date')} IN (?,?) AND w.id<>? AND w.start_time<? AND w.end_time>?
+      AND ${approvedOvertimeEvidenceSql}`;
+  const gregorianDay=parseReportDate(view.workDate);
+  if(!gregorianDay)fail('تاریخ درخواست کارکرد معتبر نیست.');
+  const range=[view.personnelId,view.workDate,gregorianDay.replaceAll('-','/'),view.id,view.endTime,view.startTime];
+  const check=async()=>{
+    if(await d1.prepare(overlapSql+' LIMIT 1').bind(...range).first())
+      fail('ساعت این درخواست با اضافه‌کاری تأییدشدهٔ همین فرد در همان روز هم‌پوشانی دارد.',409);
+  };
+  await check();
+  return {check,fence:d1.prepare(`SELECT CASE WHEN NOT EXISTS(${overlapSql}) THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...range)};
+}
+
+export async function adjustWorkReviewTime(d1,user,input) {
+  const before=await d1.prepare(`${workSelect} WHERE id=?`).bind(String(input.id||'')).first();
+  if(!before)fail('دسترسی اصلاح ساعت این درخواست فعال نیست.',403);
+  const view={...workResponse(before),createdByUserId:before.created_by_user_id};
+  const context=await leaveReviewContext(d1,user);
+  if(!canAdjustHrTime(user.id,canReviewWork(context,user.id,view),view))fail('دسترسی اصلاح ساعت این درخواست فعال نیست.',403);
+  if(input.expectedRevision!==view.revision)fail('درخواست تغییر کرده است؛ فهرست را تازه کنید.',409);
+  const times=reviewTimeRange(input);
+  if(!times)fail('فقط ساعت شروع و پایان معتبر را وارد کنید. پایان باید بعد از شروع باشد.');
+  const overlap=await checkOvertimeOverlap(d1,{...view,...times});
+  const statements=[workReviewAuthorityFence(d1,user,view),workRevisionFence(d1,before),overlap.fence,
+    d1.prepare('UPDATE personnel_work_records SET start_time=?,end_time=?,minutes=? WHERE id=?')
+      .bind(times.startTime,times.endTime,times.minutes,view.id),
+    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+      VALUES(?,'personnel','adjust_work_time','personnel_work',?,'اصلاح ساعت اضافه‌کاری پیش از تأیید نهایی',?,?,?,?)`)
+      .bind(crypto.randomUUID(),view.id,JSON.stringify({startTime:view.startTime,endTime:view.endTime,minutes:view.minutes}),JSON.stringify(times),user.id,user.displayName),
+  ];
+  try{await d1.batch(statements);}catch(error){
+    if(String(error).includes('malformed JSON')){
+      await overlap.check();
+      fail('درخواست یا دسترسی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
+    }
+    throw error;
+  }
+}
+
 export async function decideWorkRecord(d1,user,input,reject=false){
   const id=String(input.id||''),reason=String(input.reason||'').trim();
   if(reject&&(!reason||reason.length>500))fail('دلیل رد درخواست را تا ۵۰۰ نویسه وارد کنید.');
@@ -193,16 +239,10 @@ export async function decideWorkRecord(d1,user,input,reject=false){
   const status=reject?'rejected':before.status==='pending_supervisor'?'pending_manager':'registered';
   const settleOvertime = status==='registered' && view.workType==='overtime';
   const workLabel=view.workType==='mission'?'مأموریت':'اضافه‌کاری';
-  const overlapSql=`SELECT 1 FROM personnel_work_records w JOIN personnel_work_approvals a ON a.work_id=w.id
-    WHERE w.personnel_id=? AND ${normalizeDateSql('w.work_date')} IN (?,?) AND w.id<>? AND w.start_time<? AND w.end_time>?
-      AND ${approvedOvertimeEvidenceSql}`;
-  const range=[view.personnelId,view.workDate,parseReportDate(view.workDate).replaceAll('-','/'),id,view.endTime,view.startTime];
-  const overlaps=()=>d1.prepare(overlapSql+' LIMIT 1').bind(...range).first();
-  const overlapMessage='ساعت این درخواست با اضافه‌کاری تأییدشدهٔ همین فرد در همان روز هم‌پوشانی دارد.';
-  if(settleOvertime&&await overlaps())fail(overlapMessage,409);
+  const overlap=settleOvertime?await checkOvertimeOverlap(d1,view):null;
   const statements=[
     workReviewAuthorityFence(d1,user,view),
-    ...(settleOvertime?[d1.prepare(`SELECT CASE WHEN NOT EXISTS(${overlapSql}) THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...range)]:[]),
+    ...(overlap?[overlap.fence]:[]),
     workRevisionFence(d1,before),
     workDecisionStatement(d1,user,view,reject,reason),
     d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel',?,'personnel_work',?,?,?,?,?,?)`)
@@ -212,7 +252,7 @@ export async function decideWorkRecord(d1,user,input,reject=false){
   ];
   try{await d1.batch(statements);}catch(error){
     if(String(error).includes('malformed JSON')){
-      if(settleOvertime&&await overlaps())fail(overlapMessage,409);
+      if(overlap)await overlap.check();
       fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
     }
     throw error;
