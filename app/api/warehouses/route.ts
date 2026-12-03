@@ -10,7 +10,7 @@ import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {indexWarehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
 import {warehouseCatalogTotals} from '../../lib/warehouse-catalog-totals.mjs';
-import {existingPackingMovementAllowed, existingPackingMovementFence, existingWarehouseReadIds, historicalWarehouseActionAllowed, historicalWarehouseActionFence, managedWarehouseIds, packingAccessAdministrationAllowed, scopedCatalogFence, scopedCatalogIds, scopedWarehousePeerAccess, warehouseAccessAdministrationFence, warehouseSettingFence, warehouseSettingTarget, warehouseSettingsAllowed} from '../../lib/warehouse-settings.mjs';
+import {existingPackingMovementAllowed, existingPackingMovementFence, existingWarehouseReadIds, historicalWarehouseActionAllowed, historicalWarehouseActionFence, managedWarehouseIds, packingAccessAdministrationAllowed, scopedCatalogFence, scopedCatalogIds, scopedWarehousePeerAccess, warehouseAccessAdministrationFence, warehouseSettingFence, warehouseSettingTarget, warehouseSettingsAllowed, warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {canManageInjectionOutputCustody,injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
@@ -421,6 +421,16 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const section=url.searchParams.get('section');
     if(section)await requireRolePermission(user,'warehouse:'+section,'view');
+    if(section==='stock' && url.searchParams.get('report')==='1' && url.searchParams.get('warehouseType')==='finished'){
+      const scope=warehouseStockViewScope(user,isWarehouseManager(user)||isFactoryManager(user));
+      const where=`w.warehouse_type='finished' AND w.is_active=1 AND ${scope.sql}`;
+      type StockRow = {warehouseId:string; id:string|null; catalogItemId:string|null; itemName:string|null; unit:string|null; currentQty:number|null};
+      const {results}=await d1.prepare(`SELECT w.id AS warehouseId,i.id,i.catalog_item_id AS catalogItemId,
+        i.item_name AS itemName,i.unit,i.current_qty AS currentQty FROM warehouses w LEFT JOIN inventory_items i ON i.warehouse_id=w.id
+        WHERE ${where} ORDER BY w.name,w.id,i.item_name,i.lot_number,i.id`).bind(...scope.args).all<StockRow>();
+      const warehouses=[...new Set(results.map(row=>row.warehouseId))].map(id=>({id,warehouseType:'finished',isActive:1}));
+      return Response.json({warehouses,items:results.filter(row=>row.id!==null)},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(url.searchParams.get('alerts')==='1')return Response.json(await readWarehouseAlerts(d1,{manager:isWarehouseManager(user)||isFactoryManager(user),userId:user.id,existingWarehouseIds:existingWarehouseReadIds(user)}),{headers:{'Cache-Control':'private, no-store'}});
     if (url.searchParams.get("action") === "movement-history") {
       await requireRolePermission(user,'warehouse:history','view');

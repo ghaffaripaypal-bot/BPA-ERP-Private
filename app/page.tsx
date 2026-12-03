@@ -2745,6 +2745,11 @@ export default function Home() {
   const isReportView=view==='reports';
   const isMaterialNeedsView=view==='material-needs';
   const isMasterDefinitionsView=view==='master-definitions';
+  const personalDashboard = view === "dashboard" && currentUser?.id === "usr-milad-zamani";
+  const needsSharedWarehouse = !personalDashboard && !isAlertsView && !isReportView && !isMaterialNeedsView && !isMasterDefinitionsView;
+  useEffect(() => {
+    if (loggedIn && currentUser && needsSharedWarehouse) void refreshWarehouses();
+  }, [loggedIn, currentUser, needsSharedWarehouse, refreshWarehouses]);
   useEffect(() => {
     if (loggedIn && currentUser) {
       if(isAlertsView)return;
@@ -2752,7 +2757,6 @@ export default function Home() {
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
         refreshPlans(),
-        refreshWarehouses(),
         refreshNotifications(),
       ]);
     }
@@ -2761,7 +2765,6 @@ export default function Home() {
     loggedIn,
     refreshNotifications,
     refreshPlans,
-    refreshWarehouses,
     isReportView,
     isMaterialNeedsView,
     isMasterDefinitionsView,

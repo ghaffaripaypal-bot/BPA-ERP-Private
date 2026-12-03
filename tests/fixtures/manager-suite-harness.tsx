@@ -56,19 +56,22 @@ function workbench(url:URL) {
   const selected=url.searchParams.get('group'),offset=Number(url.searchParams.get('offset')||0);
   return {userId:actor.id,range:workbenchPeriod(period),groups:groups.map(group=>({...group,tasks:selected?(selected===group.id?group.tasks.slice(offset,offset+20):[]):group.tasks.slice(0,4)})),totalTasks:groups.reduce((sum,group)=>sum+group.total,0),metrics,generatedAt:new Date().toISOString(),page:null};
 }
+const warehouseReads:string[]=[];
+Object.assign(window,{warehouseReads});
 window.fetch=async(input,options)=>{
   const url=new URL(typeof input==='string'?input:input instanceof Request?input.url:String(input),location.origin);
   if(url.origin!==location.origin)throw Error('این پیش‌نمایش به سایت اصلی درخواست نمی‌فرستد.');
   const method=options?.method||'GET';if(method!=='GET')mockWriteRequests++;
   if(actor===roles.manager&&managerSuiteScenario==='loading'&&['/api/production-kpis','/api/material-needs','/api/manager-overview','/api/workbench'].includes(url.pathname))return new Promise<Response>((_resolve,reject)=>{options?.signal?.addEventListener('abort',()=>reject(options.signal?.reason),{once:true});});
   const response=(data:unknown,status=200)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
+  if(url.pathname==='/api/warehouses')warehouseReads.push(url.pathname+url.search);
   const suite=managerSuiteResponse(url,actor.id);if(suite&&(actor===roles.manager||actor===roles.owner))return Promise.resolve(suite);
   if(url.pathname==='/api/milad-dashboard/work')return actor===roles.owner?response(ownerWork):response({error:'دسترسی مجاز نیست.'},403);
   if(actor===roles.owner&&url.pathname==='/api/workflow-records'&&url.searchParams.get('dashboard')==='1'){
     const from=url.searchParams.get('from')||'',to=url.searchParams.get('to')||'';
     return response({records:productionRows.filter(row=>row.workDate>=from&&row.workDate<=to),injectionMachines,nextCursor:null});
   }
-  if(actor===roles.owner&&url.pathname==='/api/warehouses'&&url.searchParams.get('report')==='1')return response({
+  if(actor===roles.owner&&url.pathname==='/api/warehouses'&&url.searchParams.get('warehouseType')==='finished')return response({
     warehouses:[{id:'LOCAL-FINISHED-WH',warehouseType:'finished',isActive:true}],
     items:[{id:'LOCAL-STOCK',warehouseId:'LOCAL-FINISHED-WH',itemName:'کالای نهایی نمونه',catalogItemId:'LOCAL-FINISHED',currentQty:95,unit:'عدد'}],
   });

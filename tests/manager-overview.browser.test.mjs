@@ -253,6 +253,12 @@ for(const width of [390,1440])test('personal home drives production periods, dev
   assert.match(await home.locator('.milad-range').innerText(),/۱۴۰۵\/۰۹\/۰۱.*۱۴۰۵\/۰۹\/۰۳/s);
   assert.match(await decisions.innerText(),/۱/);
   assert.equal(await stock.getByText('۹۵ عدد',{exact:true}).count(),1);
+  const warehouseReads=await page.evaluate(()=>window.warehouseReads);
+  assert.deepEqual(warehouseReads,['/api/warehouses?section=stock&report=1&warehouseType=finished']);
+  await home.getByRole('button',{name:'تازه‌سازی',exact:true}).click();
+  await stock.getByText('۹۵ عدد',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.warehouseReads.length),2);
+
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   const lastCell=panel('عملکرد کلین‌روم در برابر برنامهٔ ماهانه').getByRole('columnheader',{name:'مانده'});
   const bounds=await lastCell.boundingBox();
@@ -275,6 +281,7 @@ for(const width of [390,1440])test('personal home drives production periods, dev
   // complete query when booting that shell, including the focused request.
   await page.goto(server.url+'/tests/fixtures/manager-suite.html'+destination.search,{waitUntil:'domcontentloaded'});
   await page.getByRole('dialog',{name:'درخواست خرید DRK-LOCAL-0'}).waitFor({timeout:15000});
+  await page.waitForFunction(()=>window.warehouseReads.includes('/api/warehouses'));
   assert.deepEqual(errors,[]);
  }finally{await page.close();}
 });

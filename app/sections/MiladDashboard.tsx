@@ -138,7 +138,7 @@ export function MiladDashboard({user,allowedViews}:{user:Actor;allowedViews:Set<
     return data.production;
   });
   const stock=useDashboardRead<Stock>(refreshKey,allowedViews.has('warehouse'),async signal=>{
-    const data=await dashboardJson(fetch,'/api/warehouses?section=stock&report=1',signal);
+    const data=await dashboardJson(fetch,'/api/warehouses?section=stock&report=1&warehouseType=finished',signal);
     if(!Array.isArray(data.items)||!Array.isArray(data.warehouses))throw Error('پاسخ موجودی معتبر نیست.');
     return finishedStock(data.warehouses,data.items);
   });

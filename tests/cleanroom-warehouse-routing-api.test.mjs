@@ -287,3 +287,23 @@ test('unknown return marker prevents generic dispatch and isolates ordinary tran
  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,100);
  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id=?").get(ordinary.id).n,11);
 });
+
+test('dashboard stock reads only active scoped finished goods, including empty warehouses, without loading movement history',async()=>{
+  fixture();
+  db.exec(`INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id,is_active) VALUES
+    ('fp','fp','finished','finished','usr-vahedi',1),('empty','empty','empty','finished','usr-vahedi',1),
+    ('hidden','hidden','hidden','finished','other',1),('archived','archived','archived','finished','usr-vahedi',0);
+    INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES
+    ('a','fp','first','kg',1.25),('b','fp','first','kg',3.75),('x','hidden','secret','kg',100),('y','archived','old','kg',12);
+    DROP TABLE inventory_movements;`);
+  const request=new Request('http://localhost/api/warehouses?section=stock&report=1&warehouseType=finished');
+  const response=await api.GET(request);
+  assert.equal(response.status,200,await response.clone().text());
+  const data=await response.json();
+  assert.deepEqual(data.warehouses.map(w=>w.id),['empty','fp']);
+  assert.deepEqual(data.items.map(r=>[r.id,r.unit,r.currentQty]),[['a','kg',1.25],['b','kg',3.75]]);
+  denied='warehouse:stock:view';
+  assert.equal((await api.GET(request)).status,403);
+  denied='warehouse:view';
+  assert.equal((await api.GET(request)).status,403);
+});
