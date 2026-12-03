@@ -16,6 +16,13 @@ test('workforce overtime, personal mission and manager edits retain their separa
   await page.goto(server.url+'/tests/fixtures/hr-workforce.html',{waitUntil:'commit'});
   let person=page.locator('select[name="personnelId"]'),type=page.locator('select[name="workType"]');
   await person.waitFor({timeout:30000}).catch(async()=>{await page.screenshot({path:`output/hr-workforce-20261025/browser-failure-${width}.png`,fullPage:true});throw Error(JSON.stringify({errors,body:await page.locator('body').innerText()}));});
+  const search=page.getByRole('searchbox',{name:'جست‌وجوی کارکرد'});
+  for(const date of ['۱۴۰۵/۰۸/۰۲','1405/08/02']){
+   await search.fill(date);
+   assert.equal(await page.locator('[data-workbench-record=W1]').count(),1);
+   assert.equal(await page.locator('[data-workbench-record=W2]').count(),0);
+  }
+  await search.fill('');
   assert.deepEqual(await values(person),['','SELF','ASSEMBLY','INJECTION']);
   assert.equal(await type.inputValue(),'overtime');
   const workDate=page.locator('input[name="workDate"]'),today=await workDate.inputValue();

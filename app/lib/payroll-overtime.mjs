@@ -1,4 +1,5 @@
-import {jalaliMonthDays} from './production-period.mjs';
+import {productionDateKey} from './factory-integrity.mjs';
+import {jalaliMonthDays,normalizeDateSql} from './production-period.mjs';
 
 // Reprice only the month enrolled by a payroll write or an actual final approval.
 // Work decisions call this in the same D1 batch, after changing status and auditing it.
@@ -10,10 +11,16 @@ export const approvedOvertimeEvidenceSql = `w.work_type='overtime' AND a.status=
         AND e.created_by_user_id=a.final_user_id
         AND json_extract(CASE WHEN json_valid(e.after_data) THEN e.after_data ELSE '{}' END,'$.approvalPolicy')='factory-manager-v1')`;
 
+const normalizedWorkDay=normalizeDateSql('w.work_date');
 export const approvedOvertimeMinutesSql = `SELECT COALESCE(SUM(w.minutes),0)
   FROM personnel_work_records w
   JOIN personnel_work_approvals a ON a.work_id=w.id
-  WHERE w.personnel_id=p.personnel_id AND w.work_date LIKE p.period_label || '/%'
+  WHERE w.personnel_id=p.personnel_id AND CASE
+      WHEN w.work_date GLOB '1[2-6][0-9][0-9]/[0-9][0-9]/[0-9][0-9]' THEN substr(w.work_date,1,7)=p.period_label
+      WHEN substr(${normalizedWorkDay},1,7)=p.period_label THEN 1
+      ELSE EXISTS(SELECT 1 FROM production_calendar_months m WHERE m.period_key=p.period_label
+        AND ${normalizedWorkDay}>=m.gregorian_start AND ${normalizedWorkDay}<m.gregorian_end)
+    END
     AND ${approvedOvertimeEvidenceSql}`;
 
 export function monthlyOvertimeBase({saved,agreed,explicit,earned,workDays,monthDays}) {
@@ -54,7 +61,7 @@ export function payrollSourceStatements(db,person,period,monthlyBase,agreedBasis
 }
 
 export function refreshWorkPayroll(db,person,workDate,{enroll=false}={}) {
-  const period=workDate.slice(0,7);
+  const period=productionDateKey(workDate).slice(0,7);
   const statements=[];
   if(enroll) {
     // A partial legacy payslip holds earned pay, not the full monthly rate.

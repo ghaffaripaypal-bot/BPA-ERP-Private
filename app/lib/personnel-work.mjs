@@ -1,6 +1,7 @@
 import {approvedOvertimeEvidenceSql,refreshWorkPayroll} from './payroll-overtime.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
-import {parseReportDate} from './daily-work-report.mjs';
+import {parseReportDate,validReportDate} from './daily-work-report.mjs';
+import {latinDigits,normalizeDateSql} from './production-period.mjs';
 import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence} from './leave-access.mjs';
 import {hrSubmissionRouting,leaveReviewContext} from './leave-approval.mjs';
 import {workApprovalFields,canReviewWork,workReviewAuthorityFence,workDecisionStatement,workReviewNotice} from './hr-org.mjs';
@@ -17,7 +18,7 @@ const revisionCount="(SELECT COUNT(*) FROM audit_events a WHERE a.entity_type='p
 const workStatus = row => row.status||'registered';
 const workRevision = row => JSON.stringify([...revisionColumns.filter(key=>key!=='request_key'&&key!=='created_by_user_id').map(key=>row[key]),workStatus(row),Number(row.editCount||0)]);
 const workSelect = `SELECT *,${revisionCount} AS editCount,${workApprovalFields} FROM personnel_work_records`;
-const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,status:workStatus(row),supervisorUserId:row.supervisorUserId||'',rejectionReason:row.rejectionReason||'',createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
+const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:productionDateKey(row.work_date)||row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,status:workStatus(row),supervisorUserId:row.supervisorUserId||'',rejectionReason:row.rejectionReason||'',createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
 
 export async function workRecordData(d1,user,allowRecord=true) {
   const scope=await resolveLeaveAccess(d1,user,true,'overtime');
@@ -35,8 +36,10 @@ export async function workRecordData(d1,user,allowRecord=true) {
 
 function workValues(input) {
   if(typeof input.workType!=='string')fail('نوع کارکرد باید از فهرست انتخاب شود.');
-  const date=String(input.workDate||'').trim(),type=String(input.workType||''),start=String(input.startTime||''),end=String(input.endTime||''),notes=String(input.notes||'').trim();
-  if(!parseReportDate(productionDateKey(date)))fail('تاریخ درخواست کارکرد معتبر نیست.');
+  const rawDate=latinDigits(input.workDate||'').trim().replaceAll('-','/');
+  const date=productionDateKey(rawDate),type=String(input.workType||''),start=String(input.startTime||''),end=String(input.endTime||''),notes=String(input.notes||'').trim();
+  if(!/^\d{4}\/\d{2}\/\d{2}$/.test(rawDate)||!parseReportDate(date)
+    ||(Number(rawDate.slice(0,4))>=1700&&!validReportDate(rawDate.replaceAll('/','-'))))fail('تاریخ درخواست کارکرد معتبر نیست.');
   if(!['overtime','mission'].includes(type)||![start,end].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t)))fail('نوع کارکرد و ساعت‌ها معتبر نیستند.');
   const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));const minutes=toMinutes(end)-toMinutes(start);
   if(minutes<=0||notes.length<3||notes.length>1000)fail('پایان باید بعد از شروع باشد و شرح کار وارد شود.');
@@ -77,7 +80,7 @@ function workSubmissionApproval(d1,id,status,supervisorUserId) {
     .bind(id,status,supervisorUserId,supervisorUserId);
 }
 function matchesWork(row,user,personId,{date,type,start,end,notes}) {
-  return row?.created_by_user_id===user.id&&row.personnel_id===personId&&row.work_type===type&&row.work_date===date&&row.start_time===start&&row.end_time===end&&row.notes===notes;
+  return row?.created_by_user_id===user.id&&row.personnel_id===personId&&row.work_type===type&&productionDateKey(row.work_date)===date&&row.start_time===start&&row.end_time===end&&row.notes===notes;
 }
 export async function saveWorkRecord(d1,user,input) {
   const values=workValues(input),person=await scopedPerson(d1,user,input);
@@ -150,7 +153,7 @@ export async function updateWorkRecord(d1,user,input) {
   if(String(input.expectedRevision||'')!==workRevision(before))fail('سابقه کارکرد تغییر کرده است؛ فهرست را تازه کنید.',409);
   const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input,before);
   const after={...workResponse(before),personnelId:person.id,personnelName:person.name,workType:type,workDate:date,startTime:start,endTime:end,minutes,notes};
-  const termsChanged=person.id!==before.personnel_id||type!==before.work_type||date!==before.work_date||start!==before.start_time||end!==before.end_time;
+  const termsChanged=person.id!==before.personnel_id||type!==before.work_type||date!==productionDateKey(before.work_date)||start!==before.start_time||end!==before.end_time;
   const routing=termsChanged?await hrSubmissionRouting(d1,user,person.id):null;
   if(routing){
     after.status=routing.status;
@@ -191,9 +194,9 @@ export async function decideWorkRecord(d1,user,input,reject=false){
   const settleOvertime = status==='registered' && view.workType==='overtime';
   const workLabel=view.workType==='mission'?'مأموریت':'اضافه‌کاری';
   const overlapSql=`SELECT 1 FROM personnel_work_records w JOIN personnel_work_approvals a ON a.work_id=w.id
-    WHERE w.personnel_id=? AND w.work_date=? AND w.id<>? AND w.start_time<? AND w.end_time>?
+    WHERE w.personnel_id=? AND ${normalizeDateSql('w.work_date')} IN (?,?) AND w.id<>? AND w.start_time<? AND w.end_time>?
       AND ${approvedOvertimeEvidenceSql}`;
-  const range=[view.personnelId,view.workDate,id,view.endTime,view.startTime];
+  const range=[view.personnelId,view.workDate,parseReportDate(view.workDate).replaceAll('-','/'),id,view.endTime,view.startTime];
   const overlaps=()=>d1.prepare(overlapSql+' LIMIT 1').bind(...range).first();
   const overlapMessage='ساعت این درخواست با اضافه‌کاری تأییدشدهٔ همین فرد در همان روز هم‌پوشانی دارد.';
   if(settleOvertime&&await overlaps())fail(overlapMessage,409);

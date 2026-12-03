@@ -179,6 +179,42 @@ test('future leave, mission and individual or group overtime stay pending withou
  assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_entries').get().n,0);
  assert.equal((await post(work(person,{workDate:'1450/08/31'}))).status,400);
 });
+test('work dates use one Jalali day for replay, old approvals, overlap and the monthly payslip',async()=>{
+ await fixture();
+ const approver=factoryManager(db),person='PER-HR-007';
+ setActor('usr-abdoli');
+ const request=work(person,{workDate:'۱۴۰۵/۰۷/۲۰'});
+ assert.equal((await post(request)).status,200);
+ const saved=db.prepare('SELECT id,work_date FROM personnel_work_records').get();
+ assert.equal(saved.work_date,'1405/07/20');
+ assert.equal((await post({...request,workDate:'1405-07-20'})).status,200);
+ assert.equal((await post({...request,requestKey:crypto.randomUUID(),workDate:'2026-02-30'})).status,400);
+ assert.equal((await post({...request,requestKey:crypto.randomUUID(),workDate:'1405/07/20x'})).status,400);
+ // Old clients stored the actual input string even when the day passed validation.
+ db.prepare('UPDATE personnel_work_records SET work_date=? WHERE id=?').run('٢٠٢٦-١٠-١٢',saved.id);
+ assert.equal((await post(request)).status,200);
+ const second=work(person,{workDate:'1405/07/20'});
+ assert.equal((await post(second)).status,200);
+ db.prepare("INSERT INTO payroll_entries(id,personnel_id,personnel_name,period_label,work_days,base_salary,created_by_name,created_by_user_id) VALUES('example',?,'example','1405/07',30,10000000,'example','example')").run(person);
+ actor=approver;
+ const decide=async id=>{
+  const rows=(await(await get()).json()).rows;
+  const row=rows.find(item=>item.id===id);
+  assert.equal(row.workDate,'1405/07/20');
+  return post({action:'approve-work',id,expectedRevision:row.revision});
+ };
+ assert.equal((await decide(saved.id)).status,200);
+ assert.equal(db.prepare("SELECT overtime_minutes FROM payroll_entries WHERE id='example'").get().overtime_minutes,150);
+ const other=db.prepare('SELECT id FROM personnel_work_records WHERE request_key=?').get(second.requestKey);
+ assert.equal((await decide(other.id)).status,409);
+ // A later recalculation also includes legacy Persian-digit evidence.
+ db.prepare('UPDATE personnel_work_records SET work_date=? WHERE id=?').run('۱۴۰۵/۰۷/۲۰',saved.id);
+ const {refreshWorkPayroll}=await import('../app/lib/payroll-overtime.mjs');
+ db.prepare("UPDATE payroll_entries SET overtime_minutes=0 WHERE id='example'").run();
+ await adapter.batch(refreshWorkPayroll(adapter,person,'۱۴۰۵/۰۷/۲۰'));
+ assert.equal(db.prepare("SELECT overtime_minutes FROM payroll_entries WHERE id='example'").get().overtime_minutes,150);
+});
+
 test('group overtime commits the selected team atomically and replays only the same membership and details',async()=>{
  await fixture();setActor('usr-abdoli');
  const payload={...work(''),action:'save-work-group',personnelIds:['PER-HR-007','PER-HR-002']};
