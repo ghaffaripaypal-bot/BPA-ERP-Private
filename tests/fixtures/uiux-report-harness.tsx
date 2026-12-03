@@ -40,6 +40,7 @@ window.fetch=async(input,init={})=>{
     const lot=new URL(url,location.origin).searchParams.get('lot')||'';await new Promise(resolve=>setTimeout(resolve,lot==='OLD'?550:lot==='NEW'?30:450));
     return Response.json({recentLots:[{lot:'OLD',lastDate:'1405/07/20'},{lot:'NEW',lastDate:'1405/07/21'}],trace:lot?trace(lot):null});
   }
+  if(url.startsWith('/api/nonconformities?register=history'))return Response.json({history:ncr.history,nextCursor:null});
   if(url.startsWith('/api/nonconformities')){await new Promise(resolve=>setTimeout(resolve,800));return Response.json({ncrs:[ncr],people:[],permissions:{canDisposition:false,currentUserId:user.id,canCompleteAny:false}});}
   if(url.startsWith('/api/qc-inspections'))return Response.json({lookups:{catalog:[],products:[],modules:[]},templates,releases:[],inspections:[],personnel:[],permissions:{canInspect:false,canManage:true,canApprove:false,requestScope:''}});
   if(url.startsWith('/api/master-definitions'))return Response.json({definitions:[]});

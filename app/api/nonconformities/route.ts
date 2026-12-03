@@ -21,23 +21,40 @@ function canCompleteRework(user: AuthUser, assignedToUserId: string) {
 }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 
-async function loadData(d1: D1Database, user: AuthUser, focusId = "") {
-  const [ncrs, history, people, warehouses] = await Promise.all([
-    d1.prepare(`${ncrFields} ORDER BY CASE WHEN n.id=? THEN 0 ELSE 1 END, n.created_at DESC LIMIT 300`).bind(focusId).all<Record<string, unknown>>(),
-    d1.prepare(`SELECT id, ncr_id as ncrId, action, detail, created_by_name as createdByName,
-      created_at as createdAt FROM quality_nonconformity_history ORDER BY created_at DESC`).all<Record<string, unknown>>(),
+const historyFields = `SELECT h.id,h.ncr_id AS ncrId,h.action,h.detail,h.created_by_name AS createdByName,
+  h.created_at AS createdAt FROM quality_nonconformity_history h`;
+
+async function registerOptions(d1: D1Database, user: AuthUser) {
+  const [people,warehouses]=await Promise.all([
     d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle FROM factory_users
-      WHERE is_active = 1 AND (role_title LIKE '%تولید%' OR role_title LIKE '%تزریق%') ORDER BY display_name`).all<Record<string, unknown>>(),
-    d1.prepare(`SELECT id, code, name FROM warehouses WHERE is_active = 1 AND code IN ('WH-SCRAP','WH-MILL') ORDER BY code`).all<Record<string, unknown>>(),
+      WHERE is_active = 1 AND (role_title LIKE '%تولید%' OR role_title LIKE '%تزریق%') ORDER BY display_name`).all(),
+    d1.prepare(`SELECT id, code, name FROM warehouses WHERE is_active = 1 AND code IN ('WH-SCRAP','WH-MILL') ORDER BY code`).all(),
   ]);
-  const grouped = new Map<string, Record<string, unknown>[]>();
-  for (const row of history.results) grouped.set(String(row.ncrId), [...(grouped.get(String(row.ncrId)) || []), row]);
-  return {
-    ncrs: ncrs.results.map((row) => ({ ...row, history: grouped.get(String(row.id)) || [] })),
-    people: people.results, warehouses: warehouses.results,
-    permissions: { canDisposition: canDisposition(user), currentUserId: user.id,
-      canCompleteAny: /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user) },
-  };
+  return {people:people.results, warehouses:warehouses.results, permissions:{canDisposition:canDisposition(user),currentUserId:user.id,
+    canCompleteAny:/سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle)||isQaOwner(user)}};
+}
+
+// Keep the existing single-response contract for legacy clients and POST callers.
+async function loadData(d1: D1Database, user: AuthUser, focusId = "") {
+  const [ncrs,options]=await Promise.all([
+    d1.prepare(`${ncrFields} ORDER BY CASE WHEN n.id=? THEN 0 ELSE 1 END,n.created_at DESC,n.id DESC LIMIT 300`).bind(focusId).all<{id:string}>(),
+    registerOptions(d1,user),
+  ]);
+  const history=await d1.prepare(`${historyFields} WHERE h.ncr_id IN (SELECT value FROM json_each(?)) ORDER BY h.created_at DESC,h.id DESC`)
+    .bind(JSON.stringify(ncrs.results.map(row=>row.id))).all<{ncrId:string}>();
+  const grouped=new Map<string,typeof history.results>();
+  for(const row of history.results){const group=grouped.get(row.ncrId); if(group)group.push(row);else grouped.set(row.ncrId,[row]);}
+  return {...options,ncrs:ncrs.results.map(row=>({...row,history:grouped.get(row.id)||[]}))};
+}
+
+async function registerPage(d1: D1Database,user: AuthUser,kind: string,after: string) {
+  const history=kind==='history';
+  const select=history?`${historyFields} JOIN quality_nonconformities n ON n.id=h.ncr_id`:ncrFields;
+  const key=history?'h.id':'n.id';
+  const rows=await d1.prepare(`${select} WHERE ${key}>? ORDER BY ${key} LIMIT 101`).bind(after).all<{id:string}>();
+  const page=rows.results.slice(0,100);
+  const options=!history&&!after?await registerOptions(d1,user):{};
+  return {...options,[history?'history':'ncrs']:page,nextCursor:rows.results.length>100?page[99].id:null};
 }
 
 export async function GET(request: Request) {
@@ -45,6 +62,10 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!canView(user)) return Response.json({ error: "دسترسی مشاهده عدم انطباق برای شما فعال نیست." }, { status: 403 });
     const query=new URL(request.url).searchParams;
+    const register=query.get('register');
+    if(register==='cases'||register==='history'){
+      return Response.json(await registerPage(getRuntimeD1(),user,register,query.get('after')||''),{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(query.get('report')==='1'){
       const {readReportPage}=await import('../../lib/report-page.mjs');
       const page=await readReportPage(getRuntimeD1(),`SELECT id,product_name AS productName,status,created_at AS createdAt,created_at AS pageAt FROM quality_nonconformities`,'created_at',query,['createdAt']);
@@ -131,7 +152,7 @@ export async function POST(request: Request) {
             `اصلاح ${quantity} ${current.unit} تکمیل و بچ ${releaseNo} برای کنترل مجدد ساخته شد.${text(payload, "notes") ? ` · ${text(payload, "notes")}` : ""}`, user.id, user.displayName),
       ]);
     } else return Response.json({ error: "عملیات عدم انطباق شناخته نشد." }, { status: 400 });
-    return Response.json(await loadData(d1, user), { status: 201 });
+    return Response.json(payload.ackOnly===true?{ok:true}:await loadData(d1, user), { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";

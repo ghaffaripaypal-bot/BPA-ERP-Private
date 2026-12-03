@@ -7,6 +7,7 @@ import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
+import {readNcrRegister,ncrWorkbookRows,filterNcrCases} from '../../lib/ncr-register.mjs';
 import {CollectionTable} from "../../components/CollectionTable";
 import {readableError} from "../../lib/ui-feedback.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
@@ -15,6 +16,7 @@ import {
   useCallback,
   useEffect,
   useState,
+  useRef,
 } from "react";
 
 
@@ -52,38 +54,29 @@ export function NonconformitiesView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const pendingRead = useRef<AbortController|null>(null);
+  const [caseFilter,setCaseFilter] = useState('all');
+  const [focusedCaseNo,setFocusedCaseNo] = useState('');
   const load = useCallback(async () => {
-    setLoading(true);setLoadError("");
+    pendingRead.current?.abort();
+    const controller = new AbortController();
+    pendingRead.current = controller;
+    setLoading(true);setLoadError('');
     try {
-    const id = focus?.id || new URLSearchParams(window.location.search).get('task') || '';
-    const response = await fetch(`/api/nonconformities${id ? '?focus='+encodeURIComponent(id) : ''}`, { cache: "no-store" });
-    const data = (await response.json()) as {
-      ncrs?: Nonconformity[];
-      people?: NcrPerson[];
-      permissions?: {
-        canDisposition: boolean;
-        currentUserId: string;
-        canCompleteAny: boolean;
-      };
-      error?: string;
-    };
-    if (!response.ok) {
-      throw new Error(data.error || "دریافت عدم انطباق‌ها انجام نشد.");
-    }
-    setNcrs(data.ncrs || []);
-    setPeople(data.people || []);
-    setPermissions(
-      data.permissions || {
-        canDisposition: false,
-        currentUserId: "",
-        canCompleteAny: false,
-      },
-    );
-    } catch(error){setLoadError(readableError(error));}
-    finally {setLoading(false);}
+      const id = focus?.id || new URLSearchParams(window.location.search).get('task') || '';
+      const data = await readNcrRegister(fetch,id,controller.signal);
+      if(controller.signal.aborted)return;
+      setNcrs(data.ncrs);
+      setFocusedCaseNo(id ? data.ncrs.find((row:Nonconformity)=>row.id===id)?.ncrNo || '' : '');
+      setPeople(data.people || []);
+      setPermissions(data.permissions || {canDisposition:false,currentUserId:'',canCompleteAny:false});
+    } catch(error){if(!controller.signal.aborted)setLoadError(readableError(error));}
+    finally {if(!controller.signal.aborted){setLoading(false);controller.abort();}}
   }, [focus?.id]);
   useEffect(() => {
+    setCaseFilter('all');
     void load();
+    return ()=>pendingRead.current?.abort();
   }, [load, focus?.token]);
   const statusLabels: Record<string, string> = {
     awaiting_disposition: "در انتظار تعیین تکلیف",
@@ -115,7 +108,7 @@ export function NonconformitiesView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "set-disposition",
+          action: "set-disposition", ackOnly:true,
           id: selected.id,
           disposition,
           reason: form.get("reason"),
@@ -131,9 +124,7 @@ export function NonconformitiesView({
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "تعیین تکلیف انجام نشد.");
-      setNcrs(data.ncrs || []);
-      setPeople(data.people || []);
-      if (data.permissions) setPermissions(data.permissions);
+      await load();
       draftActions.commit();setSelected(null);
       setMessage("تعیین تکلیف ثبت و به کارپوشه مسئول بعدی ارسال شد.");
       await onChanged();
@@ -182,7 +173,7 @@ export function NonconformitiesView({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "complete-rework",
+        action: "complete-rework", ackOnly:true,
         id: ncr.id,
         quantity,
         notes: values.notes,
@@ -198,29 +189,13 @@ export function NonconformitiesView({
       setError(data.error || "ثبت پایان اصلاح انجام نشد.");
       return;
     }
-    setNcrs(data.ncrs || []);
-    setPeople(data.people || []);
-    if (data.permissions) setPermissions(data.permissions);
+    await load();
     markFormCommitted(values);setMessage("بچ اصلاح‌شده برای کنترل مجدد QC ساخته شد.");
     await onChanged();
   };
   const exportNcr = async () => {
     const XLSX = await loadXlsx();
-    const rows = ncrs.map((ncr) => ({
-      شماره: ncr.ncrNo,
-      تاریخ: normalizeJalaliDate(ncr.createdAt),
-      محصول: ncr.productName,
-      Lot: ncr.lotNumber,
-      تعداد_مردود: ncr.rejectedQty,
-      واحد: ncr.unit,
-      وضعیت: statusLabels[ncr.status] || ncr.status,
-      تعیین_تکلیف: dispositionLabels[ncr.disposition] || ncr.disposition,
-      علت: ncr.reason,
-      مسئول: ncr.assignedToName,
-      مهلت: ncr.dueDate,
-      توضیحات: ncr.dispositionNotes,
-      بسته_توسط: ncr.closedByName,
-    }));
+    const rows = ncrWorkbookRows(ncrs,normalizeJalaliDate,statusLabels,dispositionLabels);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       workbook,
@@ -235,6 +210,7 @@ export function NonconformitiesView({
   const openCount = ncrs.filter(
     (ncr) => !ncr.status.startsWith("closed_"),
   ).length;
+  const visibleCases=filterNcrCases(ncrs,caseFilter) as Nonconformity[];
   return (
     <section className="ncr-page">
       <div className="welcome-row compact">
@@ -247,7 +223,7 @@ export function NonconformitiesView({
           </p>
         </div>
         <div className="row-actions no-print">
-          <button className="secondary" onClick={exportNcr}>
+          <button className="secondary" onClick={exportNcr} disabled={loading||!!loadError||!ncrs.length}>
             خروجی Excel
           </button>
           <button className="secondary" onClick={() => void authorizedPrint()}>
@@ -375,11 +351,14 @@ export function NonconformitiesView({
             <p>تاریخچه تصمیم و اقدام هر پرونده حفظ می‌شود.</p>
           </div>
           <span className="badge amber">
-            {formatNumber(ncrs.length)} پرونده
+            {formatNumber(visibleCases.length)} پرونده
           </span>
         </div>
         <div className="responsive-table">
-          <CollectionTable label="عدم‌انطباق‌ها">
+          <label className="no-print">وضعیت پرونده<select value={caseFilter} onChange={event=>setCaseFilter(event.target.value)}>
+            <option value="all">همهٔ پرونده‌ها</option><option value="open">پرونده‌های باز</option><option value="closed">پرونده‌های بسته</option>
+          </select></label>
+          <CollectionTable label="عدم‌انطباق‌ها" initialQuery={focusedCaseNo}>
             <thead>
               <tr>
                 <th>پرونده / تاریخ</th>
@@ -393,8 +372,8 @@ export function NonconformitiesView({
               </tr>
             </thead>
             <tbody>
-              {ncrs.length ? (
-                ncrs.map((ncr) => {
+              {visibleCases.length ? (
+                visibleCases.map((ncr) => {
                   const canComplete =
                     ncr.status === "rework_assigned" &&
                     (permissions.canCompleteAny ||
