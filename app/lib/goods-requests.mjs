@@ -52,8 +52,20 @@ function revisionGuard(db,row){
    AND delivered<? AND NOT EXISTS(SELECT 1 FROM goods_request_approvals WHERE goods_request_id=? AND status<>'approved'))
    THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(row.id,row.revision,row.quantity,row.id);
 }
+/**
+ * @typedef {{
+ *  id:string, requesterId:string, requesterName:string, catalogItemId:string, itemName:string, unit:string,
+ *  quantity:number, delivered:number, notes:string, revision:number, createdAt:string,
+ *  purchaseId:string|null, purchaseNo:string|null, purchaseStatus:string|null, unreceivedPurchaseQty:number|null,
+ *  approvalStatus:'legacy'|'pending'|'approved'|'rejected', decidedName:string|null, decidedAt:string|null,
+ *  decisionReason:string|null
+ * }} GoodsRequestQueryRow
+ */
+
+/** @param {GoodsRequestQueryRow} result */
 function withPurchaseAction({unreceivedPurchaseQty,...row}){
  const remaining=Number((row.quantity-row.delivered).toFixed(3));
+ /** @type {'buy'|'deliver'|'open'|'complete'} */
  let purchaseAction='buy';
  if(remaining<=0)purchaseAction='complete';
  else if(row.purchaseStatus==='received'){
