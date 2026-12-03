@@ -1,6 +1,6 @@
 import {v1ResourceSelection, type Resource} from '../api/v1/_phase1';
-import {productionDateKey} from '../lib/factory-integrity.mjs';
-import {isValidJalaliDate, jalaliMonths, latinDigits, productionPeriod} from '../lib/production-period.mjs';
+import {productionDateKey, todayInTehran} from '../lib/factory-integrity.mjs';
+import {isValidJalaliDate, jalaliMonthDays, jalaliMonths, latinDigits, productionPeriod} from '../lib/production-period.mjs';
 import {warehouseTransferReadScope} from '../lib/warehouse-settings.mjs';
 
 export class OperationalReportError extends Error {
@@ -171,6 +171,7 @@ export function operationalDefinition(resource: string) {
   }
   if (selection.mode === 'needs') selectors.add('targetCount');
   if (selection.mode === 'history') selectors.add('requestNo');
+  if (key === 'reports/production') selectors.add('month');
   if (selection.resource.date) {
     selectors.add('from'); selectors.add('to');
   }
@@ -217,6 +218,18 @@ export function operationalDateWindows(filters: OperationalFilters) {
   return [{from: from.jalali, to: to.jalali}, {from: from.gregorian, to: to.gregorian}];
 }
 
+function jalaliMonthRange(value: unknown) {
+  const name = typeof value === 'string' ? latinDigits(value.trim()) : '';
+  const numbered = /^(1[34]\d{2})\/(0[1-9]|1[0-2])$/.exec(name);
+  const named = /^(\S+)(?:\s+(1[34]\d{2}))?$/.exec(name);
+  const month = numbered ? Number(numbered[2]) : jalaliMonths.indexOf(named?.[1] ?? '') + 1;
+  const year = numbered?.[1] ?? named?.[2] ?? todayInTehran().slice(0, 4);
+  const key = year + '/' + String(month).padStart(2, '0');
+  const days = jalaliMonthDays(key);
+  if (!days) throw new OperationalReportError('INVALID_ARGUMENTS', 400);
+  return {from: key + '/01', to: key + '/' + days};
+}
+
 export function operationalFilters(def: ReturnType<typeof operationalDefinition>, input: unknown) {
   if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) {
     throw new OperationalReportError('INVALID_ARGUMENTS', 400);
@@ -224,7 +237,10 @@ export function operationalFilters(def: ReturnType<typeof operationalDefinition>
   const filters: OperationalFilters = {};
   for (const [key, value] of Object.entries(input ?? {}).sort(([left], [right]) => left.localeCompare(right))) {
     if (!def.selectors.includes(key)) throw new OperationalReportError('INVALID_ARGUMENTS', 400);
-    if (key === 'revision' || key === 'targetCount') {
+    if (key === 'month') {
+      if (Object.hasOwn(input as object, 'from') || Object.hasOwn(input as object, 'to')) throw new OperationalReportError('INVALID_ARGUMENTS', 400);
+      Object.assign(filters, jalaliMonthRange(value));
+    } else if (key === 'revision' || key === 'targetCount') {
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || value > 1_000_000_000) {
         throw new OperationalReportError('INVALID_ARGUMENTS', 400);
       }

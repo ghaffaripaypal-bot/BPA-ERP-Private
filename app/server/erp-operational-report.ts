@@ -1,3 +1,4 @@
+import {productionSummary} from './erp-production-summary';
 import type {AuthUser} from '../../db/auth';
 import {requireSessionUser, roleAllowsWorkflow} from '../../db/auth';
 import {purchaseReadScope} from '../../db/purchase-access';
@@ -329,14 +330,16 @@ export async function readOperationalReport(request: Request, args: unknown, sum
     version: 1, kind: operationalReportKind, accountId: user.id, resource: def.key,
     filters, readAt, fingerprint: await reportFingerprint(report),
   };
+  const production = def.key === 'reports/production' ? productionSummary(report.rows, filters) : undefined;
   const preview = {
+    ...(production && {productionSummary:production}),
     title: report.title, count: report.rows.length, columns: report.columns, readAt,
     rows: report.rows.slice(0, previewLimit).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [
       key, typeof value === 'string' ? value.slice(0, 160) : value,
     ]))),
   };
   return {
-    preview, ...(summarize && {summary:summarize(report)}), source: {label: report.sourceLabel, href: report.sourceHref, readAt, view: def.view, scope: def.scope},
+    preview, summary:summarize ? summarize(report) : production, source: {label: report.sourceLabel, href: report.sourceHref, readAt, view: def.view, scope: def.scope},
     accessSpec, canExport: mayOutput(user, def, 'export'), canPrint: mayOutput(user, def, 'print'),
     filename: workbookName(def.key), mediaType: workbookType,
   };

@@ -1,3 +1,4 @@
+import { paddedDateSql } from "../../lib/production-period.mjs";
 import { version } from "../../../package.json";
 import type { Resource } from "./_phase1";
 import { phase2Resources as source } from "./_phase2-resources";
@@ -26,11 +27,16 @@ export const phase3Resources: Record<string, Resource> = {
     fields: ["id", "work_date", "product_name", "form_type", "module_name", "record_count", "total_count", "accepted_count", "repaired_count", "scrap_count", "rejected_count"],
     filters: { productName: "product_name", formType: "form_type", moduleName: "module_name" }, date: "work_date",
     table: (user, values) => {
-      const rows = sourceRows(source["workflow-records"], ["work_date", "product_name", "form_type", "module_name", "total_count", "accepted_count", "repaired_count", "scrap_count", "rejected_count"], user, values);
-      return `(SELECT hex(substr(work_date,1,10)) || ':' || hex(product_name) || ':' || hex(form_type) || ':' || hex(module_name) AS id,
-        substr(work_date,1,10) AS work_date, product_name, form_type, module_name, COUNT(*) AS record_count, SUM(total_count) AS total_count,
+      const rows = sourceRows(source["workflow-records"], ["work_date", "product_name", "form_type", "module_name", "total_count", "accepted_count", "repaired_count", "scrap_count", "rejected_count", "result"], user, values);
+      // The public API returns the original date spelling. The ERP date window
+      // compares both calendars using a padded day, including legacy Persian digits.
+      const day = user.site ? paddedDateSql('work_date') : 'substr(work_date,1,10)';
+      return `(WITH dated AS MATERIALIZED (
+        SELECT ${day} AS report_day, * FROM (${rows}) WHERE COALESCE(result,'') <> 'cancelled'
+      ) SELECT hex(report_day) || ':' || hex(product_name) || ':' || hex(form_type) || ':' || hex(module_name) AS id,
+        report_day AS work_date, product_name, form_type, module_name, COUNT(*) AS record_count, SUM(total_count) AS total_count,
         SUM(accepted_count) AS accepted_count, SUM(repaired_count) AS repaired_count, SUM(scrap_count) AS scrap_count, SUM(rejected_count) AS rejected_count
-        FROM (${rows}) GROUP BY substr(work_date,1,10), product_name, form_type, module_name)`;
+        FROM dated GROUP BY report_day, product_name, form_type, module_name)`;
     },
   },
   "reports/inventory": {

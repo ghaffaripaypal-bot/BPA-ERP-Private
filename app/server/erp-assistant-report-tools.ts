@@ -1,4 +1,5 @@
 import type { ReportPresentation } from './erp-assistant-dialogue';
+import type { AssistantReport } from '../lib/erp-assistant-report';
 import { assistantEvidenceText } from './erp-assistant-evidence';
 import type { AuthUser } from '../../db/auth';
 import type { AssistantFileFormat, AssistantSource } from '../lib/erp-assistant-protocol';
@@ -27,6 +28,8 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
     definitions.push({
       name: operationalReportTool,
       description: 'گزارش عملیاتی همان حساب با موضوع و فیلترهای مجاز. از کد ثبت‌شده در جست‌وجو یا کد دقیق در پرسش استفاده کن. ' +
+        (operational.some(report => report.resource === 'reports/production')
+          ? 'برای آمار تولید از reports/production استفاده کن. ماه شمسی را در month با نام فارسی ماه بفرست. سال حذف‌شده سال جاری تهران است. از from و to برای بازه یا روز مشخص استفاده کن. ' : '') +
         operational.map(({resource, label, filters}) => resource + ' (' + label + '): ' + filters.join(', ')).join(' | '),
       parameters: {type: 'object', properties: {
         resource: {type: 'string', enum: operational.map(({resource}) => resource)},
@@ -68,6 +71,20 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
   return definitions;
 }
 
+const productionStages = [['production','تولید کلین‌روم'],['injection','تزریق'],['qc','کنترل کیفیت']] as const;
+
+function metricSummary(report:AssistantReport, presentation:ReportPresentation, production:boolean) {
+  const render = (data:AssistantReport) => assistantEvidenceText([{tool:operationalReportTool, data, presentation}]);
+  if (production && presentation.operation !== 'countRows') {
+    // The same metric means good components, declared products or accepted QC
+    // samples depending on the stage. Aggregate only comparable observations.
+    const groups = productionStages.map(([id, title]) => ({...report, title, rows:report.rows.filter(row => row.formType === id)}))
+      .filter(group => group.rows.length);
+    if (groups.length > 1) return groups.map(render).join('\n');
+  }
+  return render(report);
+}
+
 export async function readAdditionalReportTool(request: Request, name: AdditionalReportTool, input: unknown, formats: AssistantFileFormat[], presentation?:ReportPresentation) {
   if (name === workspaceReportTool) {
     const { preview, source, accessSpec, canExport, canPrint, filename } = await readWorkspaceReport(request,input);
@@ -80,8 +97,10 @@ export async function readAdditionalReportTool(request: Request, name: Additiona
     return { output:{tool:name,data:preview}, source:citation, report };
   }
   if (name === operationalReportTool) {
+    const production = (input as {resource?:unknown}|null)?.resource === 'reports/production';
+    const usePresentation = presentation && !(production && presentation.operation === 'summary');
     const { preview, summary, source, accessSpec, canExport, canPrint, filename } = await readOperationalReport(request, input,
-      presentation ? report=>assistantEvidenceText([{tool:name,data:report,presentation}]) : undefined);
+      usePresentation ? report => metricSummary(report, presentation, production) : undefined);
     const report = assistantSavedReport({
       kind: accessSpec.kind, access: accessSpec, fileBase: filename.slice(0, -5),
       formats: formats.filter(format => format === 'xlsx' ? canExport : canPrint),
