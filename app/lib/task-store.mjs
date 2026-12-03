@@ -194,20 +194,27 @@ export async function taskParticipants(db,task){
  for(const id of await followerIds(db,task.id))ids.add(id);
  return [...ids].filter(Boolean);
 }
+// A task chat and its membership can be committed in the same transaction as an escalation.
+function taskConversationStatements(db,task,actor,members,claimEventId=''){
+ const room=task.conversation_id||'CNV-TASK-'+task.id;
+ const guard=claimEventId?'EXISTS(SELECT 1 FROM task_events WHERE id=?)':'1';
+ const args=claimEventId?[claimEventId]:[];
+ const statements=[
+  db.prepare(`INSERT OR IGNORE INTO conversations(id,type,title,description,created_by_user_id,created_by_name)
+    SELECT ?,'task',?,'گفت‌وگوی وظیفه',?,? WHERE ${guard}`).bind(room,task.title,actor.id,actor.displayName,...args),
+  db.prepare(`UPDATE conversations SET title=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND type='task' AND title<>? AND ${guard}`).bind(task.title,room,task.title,...args),
+  db.prepare(`INSERT OR IGNORE INTO conversation_members(id,conversation_id,user_id,role)
+    SELECT 'CM-'||lower(hex(randomblob(16))),?,u.id,CASE WHEN u.id=? THEN 'owner' ELSE 'member' END
+    FROM json_each(?) j JOIN factory_users u ON u.id=j.value AND u.is_active=1 WHERE ${guard}`).bind(room,task.created_by_user_id,json(members),...args),
+ ];
+ if(!task.conversation_id)statements.push(db.prepare(`UPDATE tasks SET conversation_id=? WHERE id=? AND conversation_id='' AND ${guard}`).bind(room,task.id,...args));
+ return statements;
+}
 export async function syncTaskConversation(db,taskId,actor){
  const task=await loadTask(db,taskId);
- const conversationId=task.conversation_id||'CNV-TASK-'+task.id;
  const members=await taskParticipants(db,task);
- const statements=[
-  db.prepare(`INSERT OR IGNORE INTO conversations(id,type,title,description,created_by_user_id,created_by_name) VALUES(?,'task',?,?,?,?)`)
-   .bind(conversationId,task.title,'گفت‌وگوی وظیفه',actor.id,actor.displayName),
-  db.prepare(`UPDATE conversations SET title=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND type='task' AND title<>?`).bind(task.title,conversationId,task.title),
-  ...members.map(userId=>db.prepare(`INSERT OR IGNORE INTO conversation_members(id,conversation_id,user_id,role)
-   SELECT ?,?,u.id,? FROM factory_users u WHERE u.id=? AND u.is_active=1`).bind(newId('CM'),conversationId,userId===task.created_by_user_id?'owner':'member',userId)),
- ];
- if(!task.conversation_id)statements.push(db.prepare(`UPDATE tasks SET conversation_id=? WHERE id=? AND conversation_id=''`).bind(conversationId,task.id));
- await db.batch(statements);
- return conversationId;
+ await db.batch(taskConversationStatements(db,task,actor,members));
+ return task.conversation_id||'CNV-TASK-'+task.id;
 }
 
 // One «گروه پروژه» room per project, stored in the existing «گفت‌وگو» tables (type 'project').
@@ -834,43 +841,97 @@ async function escalationRecipients(db,task,target){
  for(const id of level1)for(const manager of await supervisorUserIdsForUser(db,id))result.add(manager);
  return [...result];
 }
+// A page may contain many tasks with the same position. Resolve live position holders in SQL
+// and insert only missing reminders, including when a previous run stopped after this page.
+async function recordDueReminders(db,tasks,today,kind,withPositions){
+ const inputs=tasks.map(task=>[task.id,task.due_date,kind==='due'?'مهلت امروز است':`${daysBetween(task.due_date,today).toLocaleString('fa-IR')} روز از مهلت گذشته است`]);
+ const positionRecipients=withPositions?`UNION SELECT p.id,p.due_date,p.detail,u.id FROM page p
+   JOIN hr_positions pos ON pos.id=p.assignee_position_id AND pos.is_active=1
+   JOIN hr_position_assignments a ON a.position_id=pos.id AND a.ends_at=''
+   JOIN personnel pe ON pe.id=a.personnel_id AND pe.is_active=1
+   JOIN daily_report_penalty_links l ON l.personnel_id=pe.id
+   JOIN factory_users u ON u.id=l.user_id AND u.is_active=1`:'';
+ const result=await db.prepare(`WITH page AS (
+   SELECT t.id,t.due_date,t.assignee_user_id,t.assignee_position_id,json_extract(j.value,'$[2]') AS detail
+   FROM json_each(?) j JOIN tasks t ON t.id=json_extract(j.value,'$[0]')
+   WHERE t.status<>'done' AND t.due_date=json_extract(j.value,'$[1]')
+ ), recipients(id,due_date,detail,user_id) AS (
+   SELECT id,due_date,detail,assignee_user_id FROM page WHERE assignee_user_id<>'' ${positionRecipients}
+ ), deliveries AS (SELECT *,?||':'||id||':'||due_date||':'||user_id AS dedupe FROM recipients)
+ INSERT OR IGNORE INTO task_reminders(id,dedupe_key,user_id,task_id,kind,level,detail)
+ SELECT 'TRM-'||lower(hex(randomblob(16))),dedupe,user_id,id,?,0,detail FROM deliveries d
+ WHERE NOT EXISTS(SELECT 1 FROM task_reminders r WHERE r.dedupe_key=d.dedupe)`).bind(json(inputs),kind,kind).run();
+ return Number(result.meta.changes);
+}
+
+async function escalateTask(db,task,today,system){
+ const overdue=daysBetween(task.due_date,today);
+ const steps=task.project_id?safeEscalation(task.escalation_json):DEFAULT_ESCALATION;
+ const previous=Number(task.escalation_level);
+ const eligible=steps.slice(previous).filter(step=>overdue>=step.afterDays);
+ if(!eligible.length)return {reminders:0,levels:0};
+ const assignees=new Set([task.assignee_user_id,...await positionHolderUserIds(db,task.assignee_position_id)]);
+ const deliveries=[];
+ for(const [index,step] of eligible.entries()){
+  const level=previous+index+1;
+  for(const userId of new Set(await escalationRecipients(db,task,step.target))){
+   if(assignees.has(userId))continue;
+   deliveries.push({userId,level,detail:`ارجاع پلهٔ ${level.toLocaleString('fa-IR')} · ${overdue.toLocaleString('fa-IR')} روز تأخیر`,key:`escalation:${task.id}:${task.due_date}:${level}:${userId}`});
+  }
+ }
+ const next=previous+eligible.length,eventId=newId('TEV'),targets=json(deliveries);
+ // The event is the transaction's claim. A competing run, reassignment, closure or new due date
+ // leaves it absent. Every following write in this atomic batch requires that exact claim.
+ const claim='EXISTS(SELECT 1 FROM task_events WHERE id=?)';
+ const targetsSql=`FROM json_each(?) j WHERE ${claim}`;
+ const members=new Set([...await taskParticipants(db,task),...deliveries.map(row=>row.userId)]);
+ const result=await db.batch([
+  db.prepare(`INSERT INTO task_events(id,task_id,project_id,actor_user_id,actor_name,action,detail)
+    SELECT ?,id,project_id,?,?,'escalated',? FROM tasks WHERE id=? AND revision=? AND due_date=? AND status<>'done' AND escalation_level=?
+    AND COALESCE((SELECT escalation_json FROM task_projects p WHERE p.id=tasks.project_id),'')=?`)
+   .bind(eventId,system.id,system.displayName,String(next),task.id,task.revision,task.due_date,previous,task.escalation_json||''),
+  db.prepare(`INSERT OR IGNORE INTO task_followers(task_id,user_id,reason,added_by_user_id)
+    SELECT ?,j.value->>'$.userId','supervisor',? ${targetsSql}`).bind(task.id,system.id,targets,eventId),
+  db.prepare(`INSERT OR IGNORE INTO task_reminders(id,dedupe_key,user_id,task_id,kind,level,detail)
+    SELECT 'TRM-'||lower(hex(randomblob(16))),j.value->>'$.key',j.value->>'$.userId',?,'escalation',j.value->>'$.level',j.value->>'$.detail' ${targetsSql}`)
+   .bind(task.id,targets,eventId),
+  db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
+    SELECT 'NTF-'||lower(hex(randomblob(16))),'task-'||(j.value->>'$.key'),u.id,?,?,'tasks' FROM json_each(?) j
+    JOIN factory_users u ON u.id=(j.value->>'$.userId') AND u.is_active=1 WHERE ${claim}`)
+   .bind(`ارجاع وظیفهٔ عقب‌افتاده: ${task.title}`.slice(0,200),`${overdue.toLocaleString('fa-IR')} روز از مهلت گذشته است`,targets,eventId),
+  ...taskConversationStatements(db,task,system,members,eventId),
+  db.prepare(`UPDATE tasks SET escalation_level=?,escalated_at=CURRENT_TIMESTAMP WHERE id=? AND ${claim}`).bind(next,task.id,eventId),
+ ]);
+ return {reminders:Number(result[2].meta.changes),levels:result[0].meta.changes?eligible.length:0};
+}
+
 export async function runTaskEscalations(db,now=new Date()){
  await ensureTaskSchema(db);
- const today=tehranDay(now);
- const open=await all(db,`SELECT ${TASK_COLUMNS},(SELECT escalation_json FROM task_projects p WHERE p.id=t.project_id) AS escalation_json
-  FROM tasks t WHERE t.status<>'done' AND t.due_date<>'' AND t.due_date<=? ORDER BY t.due_date LIMIT 1000`,[today]);
- const summary={checked:open.length,reminders:0,escalations:0};
- const system={id:'system-task-escalation',displayName:'دستیار BPA'};
- for(const task of open){
-  const statements=[];
-  const assignees=[task.assignee_user_id,...await positionHolderUserIds(db,task.assignee_position_id)].filter(Boolean);
-  const overdue=daysBetween(task.due_date,today);
-  for(const userId of assignees){
-   const kind=overdue>0?'overdue':'due';
-   const detail=overdue>0?`${overdue.toLocaleString('fa-IR')} روز از مهلت گذشته است`:'مهلت امروز است';
-   statements.push(db.prepare(`INSERT OR IGNORE INTO task_reminders(id,dedupe_key,user_id,task_id,kind,level,detail) VALUES(?,?,?,?,?,0,?)`)
-    .bind(newId('TRM'),`${kind}:${task.id}:${task.due_date}:${userId}`,userId,task.id,kind,detail));
-  }
-  const steps=task.project_id?safeEscalation(task.escalation_json):DEFAULT_ESCALATION;
-  let level=Number(task.escalation_level||0);
-  for(const [index,step] of steps.entries()){
-   const stepLevel=index+1;
-   if(stepLevel<=level||overdue<step.afterDays||overdue<=0)continue;
-   const recipients=(await escalationRecipients(db,task,step.target)).filter(id=>!assignees.includes(id));
-   for(const userId of recipients){
-    statements.push(followerStatement(db,task.id,userId,'supervisor',system.id));
-    statements.push(db.prepare(`INSERT OR IGNORE INTO task_reminders(id,dedupe_key,user_id,task_id,kind,level,detail) VALUES(?,?,?,?,'escalation',?,?)`)
-     .bind(newId('TRM'),`escalation:${task.id}:${task.due_date}:${stepLevel}:${userId}`,userId,task.id,stepLevel,`ارجاع پلهٔ ${stepLevel.toLocaleString('fa-IR')} · ${overdue.toLocaleString('fa-IR')} روز تأخیر`));
-    statements.push(notifyStatement(db,{key:`task-escalation:${task.id}:${task.due_date}:${stepLevel}:${userId}`,userId,title:`ارجاع وظیفهٔ عقب‌افتاده: ${task.title}`,detail:`${overdue.toLocaleString('fa-IR')} روز از مهلت گذشته است`}));
+ const today=tehranDay(now),system={id:'system-task-escalation',displayName:'دستیار BPA'};
+ const summary={checked:0,reminders:0,escalations:0};
+ const ceiling=await first(db,'SELECT MAX(rowid) AS lastRow FROM tasks');
+ if(ceiling?.lastRow==null)return summary;
+ const withPositions=await hasPositionTables(db);
+ // The host runs this job hourly. Finite, indexed rowid windows survive equal dates and avoid
+ // offset drift. Give today's due notices priority over historical escalations and yield between pages.
+ for(const kind of ['due','overdue']){
+  let after=0;
+  const dateFilter=kind==='due'?'t.due_date=?':"t.due_date<>'' AND t.due_date<?";
+  for(;;){
+   const rows=await all(db,`SELECT t.rowid AS cursor,t.id,t.revision,t.due_date,t.escalation_level,t.assignee_user_id,t.assignee_position_id,
+     t.title,t.project_id,t.created_by_user_id,t.conversation_id,p.escalation_json FROM tasks t LEFT JOIN task_projects p ON p.id=t.project_id
+     WHERE t.rowid>? AND t.rowid<=? AND t.status<>'done' AND ${dateFilter} ORDER BY t.rowid LIMIT 100`,[after,ceiling.lastRow,today]);
+   if(!rows.length)break;
+   summary.checked+=rows.length;
+   summary.reminders+=await recordDueReminders(db,rows,today,kind,withPositions);
+   if(kind==='overdue')for(const task of rows){
+    const advanced=await escalateTask(db,task,today,system);
+    summary.reminders+=advanced.reminders;summary.escalations+=advanced.levels;
    }
-   level=stepLevel;summary.escalations++;
+   if(rows.length<100)break;
+   after=rows.at(-1).cursor;
+   await new Promise(resolve=>setTimeout(resolve,0));
   }
-  if(level!==Number(task.escalation_level||0)){
-   statements.push(db.prepare(`UPDATE tasks SET escalation_level=?,escalated_at=CURRENT_TIMESTAMP WHERE id=? AND escalation_level<?`).bind(level,task.id,level));
-   statements.push(eventStatement(db,{taskId:task.id,projectId:task.project_id,actor:system,action:'escalated',detail:String(level)}));
-  }
-  if(statements.length){const results=await db.batch(statements);summary.reminders+=results.filter(result=>result?.meta?.changes).length;}
-  if(level!==Number(task.escalation_level||0))await syncTaskConversation(db,task.id,system).catch(()=>{});
  }
  return summary;
 }

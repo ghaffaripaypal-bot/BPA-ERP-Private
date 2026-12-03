@@ -508,3 +508,62 @@ test('task report history keeps an older parent with 321 replies and pages every
  as('out');assert.equal((await get({scope:'task-reports',taskId,cursor:detail.body.nextReportCursor})).status,404);
  assert.equal((await get({scope:'task',taskId,reportId:'reply-000'})).status,404);
 });
+
+test('hourly sweep reaches today after 1,000 older deadlines and revisiting equal dates writes no reminders',async()=>{
+ setup();
+ const insert=db.prepare(`INSERT INTO tasks(id,title,status,assignee_user_id,assignee_position_id,due_date,escalation_level,created_by_user_id,created_by_name)
+  VALUES(?,'نمونه',?,?,?,?,3,'u-pm','نمونه')`);
+ for(let i=0;i<1000;i++)insert.run('old-'+i,'todo','u-op','','2026-11-18');
+ insert.run('today','waiting','','POS-OP','2026-11-22');
+ insert.run('finished','done','u-op','','2026-11-22');insert.run('later','todo','u-op','','2026-11-23');
+ const now=new Date('2026-11-22T08:00:00Z');
+ assert.deepEqual(await store.runTaskEscalations(adapter,now),{checked:1001,reminders:1001,escalations:0});
+ assert.equal(db.prepare("SELECT user_id FROM task_reminders WHERE kind='due' AND task_id='today'").get().user_id,'u-op');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM task_reminders WHERE kind='overdue'").get().n,1000);
+ assert.deepEqual(await store.runTaskEscalations(adapter,now),{checked:1001,reminders:0,escalations:0});
+});
+
+test('a concurrent task closure before the escalation batch grants nobody new access and sends no escalation',async()=>{
+ setup();const {taskId}=await seedTask({assigneeUserId:'u-op',assigneePositionId:'',dueDate:'2026-11-15'});
+ const followers=db.prepare('SELECT user_id FROM task_followers WHERE task_id=? ORDER BY user_id').all(taskId);
+ const raced={...adapter,batch:async statements=>{
+  if(statements[0].sql.startsWith('INSERT INTO task_events'))db.prepare("UPDATE tasks SET status='done',revision=revision+1 WHERE id=?").run(taskId);
+  return adapter.batch(statements);
+ }};
+ const result=await store.runTaskEscalations(raced,new Date('2026-11-22T08:00:00Z'));
+ assert.equal(result.escalations,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM task_reminders WHERE kind='escalation'").get().n,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'task-escalation:%'").get().n,0);
+ assert.deepEqual(db.prepare('SELECT user_id FROM task_followers WHERE task_id=? ORDER BY user_id').all(taskId),followers);
+});
+
+test('overlapping host jobs claim an escalation once and retry a failed batch without duplicate delivery',async t=>{
+ let SqliteBinding;
+ try{({SqliteBinding}=await import('../deployment/node-host/sqlite.mjs'));}catch(error){if(error.code!=='ERR_MODULE_NOT_FOUND')throw error;t.skip('install independent-host SQLite dependencies');return;}
+ const {mkdtemp,rm}=await import('node:fs/promises'),{join}=await import('node:path'),{tmpdir}=await import('node:os');
+ setup();const {taskId}=await seedTask({assigneeUserId:'u-op',assigneePositionId:'',dueDate:'2026-11-20'});
+ const directory=await mkdtemp(join(tmpdir(),'bpa-task-escalation-')),file=join(directory,'tasks.sqlite');
+ db.prepare('VACUUM INTO ?').run(file);
+ const a=new SqliteBinding(file),b=new SqliteBinding(file);t.after(async()=>{a.close();b.close();await rm(directory,{force:true,recursive:true});});
+ const sql=a.database,now=new Date('2026-11-22T08:00:00Z');
+ sql.exec("CREATE TRIGGER simulated_fault BEFORE UPDATE OF escalation_level ON tasks BEGIN SELECT RAISE(ABORT,'simulated fault');END");
+ await assert.rejects(store.runTaskEscalations(a,now),/simulated fault/);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM task_events WHERE action='escalated'").get().n,0);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM task_reminders WHERE kind='escalation'").get().n,0);
+ sql.exec('DROP TRIGGER simulated_fault');
+ // Hold both processes immediately before their atomic writes, after both observed the old level.
+ let waiting=0,release;const gate=new Promise(resolve=>{release=resolve;});
+ for(const binding of [a,b]){
+  const batch=binding.batch.bind(binding);
+  binding.batch=async statements=>{
+   if(statements[0].sql.startsWith('INSERT INTO task_events')){if(++waiting===2)release();await gate;}
+   return batch(statements);
+  };
+ }
+ const runs=await Promise.all([store.runTaskEscalations(a,now),store.runTaskEscalations(b,now)]);
+ assert.equal(waiting,2);assert.equal(runs.reduce((n,r)=>n+r.escalations,0),1);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM task_events WHERE action='escalated'").get().n,1);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM task_reminders WHERE kind='escalation'").get().n,1);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'task-escalation:%'").get().n,1);
+ assert.equal(sql.prepare('SELECT escalation_level FROM tasks WHERE id=?').get(taskId).escalation_level,1);
+});
