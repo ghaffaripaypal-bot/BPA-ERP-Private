@@ -142,3 +142,54 @@ test('org chart positions are editable in RTL and leave/overtime follow two-stag
   await page.close();
  }finally{await browser.close();}
 });
+
+test('both charts list all named subordinates by their actual position and reporting level',async()=>{
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
+ try{
+  for(const [width,canEdit] of [[390,false],[1440,true]]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   const slots=[
+    {id:1,parentId:0,title:'مدیر نمونه',names:['مدیر یک']},
+    {id:2,parentId:1,title:'تدارکات',names:['همکار یک','همکار دو']},
+    {id:3,parentId:1,title:'انبار',names:[]},
+    {id:4,parentId:3,title:'کمک‌انباردار',names:['همکار سه']},
+   ];
+   const chart={sourceHash:'fixture',revision:'fixture',positions:slots.map(s=>({...s,holders:s.names,vacancy:s.names.length?null:'explicit'}))};
+   const positions=slots.map(s=>({...s,id:String(s.id),parentId:s.parentId?String(s.parentId):'',holders:s.names.map((n,i)=>({id:s.id+'-'+i,personnelNo:s.id+'-'+i,fullName:'عملیاتی '+n,grants:[]})),isFinalApprover:0}));
+   const writes=[];
+   await page.route('**/api/payroll?scope=org-chart',route=>{
+    if(route.request().method()!=='GET')writes.push(route.request().method());
+    return route.fulfill({json:{publishedChart:chart,permissions:{canEdit},positions,people:positions.flatMap(s=>s.holders),accounts:[],unassigned:[]}});
+   });
+   await page.goto(base+'/tests/fixtures/org-chart-workspace.html');
+   await page.addStyleTag({url:base+'/app/theme-tokens.css?direct'});
+   await page.addStyleTag({url:base+'/app/globals.css?direct'});
+   const tree=page.getByLabel('درخت چارت مصوب');
+   const publication=tree.getByRole('button',{name:'زیرمجموعهٔ مدیر نمونه',exact:true});
+   await publication.click({timeout:3000});
+   const reports=tree.getByRole('region',{name:'زیرمجموعهٔ مدیر نمونه',exact:true});
+   const direct=reports.getByRole('list',{name:'زیرمجموعهٔ مستقیم',exact:true});
+   assert.match(await direct.innerText(),/همکار یک، همکار دو/);
+   assert.match(await direct.innerText(),/انبار\s*بدون متصدی/);
+   assert.doesNotMatch(await direct.innerText(),/همکار سه|عملیاتی/);
+   assert.match(await reports.getByRole('list',{name:'زیرمجموعهٔ غیرمستقیم',exact:true}).innerText(),/همکار سه/);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await reports.scrollIntoViewIfNeeded();
+   await page.screenshot({path:output+'/named-subordinates-'+width+'.png'});
+   await tree.getByRole('button',{name:'زیرمجموعهٔ کمک‌انباردار',exact:true}).click();
+   await tree.getByText('این سمت زیرمجموعه‌ای ندارد.',{exact:true}).waitFor();
+   assert.equal(await publication.getAttribute('aria-expanded'),'false');
+   await page.getByRole('button',{name:'سِمت‌های عملیاتی و اختیار ثبت'}).click();
+   const operational=page.getByRole('tree',{name:'چارت سازمانی'});
+   await operational.getByRole('button',{name:/مدیر نمونه/}).click();
+   const details=page.locator('aside').getByRole('region',{name:'زیرمجموعهٔ مدیر نمونه',exact:true});
+   const listing=await details.getByRole('list',{name:'زیرمجموعهٔ مستقیم',exact:true}).innerText();
+   assert.match(listing,/عملیاتی همکار یک، عملیاتی همکار دو/);
+   assert.doesNotMatch(listing,/عملیاتی همکار سه/);
+   assert.match(await details.getByRole('list',{name:'زیرمجموعهٔ غیرمستقیم',exact:true}).innerText(),/عملیاتی همکار سه/);
+   assert.deepEqual(writes,[]);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await page.close();
+  }
+ }finally{await browser.close();}
+});

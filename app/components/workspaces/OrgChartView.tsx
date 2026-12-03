@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useState} from "react";
 import "./org-chart.css";
+import {OrgChartSubordinates} from "./OrgChartSubordinates";
 import {OrgChartPublication,type ApprovedChart} from "./OrgChartPublication";
 
 type Grant={registrarUserId?:string;name?:string;canRegisterLeave:number;canRegisterOvertime:number};
@@ -251,9 +252,10 @@ export function OrgChartView(){
           </div>
         </article>
         <aside className="panel inspector">
-          <h2>ویرایش سِمت</h2>
+          <h2>{data.permissions.canEdit?"ویرایش سِمت":"جزئیات سِمت"}</h2>
           {!selected&&<p className="empty">یک سِمت را از درخت انتخاب کنید.</p>}
           {selected&&<>
+            <OrgChartSubordinates selectedId={selected.id} positions={positions.map(position=>({...position,names:position.holders.map(person=>person.fullName)}))}/>
             <label>عنوان سِمت
               <input value={title} disabled={!data.permissions.canEdit||saving} onChange={event=>setTitle(event.target.value)} aria-label="عنوان سِمت"/>
             </label>

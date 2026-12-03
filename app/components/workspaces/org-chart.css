@@ -63,3 +63,18 @@
 .org-chart .chart-slot-form .chart-save, .org-chart .chart-tools .chart-edit-toggle { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .org-chart .chart-slot-form button:disabled { opacity: .55; }
 .org-chart .published-chart [role=status] { color: var(--success); padding-block: 6px; }
+
+.org-chart .chart-node-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.org-chart .chart-reports-toggle { min-block-size: 44px; padding: 6px 12px; color: var(--accent); background: var(--surface); border: 1px solid var(--control); border-radius: 8px; }
+.org-chart .chart-reports-toggle[aria-expanded=true] { background: var(--selected-soft); color: var(--on-selected); }
+.org-chart .chart-reports-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.org-chart .chart-subordinates { display: grid; gap: 12px; padding: 12px; margin-block: 4px 12px; background: var(--surface); border-inline-start: 2px solid var(--accent); overflow-wrap: anywhere; }
+.org-chart .chart-subordinates h4, .org-chart .chart-subordinates p { margin: 0; font-weight: 400; }
+.org-chart .chart-subordinates ul { display: grid; margin: 0; padding: 0; border: 0; list-style: none; }
+.org-chart .chart-subordinates li { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: 2px 12px; padding-block: 6px; border-block-end: 1px solid var(--line); }
+.org-chart .subordinate-role { color: var(--muted); }
+.org-chart .subordinate-role small { display: block; }
+@media (max-width: 700px) {
+  .org-chart .published-chart .node-row { flex-wrap: wrap; }
+  .org-chart .tree .kids { padding-inline-start: .65rem; }
+}

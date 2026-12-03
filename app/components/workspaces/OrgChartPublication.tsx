@@ -1,17 +1,23 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {OrgChartSubordinates} from './OrgChartSubordinates';
 
 type Slot={id:number;parentId:number;title:string;holders:string[];holderKeys?:string[];vacancy:'explicit'|'unassigned'|null};
 export type ApprovedChart={sourceHash:string;revision:string;positions:Slot[]};
 
 function ChartTree({chart,onEdit}:{chart:ApprovedChart;onEdit?:(id:string)=>void}){
+ const [expanded,setExpanded]=useState<number|null>(null);
  const children=(parentId:number)=>chart.positions.filter(slot=>slot.parentId===parentId);
  const node=(slot:Slot)=>{
    const below=children(slot.id);
    return <li key={slot.id}><div className={'node'+(slot.holders.length?'':' vacant')}>
      <div className="node-row"><span className="meta"><b>{slot.title}</b>
        <span>{slot.holders.length?slot.holders.join('، '):slot.vacancy==='explicit'?'بلاتصدی':'متصدی تعیین نشده'}</span>
-     </span>{onEdit&&<button type="button" className="chart-row-edit" id={'chart-edit-slot-'+slot.id} aria-label={'ویرایش '+slot.title} onClick={()=>onEdit(String(slot.id))}>ویرایش</button>}</div>
+     </span><div className="chart-node-actions">
+       <button type="button" className="chart-reports-toggle" aria-label={'زیرمجموعهٔ '+slot.title} aria-expanded={expanded===slot.id}
+         onClick={()=>setExpanded(expanded===slot.id?null:slot.id)}>زیرمجموعه</button>
+       {onEdit&&<button type="button" className="chart-row-edit" id={'chart-edit-slot-'+slot.id} aria-label={'ویرایش '+slot.title} onClick={()=>onEdit(String(slot.id))}>ویرایش</button>}</div></div>
+     {expanded===slot.id&&<OrgChartSubordinates selectedId={slot.id} positions={chart.positions.map(position=>({...position,names:position.holders}))}/>}
      {below.length>0&&<ul className="kids">{below.map(node)}</ul>}
    </div></li>;
  };
