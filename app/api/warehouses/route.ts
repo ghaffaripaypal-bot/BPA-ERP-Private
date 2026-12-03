@@ -8,7 +8,8 @@ import {readWarehouseAlerts} from '../../lib/system-alerts-read.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
-import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
+import {indexWarehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
+import {warehouseCatalogTotals} from '../../lib/warehouse-catalog-totals.mjs';
 import {existingPackingMovementAllowed, existingPackingMovementFence, existingWarehouseReadIds, historicalWarehouseActionAllowed, historicalWarehouseActionFence, managedWarehouseIds, packingAccessAdministrationAllowed, scopedCatalogFence, scopedCatalogIds, scopedWarehousePeerAccess, warehouseAccessAdministrationFence, warehouseSettingFence, warehouseSettingTarget, warehouseSettingsAllowed} from '../../lib/warehouse-settings.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {canManageInjectionOutputCustody,injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
@@ -363,20 +364,22 @@ async function readData(d1: D1Database, user?: AuthUser) {
     d1.prepare(`SELECT warehouse_id as warehouseId, catalog_item_id as catalogItemId, item_name as itemName,
       SUM(MAX(quantity - fulfilled_qty, 0)) as reservedQty FROM stock_reservations WHERE status = 'active'
       GROUP BY warehouse_id, catalog_item_id, item_name`).all(),
-    d1.prepare(`SELECT json_object('inventoryItems',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'unit',unit,'current_qty',current_qty)) FROM inventory_items)),'reservations',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'quantity',quantity,'fulfilled_qty',fulfilled_qty,'status',status)) FROM stock_reservations)),'catalog',json((SELECT json_group_array(json_object('id',id,'name',name,'base_unit',base_unit)) FROM inventory_catalog)),'allocations',json((SELECT json_group_array(json_object('reservation_id',reservation_id,'item_id',item_id,'unit',unit)) FROM production_stock_allocations))) AS snapshot`).first<{snapshot:string}>(),
+    d1.prepare(`SELECT json_object('inventoryItems',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'unit',unit,'current_qty',current_qty)) FROM inventory_items)),'reservations',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'quantity',quantity,'fulfilled_qty',fulfilled_qty,'status',status,'source_type',source_type,'source_line_id',source_line_id)) FROM stock_reservations)),'catalog',json((SELECT json_group_array(json_object('id',id,'name',name,'base_unit',base_unit)) FROM inventory_catalog)),'allocations',json((SELECT json_group_array(json_object('reservation_id',reservation_id,'item_id',item_id,'unit',unit)) FROM production_stock_allocations))) AS snapshot`).first<{snapshot:string}>(),
     readOutboundLotState(d1),
   ]);
   const snapshot=availabilitySnapshot ? JSON.parse(availabilitySnapshot.snapshot) : {};
+  const availabilityFor = indexWarehouseOutboundAvailability({...snapshot,complete:Boolean(availabilitySnapshot)});
+  const snapshotItems = new Map<string,Record<string,unknown>>((snapshot.inventoryItems || []).map((r:Record<string,unknown>)=>[r.id,r]));
   const sideRivetCatalog=(catalog.results as Array<Record<string,unknown>>).find(isSideRivetDisplayCatalog);
   const lotIdentities=new Map(lotState.snapshot.items.map(item=>[item.id,item]));
   const projectedItems=(items.results as Array<Record<string,unknown>>).map(item=>{
-    const raw=snapshot.inventoryItems?.find((r:Record<string,unknown>)=>r.id===item.id);
+    const raw=snapshotItems.get(String(item.id));
     const projected={...item,...(raw ? {currentQty:raw.current_qty,unit:raw.unit,itemName:raw.item_name,catalogItemId:raw.catalog_item_id,warehouseId:raw.warehouse_id}:{})};
     const identity=lotIdentities.get(item.id),sameIdentity=identity&&identity.warehouse_id===projected.warehouseId&&identity.catalog_item_id===projected.catalogItemId&&identity.item_name===projected.itemName&&identity.unit===projected.unit&&identity.lot_number===item.lotNumber;
     const sameLocationKey=!raw || (item.warehouseId===raw.warehouse_id && item.catalogItemId===raw.catalog_item_id);
     const rivetStockStage=sameLocationKey&&(!raw||raw.unit===item.unit)?item.rivetStockStage:undefined;
     return {...projected,rivetStockStage,rivetDisplayCatalogItemId:rivetStockStage==='side'?sideRivetCatalog?.id:undefined,storageLocation:sameLocationKey?item.storageLocation:'',
-      outboundAvailability:warehouseOutboundAvailability({...snapshot,itemId:item.id,complete:Boolean(availabilitySnapshot)}),outboundLot:sameIdentity?lotState.metadata.get(String(item.id)):undefined};
+      outboundAvailability:availabilityFor(item.id),outboundLot:sameIdentity?lotState.metadata.get(String(item.id)):undefined};
   });
   const assignmentsByCatalog = new Map<string,string[]>();
   for (const {catalogItemId,warehouseId} of assignments.results) {
@@ -384,18 +387,10 @@ async function readData(d1: D1Database, user?: AuthUser) {
     if (ids) ids.push(warehouseId);
     else assignmentsByCatalog.set(catalogItemId,[warehouseId]);
   }
-  const decorateCatalog = (visibleItems: Array<Record<string, unknown>>, allowedWarehouseIds?: Set<string>) => (catalog.results as Array<Record<string, unknown>>).map((row) => {
-    const related = visibleItems.filter((item) => item.catalogItemId ? item.catalogItemId === row.id : item.itemName === row.name);
-    const reservedQty = (reservations.results as Array<Record<string, unknown>>).filter((reservation) => (!allowedWarehouseIds || allowedWarehouseIds.has(String(reservation.warehouseId))) && (reservation.catalogItemId === row.id || reservation.itemName === row.name)).reduce((sum, reservation) => sum + Number(reservation.reservedQty || 0), 0);
-    const onHandQty = related.reduce((sum, item) => sum + Number(item.currentQty || 0), 0);
-    const warehouseBalances=[...new Set(related.map(item=>String(item.warehouseId)))].map(warehouseId=>{
-      
-      const reserved=(reservations.results as Array<Record<string,unknown>>).filter(r=>r.warehouseId===warehouseId&&(r.catalogItemId?r.catalogItemId===row.id:r.itemName===row.name)).reduce((sum,r)=>sum+Number(r.reservedQty||0),0);
-      return {warehouseId,reservedQty:reserved};
-    });
-    const assignedWarehouseIds = (assignmentsByCatalog.get(String(row.id)) || []).filter(id => !allowedWarehouseIds || allowedWarehouseIds.has(id));
-    return { ...row, onHandQty, reservedQty, availableQty: Math.max(0, onHandQty - reservedQty),warehouseBalances,assignedWarehouseIds };
-  });
+  const decorateCatalog = (visibleItems: Array<Record<string, unknown>>, allowedWarehouseIds?: Set<string>) =>
+    warehouseCatalogTotals(catalog.results, visibleItems, reservations.results, allowedWarehouseIds).map((row:Record<string,unknown>) => ({
+      ...row, assignedWarehouseIds:(assignmentsByCatalog.get(String(row.id)) || []).filter(id => !allowedWarehouseIds || allowedWarehouseIds.has(id)),
+    }));
   if (!user || isWarehouseManager(user)) return { warehouses: warehouses.results, items: projectedItems, movements: movements.results, accesses: allAccesses.results, catalogItems: decorateCatalog(projectedItems) };
   const own = (allAccesses.results as Array<{ warehouseId: string; userId: string; canView: number }>).filter((access) => access.userId === user.id && Number(access.canView));
   if (isFactoryManager(user)) return { warehouses: warehouses.results, items: projectedItems, movements: movements.results, accesses: own, catalogItems: decorateCatalog(projectedItems) };
