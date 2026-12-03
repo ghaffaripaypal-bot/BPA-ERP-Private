@@ -1,6 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- synthetic localhost-only harness (window test hooks, partial users); typing it is tracked as follow-up
 // @ts-nocheck
 import {createRoot} from 'react-dom/client';import {PersonnelWorkRecords} from '../../app/sections/ProductionEdits';import '../../app/globals.css';
+import {JalaliDatePicker} from '../../app/components/workspaces/WorkspaceShared';
 import {FormDraftProvider} from '../../app/components/FormDraft';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local only');
 const manager=new URLSearchParams(location.search).has('rostami');
@@ -21,6 +22,5 @@ window.fetch=async(input,init)=>{if(init?.method==='POST'){const p=JSON.parse(St
   const keys=JSON.parse(sessionStorage.getItem('fixture-committed-work')||'[]');
   return keys.includes(lookup)?Response.json({groupReceipt:{status:'committed',count:1}}):Response.json({error:'missing'},{status:404});
  }return Response.json(data);};
-const DatePicker=({label,...props})=><label>{label}<input {...props}/></label>;
-const form=<main dir="rtl" className="content"><PersonnelWorkRecords DatePicker={DatePicker}/></main>;
+const form=<main dir="rtl" className="content"><PersonnelWorkRecords DatePicker={JalaliDatePicker}/></main>;
 createRoot(document.getElementById('root')!).render(<FormDraftProvider userId="fixture-rostami">{form}</FormDraftProvider>);

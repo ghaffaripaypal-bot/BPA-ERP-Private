@@ -1,13 +1,22 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';import {mkdir} from 'node:fs/promises';
-const {chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+async function chooseWorkDate(page) {
+ const date=page.getByRole('textbox',{name:'تاریخ کارکرد شمسی',exact:true});
+ assert.equal(await date.isEditable(),false);
+ await page.getByRole('button',{name:'باز کردن تقویم تاریخ کارکرد'}).click();
+ const calendar=page.getByRole('dialog',{name:'تقویم تاریخ کارکرد'});
+ await calendar.getByRole('button',{name:'فردا',exact:true}).click();
+ const selected=await date.inputValue();
+ return selected.replace(/[۰-۹]/g,digit=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+}
 test('Rostami edits overtime with history and failed edits retain input, employees only record/view',{timeout:180000},async t=>{
- const server=await startPushFixtureServer();t.after(()=>server.close());const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());await mkdir('output/hr-hierarchy-02264',{recursive:true});
+ const server=await startPushFixtureServer();t.after(()=>server.close());const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());await mkdir('output/hr-hierarchy-02264',{recursive:true});
  for(const width of [1440,390]){const page=await browser.newPage({viewport:{width,height:950}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});await page.goto(server.url+'/tests/fixtures/personnel-work-edit.html?rostami',{waitUntil:'commit'});const edit=page.getByRole('button',{name:'ویرایش کارکرد',exact:true});await page.waitForFunction(()=>Array.isArray(window.__workWrites),undefined,{timeout:60000});await edit.waitFor({timeout:3000}).catch(async()=>{throw Error(JSON.stringify({errors,body:await page.locator('body').innerText()}));});await edit.click();const dialog=page.getByRole('dialog',{name:'ویرایش کارکرد'});await dialog.waitFor({timeout:5000});assert.equal(await dialog.getByLabel('شرح کار',{exact:true}).count(),1,await dialog.innerHTML());await dialog.getByLabel('شرح کار',{exact:true}).fill('شرح اصلاح‌شده توسط رستمی');await dialog.getByLabel('علت اصلاح',{exact:true}).fill('رفع مغایرت ثبت ساعت');await page.evaluate(()=>window.__rejectEdit=true);await dialog.getByRole('button',{name:'ذخیره با سابقه',exact:true}).click();await dialog.getByText('خطای آزمایشی اصلاح',{exact:true}).waitFor();assert.equal(await dialog.getByLabel('شرح کار',{exact:true}).inputValue(),'شرح اصلاح‌شده توسط رستمی');await page.evaluate(()=>window.__rejectEdit=false);await dialog.getByRole('button',{name:'ذخیره با سابقه',exact:true}).click();await dialog.waitFor({state:'detached'});const writes=await page.evaluate(()=>window.__workWrites);assert.equal(writes[0].action,'update-work');assert.equal(writes[0].expectedRevision,'revision-1');assert.equal(writes[0].personnelId,'TEAM');assert.equal(writes[1].reason,'رفع مغایرت ثبت ساعت');assert.equal(await page.getByRole('option',{name:'مأموریت کاری',exact:true}).count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.screenshot({path:`output/hr-hierarchy-02264/work-rostami-${width}.png`,fullPage:true});await page.close();}
  const own=await browser.newPage();await own.goto(server.url+'/tests/fixtures/personnel-work-edit.html',{waitUntil:'commit'});await own.getByLabel('جست‌وجوی کارکرد',{exact:true}).waitFor();assert.equal(await own.getByRole('button',{name:'ویرایش کارکرد',exact:true}).count(),0);await own.close();
 });
 test('group overtime sends only checked people with one shared schedule',{timeout:90000},async t=>{
  const server=await startPushFixtureServer();
- const browser=await chromium.launch({channel:'msedge',headless:true});
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});
  t.after(async()=>{await browser.close();await server.close();});
  const page=await browser.newPage({viewport:{width:390,height:950}});
  await page.goto(server.url+'/tests/fixtures/personnel-work-edit.html?rostami',{waitUntil:'commit'});
@@ -15,7 +24,7 @@ test('group overtime sends only checked people with one shared schedule',{timeou
  const submit=page.getByRole('button',{name:'ثبت کارکرد'});
  assert.equal(await submit.isEnabled(),false);
  await page.getByRole('checkbox',{name:/پرسنل مجاز تیم/}).check();
- await page.getByLabel('تاریخ کارکرد').fill('1405/08/03');
+ const selectedDate=await chooseWorkDate(page);
  await page.getByLabel('ساعت شروع کارکرد').selectOption('16');
  await page.getByLabel('دقیقه شروع کارکرد').selectOption('30');
  await page.getByLabel('ساعت پایان کارکرد').selectOption('18');
@@ -26,13 +35,14 @@ test('group overtime sends only checked people with one shared schedule',{timeou
  const writes=await page.evaluate(()=>window.__workWrites);
  assert.equal(writes.length,1);
  assert.equal(writes[0].action,'save-work-group');
+ assert.match(selectedDate,/^\d{4}\/\d{2}\/\d{2}$/);assert.equal(writes[0].workDate,selectedDate);
  assert.deepEqual(writes[0].personnelIds,['TEAM']);
  assert.equal(writes[0].startTime,'16:30');
  assert.equal(writes[0].endTime,'18:00');
 });
 test('group overtime reuses the restored draft key after a lost response and clears it on confirmed save',{timeout:90000},async t=>{
  const server=await startPushFixtureServer();
- const browser=await chromium.launch({channel:'msedge',headless:true});
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});
  t.after(async()=>{await browser.close();await server.close();});
  const page=await browser.newPage();
  await page.goto(server.url+'/tests/fixtures/personnel-work-edit.html?rostami&retry',{waitUntil:'commit'});
@@ -40,7 +50,7 @@ test('group overtime reuses the restored draft key after a lost response and cle
  const fill=async()=>{
   await page.getByRole('checkbox',{name:'ثبت اضافه‌کاری گروهی'}).check();
   await page.getByRole('checkbox',{name:/پرسنل مجاز تیم/}).check();
-  await page.getByLabel('تاریخ کارکرد').fill('1405/08/03');
+  await chooseWorkDate(page);
   await page.getByLabel('ساعت شروع کارکرد').selectOption('16');
   await page.getByLabel('دقیقه شروع کارکرد').selectOption('30');
   await page.getByLabel('ساعت پایان کارکرد').selectOption('18');
@@ -76,13 +86,13 @@ test('group overtime reuses the restored draft key after a lost response and cle
 
 test('group overtime recovery verifies the committed receipt without a second POST',{timeout:90000},async t=>{
  const server=await startPushFixtureServer();
- const browser=await chromium.launch({channel:'msedge',headless:true});
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});
  t.after(async()=>{await browser.close();await server.close();});
  const page=await browser.newPage();
  await page.goto(server.url+'/tests/fixtures/personnel-work-edit.html?rostami&retry',{waitUntil:'commit'});
  await page.getByRole('checkbox',{name:'ثبت اضافه‌کاری گروهی'}).check();
  await page.getByRole('checkbox',{name:/پرسنل مجاز تیم/}).check();
- await page.getByLabel('تاریخ کارکرد').fill('1405/08/03');
+ await chooseWorkDate(page);
  await page.getByLabel('ساعت شروع کارکرد').selectOption('16');
  await page.getByLabel('دقیقه شروع کارکرد').selectOption('30');
  await page.getByLabel('ساعت پایان کارکرد').selectOption('18');
@@ -102,7 +112,7 @@ test('group overtime recovery verifies the committed receipt without a second PO
  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture-committed-work')).length),1);
 });
 for(const rejectMode of ['none','first','both'])test(`two open tabs share an outstanding group draft key (${rejectMode} rejected)`,{timeout:90000},async t=>{
- const server=await startPushFixtureServer(),browser=await chromium.launch({channel:'msedge',headless:true});
+ const server=await startPushFixtureServer(),browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});
  t.after(async()=>{await browser.close();await server.close();});
  const context=await browser.newContext(),pages=await Promise.all([context.newPage(),context.newPage()]);
  const url=server.url+'/tests/fixtures/personnel-work-edit.html?rostami&retry';
@@ -110,7 +120,7 @@ for(const rejectMode of ['none','first','both'])test(`two open tabs share an out
  for(const page of pages.slice(0,1)){
   await page.getByRole('checkbox',{name:'ثبت اضافه‌کاری گروهی'}).check();
   await page.getByRole('checkbox',{name:/پرسنل مجاز تیم/}).check();
-  await page.getByLabel('تاریخ کارکرد').fill('1405/08/03');
+  await chooseWorkDate(page);
   await page.getByLabel('ساعت شروع کارکرد').selectOption('16');
   await page.getByLabel('دقیقه شروع کارکرد').selectOption('30');
   await page.getByLabel('ساعت پایان کارکرد').selectOption('18');
