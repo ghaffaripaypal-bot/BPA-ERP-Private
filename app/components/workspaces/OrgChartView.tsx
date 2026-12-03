@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useState} from "react";
 import "./org-chart.css";
+import {OrgChartPersonnelLinks} from "./OrgChartPersonnelLinks";
 import {OrgChartSubordinates} from "./OrgChartSubordinates";
 import {OrgChartPublication,type ApprovedChart} from "./OrgChartPublication";
 
@@ -213,6 +214,10 @@ export function OrgChartView(){
     <section className="org-chart" aria-labelledby="org-chart-title">
       <header>
         <h1 id="org-chart-title">چارت سازمانی و سِمت‌ها</h1>
+        {canPublishChart&&<OrgChartPersonnelLinks onSaved={(accountId,personnelId)=>{
+          setData(current=>({...current,accounts:current.accounts.map(account=>account.id===accountId?{...account,personnelId}:account)}));
+          window.dispatchEvent(new Event('bpa-org-chart-updated'));
+        }}/>}
         <OrgChartPublication published={publishedChart} canPublish={canPublishChart} canEdit={data.permissions.canEdit}
           candidates={[...data.people.map(person=>({key:'person:'+person.id,name:person.fullName})),...data.accounts.filter(account=>!account.personnelId).map(account=>({key:'account:'+account.id,name:account.name+' (حساب کاربری)'}))]}
           onPublished={chart=>{setPublishedChart(chart);window.dispatchEvent(new Event('bpa-org-chart-updated'));}}/>

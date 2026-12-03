@@ -78,3 +78,12 @@
   .org-chart .published-chart .node-row { flex-wrap: wrap; }
   .org-chart .tree .kids { padding-inline-start: .65rem; }
 }
+
+.org-chart .personnel-link-panel { margin-block: 10px 14px; }
+.org-chart .personnel-link-panel summary { cursor: pointer; min-block-size: 44px; align-content: center; color: var(--navy); }
+.org-chart .personnel-link-editor { max-inline-size: 48rem; display: grid; gap: 12px; }
+.org-chart .personnel-link-editor form { display: grid; gap: 12px; }
+.org-chart .personnel-link-editor label { display: grid; gap: 4px; min-inline-size: 0; }
+.org-chart .personnel-link-editor select { inline-size: 100%; min-inline-size: 0; min-block-size: 44px; border: 1px solid var(--control); border-radius: 8px; padding: 6px 10px; background: var(--surface); color: var(--ink); }
+.org-chart .personnel-link-editor button { min-block-size: 44px; justify-self: start; }
+.org-chart .personnel-link-editor p { margin: 0; overflow-wrap: anywhere; }

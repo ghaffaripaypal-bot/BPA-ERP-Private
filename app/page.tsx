@@ -3824,7 +3824,7 @@ export default function Home() {
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
     leave: <PayrollView canViewOrgChart={allowedViews.has("org-chart")} initialTab="leaves" leaveOnly focus={workbenchFocus.view==="leave"&&workbenchFocus.id?{id:workbenchFocus.id,section:leaveFocusSection,token:workbenchFocus.token}:undefined} />,
-    "org-chart": <OrgChartView />,
+    "org-chart": <OrgChartView key={currentUser.id} />,
     'daily-reports': <DailyWorkReports DatePicker={JalaliDatePicker} user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
     "shift-definitions": <PayrollView key="shift-definitions" initialTab="shifts" />,
     admin: (
