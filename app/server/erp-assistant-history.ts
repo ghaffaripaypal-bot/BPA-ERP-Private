@@ -1,3 +1,4 @@
+import { purchaseInboxHref } from './erp-assistant-purchase-evidence';
 import { readerSubject, type SubjectIndex } from './erp-assistant-subject';
 import { assistantReferencesPreviousSubject, assistantRequestsPreviousReport } from './erp-assistant-intent';
 import { assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
@@ -75,7 +76,10 @@ function turnEvidence(row: TurnRow): TurnEvidence | null {
         }
       }
     }
-    return reports.length <= assistantReadBudget && (!reports.length || row.mode === 'erp') ? { sources: sourceRows(sources), reports, subjects } : null;
+    const checkedSources = sourceRows(sources);
+    // Older purchase inbox replies have no row IDs to authorize against today's ownership or stage.
+    if (checkedSources.some(source => source.href === purchaseInboxHref) && !reports.some(report => report.kind === 'purchase-inbox')) return null;
+    return reports.length <= assistantReadBudget && (!reports.length || row.mode === 'erp') ? { sources: checkedSources, reports, subjects } : null;
   } catch {
     return null;
   }
@@ -207,6 +211,7 @@ export async function beginAssistantTurn(owner: string, input: {
       const contexts=reports.length||selectors.length?reports:evidence.reports;
       for(const report of contexts){
         const access=report.access;
+        if(access.kind==='purchase-inbox')continue;
         if(access.kind==='finished-goods-stock'&&[...evidence.subjects.values()].flat().some(row=>row.tool==='finished_goods_stock_snapshot'))continue;
         selectors.push(access.kind==='warehouse-stock-pair'?{resource:access.detail.resource,filters:access.detail.filters}
           :'query' in access?access.query:'resource' in access?{resource:access.resource,filters:access.filters}

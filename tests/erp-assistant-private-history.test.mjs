@@ -94,7 +94,7 @@ async function fixture(t) {
     const {assistantAccessFingerprint}=load(new URL('../app/server/erp-assistant-access.ts',import.meta.url));
     return assistantAccessFingerprint(await auth.requireSessionUser(request('/assistant')));
   };
-  return {sql,bucket,environment,history,historyGet,upload,seedPreviousAttachment,imageGet,request,historyRoute,imageRoute,fingerprint};
+  return {sql,bucket,environment,load,history,historyGet,upload,seedPreviousAttachment,imageGet,request,historyRoute,imageRoute,fingerprint};
 }
 
 const source = {label:'برنامهٔ تولید',href:'/?view=plan',readAt:'2026-11-28T10:00:00.000Z'};
@@ -347,4 +347,40 @@ test('one previously assigned task redacts only its dependent answer after reass
   assert.equal(history.turns[1].answer,'خرید پابرجا');
   assert.ok(!JSON.stringify(history).includes('TASK-FENCED'));
   assert.deepEqual(await f.history.beginAssistantTurn('U1',dependent),{status:'access_changed'});
+});
+
+test('purchase inbox history rechecks returned requests and the overflow row and hides old replies without evidence', async t => {
+  const f = await fixture(t);
+  f.sql.exec("INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('test-purchase','آزمایشی','purchase',1,0,0,0)");
+  const insert = f.sql.prepare("INSERT INTO purchase_requests(id,request_no,status,subject,requested_by_user_id,requested_by_name) VALUES(?,?,'pending','خرید آزمایشی','U1','اول')");
+  for (let i=0; i<11; i++) insert.run('test-'+i,'TEST-'+i);
+  const request = f.request('/assistant');
+  const {runErpAssistantReadTool} = f.load(new URL('../app/server/erp-read-tools.ts',import.meta.url));
+  const result = await runErpAssistantReadTool(request, {name:'open_purchase_requests',args:{}});
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.equal(result.data.requests.length,10);
+  assert.equal(result.data.hasMore,true);
+  const proof = result.purchaseEvidence;
+  assert.equal(proof.rowIds.length,11);
+  const turn = {requestId:random(),question:'درخواست‌های خرید باز',mode:'erp',accessFingerprint:await f.fingerprint()};
+  assert.equal((await f.history.beginAssistantTurn('U1',turn,request)).status,'claimed');
+  const report = {kind:proof.kind,access:proof,fileBase:'خرید',formats:[]};
+  const answer = 'پاسخ آزمایشی خرید';
+  assert.equal(await f.history.completeAssistantTurn('U1',turn.requestId,{answer,sources:[result.source],reports:[report]}),true);
+  const read = async () => (await (await f.historyGet()).json()).turns[0];
+  const replay = async () => (await f.history.beginAssistantTurn('U1',turn,request)).status;
+  assert.equal((await read()).answer,answer);
+  assert.equal(await replay(),'replay');
+  const reassign = f.sql.prepare('UPDATE purchase_requests SET requested_by_user_id=? WHERE id=?');
+  for (const id of [proof.rowIds[0],proof.rowIds.at(-1)]) {
+    reassign.run('U2',id);
+    assert.deepEqual((await read()).sources,[]);
+    assert.equal((await read()).answer,null);
+    assert.equal(await replay(),'access_changed');
+    reassign.run('U1',id);
+    assert.equal((await read()).answer,answer);
+  }
+  f.sql.prepare('UPDATE erp_assistant_turns SET sources=? WHERE request_id=?').run(JSON.stringify([result.source]),turn.requestId);
+  assert.equal((await read()).redacted,true);
+  assert.equal(await replay(),'access_changed');
 });

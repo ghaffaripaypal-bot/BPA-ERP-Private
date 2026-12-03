@@ -1,3 +1,4 @@
+import { purchaseInboxLimit, type PurchaseInboxEvidence } from './erp-assistant-purchase-evidence';
 import { GET as readWarehouseStock } from '../api/warehouses/route';
 import { isFactoryManager, isSystemOwner } from '../lib/system-access.mjs';
 import { purchaseApprovalAudienceAllows, purchaseApprovalPendingStatuses } from '../lib/purchase-approval-audience.mjs';
@@ -15,7 +16,6 @@ export const taskTool = 'my_open_tasks';
 export const approvalTool = 'my_pending_purchase_approvals';
 export type WorkspaceTool = typeof warehouseTool | typeof purchaseTool | typeof taskTool | typeof approvalTool;
 
-const limit = 10;
 const identityPattern = /^[a-z\d][a-z\d_.-]{0,119}$/i;
 
 type WorkspaceRead<T> = { status: number; source?: never; data?: never } | {
@@ -71,17 +71,19 @@ export async function readWorkspacePurchases(request: Request, approvalOnly: boo
   const scope = await purchaseReadScope(user);
   const stages = approvalOnly ? purchaseApprovalPendingStatuses : dashboardPurchaseStatuses;
   const readScope = { sql: `(${scope.sql}) AND status IN (${stages.map(() => '?').join(',')})`, args: [...scope.args, ...stages] };
-  const page = await readPurchaseAlerts(getRuntimeD1(), { scope: readScope, params: new URLSearchParams({ pageSize: String(limit) }) });
+  const page = await readPurchaseAlerts(getRuntimeD1(), { scope: readScope, params: new URLSearchParams({ pageSize: String(purchaseInboxLimit + 1) }) });
   const rows = page.requests as PurchaseRow[];
   if (rows.some(row => !identityPattern.test(row.id) || !identityPattern.test(row.requestNo) || !stages.includes(row.status))) {
     return { status: 503 };
   }
-  return read(approvalOnly ? 'درخواست‌های خرید منتظر تصمیم شما' : 'درخواست‌های باز خرید',
+  // The overflow row supports the hasMore flag and must stay in the saved access scope.
+  const evidence: PurchaseInboxEvidence = { kind: 'purchase-inbox', accountId: user.id, approvalOnly, rowIds: rows.map(row => row.id) };
+  return { ...read(approvalOnly ? 'درخواست‌های خرید منتظر تصمیم شما' : 'درخواست‌های باز خرید',
     new URLSearchParams({ view: 'purchase', purchase: 'requests' }), {
-      hasMore: Boolean(page.nextCursor), requests: rows.map(({ id, requestNo, status, createdAt }) => ({
+      hasMore: rows.length > purchaseInboxLimit, requests: rows.slice(0, purchaseInboxLimit).map(({ id, requestNo, status, createdAt }) => ({
         requestNo, status, createdAt: reportInstantIso(createdAt), href: linkTo({ view: 'purchase', request: id }),
       })),
-    });
+    }), evidence };
 }
 
 export async function readWorkspaceTasks(request: Request) {

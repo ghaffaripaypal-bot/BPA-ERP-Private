@@ -169,7 +169,8 @@ export async function runErpAssistantReadTool(sessionRequest: Request, call: unk
       return result.source ? success(name, result.source.label, result.source.link, result.data) : readFailed(result.status);
     }
     const result = await readWorkspacePurchases(readRequest(sessionRequest, '/api/purchase-requests'), name === approvalTool);
-    return result.source ? success(name, result.source.label, result.source.link, result.data) : readFailed(result.status);
+    if (!('source' in result) || !result.source) return readFailed(result.status);
+    return { ...success(name, result.source.label, result.source.link, result.data), purchaseEvidence: result.evidence };
   } catch (error) {
     if (error instanceof Error && error.message === 'AUTH_REQUIRED') return failure('AUTH_REQUIRED');
     if ((error instanceof Error && error.message === 'ROLE_PERMISSION_DENIED') || (error as { code?: string })?.code === 'ACCESS_OPERATION_DENIED') {

@@ -1,3 +1,5 @@
+import { canReadPurchaseInboxEvidence, parsePurchaseInboxEvidence, type PurchaseInboxEvidence } from './erp-assistant-purchase-evidence';
+import { AssistantPrivateIssue } from './erp-assistant-private-http';
 import type { AssistantArtifact, AssistantFileFormat } from '../lib/erp-assistant-protocol';
 import { erpWorkbookBytes } from '../lib/erp-workbook.mjs';
 import { authorizeOperationalReport, loadOperationalReport, parseOperationalReportSpec, type OperationalReportAccessSpec } from './erp-operational-report';
@@ -14,7 +16,7 @@ type WarehouseReportPair = {
   detail: OperationalReportAccessSpec;
 };
 
-export type AssistantReportAccessSpec = WarehouseReportPair | FinishedGoodsAccessSpec | OperationalReportAccessSpec | SensitiveSpec | WorkspaceReportAccessSpec | AssistantGlobalSpec;
+export type AssistantReportAccessSpec = PurchaseInboxEvidence | WarehouseReportPair | FinishedGoodsAccessSpec | OperationalReportAccessSpec | SensitiveSpec | WorkspaceReportAccessSpec | AssistantGlobalSpec;
 export type AssistantSavedReport = {
   kind: AssistantReportAccessSpec['kind'];
   access: AssistantReportAccessSpec;
@@ -27,7 +29,7 @@ export type AssistantReportAccessCheck = (access: AssistantReportAccessSpec, act
 export const isAssistantFileFormat = (value: unknown): value is AssistantFileFormat => value === 'xlsx' || value === 'pdf';
 export const assistantOutputAction = (format: AssistantFileFormat) => format === 'xlsx' ? 'export' : 'print';
 export const supportsAssistantReportFile = (access: AssistantReportAccessSpec) =>
-  access.kind !== assistantGlobalEvidenceKind || access.query.tool === assistantStockSummaryTool;
+  access.kind !== 'purchase-inbox' && (access.kind !== assistantGlobalEvidenceKind || access.query.tool === assistantStockSummaryTool);
 
 function warehousePair(summary: OperationalReportAccessSpec, detail: OperationalReportAccessSpec): WarehouseReportPair | null {
   const code = summary.filters.warehouseCode;
@@ -59,6 +61,7 @@ export function assistantSavedReport(value: unknown): AssistantSavedReport | nul
   try {
     const access = report.access.kind === 'warehouse-stock-pair'
       ? warehousePair(parseOperationalReportSpec(report.access.summary),parseOperationalReportSpec(report.access.detail))
+      : report.access.kind === 'purchase-inbox' ? parsePurchaseInboxEvidence(report.access)
       : report.access.kind === 'finished-goods-stock' ? parseFinishedGoodsSpec(report.access)
       : report.access.kind === 'workspace-report' ? parseWorkspaceSpec(report.access)
       : report.access.kind === 'operational-report' ? parseOperationalReportSpec(report.access)
@@ -84,6 +87,12 @@ export function assistantReportAccess(request?: Request): AssistantReportAccessC
     if (access.kind === 'warehouse-stock-pair') {
       return Promise.all([check(access.summary, action), check(access.detail, action)]).then(values => values.every(Boolean));
     }
+    if (access.kind === 'purchase-inbox') {
+      if (action !== 'view') return Promise.resolve(false);
+      const key = JSON.stringify([action, access]);
+      if (!withinRead.has(key)) withinRead.set(key, canReadPurchaseInboxEvidence(request, access).catch(() => false));
+      return withinRead.get(key)!;
+    }
     const { readAt:_readAt, fingerprint, ...scope } = access;
     const verifiesSnapshot = access.kind === 'sensitive-report' || access.kind === 'operational-report' || access.kind === assistantGlobalEvidenceKind;
     const key = JSON.stringify([action, scope, verifiesSnapshot ? fingerprint : null]);
@@ -106,6 +115,7 @@ export function assistantReportAccess(request?: Request): AssistantReportAccessC
 }
 
 export async function loadAssistantReport(request: Request, spec: AssistantReportAccessSpec, format: AssistantFileFormat): Promise<AssistantReport> {
+  if (spec.kind === 'purchase-inbox') throw new AssistantPrivateIssue('ACCESS_DENIED', 403);
   if (spec.kind === 'warehouse-stock-pair') {
     const [summary, detail] = await Promise.all([
       loadOperationalReport(request, spec.summary, format),

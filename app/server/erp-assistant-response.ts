@@ -621,6 +621,10 @@ async function* answerFrames(
         }
         throw new AssistantIssue(result.error.code);
       }
+      if ('purchaseEvidence' in result) {
+        const proof = result.purchaseEvidence;
+        reports.push({ kind: proof.kind, access: proof, formats: [], fileBase: 'خرید' });
+      }
       if (result.tool === taskTool) {
         for (const task of result.data.tasks) taskIds.add(task.taskId);
       }
