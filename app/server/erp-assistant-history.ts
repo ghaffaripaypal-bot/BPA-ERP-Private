@@ -1,3 +1,4 @@
+import { readerSubject, type SubjectIndex } from './erp-assistant-subject';
 import { assistantReferencesPreviousSubject, assistantRequestsPreviousReport } from './erp-assistant-intent';
 import { assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
   type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
@@ -49,22 +50,32 @@ function sourceRows(value: unknown): AssistantSource[] {
   });
 }
 
-type TurnEvidence = { sources: AssistantSource[]; reports: AssistantSavedReport[] };
+type TurnEvidence = { sources: AssistantSource[]; reports: AssistantSavedReport[]; subjects:SubjectIndex };
 
 function turnEvidence(row: TurnRow): TurnEvidence | null {
   try {
     const stored: unknown = JSON.parse(row.sources);
     if (!Array.isArray(stored) || stored.length > maximumEvidence) return null;
     const sources: unknown[] = [];
+    const subjects:SubjectIndex=new Map();
     const reports: AssistantSavedReport[] = [];
     for (const entry of stored) {
       if (entry && typeof entry === 'object' && 'kind' in entry) {
         const checked = assistantSavedReport(entry);
         if (!checked) return null;
         reports.push(checked);
-      } else sources.push(entry);
+      } else {
+        sources.push(entry);
+        if(Array.isArray(entry?.subjects)&&entry.subjects.length<=assistantReadBudget){
+          const normalized=entry.subjects.flatMap((s:{tool?:unknown;args?:unknown}|null)=>{
+            const parsed=typeof s?.tool==='string'?readerSubject(s.tool,s.args):null;
+            return parsed?[parsed]:[];
+          });
+          if(normalized.length)subjects.set(entry.href,normalized);
+        }
+      }
     }
-    return reports.length <= assistantReadBudget && (!reports.length || row.mode === 'erp') ? { sources: sourceRows(sources), reports } : null;
+    return reports.length <= assistantReadBudget && (!reports.length || row.mode === 'erp') ? { sources: sourceRows(sources), reports, subjects } : null;
   } catch {
     return null;
   }
@@ -188,17 +199,23 @@ export async function beginAssistantTurn(owner: string, input: {
     for (const [index, entry] of recent.entries()) {
       if (!visible[index] || entry.mode !== 'erp' || entry.imageId) continue;
       const evidence = await visibleEvidence(entry, check);
-      const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
-      const report = assistantPriorDownload(reports??[]);
-      if (!report) continue;
-      const access = report.access;
-      const selector = access.kind==='warehouse-stock-pair' ? {resource:access.detail.resource,filters:access.detail.filters}
-        : 'query' in access ? access.query
-        : 'resource' in access ? { resource: access.resource, filters: access.filters }
-        : 'selector' in access ? { resource: access.selector, filters: access.filters }
-        : { resource: access.kind, productId: access.productId, family: access.family };
-      const reference = JSON.stringify(selector);
-      if (reference.length <= 640 && !/(?:https?:|www\.|[<>]|\\[rn])/i.test(reference)) {
+      if(!evidence)continue;
+      const selectors:unknown[]=[...evidence.subjects.values()].flat();
+      const reports=evidence.reports.filter(report=>supportsAssistantReportFile(report.access));
+      // A lookup-only turn can supply its authorized search selection when the user
+      // asks for a quantity next. Discovery probes made en route to a report are irrelevant.
+      const contexts=reports.length||selectors.length?reports:evidence.reports;
+      for(const report of contexts){
+        const access=report.access;
+        if(access.kind==='finished-goods-stock'&&[...evidence.subjects.values()].flat().some(row=>row.tool==='finished_goods_stock_snapshot'))continue;
+        selectors.push(access.kind==='warehouse-stock-pair'?{resource:access.detail.resource,filters:access.detail.filters}
+          :'query' in access?access.query:'resource' in access?{resource:access.resource,filters:access.filters}
+          :'selector' in access?{resource:access.selector,filters:access.filters}
+          :{resource:access.kind,productId:access.productId,family:access.family});
+      }
+      if(!selectors.length)continue;
+      const reference=JSON.stringify(selectors.length===1?selectors[0]:selectors);
+      if (reference.length <= 1600 && !/(?:https?:|www\.|[<>]|\\[rn])/i.test(reference)) {
         prior.push({ question:'', answer:'', mode:'erp', hadImage:false, hasSources:true, selector:reference });
       }
     }
@@ -219,7 +236,7 @@ export async function beginAssistantTurn(owner: string, input: {
 }
 
 export async function completeAssistantTurn(owner: string, requestId: string, output: {
-  answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: Mode; reports?: AssistantSavedReport[];
+  answer: string; sources: AssistantSource[]; requiredTaskIds?: string[]; mode?: Mode; reports?: AssistantSavedReport[]; subjects?:SubjectIndex;
 }) {
   const answer = typeof output.answer === 'string' ? output.answer.trim() : '';
   const id = assistantUuid(requestId);
@@ -227,7 +244,11 @@ export async function completeAssistantTurn(owner: string, requestId: string, ou
   if (!id || !answer || answer.length > 16_000 || !required) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
   const reports = (output.reports ?? []).map(assistantSavedReport);
   if (reports.length > assistantReadBudget || reports.some(report => !report || report.access.accountId !== owner)) return false;
-  const evidence = [...sourceRows(output.sources), ...reports];
+  const evidence = [...sourceRows(output.sources).map(source=>{
+    const candidates=output.subjects?.get(source.href)??[];
+    const checked=candidates.map(row=>readerSubject(row.tool,row.args)).filter(Boolean);
+    return checked.length&&checked.length<=assistantReadBudget?{...source,subjects:checked}:source;
+  }), ...reports];
   if (evidence.length > maximumEvidence) return false;
   const sources = JSON.stringify(evidence);
   if (sources.length > 8192) return false;

@@ -27,6 +27,11 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
     assert.equal(new URL(url).origin,'https://api.deepseek.com');
     const body=JSON.parse(init.body);
     const question=body.input.filter(item=>item.role==='user').at(-1).content[0].text;
+    if(question==='چرا؟'){
+      const context=body.input.filter(item=>item.role==='user').at(-2);
+      assert.deepEqual(JSON.parse(context.content),{tool:'finished_goods_stock_snapshot',args:{product:'BPD-10'}});
+      assert.ok(!body.input.some(item=>item.role==='assistant'));
+    }
     const result=body.input.find(item=>item.type==='function_call_output');
     calls.push({question,round:result?2:1});
     if (result) {
@@ -41,7 +46,7 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
     }
     const name=weather?'no_erp_evidence':'finished_goods_stock_snapshot';
     assert.ok(body.tools.some(tool=>tool.name===name));
-    return events([{type:'function_call',name,call_id:'test-'+calls.length,arguments:weather?{}:{product:'BPD-10'}}]);
+    return events([{type:'function_call',name,call_id:'test-'+calls.length,arguments:weather?{}:{product:'BPD-10',...(question==='چرا؟'?{finishesQuestion:true}:{})}}]);
   }});
   const gateway=load('server/erp-assistant-response').createErpAssistantRoutes(provider,{reserve:async()=>{}},undefined,{
     begin:history.beginAssistantTurn,complete:history.completeAssistantTurn,fail:history.failAssistantTurn,
@@ -68,6 +73,11 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
   assert.ok(!invalidFile.some(frame=>frame.type==='artifact'));
   const second=await ask(stock);
   assert.match(JSON.stringify(second),/BPD-10/);
+  fixture.sql.prepare("UPDATE inventory_items SET current_qty=17 WHERE id='FIN-ITEM'").run();
+  const why=await ask('چرا؟');
+  assert.match(JSON.stringify(why),/BPD-10/);
+  assert.match(why.find(frame=>frame.type==='delta').text,/۱۷ عدد/);
+  assert.match(JSON.stringify(why),/دلیل این وضعیت در داده/);
   const file=(await ask('excelle bede ino')).find(frame=>frame.type==='artifact')?.artifact;
   assert.equal(file?.format,'xlsx');
   const download=await load('api/erp-assistant/export/route').GET(new Request(origin+file.href,{
@@ -76,5 +86,62 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
   assert.equal(download.status,200);
   const book=XLSX.read(await download.arrayBuffer(),{type:'array'});
   assert.match(JSON.stringify(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1})),/BPD-10/);
-  assert.deepEqual(calls.map(call=>call.round),[1,2,1,1,2]);
+  assert.deepEqual(calls.map(call=>call.round),[1,1,1,1]);
+});
+
+test('one tool flag cannot finish a compound request before both real sources return',async t=>{
+  const fixture=erpAssistantFixture({});
+  t.after(()=>fixture.close());
+  const load=name=>fixture.load(new URL('../app/server/'+name+'.ts',import.meta.url));
+  let calls=0;
+  const provider=load('erp-assistant-deepseek').createDeepSeekResponsesProvider('sk-'+'c'.repeat(32),{fetcher:async(url,init)=>{
+    const payload=JSON.parse(init.body);
+    const plan=calls++===0;
+    const name=plan?'monthly_production_shortages':'injection_weekly_holds';
+    if(calls>2)throw Error('Unexpected generation after both reads');
+    assert.ok(payload.tools.find(tool=>tool.name===name).parameters.properties.finishesQuestion);
+    return events([{type:'function_call',name,call_id:'call-'+calls,arguments:plan
+      ?{planCode:'AP-DEMO-09',finishesQuestion:true}
+      :{weekDate:'1405/09/01',finishesQuestion:true}}]);
+  }});
+  const gateway=load('erp-assistant-response').createErpAssistantRoutes(provider,{reserve:async()=>{}});
+  const origin='http://synthetic.invalid';
+  const response=await gateway.POST(new Request(origin+'/api/erp-assistant',{method:'POST',
+    headers:{origin,cookie:'bpa_session=SYN-planner','content-type':'application/json'},
+    body:JSON.stringify({question:'کسری برنامه AP-DEMO-09 و علت توقف تزریق هفته را بگو',mode:'auto'})
+  }));
+  assert.equal(response.status,200);
+  const frames=(await response.text()).trim().split('\n').map(JSON.parse);
+  assert.equal(frames.at(-1).type,'done');
+  assert.equal(frames.filter(f=>f.type==='source').length,2);
+  assert.match(frames.find(f=>f.type==='delta').text,/کسری قطعی/);
+  assert.equal(calls,2);
+});
+
+test('a purchase result marked finished still waits for the requested production report',async t=>{
+  const fixture=erpAssistantFixture({});
+  t.after(()=>fixture.close());
+  fixture.sql.exec("UPDATE user_permission_overrides SET can_view=1 WHERE user_id='usr-abdoli' AND view_id='purchase'");
+  const load=name=>fixture.load(new URL('../app/server/'+name+'.ts',import.meta.url));
+  let calls=0;
+  const provider=load('erp-assistant-deepseek').createDeepSeekResponsesProvider('sk-'+'c'.repeat(32),{fetcher:async(url,init)=>{
+    const body=JSON.parse(init.body);
+    const purchase=calls++===0;
+    const name=purchase?'open_purchase_requests':'operational_report';
+    assert.ok(body.tools.some(tool=>tool.name===name),'registered and authorized reader '+name);
+    assert.ok(calls<=2);
+    return events([{type:'function_call',name,call_id:'order-'+calls,
+      arguments:purchase?{finishesQuestion:true}:{resource:'production-plans',filters:{planCode:'AP-DEMO-09-R1'},finishesQuestion:true}}]);
+  }});
+  const gateway=load('erp-assistant-response').createErpAssistantRoutes(provider,{reserve:async()=>{}});
+  const origin='http://synthetic.invalid';
+  const response=await gateway.POST(new Request(origin+'/api/erp-assistant',{method:'POST',
+    headers:{origin,cookie:'bpa_session=SYN-planner','content-type':'application/json'},
+    body:JSON.stringify({question:'درخواست‌های خرید و برنامه تولید AP-DEMO-09-R1 را بگو',mode:'auto'})
+  }));
+  const frames=(await response.text()).trim().split('\n').map(JSON.parse);
+  assert.equal(frames.at(-1).type,'done',JSON.stringify(frames));
+  assert.equal(frames.filter(f=>f.type==='source').length,2);
+  assert.match(frames.find(frame=>frame.type==='delta').text,/AP-DEMO-09/);
+  assert.equal(calls,2);
 });

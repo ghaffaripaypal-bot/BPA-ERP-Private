@@ -586,3 +586,41 @@ test('a provider with obligatory tools can decline an unrelated follow-up withou
   assert.doesNotMatch(JSON.stringify(output),/PRIVATE|موجودی/);
   assert.equal(asked,1);
 });
+
+test('evidence distinguishes total rows from a clipped page and reports only recorded causes',t=>{
+  const {fixture}=setup(t);
+  const {assistantEvidenceText}=fixture.load(new URL('../app/server/erp-assistant-evidence.ts',import.meta.url));
+  const table={tool:'sensitive_report',data:{title:'گزارش نمونه',columns:[{key:'sum',label:'مبلغ'}],
+    rows:[{sum:0},{sum:null},{sum:20}],more:true}};
+  const incomplete=assistantEvidenceText([table],'چرا؟');
+  assert.match(incomplete,/حداقل ۳ ردیف/);
+  assert.match(incomplete,/مبلغ ۰/);
+  assert.match(incomplete,/دلیل این وضعیت در داده/);
+  const counted=assistantEvidenceText([{...table,data:{...table.data,count:92,more:false}}],'چند ردیف؟');
+  assert.match(counted,/۹۲ ردیف/);
+  assert.match(counted,/بخشی از ردیف/);
+  const ledger={tool:'sensitive_report',data:{columns:[{key:'credit',label:'پرداخت (ریال)',type:'number'}],rows:[{credit:20},{credit:30}]}};
+  assert.match(assistantEvidenceText([ledger],'جمع پرداخت چقدره؟'),/مجموع پرداخت \(ریال\).*۵۰/);
+  const clipped=assistantEvidenceText([{...ledger,data:{...ledger.data,more:true}}],'جمع پرداخت چقدره؟');
+  assert.match(clipped,/تمام ردیف/);
+  assert.doesNotMatch(clipped,/۵۰/);
+  const units={tool:'operational_report',data:{columns:[{key:'quantity',label:'مقدار',type:'number'},{key:'unit',label:'واحد'}],
+    rows:[{quantity:20,unit:'عدد'},{quantity:30,unit:'کیلوگرم'}]}};
+  assert.match(assistantEvidenceText([units],'مجموع مقدار؟'),/جمع کل قابل تأیید نیست/);
+  const held=assistantEvidenceText([{tool:weeklyCall.name,data:{held:[{reason:'کسری مواد اولیه'}],totalHeld:1,scheduledRows:0}}],'چرا؟');
+  assert.match(held,/کسری مواد اولیه/);
+  assert.doesNotMatch(held,/دلیل این وضعیت در داده/);
+});
+
+test('a follow-up with no authorized subject asks which report, and incomplete compound answers identify the missing source',async t=>{
+  const {createErpAssistantRoutes}=setup(t);
+  let dispatches=0;
+  const gateway=createErpAssistantRoutes({async *respond(){dispatches++; yield {type:'tool',...planCall};}});
+  const empty=await frames(await gateway.POST(request({body:{mode:'auto',question:'چقدر کم داریم؟'}})));
+  assert.match(empty[0].text,/کدام گزارش/);
+  assert.equal(dispatches,0);
+  const partial=await frames(await gateway.POST(request({body:{mode:'auto',question:'کسری برنامه AP-DEMO-09 و درخواست کالا را بگو'}})));
+  assert.match(partial.find(f=>f.type==='delta').text,/کسری قطعی/);
+  assert.match(partial.find(f=>f.type==='delta').text,/برای بخش «درخواست کالا» دادهٔ تأییدشده/);
+  assert.equal(dispatches,1);
+});

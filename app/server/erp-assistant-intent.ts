@@ -68,6 +68,21 @@ export function assistantReportClarification(question: string) {
     : 'برای خواندن این گزارش، نام بخش و کد، تاریخ یا بازهٔ موردنظر را مشخص کنید.';
 }
 
-export function assistantReferencesPreviousSubject(question: string) {
-  return /همان|همون|همین|قبلی|جزئیاتش|ریز[‌ ]?(?:تر|ش)|ادامه|\b(?:same|previous|those|these|it|ham[oui]+n|hamin|ghabli|jozeyat)\b/i.test(question);
+export function assistantAnswerStyle(question:string) {
+  const text=normalizedQuestion(question);
+  return {
+    total:/مجموع|جمع کل|جمع مبلغ|جمع پرداخت|جمع دریافت|جمع کارکرد|جمع تعداد|جمعش|\b(?:total|sum)\b/i.test(text),
+    metric:text,
+    reasons:/چرا|علت|دلیل|\b(?:why|chera|dalil\w*)\b/i.test(text),
+    concise:/خلاصه|جمع بندی|تیتر|در یک جمله|\b(?:summary|kholase\w*|summari[sz]e)\b/i.test(text),
+    details:/جزئیات|ریز|فهرست|لیست|تک تک|همه.{0,8}ردیف|\b(?:details?|list|joz[ei]yat\w*|rizesh)\b/i.test(text),
+  };
+}
+export function assistantNeedsPreviousSubject(question:string) {
+  const text=normalizedQuestion(question).trim().replace(/[؟?!.،]+$/,'').trim();
+  return /^(?:چرا(?:ش| کم (?:شد|شده))?|علتش چیه|دلیلش چیه|چقدر(?:ه| شد| کم داریم| مونده)?|چند(?:تا| تا| نفر| مورد| ردیف)(?: شد| بود| هست|ه)?|(?:جمع|خلاصه|جزئیات|ریز)(?:ش| اش)?(?: (?:رو |را )?(?:بگو|بده|کن))?|بیشتر توضیح بده|why|how (?:many|much)|tell me more|chera|cheghadr(?:e| kam darim)?|chandta|kholase(?:sh)?(?: kon)?|dalilesh chie)$/i.test(text);
+}
+export function assistantReferencesPreviousSubject(question:string) {
+  const text=normalizedQuestion(question);
+  return assistantNeedsPreviousSubject(question)||/همان|همون|همین|قبلی|جزئیاتش|ریز[‌ ]?(?:تر|ش)|ادامه|\b(?:same|previous|those|these|it|ham[oui]+n|hamin|ghabli|jozeyat)\b/i.test(text);
 }

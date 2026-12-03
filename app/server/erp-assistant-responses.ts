@@ -182,6 +182,12 @@ function toolRequest(item: JsonRecord, known: ModelInput['tools']) {
   }
 }
 
+// The planning flag travels outside the reader payload and never reaches a query.
+function withReadDecision(parameters:Record<string,unknown>) {
+  return {...parameters, properties:{...record(parameters.properties),finishesQuestion:{type:'boolean',
+    description:'اگر این خوانش موفق شود، پاسخ همهٔ قسمت‌های پرسش آماده است؟ برای کشف هویت، مقایسهٔ ناتمام، یا هر خوانش بعدی لازم، false بده.'}}};
+}
+
 function replayItems(output: JsonRecord[], identity: Profile['identity']) {
   return output.map(item => {
     if (item.type === 'reasoning') {
@@ -210,12 +216,12 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
     include: ['reasoning.encrypted_content'], max_output_tokens: selection.reasoning === 'high' ? 8192 : 1500,
   } : { model: selection.model, reasoning: { effort: selection.reasoning }, max_output_tokens: 8192 };
   const fetcher = transport.fetcher ?? fetch;
-  async function* respondRounds({tools, signal, beforeModelRequest, onProgress, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
+  async function* respondRounds({tools, signal, beforeModelRequest, onProgress, reportReady, context = [], allowGeneral = false, toolBudget = 2}: ModelInput,
     content: JsonRecord[], attachmentBytes: number): ReturnType<ErpAssistantProvider['respond']> {
       const instructions = !allowGeneral ? reportInstructions : tools.length ? combinedInstructions : chatInstructions;
       const discovery = tools.some(tool => tool.name === 'erp_search' || tool.name === 'warehouse_stock_summary');
       const input: JsonRecord[] = [
-        { role: 'developer', content: conversationInstructions + instructions + (discovery ? retrievalInstructions : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
+        { role: 'developer', content: conversationInstructions + instructions + (discovery ? retrievalInstructions : '') + (reportReady ? ' برای هر قسمت سؤال، منبع مجاز همان قسمت را بخوان. finishesQuestion را برای آخرین خوانش لازم، وقتی موفقیت آن همهٔ قسمت‌ها را پوشش می‌دهد، true قرار بده؛ سرور پاسخ مستند را مستقیماً نمایش می‌دهد.' : '') + ' تاریخ امروز در تهران ' + tehranDay() + ' میلادی است.' },
         ...context.flatMap(({ question, answer }) => [
           { role: 'user', content: question }, ...(answer === undefined ? [] : [{ role: 'assistant', content: answer }]),
         ]),
@@ -229,7 +235,7 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
         const roundTools = remaining > 0 ? tools : [];
         const request = JSON.stringify({
           ...modelOptions, stream: true,
-          input, tools: roundTools.map(tool => ({ type: 'function', ...tool, ...(openAI && { strict: false }) })),
+          input, tools: roundTools.map(tool => ({ type: 'function', ...tool, ...(reportReady && tool.name!=='no_erp_evidence' && {parameters: withReadDecision(tool.parameters)}), ...(openAI && { strict: false }) })),
           tool_choice: roundTools.length ? (sentToolOutput || allowGeneral ? 'auto' : 'required') : 'none',
           ...(openAI && roundTools.length && {parallel_tool_calls:false}),
         });
@@ -279,14 +285,24 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
         if (requested.length > remaining) throw new AssistantIssue('TOOL_LIMIT');
         remaining -= requested.length;
         input.push(...replayItems(output,profile.identity));
+        let finishes: boolean | undefined;
         for (const call of requested) {
           if (ids.has(call.call_id)) throw new AssistantIssue('PROVIDER_STREAM_INVALID');
           ids.add(call.call_id);
-          const result = yield toolRequest(call, tools);
+          const event = toolRequest(call,tools);
+          finishes=undefined;
+          if(reportReady && event.name!=='no_erp_evidence' && event.args && typeof event.args==='object' && !Array.isArray(event.args) && 'finishesQuestion' in event.args) {
+            if(typeof event.args.finishesQuestion!=='boolean')throw new AssistantIssue('INVALID_ARGUMENTS');
+            const {finishesQuestion,...readerArgs}=event.args;
+            finishes=finishesQuestion;
+            event.args=readerArgs;
+          }
+          const result = yield event;
           if (!result) throw new AssistantIssue('DATA_REQUIRED');
           input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) });
           sentToolOutput = true;
         }
+        if(reportReady?.(finishes))return;
       }
       throw new AssistantIssue('TOOL_LIMIT');
   }

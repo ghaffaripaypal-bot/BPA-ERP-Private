@@ -8,8 +8,10 @@ import {
   type AssistantSource, type AssistantStoredTurn,
 } from '../lib/erp-assistant-protocol';
 import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
+import { rememberSubject, type SubjectIndex } from './erp-assistant-subject';
+import { reportCoverage } from './erp-assistant-coverage';
 import { assistantEvidenceText } from './erp-assistant-evidence';
-import { assistantReferencesPreviousSubject, assistantReportClarification,
+import { assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
   assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport, assistantWarehouseInventory } from './erp-assistant-intent';
 import { assistantUuid, conversationKey } from './erp-assistant-private-http';
 import { runErpAssistantReadTool } from './erp-read-tools';
@@ -102,6 +104,7 @@ export type ErpAssistantProvider = {
     signal: AbortSignal;
     beforeModelRequest: () => Promise<void>;
     onProgress?: () => void;
+    reportReady?: (finishesQuestion:boolean|undefined) => boolean;
     context?: readonly AssistantContextTurn[];
     image?: AssistantProviderImage;
     allowGeneral?: boolean;
@@ -142,7 +145,7 @@ type BeginTurn = { status: 'claimed'; history: HistoricContext[] }
 export type AssistantPersistence = {
   begin: (userId: string, turn: ClaimInput, request?: Request) => Promise<BeginTurn>;
   complete: (userId: string, requestId: string, turn: { answer: string; sources: AssistantSource[]; requiredTaskIds?: string[];
-    mode?: AssistantMode; reports?: AssistantSavedReport[] }) => Promise<boolean>;
+    mode?: AssistantMode; reports?: AssistantSavedReport[]; subjects?:SubjectIndex }) => Promise<boolean>;
   fail: (userId: string, requestId: string) => Promise<void>;
   previousReport?: (userId: string, conversationId: string, accessFingerprint: string | null) => Promise<AssistantPriorReport>;
 };
@@ -265,11 +268,14 @@ async function finishedGoodsResult(request: Request, turn: ProviderTurn, args: u
   });
   if (!report) throw new AssistantIssue('ERP_UNAVAILABLE');
   const { productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, stockState, readAt } = result.preview;
+  const productionDates = dateAccess==='allowed' ? result.preview.rows.flatMap(row=>row.productionDate?[{
+    date:row.productionDate,...('productCode' in row?{productCode:row.productCode}:{})
+  }]:[]) : undefined;
   const family = 'products' in result.preview ? { familyName: result.preview.familyName, products: result.preview.products } : {};
   const output: ProviderToolResult = { tool: finishedGoodsStockTool,
-    data: { ...family, productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, stockState, readAt } };
+    data: { ...family, productCode, productName, total, unit, totals, rowCount, dateAccess, dateCounts, productionDates, stockState, readAt } };
   const { label, href } = result.source;
-  return { output, source: { label, href, readAt }, report };
+  return { output, source: { label, href, readAt }, report, subject: 'products' in result.preview ? {family:result.preview.familyName} : {product:productCode} };
 }
 
 async function readQuestion(request: Request, signal: AbortSignal): Promise<ConversationInput> {
@@ -320,6 +326,7 @@ async function readQuestion(request: Request, signal: AbortSignal): Promise<Conv
 
 type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   context?: AssistantContextTurn[];
+  subjects?:SubjectIndex;
   requiresScope: boolean;
   mayReadReport: boolean;
   formats: AssistantFileFormat[];
@@ -356,6 +363,7 @@ async function* answerFrames(
     const canDiscover = tools.some(tool => isGlobalRead(tool.name));
     const toolBudget = canDiscover ? assistantReadBudget : legacyToolCalls;
     const evidence:ProviderToolResult[]=[];
+    const sourceLabels=new Set<string>();
     let clarification='';
     let grounded = false;
     let lastChecked = 0;
@@ -368,7 +376,13 @@ async function* answerFrames(
     const completed = (): AssistantFrame => auto ? { type: 'done', mode: 'erp' } : { type: 'done' };
 
     await recheck();
-    const stage = productionStageQuestion(turn.question);
+    if(assistantNeedsPreviousSubject(turn.question)&&!turn.context?.length) {
+      yield {type:'delta',text:'کدام گزارش را می‌گویید؟ نام کالا، برنامه یا بخش را بفرستید تا دادهٔ فعلی آن را بررسی کنم.'};
+      yield completed();
+      return;
+    }
+    const coverage=reportCoverage(turn.question);
+    const stage = !coverage.compound && productionStageQuestion(turn.question);
     if (stage) {
       if (!tools.some(tool => tool.name === assistantStockSummaryTool)) throw new AssistantIssue('ACCESS_DENIED');
       try {
@@ -378,7 +392,7 @@ async function* answerFrames(
         reports.push(proof);
         await recheck(true);
         for (const source of result.sourceList) yield {type:'source',source};
-        yield {type:'delta',text:assistantEvidenceText([result.output])};
+        yield {type:'delta',text:assistantEvidenceText([result.output],turn.question)};
         const unavailable = turn.formats.filter(format=>!result.formats.includes(format));
         if (unavailable.length) yield {type:'delta',text:'\nمجوز خروجی درخواستی برای این گزارش فعال نیست.'};
       } catch (error) {
@@ -408,7 +422,7 @@ async function* answerFrames(
           reports.push(result.report);
           await recheck(true);
           yield {type:'source',source:result.source};
-          yield {type:'delta',text:assistantEvidenceText([result.output])};
+          yield {type:'delta',text:assistantEvidenceText([result.output],turn.question)};
           const missing = turn.formats.filter(format=>!result.report.formats.includes(format));
           if (missing.length) yield {type:'delta',text:'\nمجوز دریافت '+missing.map(format=>format==='xlsx'?'اکسل':'PDF').join(' و ')+' برای این حساب فعال نیست.'};
         }
@@ -424,7 +438,7 @@ async function* answerFrames(
     }
     response = provider.respond({
       question: turn.question, tools: [...tools,declineTool], signal: providerSignal, context: turn.context,
-      allowGeneral:false, toolBudget,
+      allowGeneral:false, toolBudget, reportReady:decision=>coverage.complete(decision),
       onProgress: () => { if (idleTimer !== undefined && !providerSignal.aborted) startIdleTimer(); },
       beforeModelRequest: async () => {
         await recheck();
@@ -448,7 +462,11 @@ async function* answerFrames(
       toolResult = undefined;
       if (next.done || performance.now() - lastChecked >= permissionRecheckMs) await recheck();
       if (next.done) {
-        const text=assistantEvidenceText(evidence);
+        const missing=coverage.missing();
+        const body=assistantEvidenceText(evidence,turn.question);
+        const note=missing.length?'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.'
+          :coverage.needsScopeNote()&&sourceLabels.size?'دامنهٔ تأییدشدهٔ این پاسخ: '+[...sourceLabels].join('، ')+'.':'';
+        const text=body&&note?body+'\n'+note:body;
         if(!text&&!auto)throw new AssistantIssue('DATA_REQUIRED');
         yield {type:'delta',text:text || clarification || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
         const downloadableReports = reports.filter(report => supportsAssistantReportFile(report.access));
@@ -485,6 +503,7 @@ async function* answerFrames(
       }
       if (!turn.mayReadReport) throw new AssistantIssue('TOOL_NOT_ALLOWED');
       if (!tools.some(tool => tool.name === event.name)) throw new AssistantIssue('ACCESS_DENIED');
+      coverage.next();
       if (++toolCalls > toolBudget) throw new AssistantIssue('TOOL_LIMIT');
       await recheck(true);
 
@@ -500,7 +519,8 @@ async function* answerFrames(
           await recheck();
           toolResult = result.output;
           evidence.push(toolResult);
-          for (const source of result.sourceList) yield {type:'source',source};
+          coverage.include(event.name,event.args);
+          for (const source of result.sourceList) {sourceLabels.add(source.label);yield {type:'source',source};}
           continue;
         } catch (error) {
           if (!(error instanceof AssistantGlobalReadError) && !(error instanceof FinishedGoodsError)) throw error;
@@ -520,25 +540,29 @@ async function* answerFrames(
           await recheck();
           toolResult = result.output;
           evidence.push(toolResult);
+          coverage.include(event.name,event.args);
+          rememberSubject(turn.subjects,result.source.href,event.name,result.subject);
+          sourceLabels.add(result.source.label);
           yield { type: 'source', source: result.source };
           continue;
         } catch (error) {
           if (!(error instanceof FinishedGoodsError)) throw error;
           const registeredChoices = error.choices.slice(0, 5).map(({name, code}) =>
             `«${name.slice(0, 160)}» (${code.slice(0, 120)})`);
-          const clarification = registeredChoices.length
+          const detail = registeredChoices.length
             ? 'کد یکی از این کالاهای ثبت‌شده را بفرستید. ' + registeredChoices.join('، ')
             : finishedGoodsClarifications[error.code];
+          if(detail)clarification=detail;
           if (canDiscover && !registeredChoices.length && ['PRODUCT_NOT_FOUND','FAMILY_NOT_FOUND','INVALID_ARGUMENTS'].includes(error.code)) {
             toolResult = {tool:event.name,data:{status:error.code,retry:true}};
             continue;
           }
-          if (auto && clarification && !grounded) {
+          if (auto && detail && !grounded) {
             if (registeredChoices.length) {
               await recheck(true);
               grounded = true;
             }
-            yield { type: 'delta', text: clarification };
+            yield { type: 'delta', text: detail };
             yield completed();
             return;
           }
@@ -553,6 +577,8 @@ async function* answerFrames(
           await recheck();
           toolResult = result.output;
           evidence.push(toolResult);
+          coverage.include(event.name,event.args);
+          sourceLabels.add(result.source.label);
           yield { type:'source',source:result.source };
           continue;
         } catch (error) {
@@ -563,16 +589,17 @@ async function* answerFrames(
             SELECTION_NOT_FOUND: 'ردیفی با کد یا مشخصات واردشده پیدا نشد. کد و بازه را بررسی کنید.',
             SELECTION_AMBIGUOUS: 'این مشخصات به چند ردیف می‌خورد. کد دقیق موضوع یا انبار را بفرستید.',
           };
-          const clarification = (error instanceof WorkspaceReportError && error.code === 'SELECTION_AMBIGUOUS'
+          const detail = (error instanceof WorkspaceReportError && error.code === 'SELECTION_AMBIGUOUS'
             ? 'این نام با چند نویسنده در گزارش‌های مجاز مطابقت دارد. نام کامل نویسنده را بفرستید.' : clarifications[error.code])
             ?? (['INVALID_ARGUMENTS', 'REQUIRED_FILTERS'].includes(error.code)
             ? assistantReportClarification(turn.question) : undefined);
-          if (canDiscover && clarification) {
+          if(detail)clarification=detail;
+          if (canDiscover && detail) {
             toolResult = {tool:event.name,data:{status:error.code,retry:true}};
             continue;
           }
-          if (auto && !grounded && clarification) {
-            yield { type: 'delta', text: clarification };
+          if (auto && !grounded && detail) {
+            yield { type: 'delta', text: detail };
             yield completed();
             return;
           }
@@ -583,6 +610,7 @@ async function* answerFrames(
       const result = await abortable(runErpAssistantReadTool(currentRequest, { name: event.name, args: event.args }), signal);
       if (!result.ok) {
         if (canDiscover && ['INVALID_ARGUMENTS', 'DATA_REQUIRED'].includes(result.error.code)) {
+          clarification=assistantReportClarification(turn.question);
           toolResult = {tool:event.name,data:{status:result.error.code,retry:true}};
           continue;
         }
@@ -600,6 +628,9 @@ async function* answerFrames(
       await recheck();
       toolResult = { tool: result.tool, data: result.data };
       evidence.push(toolResult);
+      coverage.include(event.name,event.args);
+      sourceLabels.add(result.source.label);
+      rememberSubject(turn.subjects,result.source.href,event.name,event.args);
       yield { type: 'source', source: result.source };
     }
     throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
@@ -675,7 +706,7 @@ async function* replay(
   }
 }
 
-type Persisted = { owner: string; requestId: string; store: AssistantPersistence; taskIds: Set<string>; reports: AssistantSavedReport[] };
+type Persisted = { owner: string; requestId: string; store: AssistantPersistence; taskIds: Set<string>; reports: AssistantSavedReport[]; subjects:SubjectIndex };
 
 async function* previousReportFrames(
   request: Request, input: ConversationInput, access: Authorization, formats: AssistantFileFormat[], claim: Persisted, signal: AbortSignal,
@@ -759,6 +790,7 @@ async function* persistFrames(
         saved = await claim.store.complete(claim.owner, claim.requestId, {
           answer, sources: [...sources.values()].slice(-12), requiredTaskIds: [...claim.taskIds],
           ...(frame.mode && { mode: frame.mode }),
+          ...(claim.subjects.size && { subjects:claim.subjects }),
           ...(claim.reports.length > 0 && { reports: claim.reports }),
         });
         if (!saved) throw new AssistantIssue('HISTORY_UNAVAILABLE');
@@ -841,7 +873,8 @@ export function createErpAssistantRoutes(
             return ndjson(replay(request, claim.turn, access, signal, claim.requiredTaskIds, input.mode === 'auto', claim.reports), disconnected);
           }
           if (claim.status !== 'claimed') return refusal(claimError(claim.status));
-          claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds, reports };
+          turn.subjects=new Map();
+          claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds, reports, subjects:turn.subjects };
           signal.throwIfAborted();
           turn.context = priorContext(claim.history,input.question);
         }
