@@ -235,7 +235,7 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
         const roundTools = remaining > 0 ? tools : [];
         const request = JSON.stringify({
           ...modelOptions, stream: true,
-          input, tools: roundTools.map(tool => ({ type: 'function', ...tool, ...(reportReady && tool.name!=='no_erp_evidence' && {parameters: withReadDecision(tool.parameters)}), ...(openAI && { strict: false }) })),
+          input, tools: roundTools.map(tool => ({ type: 'function', ...tool, ...(reportReady && tool.name!=='no_erp_evidence' && tool.name!=='export_previous_report' && {parameters: withReadDecision(tool.parameters)}), ...(openAI && { strict: false }) })),
           tool_choice: roundTools.length ? (sentToolOutput || allowGeneral ? 'auto' : 'required') : 'none',
           ...(openAI && roundTools.length && {parallel_tool_calls:false}),
         });
@@ -291,7 +291,7 @@ export function createResponsesProvider(profile: Profile, transport: ResponsesTr
           ids.add(call.call_id);
           const event = toolRequest(call,tools);
           finishes=undefined;
-          if(reportReady && event.name!=='no_erp_evidence' && event.args && typeof event.args==='object' && !Array.isArray(event.args) && 'finishesQuestion' in event.args) {
+          if(reportReady && event.name!=='no_erp_evidence' && event.name!=='export_previous_report' && event.args && typeof event.args==='object' && !Array.isArray(event.args) && 'finishesQuestion' in event.args) {
             if(typeof event.args.finishesQuestion!=='boolean')throw new AssistantIssue('INVALID_ARGUMENTS');
             const {finishesQuestion,...readerArgs}=event.args;
             finishes=finishesQuestion;

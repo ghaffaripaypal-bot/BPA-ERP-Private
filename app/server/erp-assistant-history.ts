@@ -1,7 +1,7 @@
 import { priorReportTopics } from './erp-assistant-coverage';
 import { purchaseInboxHref } from './erp-assistant-purchase-evidence';
 import { readerSubject, type SubjectIndex } from './erp-assistant-subject';
-import { assistantReferencesPreviousSubject, assistantRequestsPreviousReport } from './erp-assistant-intent';
+import { assistantChooseExportFormat, assistantReferencesPreviousSubject, assistantRequestedFormats, assistantRequestsPreviousReport } from './erp-assistant-intent';
 import { assistantMessages, assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
   type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
@@ -17,7 +17,7 @@ type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts
   sources: string; accessFingerprint: string | null; requiredTaskIds: string;
 };
 export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean; selector?: string };
-export type AssistantPriorReport = { status: 'ready'; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
+export type AssistantPriorReport = { status: 'ready'; awaitingFormat?:true; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
   | { status: 'missing' | 'denied' } | {status:'denied_topics';topics:string[]};
 export type AssistantBegin =
   | { status: 'claimed'; history: AssistantPreviousTurn[]; previousHidden?:true; previousDeniedTopics?:string[] }
@@ -310,8 +310,16 @@ export async function readAssistantHistory(owner: string, conversationId: string
 }
 
 export async function readAssistantPreviousReport(owner: string, conversationId: string, fingerprint: string | null): Promise<AssistantPriorReport> {
-  const row = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status<>'pending'
-    ORDER BY t.turn_no DESC LIMIT 1`).bind(owner, conversationId).first<TurnRow>();
+  const {results} = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status<>'pending'
+    ORDER BY t.turn_no DESC LIMIT 2`).bind(owner, conversationId).all<TurnRow>();
+  const [last, before] = results;
+  // Before colloquial format suffixes were recognized, a file-only request could
+  // be stored as an empty no-data answer. Allow one adjacent retry of that turn.
+  const legacyMiss = last?.status === 'complete' && last.mode === 'erp' && !last.imageId
+    && last.answer === 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'
+    && last.sources === '[]' && requiredTasks(last, fingerprint)?.length === 0
+    && assistantRequestsPreviousReport(last.question) && assistantRequestedFormats(last.question).length > 0;
+  const row = legacyMiss ? before : last;
   if (!row || row.status !== 'complete' || row.mode !== 'erp') return { status: 'missing' };
   const requiredTaskIds = requiredTasks(row, fingerprint);
   const [visible] = await readableScopes(owner, [requiredTaskIds]);
@@ -322,7 +330,7 @@ export async function readAssistantPreviousReport(owner: string, conversationId:
   const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
   const report = assistantPriorDownload(reports??[]);
   if (!evidence || !report) return { status: 'missing' };
-  return { status: 'ready', report, evidence:evidence.reports.filter(report => !supportsAssistantReportFile(report.access)),
+  return { status: 'ready', ...(row.answer === assistantChooseExportFormat && {awaitingFormat:true}), report, evidence:evidence.reports.filter(report => !supportsAssistantReportFile(report.access)),
     sources: evidence.sources, requiredTaskIds };
 }
 

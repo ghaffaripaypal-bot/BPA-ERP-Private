@@ -10,8 +10,12 @@ const reportVocabulary = [
 ];
 const explanatoryQuestion = /(?:چیست|یعنی\s*چه|توضیح\s*بده|^how\s*to\b|^what\s*is\b|^ch[iı]e\b)/i;
 const reportReference = /\b[A-Z]{2,}[-\s]?[A-Z0-9]*\d[A-Z0-9-]*\b|[0-9۰-۹]{4}[-/][0-9۰-۹]{1,2}|(?:امروز|دیروز|این هفته|ماه جاری|آخرین)/;
-const excelFormat = '(?:اکسل|\\b(?:excel{1,2}e?|xlsx)\\b)';
-const pdfFormat = '(?:پی\\s*دی\\s*اف|\\bpdf\\b)';
+// In colloquial Persian the conjunction, possessive and object marker can attach
+// directly to a Latin format name (e.g. "Excello pdfesho") or a Persian one.
+const colloquialEnding = '(?:e?sh(?:o|ro)?|ro|o)?';
+const persianEnding = '(?:\\s*(?:اش|ش)(?:و|رو|م)?|و)?';
+const excelFormat = '(?:(?:اکسل|صفحه\\s*گسترده)' + persianEnding + '(?![آ-ی])|\\b(?:excel{1,2}e?|xlsx|spreadsheet)' + colloquialEnding + '\\b)';
+const pdfFormat = '(?:(?:پی\\s*دی\\s*اف|نسخه(?:[ٔی]|\\s*ی)?\\s+(?:قابل\\s+چاپ|چاپی))' + persianEnding + '(?![آ-ی])|\\bpdf' + colloquialEnding + '\\b)';
 
 function normalizedQuestion(question: string) {
   return question.normalize('NFKC').replace(/[\u200c\u200d]/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/أ/g, 'ا');
@@ -26,17 +30,33 @@ export function assistantRequestedFormats(question: string): AssistantFileFormat
 }
 
 export function assistantRequestsPreviousReport(question: string) {
-  const text = normalizedQuestion(question).trim().replace(/[؟?!.،]+$/,'');
+  const text = normalizedQuestion(question)
+    .replace(new RegExp(excelFormat,'gi'), ' xlsx ').replace(new RegExp(pdfFormat,'gi'), ' pdf ')
+    .replace(/(?:لطفاً?|lotfan|please)|[؟?!.]/gi,' ').replace(/\s+/g,' ').trim();
+  if (/^(?:فایل(?:ش|شو|ش رو|ش را)|فایل همین گزارش|(?:file|fayl)(?:e?sh[o]?)?)\s*(?:رو |را )?(?:بده|بفرست|بذار|bede|befrest)$/i.test(text)) return true;
   if (!assistantRequestedFormats(text).length || reportReference.test(text)) return false;
-  const format = '(?:' + excelFormat + '|' + pdfFormat + ')';
-  const formats = format + '(?:\\s*(?:و|and|va|o|,|،)\\s*' + format + ')?';
+  const format = '(?:xlsx|pdf)';
+  const formats = format + '(?:\\s*(?:و|and|va|o|,|،)?\\s*' + format + ')?';
   const make = '(?:کن(?:\\s*بده)?|بده|بساز|بفرست|می\\s*خوام|kon(?:\\s+bede)?|bede|besaz|befrest)';
   const same = '(?:همین|همان|همون|این|اون)\\s*(?:گزارش|نتیجه|فایل)?\\s*(?:رو|را|و)?';
   const sameLatin = '(?:hamin|hamoon|hamun|in|oon|un)(?:o|\\s+(?:gozaresh|natije|file)(?:o|ro)?(?:\\s+ro)?)?';
-  if(new RegExp('^'+formats+'\\s+(?:bede|besaz|befrest|کن|بده|بفرست)\\s+(?:ino|in[o]?|hamino|همینو|اینو|این را)$','i').test(text))return true;
   return new RegExp('^(?:' + same + '|' + sameLatin + ')\\s*(?:(?:به|be)\\s*)?' + formats + '(?:\\s*' + make + ')?$', 'i').test(text)
-    || new RegExp('^' + formats + '\\s*ش?(?:و|رو)?\\s*' + make + '$', 'i').test(text)
+    || new RegExp('^' + formats + '(?:\\s*(?:(?:اش|ش)(?:و|رو|م)?|و|رو|را|ro))?(?:\\s*' + make + ')?$', 'i').test(text)
+    || new RegExp('^' + formats + '\\s+' + make + '\\s+(?:ino?|hamino|همینو|اینو|این را)$','i').test(text)
     || new RegExp('^(?:export\\s+)?(?:the\\s+)?(?:same|this|that|hamin)\\s+(?:report|file|gozaresh)\\s+(?:(?:as|in)\\s+)?' + formats + '$', 'i').test(text);
+}
+
+export const assistantChooseExportFormat = 'خروجی همین گزارش رو به چه شکل می‌خوای؟ اکسل، PDF یا هر دو؟';
+
+export function assistantChoosesBothFormats(question: string) {
+  return /^(?:هر\s*(?:دو|۲|2)(?:\s*(?:تا|تاش|شون|ش))?|هردوش|جفت(?:ش|شو|شون)?|both(?: of them)?|har\s*(?:do|2)(?:ta|tash)?|joftesh)(?:\s+(?:رو|را))?(?:\s+(?:بده|بفرست|bede))?[؟?!.]*$/i.test(normalizedQuestion(question).trim());
+}
+
+export function assistantMayReferToExport(question: string, formats: AssistantFileFormat[]) {
+  const text = normalizedQuestion(question);
+  const mentionsFile = formats.length > 0 || /فایل|خروجی|دانلود|\b(?:file|download|fayl)\w*/i.test(text);
+  return mentionsFile && !reportReference.test(text) && !explanatoryQuestion.test(text)
+    && (!assistantNeedsExactReport(text) || assistantReferencesPreviousSubject(text));
 }
 
 // Match only a complete warehouse inventory request. A product, amount, date,

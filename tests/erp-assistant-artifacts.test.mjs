@@ -358,3 +358,96 @@ test('legacy discovery plus stock summary and lot rows of one warehouse round-tr
   assert.equal((await HEAD(f.request(files[1].href,'SYN-other',{method:'HEAD'}))).status,204);
   assert.equal((await GET(f.request(files[1].href,'SYN-planner'))).status,404);
 });
+
+test('spoken Excel and PDF follow-ups download the preceding production selection', async t => {
+  const role = 'ممیز جامع سامانه';
+  const day = '1405/09/04';
+  const selection = {resource:'reports/production', filters:{from:day, to:day}};
+  const f = fixture(t, async function* ({question, tools}) {
+    if (question.includes('چاپی')) {
+      assert.ok(tools.some(tool => tool.name === 'export_previous_report'));
+      yield {type:'tool', name:'export_previous_report', args:{}};
+      return;
+    }
+    const report = yield {type:'tool', name:'operational_report', args:selection};
+    assert.equal(report.data.rows.length, 1);
+    assert.equal(report.data.rows[0].acceptedCount, 17);
+  });
+  const session = 'SYN-owner';
+  const conversationId = crypto.randomUUID();
+  const post = (q, conversation = conversationId) => f.post(crypto.randomUUID(), q, {session, conversationId:conversation}).then(frames);
+  for (const view of ['reports','forms']) {
+    f.sql.prepare('INSERT OR REPLACE INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1)').run('EXPORT-'+view,role,view);
+    for (const action of ['export','print']) {
+      f.sql.prepare("INSERT OR REPLACE INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('role',?,?,?,1)").run(role,view,action);
+    }
+  }
+  const insert = f.sql.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,
+    work_date,total_count,accepted_count,created_by_user_id,created_by_name) VALUES(?,'production','PLAN','AP-TEST','TEST','محصول آزمایشی',?, ?,?,'other','آزمایشی')`);
+  insert.run('SAME-SELECTION',day,19,17);
+  insert.run('OUTSIDE-SELECTION','1405/09/05',999,999);
+  const initial = await post('آمار تولید چهارم آذر را بده');
+  assert.ok(initial.some(frame => frame.type === 'source'), JSON.stringify(initial));
+  const links = response => response.filter(frame => frame.type === 'artifact').map(frame => frame.artifact);
+  const unspecified = await post('فایلشو بده');
+  assert.deepEqual(links(unspecified), []);
+  assert.match(unspecified.find(frame => frame.type === 'delta').text, /اکسل، PDF یا هر دو/);
+  assert.deepEqual(links(await post('هر دو')).map(file => file.format), ['xlsx','pdf']);
+  const requested = 'Excello pdfesho bede';
+  const files = links(await post(requested));
+  assert.deepEqual(files.map(file => file.format), ['xlsx','pdf']);
+  assert.equal(f.providerCalls(), 1);
+  const download = f.load('app/api/erp-assistant/export/route.ts').GET;
+  const [xlsx,pdf] = await Promise.all(files.map(file => download(f.request(file.href,session))));
+  assert.equal(xlsx.status,200);
+  assert.equal(pdf.status,200);
+  const book = XLSX.read(await xlsx.arrayBuffer(),{type:'array'});
+  const rows = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0]['تعداد پذیرفته'],17);
+  const pdfData = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
+  assert.match(pdfData,/^%PDF-/);
+  assert.match(pdfData,/\/Type\s*\/Page\b/);
+  assert.match(pdfData,/%%EOF\s*$/);
+  const semantic = await post('میشه یه نسخهٔ چاپی از چیزی که نشون دادی به شکل PDF برام بذاری؟');
+  assert.deepEqual(links(semantic).map(file => file.format),['pdf']);
+  assert.equal(f.providerCalls(),2);
+  assert.match((await post(requested,crypto.randomUUID()))[0].text,/نام گزارش/);
+  f.sql.prepare("DELETE FROM access_operation_grants WHERE subject_id=? AND scope='forms' AND action='print'").run(role);
+  assert.deepEqual(links(await post(requested)).map(file => file.format),['xlsx']);
+  assert.equal((await download(f.request(files[1].href,session))).status,403);
+  assert.deepEqual(links(await post('فایلشو بده')).map(file => file.format),['xlsx']);
+});
+
+test('retry recovers the single adjacent historical format-only no-data reply, but not a changed topic', async t => {
+  const f=fixture(t);
+  const options={conversationId:crypto.randomUUID()};
+  await frames(await f.post(crypto.randomUUID(),'موجودی تروکار ۱۰ دوقلو با تاریخ تولید',options));
+  const failedId=crypto.randomUUID();
+  await frames(await f.post(failedId,'همینو اکسل بده',options));
+  const update=f.sql.prepare("UPDATE erp_assistant_turns SET question=?,answer='در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.', sources='[]',required_task_ids='[]' WHERE request_id=?");
+  update.run('Excello pdfesho bede',failedId);
+  const retry=await frames(await f.post(crypto.randomUUID(),'PDFشو بده',options));
+  assert.deepEqual(retry.filter(frame=>frame.type==='artifact').map(frame=>frame.artifact.format),['pdf']);
+  const unrelated=crypto.randomUUID();
+  await frames(await f.post(unrelated,'همینو اکسل بده',options));
+  update.run('از خریدهای دیروز یک PDF بده',unrelated);
+  const after=await frames(await f.post(crypto.randomUUID(),'PDFشو بده',options));
+  assert.ok(!after.some(frame=>frame.type==='artifact'));
+});
+
+test('format names retain colloquial endings without mistaking a new selection for a follow-up', t => {
+  const f=fixture(t);
+  const {assistantRequestedFormats, assistantRequestsPreviousReport}=f.load('app/server/erp-assistant-intent.ts');
+  for(const [text,formats] of [
+    ['Excello pdfesho bede',['xlsx','pdf']], ['اکسل و پی‌دی‌افش رو بده',['xlsx','pdf']],
+    ['لطفاً اکسلش رو بفرست',['xlsx']], ['اکسلو پی دی افشو بده',['xlsx','pdf']], ['pdfesho bede',['pdf']], ['xlsx',['xlsx']], ['نسخهٔ قابل چاپش رو بده',['pdf']], ['صفحه‌گسترده‌اش رو بده',['xlsx']],
+    ['PDF و Excel',['xlsx','pdf']], ['hamino pdf o excell bede',['xlsx','pdf']],
+  ]){
+    assert.deepEqual(assistantRequestedFormats(text),formats,text);
+    assert.equal(assistantRequestsPreviousReport(text),true,text);
+  }
+  for(const q of ['اکسل حقوق دیروز رو بده','Hamino PDF baraye anbare PACK bede','excelled yesterday','pdfeditor export','فرق اکسل و PDF چیه؟']){
+    assert.equal(assistantRequestsPreviousReport(q),false,q);
+  }
+});
