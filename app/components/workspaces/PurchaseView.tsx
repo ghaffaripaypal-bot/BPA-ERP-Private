@@ -91,6 +91,17 @@ function usePurchaseDraftRows(draftId:string,initial:PurchaseItem[]):[PurchaseIt
  const setRows:React.Dispatch<React.SetStateAction<PurchaseItem[]>>=update=>{const next=typeof update==='function'?update(rows):update;source.current={scope:draftId,initialKey,rows:next};setValues(next.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!(authorityKeys as readonly string[]).includes(key))) as PurchaseItem));};
  return [rows,setRows];
 }
+function PurchaseHistoryPager({request,busy,error,onLoad}:{
+  request:PurchaseRequest;busy:string;error:{id:string;message:string}|null;onLoad:(request:PurchaseRequest)=>Promise<void>;
+}){
+  return <div className="no-print">
+    {error?.id===request.id&&<p role="alert">{error.message}</p>}
+    <button type="button" className="secondary" disabled={Boolean(busy)} onClick={()=>void onLoad(request)}>
+      {busy===request.id?'در حال دریافت…':'رویدادهای قدیمی‌تر'} · <bdi>{request.requestNo}</bdi>
+    </button>
+  </div>;
+}
+
 export function PurchaseView({
   currentUser,
   warehouses,
@@ -654,15 +665,6 @@ export function PurchaseView({
     }catch(cause){if(!controller.signal.aborted)setHistoryError({id:request.id,message:cause instanceof Error?cause.message:'دریافت تاریخچهٔ قبلی انجام نشد.'});}
     finally{if(historyRead.current===controller){historyRead.current=null;setHistoryBusy('');}}
   }
-  function historyPager(request:PurchaseRequest){
-    if(!nextHistoryCursor(request))return null;
-    return <div key={request.id} className="no-print">
-      {historyError?.id===request.id&&<p role="alert">{historyError.message}</p>}
-      <button type="button" className="secondary" disabled={Boolean(historyBusy)} onClick={()=>void loadOlderHistory(request)}>
-        {historyBusy===request.id?'در حال دریافت…':'رویدادهای قدیمی‌تر'} · <bdi>{request.requestNo}</bdi>
-      </button>
-    </div>;
-  }
   const historyLabels: Record<string, string> = {
     create: "ثبت درخواست",
     edit: "ویرایش درخواست",
@@ -903,7 +905,7 @@ export function PurchaseView({
             {olderArchives.map(request=><option key={request.id} value={request.id}>{request.requestNo} · {request.subject}</option>)}
           </select>
         </label>}
-        {nextArchive&&historyPager(nextArchive)}
+        {nextArchive&&<PurchaseHistoryPager request={nextArchive} busy={historyBusy} error={historyError} onLoad={loadOlderHistory}/>}
       </article>
     </>
   );
@@ -1408,7 +1410,7 @@ export function PurchaseView({
                   <time>{displayDigits(formatJalaliDateTime(entry.createdAt))}</time>
                 </div>
               ))}
-            {historyPager(detailRequest)}
+            {nextHistoryCursor(detailRequest)&&<PurchaseHistoryPager request={detailRequest} busy={historyBusy} error={historyError} onLoad={loadOlderHistory}/>}
           </div>
         </article>{dialogNode}</DetailDrawer>
       )}
