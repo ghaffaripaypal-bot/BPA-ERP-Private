@@ -9,7 +9,7 @@ import {
 } from '../lib/erp-assistant-protocol';
 import type { AssistantAttachmentMime } from '../lib/erp-assistant-attachment';
 import { rememberSubject, type SubjectIndex } from './erp-assistant-subject';
-import { reportCoverage } from './erp-assistant-coverage';
+import { reportCoverage, stillDeniedReportTopics } from './erp-assistant-coverage';
 import { assistantEvidenceText } from './erp-assistant-evidence';
 import { assistantNeedsPreviousSubject, assistantReferencesPreviousSubject, assistantReportClarification,
   assistantRequestedFormats, assistantRequestedProductionDates, assistantRequestsPreviousReport, assistantWarehouseInventory } from './erp-assistant-intent';
@@ -138,7 +138,7 @@ type ConversationInput = {
 
 type ClaimInput = ConversationInput & { requestId: string; accessFingerprint?: string | null };
 type HistoricContext = { selector?: string; question: string; answer: string; hadImage: boolean; hasSources: boolean; mode?: AssistantMode };
-type BeginTurn = { status: 'claimed'; history: HistoricContext[] }
+type BeginTurn = { status: 'claimed'; history: HistoricContext[]; previousHidden?:true; previousDeniedTopics?:string[] }
   | { status: 'replay'; turn: AssistantStoredTurn; requiredTaskIds?: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
@@ -326,6 +326,8 @@ async function readQuestion(request: Request, signal: AbortSignal): Promise<Conv
 
 type ProviderTurn = Pick<ConversationInput, 'question' | 'mode'> & {
   context?: AssistantContextTurn[];
+  previousHidden?:boolean;
+  previousDeniedTopics?:string[];
   subjects?:SubjectIndex;
   requiresScope: boolean;
   mayReadReport: boolean;
@@ -338,6 +340,10 @@ function priorContext(history: HistoricContext[], question: string): AssistantCo
   // answers, previous user messages or external attachment text.
   return history.flatMap(turn => turn.mode === 'erp' && turn.hasSources && !turn.hadImage && turn.selector
     ? [{question:turn.selector}] : []).slice(-1);
+}
+
+function sectionDenial(labels:string[]) {
+  return labels.length ? 'بخش «'+labels.join('، ')+'». '+assistantMessages.ACCESS_DENIED : '';
 }
 
 async function* answerFrames(
@@ -376,12 +382,28 @@ async function* answerFrames(
     const completed = (): AssistantFrame => auto ? { type: 'done', mode: 'erp' } : { type: 'done' };
 
     await recheck();
-    if(assistantNeedsPreviousSubject(turn.question)&&!turn.context?.length) {
-      yield {type:'delta',text:'کدام گزارش را می‌گویید؟ نام کالا، برنامه یا بخش را بفرستید تا دادهٔ فعلی آن را بررسی کنم.'};
+    const coverage=reportCoverage(turn.question,tools);
+    const denial=sectionDenial(coverage.denied);
+    const unsupported=coverage.unsupported.length?'دستیار هنوز گزارش «'+coverage.unsupported.join('، ')+'» را نمی‌خواند.':'';
+    const unavailable=[denial,unsupported].filter(Boolean).join('\n');
+    if(coverage.onlyUnavailable) {
+      yield {type:'delta',text:unavailable};
       yield completed();
       return;
     }
-    const coverage=reportCoverage(turn.question);
+    const hiddenFollowup=turn.previousHidden && assistantReferencesPreviousSubject(turn.question);
+    if((hiddenFollowup||assistantNeedsPreviousSubject(turn.question))&&!turn.context?.length) {
+      const stillDenied=stillDeniedReportTopics(turn.previousDeniedTopics??[],tools);
+      let message=sectionDenial(stillDenied);
+      if(turn.previousHidden) {
+        // A changed scope or snapshot can also invalidate the old evidence.
+        message=stillDenied.length ? assistantMessages.ACCESS_DENIED
+          : 'دسترسی فعلی به گزارش قبلی قابل تأیید نیست. نام گزارش را بفرستید تا دوباره بررسی کنم.';
+      }
+      yield {type:'delta',text:message || 'کدام گزارش را می‌گویید؟ نام کالا، برنامه یا بخش را بفرستید تا دادهٔ فعلی آن را بررسی کنم.'};
+      yield completed();
+      return;
+    }
     const stage = !coverage.compound && productionStageQuestion(turn.question);
     if (stage) {
       if (!tools.some(tool => tool.name === assistantStockSummaryTool)) throw new AssistantIssue('ACCESS_DENIED');
@@ -461,13 +483,17 @@ async function* answerFrames(
       const next = await abortable(response.next(toolResult), providerSignal).finally(stopIdleTimer);
       toolResult = undefined;
       if (next.done || performance.now() - lastChecked >= permissionRecheckMs) await recheck();
-      if (next.done) {
+      // A decline may legitimately follow the accessible half of a mixed
+      // request. Finish from verified evidence and the known section denial.
+      const mixedDecline=!next.done && next.value.type==='tool' && next.value.name===declineTool.name
+        && unavailable && grounded && next.value.args && typeof next.value.args==='object' && !Array.isArray(next.value.args) && !Object.keys(next.value.args).length;
+      if (next.done || mixedDecline) {
         const missing=coverage.missing();
         const body=assistantEvidenceText(evidence,turn.question);
         const note=missing.length?'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.'
           :coverage.needsScopeNote()&&sourceLabels.size?'دامنهٔ تأییدشدهٔ این پاسخ: '+[...sourceLabels].join('، ')+'.':'';
-        const text=body&&note?body+'\n'+note:body;
-        if(!text&&!auto)throw new AssistantIssue('DATA_REQUIRED');
+        const text=[body||clarification,unavailable,note].filter(Boolean).join('\n');
+        if(!body&&!unavailable&&!auto)throw new AssistantIssue('DATA_REQUIRED');
         yield {type:'delta',text:text || clarification || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
         const downloadableReports = reports.filter(report => supportsAssistantReportFile(report.access));
         if (grounded && turn.formats.length && downloadableReports.length) {
@@ -494,7 +520,9 @@ async function* answerFrames(
         // A decline is a routing decision for a new question. A rejected interpretation after a read
         // must not persist a partial source or start a downloadable report.
         if (grounded) throw new AssistantIssue('DATA_REQUIRED');
-        yield {type:'delta',text:'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
+        const missing=coverage.missing();
+        const note=clarification || (missing.length ? 'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.' : '');
+        yield {type:'delta',text:[unavailable,note].filter(Boolean).join('\n') || 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'};
         yield completed();
         return;
       }
@@ -721,7 +749,8 @@ async function* previousReportFrames(
     const saved = await abortable(claim.store.previousReport?.(access.userId, conversationId, access.fingerprint)
       ?? Promise.resolve({ status: 'missing' } as const), signal);
     if (saved.status !== 'ready') {
-      yield { type: 'delta', text: saved.status === 'denied' ? assistantMessages.ACCESS_DENIED : clarification };
+      const denied=saved.status==='denied_topics' ? sectionDenial(stillDeniedReportTopics(saved.topics,access.tools)) : '';
+      yield { type: 'delta', text: saved.status === 'denied' ? assistantMessages.ACCESS_DENIED : denied||clarification };
       yield { type: 'done', mode: 'erp' };
       return;
     }
@@ -881,6 +910,8 @@ export function createErpAssistantRoutes(
           claimed = { owner: access.userId, requestId: input.requestId, store: history, taskIds, reports, subjects:turn.subjects };
           signal.throwIfAborted();
           turn.context = priorContext(claim.history,input.question);
+          turn.previousHidden=claim.previousHidden;
+          turn.previousDeniedTopics=claim.previousDeniedTopics;
         }
 
         const persistence = claimed;

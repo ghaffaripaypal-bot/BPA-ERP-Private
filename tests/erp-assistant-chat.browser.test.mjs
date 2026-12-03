@@ -524,7 +524,7 @@ test('authorized workspace, operational and sensitive citations survive history 
   await page.goto(server.origin+'/?demo=planner&mode=chat');
   ({panel,question}=await open(launcher,page));
   await submit(panel,question,'پیام‌های گفت‌وگوی سازمانی نمونه را بگو');
-  await panel.getByRole('alert').getByText('مجوز فعلی مشاهدهٔ این اطلاعات کافی نیست.').waitFor();
+  await panel.getByRole('alert').filter({hasText:'شما مجوز دسترسی به این بخش را ندارید.'}).waitFor();
   assert.equal(await panel.getByRole('link',{name:'گفت‌وگوی سازمانی',exact:true}).count(),0);
 
   fixture.sql.exec("DELETE FROM conversation_members WHERE id='BROWSER-MEMBER'");

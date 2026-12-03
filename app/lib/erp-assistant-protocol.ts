@@ -11,7 +11,7 @@ export function isAssistantReportIndex(value: string | null): value is string {
 export const assistantMessages = {
   ASSISTANT_UNAVAILABLE: 'دستیار ERP فعلاً پاسخ نمی‌دهد.',
   AUTH_REQUIRED: 'نشست فعال سامانه لازم است.',
-  ACCESS_DENIED: 'مجوز فعلی مشاهدهٔ این اطلاعات کافی نیست.',
+  ACCESS_DENIED: 'شما مجوز دسترسی به این بخش را ندارید.',
   ORIGIN_REQUIRED: 'مبدأ درخواست معتبر نیست.',
   JSON_REQUIRED: 'قالب درخواست معتبر نیست.',
   INVALID_ARGUMENTS: 'پرسش یا اطلاعات مورد نیاز آن معتبر نیست.',

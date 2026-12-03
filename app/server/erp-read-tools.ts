@@ -1,4 +1,5 @@
 import { GET as readWeeklyInjectionPlans } from '../api/injection-weekly-plans/route';
+import { assistantMessages } from '../lib/erp-assistant-protocol';
 import { injectionPlanDate } from '../lib/injection-plan-input.mjs';
 import { planningScopeFromUrl } from '../lib/planning-workspace.mjs';
 import { latinDigits } from '../lib/production-period.mjs';
@@ -15,7 +16,7 @@ const errors = {
   TOOL_NOT_ALLOWED: 'این ابزار در نمونهٔ خواندنی ERP تعریف نشده است.',
   INVALID_ARGUMENTS: 'ورودی ابزار با قالب مجاز سازگار نیست.',
   AUTH_REQUIRED: 'نشست فعال سامانه لازم است.',
-  ACCESS_DENIED: 'مجوز فعلی مشاهدهٔ این اطلاعات کافی نیست.',
+  ACCESS_DENIED: assistantMessages.ACCESS_DENIED,
   DATA_CHANGED: 'اطلاعات مبنا تغییر کرد. خواندن را دوباره انجام دهید.',
   ERP_UNAVAILABLE: 'دریافت اطلاعات از سامانه انجام نشد.',
 };

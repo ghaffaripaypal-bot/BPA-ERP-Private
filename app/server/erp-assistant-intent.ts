@@ -56,6 +56,13 @@ export function assistantRequestedProductionDates(question: string) {
   return /تاریخ\s*تولید|\b(?:production\s*dates?|tarikh(?:e)?\s*tolid\w*)\b/i.test(normalizedQuestion(question));
 }
 
+export function assistantConceptQuestion(question:string) {
+  const text=normalizedQuestion(question);
+  return /(?:چیست|یعنی\s*چه|چی(?:ه|ست)\s*[؟?]?$|\b(?:what is|what are|how to)\b|\b(?:chie|yani chi)\b)/i.test(text)
+    && !reportReference.test(text) && !assistantRequestedFormats(text).length
+    && !/(?:من|کارمند|پرسنل|وضعیت|مبلغ|سامانه|کارخانه|\bmy\b)/i.test(text);
+}
+
 export function assistantNeedsExactReport(question: string) {
   const text = normalizedQuestion(question);
   return reportVocabulary.some(pattern => pattern.test(text))

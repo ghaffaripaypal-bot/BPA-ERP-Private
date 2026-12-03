@@ -8,8 +8,8 @@ const url = origin + '/api/erp-assistant';
 const planCall = { name: 'monthly_production_shortages', args: { planCode: 'AP-DEMO-09' } };
 const weeklyCall = { name: 'injection_weekly_holds', args: { weekDate: '۱۴۰۵/۰۹/۱۴' } };
 
-function setup(t) {
-  const fixture = erpAssistantFixture();
+function setup(t, environment) {
+  const fixture = erpAssistantFixture(environment);
   t.after(() => fixture.close());
   const { createErpAssistantRoutes: actualRoutes, AssistantIssue } = fixture.load(new URL('../app/server/erp-assistant-response.ts', import.meta.url));
   const createErpAssistantRoutes = provider => actualRoutes(provider, { reserve: async () => {} });
@@ -623,4 +623,58 @@ test('a follow-up with no authorized subject asks which report, and incomplete c
   assert.match(partial.find(f=>f.type==='delta').text,/کسری قطعی/);
   assert.match(partial.find(f=>f.type==='delta').text,/برای بخش «درخواست کالا» دادهٔ تأییدشده/);
   assert.equal(dispatches,1);
+});
+
+test('explicit sections use the signed-in capability menu; empty rows, concepts and service failures keep their own meaning',async t=>{
+  const {fixture,actualRoutes,AssistantIssue}=setup(t,{});
+  const history=fixture.load(new URL('../app/server/erp-assistant-history.ts',import.meta.url));
+  let calls=0;
+  const gateway=actualRoutes({async *respond({question,tools}){
+    calls++;
+    if(question.includes('آزمون خطا'))throw new AssistantIssue('PROVIDER_QUOTA');
+    if(question.includes('چیست')){yield {type:'tool',name:'no_erp_evidence',args:{}};return;}
+    if(question.includes('کسری')){
+      assert.ok(tools.some(tool=>tool.name===planCall.name));
+      yield {type:'tool',...planCall};
+      yield {type:'tool',name:'no_erp_evidence',args:{}};
+      return;
+    }
+    assert.ok(tools.some(tool=>tool.name==='open_purchase_requests'));
+    yield {type:'tool',name:'open_purchase_requests',args:{}};
+  }},{reserve:async()=>{}},undefined,{begin:history.beginAssistantTurn,complete:history.completeAssistantTurn,fail:history.failAssistantTurn,previousReport:history.readAssistantPreviousReport});
+  const ask=(actor,question)=>gateway.POST(request({actor,body:{question,mode:'auto',requestId:crypto.randomUUID()}})).then(frames);
+  fixture.sql.exec("UPDATE user_permission_overrides SET can_view=1 WHERE user_id='usr-abdoli' AND view_id='purchase'");
+  const denied='شما مجوز دسترسی به این بخش را ندارید.';
+  for(const question of ['kharid ro begoo','چرا؟','همینو PDF بده']){
+    const result=await ask('limited',question);
+    assert.ok(result[0].text.includes(denied),JSON.stringify(result));assert.equal(result.at(-1).type,'done');
+  }
+  assert.equal(calls,0);
+  const allowed=await ask('planner','درخواست‌های خرید را نشان بده');
+  assert.equal(allowed.at(-1).type,'done',JSON.stringify(allowed));
+  assert.ok(allowed.some(frame=>frame.type==='source'));
+  assert.doesNotMatch(JSON.stringify(allowed),/مجوز دسترسی/);
+  const mixed=await ask('planner','کسری برنامه AP-DEMO-09 و حقوق را نشان بده');
+  const body=mixed.filter(row=>row.type==='delta').map(row=>row.text).join('');
+  assert.equal(mixed.at(-1).type,'done',JSON.stringify(mixed)); assert.match(body,/AP-DEMO-09/); assert.match(body,/بخش «حقوق»/); assert.ok(body.includes(denied));
+  const unsupported=await ask('planner','گزارش اضافه‌کاری را بده');
+  assert.match(unsupported[0].text,/هنوز گزارش «اضافه‌کاری» را نمی‌خواند/);
+  assert.doesNotMatch(unsupported[0].text,/مجوز|پیدا نشد/);
+  const explanation=await ask('limited','حقوق چیست؟');assert.doesNotMatch(JSON.stringify(explanation),/مجوز دسترسی/);
+  const error=await ask('planner','درخواست‌های خرید را برای آزمون خطا بخوان');
+  assert.equal(error[0].error.code,'PROVIDER_QUOTA');
+  await ask('planner','درخواست‌های خرید را نشان بده');
+  const starts=calls;
+  fixture.sql.exec("UPDATE user_permission_overrides SET can_view=0 WHERE user_id='usr-abdoli' AND view_id='purchase'");
+  const followup=await ask('planner','چرا؟');
+  assert.equal(followup[0].text,denied);
+  assert.equal(calls,starts);
+});
+
+test('coverage treats the finance department as a task qualifier and not a separate finance report', async t=>{
+  const {fixture}=setup(t);
+  const {reportCoverage}=fixture.load(new URL('../app/server/erp-assistant-coverage.ts',import.meta.url));
+  const tools=[{name:'my_open_tasks',parameters:{}}];
+  assert.deepEqual(reportCoverage('وظایف واحد مالی را بده',tools).denied,[]);
+  assert.deepEqual(reportCoverage('وظایف و گزارش بخش مالی را بده',tools).denied,['دفتر مالی']);
 });

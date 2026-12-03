@@ -149,7 +149,7 @@ test('real fixture denies both tools by role and shows expired-session state wit
     const denied=page.waitForResponse(res=>res.url().endsWith('/__erp-assistant-preview/run'));
     await action(panel);
     assert.equal((await denied).status(),403);
-    await panel.getByRole('alert').getByText('مجوز فعلی مشاهدهٔ این اطلاعات کافی نیست.').waitFor();
+    await panel.getByRole('alert').filter({hasText:'شما مجوز دسترسی به این بخش را ندارید.'}).waitFor();
     assert.equal(await panel.locator('time').count(),0);
   }
   await page.goto(server.origin+'/?demo=expired');

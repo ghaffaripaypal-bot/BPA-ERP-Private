@@ -1,7 +1,8 @@
+import { priorReportTopics } from './erp-assistant-coverage';
 import { purchaseInboxHref } from './erp-assistant-purchase-evidence';
 import { readerSubject, type SubjectIndex } from './erp-assistant-subject';
 import { assistantReferencesPreviousSubject, assistantRequestsPreviousReport } from './erp-assistant-intent';
-import { assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
+import { assistantMessages, assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
   type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
 import { assistantImageRef } from './erp-assistant-images';
@@ -17,9 +18,9 @@ type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts
 };
 export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean; selector?: string };
 export type AssistantPriorReport = { status: 'ready'; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
-  | { status: 'missing' | 'denied' };
+  | { status: 'missing' | 'denied' } | {status:'denied_topics';topics:string[]};
 export type AssistantBegin =
-  | { status: 'claimed'; history: AssistantPreviousTurn[] }
+  | { status: 'claimed'; history: AssistantPreviousTurn[]; previousHidden?:true; previousDeniedTopics?:string[] }
   | { status: 'replay'; turn: AssistantTurn; requiredTaskIds: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
@@ -89,6 +90,13 @@ async function visibleEvidence(row: TurnRow, check: AssistantReportAccessCheck) 
   const evidence = turnEvidence(row);
   if (!evidence || !(await Promise.all(evidence.reports.map(report => check(report.access, 'view')))).every(Boolean)) return null;
   return evidence;
+}
+
+// A saved denial contains no selectors or records. Keep only the public labels
+// and recheck those against today's reader menu before repeating the denial.
+function savedDenialTopics(row:TurnRow,evidence:TurnEvidence|null) {
+  if(!evidence || evidence.sources.length || !row.answer?.endsWith(assistantMessages.ACCESS_DENIED))return [];
+  return /^بخش «([^»]{1,300})»\. /.exec(row.answer)?.[1]?.split('، ')??[];
 }
 
 function validFingerprint(value: unknown): value is string {
@@ -201,9 +209,13 @@ export async function beginAssistantTurn(owner: string, input: {
     const check = assistantReportAccess(request);
     const prior: AssistantPreviousTurn[] = [];
     for (const [index, entry] of recent.entries()) {
-      if (!visible[index] || entry.mode !== 'erp' || entry.imageId) continue;
-      const evidence = await visibleEvidence(entry, check);
-      if(!evidence)continue;
+      if (entry.mode !== 'erp' || entry.imageId) continue;
+      const evidence = visible[index] ? await visibleEvidence(entry, check) : null;
+      if (!evidence) {
+        return {status:'claimed',history:[],previousHidden:true,previousDeniedTopics:priorReportTopics(entry.question)};
+      }
+      const deniedTopics=savedDenialTopics(entry,evidence);
+      if(deniedTopics.length)return {status:'claimed',history:[],previousDeniedTopics:deniedTopics};
       const selectors:unknown[]=[...evidence.subjects.values()].flat();
       const reports=evidence.reports.filter(report=>supportsAssistantReportFile(report.access));
       // A lookup-only turn can supply its authorized search selection when the user
@@ -305,6 +317,8 @@ export async function readAssistantPreviousReport(owner: string, conversationId:
   const [visible] = await readableScopes(owner, [requiredTaskIds]);
   if (!visible || !requiredTaskIds) return { status: 'denied' };
   const evidence = turnEvidence(row);
+  const deniedTopics=savedDenialTopics(row,evidence);
+  if(deniedTopics.length)return {status:'denied_topics',topics:deniedTopics};
   const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
   const report = assistantPriorDownload(reports??[]);
   if (!evidence || !report) return { status: 'missing' };
