@@ -19,7 +19,7 @@ import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,LABEL_ATTACHMENT_MODULE,isLabelAttachmentModule,isReadyExtraActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
-import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
+import {activityProducts,isSharedTrocar,isSharedTrocarLabelAttachment,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
@@ -353,6 +353,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  const productName=activityType==='support'?'':next('productName','product_name'),moduleName=activityType==='support'?activityName:next('moduleName','module_name');
  if(isReadyPackagingStatisticsManager(user)&&isStatisticsRecord(before)&&!await managerReadyStatisticsPurpose(d1,user,{...input,action:'update',id:before.id}))throw new ProductionRevisionError('مجوز مدیر فقط برای آمار بسته‌بندی همین محصولات آماده است.',403);
  const identityChanged=productName!==before.product_name||moduleName!==before.module_name||activityType!==before.activity_type;
+ if(identityChanged&&isSharedTrocarLabelAttachment(productName,moduleName))throw new ProductionRevisionError('برای ثبت چسباندن لیبل، محصول بسته‌بندی را انتخاب کنید.',422);
  const names=isSharedTrocar(productName)?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.name):[productName];
  if(activityType==='production'&&identityChanged){const p=await d1.prepare('SELECT name FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1').bind(JSON.stringify(names)).first();if(!p)throw new ProductionRevisionError('محصول فعال را انتخاب کنید.');}
  const lines=(await d1.prepare(`SELECT section,item_name AS itemName FROM bom_lines WHERE bom_revision_id IN(SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?)) AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>()).results;
@@ -431,7 +432,7 @@ export async function GET(request: Request) {
       const flow=mode==='operational'?await operationalModuleOptions(d1,optionsFor,true):await moduleFlowOptions(d1,optionsFor,mode);
       const routes=mode==='operational'?flow.routes:await approvedModuleContext(d1,optionsFor,flow,[],mode);
       return Response.json({...flow,routes:routes.filter((route:ModuleOption)=>
-        (revisionOptions||!isRetiredNewModuleOption(optionsFor,route.label))&&
+        (revisionOptions||(!isRetiredNewModuleOption(optionsFor,route.label)&&!isSharedTrocarLabelAttachment(optionsFor,route.label)))&&
         !(isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS&&isReadyExtraActivity(route.label))
       )});
     }
@@ -585,6 +586,7 @@ export async function POST(request: Request) {
     const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
     let operationalObservation:ModuleOption|undefined;
     if(statistics&&requiresOperationalModuleEntry(user))return await replayHistoricalModuleStatistics(request,user.id,payload);
+    if(isSharedTrocarLabelAttachment(String(payload.productName??''),String(payload.moduleName??'')))return Response.json({error:'برای ثبت چسباندن لیبل، محصول بسته‌بندی را انتخاب کنید.'},{status:422});
     if(!statistics&&
       (String(payload.activityType??'').trim()||'production')==='production'&&(payload.productName||payload.moduleName)){
         const productName=String(payload.productName??'').trim(),options=await operationalModuleOptions(getRuntimeD1(),productName);

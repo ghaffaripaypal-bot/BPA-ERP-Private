@@ -2,6 +2,7 @@
 export function productionSupervisorAccount(user:{id:string}):boolean;
 export function sharedTrocarName(value:string):string;
 export function isSharedTrocar(value:string):boolean;
+export function isSharedTrocarLabelAttachment(productName:string,moduleName:string):boolean;
 export function activityProducts(products:any[],options?:{recordMode?:string;includeReadyObservations?:boolean;includeForcepsObservations?:boolean}):any[];
 export function leakTestParts(productName?:string):('canula'|'ultrasonic')[];
 export function leakDefectReasons(moduleName:string,reasons?:string[],productName?:string):string[];

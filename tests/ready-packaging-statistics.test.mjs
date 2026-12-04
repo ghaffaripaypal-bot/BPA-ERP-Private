@@ -31,6 +31,69 @@ test('ready products use canonical identities and offer only their statistical a
  }finally{f.sql.close();}
 });
 
+test('label attachment is available once for each packaging product and excluded from shared activity records',async t=>{
+ const f=await readyStatisticsFixture();
+ t.after(()=>f.sql.close());
+ const variants=[
+  ['BPD-10','تروکار 10 دوقلو','تروکار'],
+  ['BPS-10','تروکار 10 سینگل','تروکار'],
+  ['BPO-12','تروکار اپتیکال','تروکار'],
+  ['TEST-CLIPS','کلیپس L','کلیپس'],
+  ['TEST-OTHER','محصول بسته‌بندی آزمایشی','نمونه'],
+ ];
+ f.sql.prepare('UPDATE products SET name=? WHERE code=?').run(variants[0][1],variants[0][0]);
+ const insert=f.sql.prepare('INSERT INTO products(id,code,name,family,is_active) VALUES(?,?,?,?,1)');
+ for(const [code,name,family] of variants.slice(1))insert.run('TEST-LABEL-'+code,code,name,family);
+ const names=[...f.readyProducts.map(p=>p.name),'استپلر 60P',...variants.map(([,name])=>name)];
+ const aliases=['چسباندن لیبل','نصب لیبل محصول'];
+ const url='/api/module-records';
+ const selectOptions=(recordMode,optionsFor)=>f.dispatch(url+'?'+new URLSearchParams({recordMode,optionsFor}));
+ const stockState=()=>['inventory_items','inventory_movements','assembly_consumptions','assembly_record_routes','workflow_module_outputs']
+  .map(table=>f.sql.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());
+ const before=stockState();
+ for(const [actor,recordMode] of [['usr-azizi','operational'],['usr-yazdan','statistics_only']]){
+  await f.useActor(actor);
+  const entry=f.payload({recordMode,inventoryPolicy:recordMode==='statistics_only'?'if_available':undefined});
+  for(const name of names){
+   const response=await selectOptions(recordMode,name);
+   assert.equal(response.status,200,name);
+   const options=(await response.json()).routes.filter(route=>aliases.includes(route.label));
+   assert.equal(options.length,1,name+' '+recordMode);
+   const [label]=options;
+   assert.equal(label.group,'packaging',name);
+   const payload={...entry,productName:name,moduleName:label.label};
+   const preview=await f.dispatch(url,'POST',{...payload,action:'preview-inventory'});
+   assert.equal(preview.status,200,await preview.clone().text());
+   assert.deepEqual((await preview.json()).preview.inputs,[],name);
+   const created=await f.dispatch(url,'POST',payload);
+   assert.equal(created.status,201,await created.clone().text());
+   const {record}=await created.json();
+   assert.equal(record.product_name,name);
+   assert.equal(record.module_name,label.label);
+   if(name===variants[0][1]){
+    const revised=await f.dispatch(url,'POST',{...payload,action:'update',id:record.id,expectedRevision:0,reason:'بازشماری آزمون',totalCount:4,healthyCount:4});
+    assert.equal(revised.status,200,await revised.clone().text());
+    assert.equal(f.sql.prepare('SELECT healthy_count FROM module_records WHERE id=?').get(record.id).healthy_count,4);
+    const relocated=await f.dispatch(url,'POST',{...payload,action:'update',id:record.id,expectedRevision:1,reason:'آزمون هویت',productName:'تروکار 10'});
+    assert.equal(relocated.status,422,await relocated.clone().text());
+    assert.equal(f.sql.prepare('SELECT product_name FROM module_records WHERE id=?').get(record.id).product_name,name);
+   }
+  }
+  for(const group of ['تروکار 10','تروکار 12']){
+   const response=await selectOptions(recordMode,group);
+   assert.equal(response.status,200);
+   assert.ok(!(await response.json()).routes.some(route=>aliases.includes(route.label)),group+' '+recordMode);
+   const historical=await f.dispatch(url+'?'+new URLSearchParams({recordMode,optionsFor:group,forRevision:'1'}));
+   assert.ok((await historical.json()).routes.some(route=>route.label==='نصب لیبل محصول'));
+   for(const moduleName of aliases)for(const action of ['preview-inventory','create']){
+    const blocked=await f.dispatch(url,'POST',{...entry,action,productName:group,moduleName});
+    assert.equal(blocked.status,422,await blocked.clone().text());
+   }
+  }
+ }
+ assert.deepEqual(stockState(),before);
+});
+
 test('Azizi can preview and record Handle operations without a packaging debit or defective Forceps movement',async()=>{
  const f=await readyStatisticsFixture();
  try{

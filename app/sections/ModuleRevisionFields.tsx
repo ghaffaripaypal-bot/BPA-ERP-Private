@@ -11,7 +11,7 @@ import {Time24Picker} from '../components/Time24Picker';
 import {buildModuleContext,moduleContextWithPrintParts,moduleReturnParts,moduleWasteParts,modulePartLabel} from '../lib/module-context.mjs';
 import {SupportWorkFields,emptySupportWork} from '../components/SupportWorkFields';
 import {modulesForProduct} from '../data/factory-source-data';
-import {activityProducts,sharedTrocarName,isSharedTrocar,supportActivities,supportWorkRequired,disassemblyActivity} from '../lib/production-activity.mjs';
+import {activityProducts,sharedTrocarName,isSharedTrocar,isSharedTrocarLabelAttachment,supportActivities,supportWorkRequired,disassemblyActivity} from '../lib/production-activity.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyQualityActivity,isReadyPackagingStatisticsManager} from '../lib/ready-packaging-statistics.mjs';
 export function moduleRevisionValues(values:Record<string,FormDataEntryValue>){
  const rows=(prefix:string)=>Array.from({length:Number(values[prefix+'Count']||0)},(_,i)=>({part:String(values[`${prefix}-${i}-part`]||''),count:Number(values[`${prefix}-${i}-count`]),reason:String(values[`${prefix}-${i}-reason`]||''),detail:String(values[`${prefix}-${i}-detail`]||'')})).filter(r=>r.count!==0);
@@ -39,7 +39,7 @@ export function ModuleRevisionFields({record,catalog={},DatePicker,userId}:{reco
  const revisionIds=new Set(names.map((name:string)=>{const id=(catalog.products||[]).find((p:any)=>p.name===name)?.id;return (catalog.revisions||[]).filter((r:any)=>r.productId===id).sort((a:any,b:any)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id;}));
  const lines=(catalog.bomLines||[]).filter((l:any)=>revisionIds.has(l.bomRevisionId)),modules=moduleContextWithPrintParts(readyRoutes??(currentFlow?.active?currentFlow.routes:buildModuleContext(modulesForProduct(product),lines)),currentFlow?.routes),parts=moduleWasteParts(product,module,modules),returnParts=moduleReturnParts(module,modules,lines);
  const observationWaste=Boolean(modules.find(row=>row.label===module)?.wasteParts?.length);
- const identityOptions=directReceipt?modules.filter(m=>m.label===record.moduleName&&product===record.productName||currentFlow?.routes.some(r=>r.label===m.label&&r.definitionId&&r.kind==='module'&&!r.reusePredecessor&&!usesAssemblyMarking(product,r.label))):modules;
+ const identityOptions=directReceipt?modules.filter(m=>m.label===record.moduleName&&product===record.productName||currentFlow?.routes.some(r=>r.label===m.label&&r.definitionId&&r.kind==='module'&&!r.reusePredecessor&&!usesAssemblyMarking(product,r.label))):modules.filter(row=>(product===record.productName&&row.label===record.moduleName)||!isSharedTrocarLabelAttachment(product,row.label));
  const printFields={total_count:'totalCount',healthy_count:'healthyCount',repair_pending_count:'repairPendingCount',repaired_count:'repairedCount',washing_count:'washingCount'};
  const printBefore={product_name:record.productName,module_name:record.moduleName,activity_type:record.activityType,activity_name:record.activityName,...Object.fromEntries(Object.entries(printFields).map(([db,key])=>[db,record[key]||0]))};
  const unchangedPrint=printingCountsUnchanged(printBefore,{...printBefore,product_name:product,module_name:module,activity_type:activityType,activity_name:activityName,...Object.fromEntries(Object.entries(printFields).map(([db,key])=>[db,printCounts[key]??record[key]??0]))},{waste:record.wasteRows||[],returns:JSON.parse(record.previousModuleReturnDetails||'[]')},{waste,returns});

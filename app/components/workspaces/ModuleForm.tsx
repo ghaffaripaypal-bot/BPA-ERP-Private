@@ -12,7 +12,7 @@ import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
 import {performanceStandards} from '../../lib/production-standards.mjs';
-import {leakTestParts,supportActivities,supportWorkRequired,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName} from '../../lib/production-activity.mjs';
+import {leakTestParts,supportActivities,supportWorkRequired,disassemblyActivity,activityProducts,isSharedTrocar,isSharedTrocarLabelAttachment,sharedTrocarName} from '../../lib/production-activity.mjs';
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord,requiresOperationalModuleEntry} from '../../lib/production-record-mode.mjs';
 import {ModuleCancellationControl,ProductionRecordEditor,ProductionEditHistory,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
 import {readableError} from "../../lib/ui-feedback.mjs";
@@ -274,7 +274,7 @@ export function ModuleForm({
     }
     pendingDraftFields.current=null;
   },[productFlowOptions,productName,module,repairRequired]);
-  const availableModules = useMemo(() => moduleContextWithPrintParts(!statisticsOnly?productFlowOptions?.routes||[]:readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isRetiredNewModuleOption(productName,row.label)&&(!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label))), [statisticsOnly,productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
+  const availableModules = useMemo(() => moduleContextWithPrintParts(!statisticsOnly?productFlowOptions?.routes||[]:readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isRetiredNewModuleOption(productName,row.label)&&(!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label))&&!isSharedTrocarLabelAttachment(productName,row.label)), [statisticsOnly,productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
   // Keep all route metadata for return/stock lookup. Only the fresh picker is scoped.
   const selectableModules=useMemo(()=>packagingProduct
     ? availableModules.filter(row=>/بسته.?بندی/.test(row.label)||isLabelAttachmentModule(row.label)||row.label===module)

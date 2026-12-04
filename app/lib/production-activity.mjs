@@ -1,6 +1,6 @@
 import {normalizeModuleText} from './module-context.mjs';
 import {isReadyProduct} from './ready-product-identity.mjs';
-import {isForcepsStatisticsProduct} from './ready-packaging-statistics.mjs';
+import {isForcepsStatisticsProduct,isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
 export const productionSupervisorAccount = user => ['usr-azizi','usr-yazdan'].includes(user?.id);
 // An activity identity is deliberately never a Product Master / stock identity.
 export function sharedTrocarName(value) {
@@ -13,6 +13,7 @@ export const isSharedTrocar = name => {
  const shared=sharedTrocarName(name);
  return Boolean(shared)&&shared===normalizeModuleText(name);
 };
+export const isSharedTrocarLabelAttachment = (productName,moduleName) => isSharedTrocar(productName)&&isLabelAttachmentModule(moduleName);
 export function activityProducts(products,{recordMode,includeReadyObservations=false,includeForcepsObservations=false}={}) {
  products=products.filter(p=>!isReadyProduct(p)||recordMode==='statistics_only'||includeReadyObservations||(includeForcepsObservations&&isForcepsStatisticsProduct(p)));
  const groups=[...new Set(products.filter(p=>p.isActive).map(p=>sharedTrocarName(p.name)).filter(Boolean))];
