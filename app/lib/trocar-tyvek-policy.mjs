@@ -31,17 +31,22 @@ const rollPolicies=rollRoutes.map(([productCode,parent,sourceRow])=>{
   conflictMessage:'مشخصات برداشت تایوک ET054 با سند اولیه مطابقت ندارد.',
  });
 });
-const doubleTwelvePolicies=[
- ['بسته بندی 12 دوقلو - ولو یک تکه',297],
- ['بسته بندی 12 دوقلو - ولو 4 تکه',307],
-].map(([stage,sourceRow])=>Object.freeze({
- productCode:'BPD-12',parentKey:'trocar:'+stage,sourceRow,sourceQuantity:0.04,
- componentKey:'trocar:تایوک 12',componentName:'تایوک 12',
- catalogId:'CAT-EE20C015-6',catalogName:'تایوک چاپ‌دار تروکار سایز 12',code:'ET056',unit:'عدد',quantity:1,
- requiresActiveBom:true,source:'برگهٔ BOM-Trocar-D12.pdf، ردیف ۳۱؛ یک عدد پاکت چاپ‌دار برای هر تروکار دوقلوی ۱۲',
- conflictMessage:'مشخصات برداشت تایوک چاپ‌دار ET056 با سند اولیه مطابقت ندارد.',
-}));
-const policies=[trocarTyvekFive,...rollPolicies,...doubleTwelvePolicies];
+const doubleRoutes=[
+ {size:10,code:'ET057',catalogName:'تایوک چاپدار تروکار سایز 10',sourceSize:'۱۰',rows:[
+  ['بسته بندی 10 دوقلو - ولو یک تکه',175],['بسته بندی 10 دوقلو - ولو 4 تکه',185],
+  ['بسته بندی 10 دوقلو استیل - ولو یک تکه',195],['بسته بندی 10 دوقلو استیل- ولو 4 تکه',205],
+ ]},
+ {size:12,code:'ET056',catalogId:'CAT-EE20C015-6',catalogName:'تایوک چاپ‌دار تروکار سایز 12',sourceSize:'۱۲',rows:[
+  ['بسته بندی 12 دوقلو - ولو یک تکه',297],['بسته بندی 12 دوقلو - ولو 4 تکه',307],
+ ]},
+];
+const doublePolicies=doubleRoutes.flatMap(({size,code,catalogId,catalogName,sourceSize,rows})=>rows.map(([stage,sourceRow])=>Object.freeze({
+ productCode:'BPD-'+size,parentKey:'trocar:'+stage,sourceRow,sourceQuantity:0.04,
+ componentKey:'trocar:تایوک '+size,componentName:'تایوک '+size,catalogId,catalogName,code,unit:'عدد',quantity:1,
+ requiresActiveBom:true,source:'برگهٔ BOM-Trocar-D'+size+'.pdf، ردیف ۳۱؛ یک عدد پاکت چاپ‌دار برای هر تروکار دوقلوی '+sourceSize,
+ conflictMessage:'مشخصات برداشت تایوک چاپ‌دار '+code+' با سند اولیه مطابقت ندارد.',
+})));
+const policies=[trocarTyvekFive,...rollPolicies,...doublePolicies];
 export const trocarTyvekRoute=parentKey=>policies.find(p=>p.parentKey===parentKey);
 // A changed active BOM must never silently use the old paper quantity.
 const activePackingRevision=`SELECT r.id FROM bom_revisions r
@@ -50,23 +55,26 @@ const activePackingRevision=`SELECT r.id FROM bom_revisions r
  AND (SELECT COUNT(*) FROM bom_lines l WHERE l.bom_revision_id=r.id AND (l.item_code=? OR l.catalog_item_id=?))=1
  AND EXISTS(SELECT 1 FROM bom_lines l WHERE l.bom_revision_id=r.id AND l.item_code=? AND l.catalog_item_id=? AND l.unit=?
   AND CASE WHEN json_valid(trim(l.quantity)) THEN json_type(trim(l.quantity)) IN ('integer','real') AND CAST(l.quantity AS REAL)=? ELSE 0 END)`;
-const bomBindings=(product,policy)=>[product.id,policy.code,policy.catalogId,policy.code,policy.catalogId,policy.unit,policy.quantity];
-export async function trocarTyvekProduct(db,productName,policy,{restored=false}={}){
+const bomBindings=(product,item,policy)=>[product.id,policy.code,item.id,policy.code,item.id,policy.unit,policy.quantity];
+export async function planTrocarTyvek(db,productName,policy,{catalog,warehouseId,prior,restored}){
  const product=await db.prepare('SELECT id,name FROM products WHERE code=? AND name=? AND is_active=1')
   .bind(policy.productCode,productName).first();
- if(!product||!policy.requiresActiveBom||restored)return product;
- const revision=await db.prepare(activePackingRevision).bind(...bomBindings(product,policy)).first();
- if(!revision)throw Object.assign(Error('ردیف ET056، تعداد و واحد آن را در BOM فعال بسته‌بندی تروکار ۱۲ دوقلو بررسی کنید.'),{status:422});
- return {...product,packingRevisionId:revision.id};
+ if(!product)return null;
+ const item=trocarTyvekCatalog(catalog,warehouseId,prior,policy);
+ if(!policy.requiresActiveBom||restored)return {product,item};
+ const revision=await db.prepare(activePackingRevision).bind(...bomBindings(product,item,policy)).first();
+ if(!revision)throw Object.assign(Error('ردیف '+policy.code+'، تعداد و واحد آن را در BOM فعال بسته‌بندی تروکار دوقلو بررسی کنید.'),{status:422});
+ return {product:{...product,packingRevisionId:revision.id},item};
 }
 
-export function trocarTyvekCatalog(catalog,warehouseId,prior,policy){
+function trocarTyvekCatalog(catalog,warehouseId,prior,policy){
  const {catalogId,code,catalogName,unit}=policy;
  const matches=catalog.filter(row=>row.is_active&&String(row.code).toUpperCase()===code);
  const item=matches[0];
- const matchesName=item?.name===catalogName||(code==='ET054'&&item?.name===priorRollCatalogName);
- if(matches.length!==1||item.id!==catalogId||item.code!==code||!matchesName||item.base_unit!==unit||
-    (prior&&(prior.catalogId!==catalogId||prior.warehouseId!==warehouseId||prior.code!==code||prior.unit!==unit))){
+ const matchesName=item?.name===catalogName||(code==='ET054'&&item?.name===priorRollCatalogName)
+  ||(code==='ET057'&&item?.name==='تایوک چاپ‌دار تروکار سایز 10');
+ if(matches.length!==1||(catalogId&&item.id!==catalogId)||item.code!==code||!matchesName||item.base_unit!==unit||
+    (prior&&(prior.catalogId!==item.id||prior.warehouseId!==warehouseId||prior.code!==code||prior.unit!==unit))){
   throw Object.assign(Error('هویت یا واحد تایوک، کد '+code+'، برای انبار مونتاژ تأیید نشده است.'),{status:prior?409:422});
  }
  return item;
@@ -80,7 +88,7 @@ export function trocarTyvekFence(db,product,warehouseId,item,policy){
    AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1
    ${bom?'AND ('+activePackingRevision+')=?':''}
    THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END`)
-  .bind(product.id,policy.productCode,product.name,warehouseId,item.id,item.code,item.name,item.base_unit,item.code,...(bom?[...bomBindings(product,policy),bom]:[]));
+  .bind(product.id,policy.productCode,product.name,warehouseId,item.id,item.code,item.name,item.base_unit,item.code,...(bom?[...bomBindings(product,item,policy),bom]:[]));
 }
 
 export function trocarTyvekEvidence(db,recordId,warehouseId,item){

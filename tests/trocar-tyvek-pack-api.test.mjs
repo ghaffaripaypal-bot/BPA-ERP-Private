@@ -121,6 +121,87 @@ const rollRoutes=[
  ['BPO-12','تروکار 12 اپتیک','بسته بندی تروکار اپتیکال - ولو 4 تکه',346],
  ['BPO-12','تروکار 12 اپتیک','بسته بندی تروکار اپتیکال - ولو یک تکه',358],
 ];
+test('BPD-10 printed Tyvek follows the exact active BOM and is not deducted twice in packaging',async t=>{
+ const f=await setup(t);
+ f.sql.exec(`
+  INSERT INTO products(id,code,name,family) VALUES('DOUBLE10','BPD-10','تروکار 10 دوقلو','تروکار');
+  INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('REV10','DOUBLE10',1,'active');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+   ('PRINTED-CATALOG','ET057','تایوک چاپدار تروکار سایز 10','عدد'),
+   ('ROLL-CATALOG','ET054','تایوک تروکار عرض ۱۵','رول');
+  INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,quantity,unit)
+   VALUES('BAG','REV10','پاکت چاپدار سایز 10','ET057','PRINTED-CATALOG','1','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty) VALUES
+   ('PRINTED10','TEST-AM','تایوک چاپدار تروکار سایز 10','عدد','PRINTED-CATALOG','PRINTED-LOT',5),
+   ('ROLL10','TEST-AM','تایوک تروکار عرض ۱۵','رول','ROLL-CATALOG','ROLL-LOT',20),
+   ('PACK-PRINTED10','TEST-PACK','تایوک چاپدار تروکار سایز 10','عدد','PRINTED-CATALOG','PACK-LOT',80);
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES
+   ('LOCAL-TYVEK','trocar:تایوک 10','trocar','تایوک 10','raw','','unit_or_code_missing');
+ `);
+ for(const [moduleName,sourceRow] of [['بسته بندی 10 دوقلو - ولو یک تکه',175],['بسته بندی 10 دوقلو - ولو 4 تکه',185]]){
+  f.sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES('LOCAL-TYVEK',?,'trocar',?,'ready','عدد','linked')").run('trocar:'+moduleName,moduleName);
+  f.sql.prepare("INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('LOCAL-TYVEK',?,'trocar:تایوک 10',0.04,?)").run('trocar:'+moduleName,sourceRow);
+  const entry={...f.entry,productName:'تروکار 10 دوقلو',moduleName};
+  const displayed=await ok(await f.preview({...entry,totalCount:6,healthyCount:6}));
+  assert.equal(displayed.ready,false);
+  assert.deepEqual(displayed.preview.inputs.map(row=>[row.catalogCode,row.unit,row.requiredQty,row.availableQty,row.shortage]),[['ET057','عدد',6,5,1]]);
+  const key=crypto.randomUUID(),id=(await ok(await f.post(entry,{actor,key}),201)).record.id;
+  assert.equal((await ok(await f.post(entry,{actor,key}))).record.id,id);
+  assert.equal(f.qty('PRINTED10'),2);
+  const details=f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(id).details_json;
+  assert.deepEqual(packagingHandoffLines({productCode:'BPD-10',labelHandoff:readLabelHandoff(details)},[
+   {itemName:'پاکت چاپدار سایز 10',itemCode:'ET057'},{itemName:'لیبل 4 تکه',itemCode:'EL012'},
+  ]).map(row=>row.itemCode),['EL012']);
+  f.sql.exec("UPDATE bom_lines SET quantity='2' WHERE id='BAG'");
+  const drift=await f.preview(entry);
+  assert.match(JSON.stringify(await drift.json()),/ET057/);
+  assert.equal(f.qty('PRINTED10'),2);
+  await ok(await f.post({...entry,action:'update',id,expectedRevision:0,reason:'اصلاح شمارش',totalCount:2,healthyCount:2},{actor}));
+  await ok(await f.cancel(id));
+  assert.equal(f.qty('PRINTED10'),5);
+  assert.equal(f.qty('ROLL10'),20);
+  assert.equal(f.qty('PACK-PRINTED10'),80);
+  f.sql.exec("UPDATE bom_lines SET quantity='1' WHERE id='BAG'");
+ }
+});
+
+test('cannula press 12 debits one ET034 from actual assembly lots and reverses the pinned identity',async t=>{
+ const f=await setup(t);
+ const moduleName='پرس کانولا سایز 12';
+ f.sql.exec(`
+  INSERT INTO products(id,code,name,family) VALUES('DOUBLE12','BPD-12','تروکار 12 دوقلو','تروکار');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+   ('SILICONE-CATALOG','ET034','سیلیکون سایز 10-12(ولو 1)','عدد'),
+   ('OTHER-SILICONE-CATALOG','ET049','سیلیکون یک تکه کامل مشکی','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty) VALUES
+   ('PRESS-SILICONE','TEST-AM','سیلیکون سایز 10-12(ولو 1)','عدد','SILICONE-CATALOG','SILICONE-LOT',5),
+   ('OTHER-SILICONE','TEST-AM','سیلیکون یک تکه کامل مشکی','عدد','OTHER-SILICONE-CATALOG','OTHER-LOT',100);
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES
+   ('LOCAL-TYVEK','trocar:پرس کانولا سایز 12','trocar','پرس کانولا سایز 12','module','عدد','linked'),
+   ('LOCAL-TYVEK','trocar:سیلیکون کانولا','trocar','سیلیکون کانولا','raw','','unit_or_code_missing');
+  INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row)
+   VALUES('LOCAL-TYVEK','trocar:پرس کانولا سایز 12','trocar:سیلیکون کانولا',1,246);
+ `);
+ const entry={...f.entry,productName:'تروکار 12 دوقلو',moduleName};
+ const displayed=await ok(await f.preview({...entry,totalCount:6,healthyCount:6}));
+ assert.equal(displayed.ready,false);
+ assert.deepEqual(displayed.preview.inputs.map(row=>[row.catalogCode,row.unit,row.requiredQty,row.availableQty,row.shortage]),[['ET034','عدد',6,5,1]]);
+ assert.equal(f.qty('PRESS-SILICONE'),5);
+ const key=crypto.randomUUID(),id=(await ok(await f.post(entry,{actor,key}),201)).record.id;
+ assert.equal((await ok(await f.post(entry,{actor,key}))).record.id,id);
+ assert.equal(f.qty('PRESS-SILICONE'),2);
+ await ok(await f.post({...entry,action:'update',id,expectedRevision:0,reason:'اصلاح شمارش',totalCount:2,healthyCount:2},{actor}));
+ assert.equal(f.qty('PRESS-SILICONE'),3);
+ f.sql.exec("UPDATE inventory_items SET catalog_item_id='OTHER-SILICONE-CATALOG' WHERE id='PRESS-SILICONE'");
+ const conflict=await f.cancel(id);
+ assert.equal(conflict.status,409);
+ assert.match((await conflict.json()).error,/ET034/);
+ f.sql.exec("UPDATE inventory_items SET catalog_item_id='SILICONE-CATALOG' WHERE id='PRESS-SILICONE'");
+ await ok(await f.cancel(id));
+ assert.equal(f.qty('PRESS-SILICONE'),5);
+ assert.equal(f.qty('OTHER-SILICONE'),100);
+});
+
 for(const [moduleName,row] of [['بسته بندی 12 دوقلو - ولو یک تکه',297],['بسته بندی 12 دوقلو - ولو 4 تکه',307]]){
  test('BPD-12 '+moduleName+' follows the pinned active BOM and reverses the printed pieces once',async t=>{
   const f=await setup(t);
