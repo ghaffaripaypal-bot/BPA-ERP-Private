@@ -7,6 +7,7 @@ const rows = new Map([
 const steelKey = 'trocar:پین استیل';
 const pcName = 'پین پلی کربنات';
 const pcId = 'CAT-0109F158-2';
+const invalidPin = () => Object.assign(Error('کد یا واحد پین پلی‌کربنات ET053 در مسیر ماندرن استیل نیازمند بررسی است.'), {status:409});
 
 export function steelPinPartName(version, input) {
   return version === steelMandrelFlow && rows.get(input.parent_key) === input.source_row &&
@@ -23,9 +24,24 @@ export function applySteelPinPolicy(version, parent, inputs, catalog, {restored,
   if (old.length !== 1 || old[0].source_row !== rows.get(parent) || old[0].quantity !== 2 ||
       old[0].kind !== 'raw' || old[0].catalog_id !== 'CAT-DF80AFC5-3' || old[0].catalog_code !== 'ET018' ||
       old[0].unit !== 'عدد' || item.length !== 1 || item[0].id !== pcId || item[0].base_unit !== 'عدد')
-    throw Object.assign(Error('کد یا واحد پین پلی‌کربنات ET053 در مسیر ماندرن استیل نیازمند بررسی است.'), {status:409});
+    throw invalidPin();
   Object.assign(old[0], {name:pcName,catalog_id:pcId,catalog_code:'ET053',identityApproval:{source:'پین پلی‌کربنات ماندرن استیل طبق تأیید مالک'}});
   return {version,parent,catalogId:pcId};
+}
+
+export async function resolveDirectSteelPin(db, version, definition, line, catalog) {
+  const sourceRow = rows.get(definition.id);
+  if (version !== steelMandrelFlow || !sourceRow || definition.family+':'+line.name !== steelKey) return null;
+  const input = definition.inputs.find(part => part.name === line.name);
+  if (input?.quantity !== 2 || input?.unit !== 'عدد' || input?.source?.file !== 'trocar.xlsx' ||
+      input?.source?.sheet !== 'مواداولیه' || input?.source?.row !== sourceRow) throw invalidPin();
+  const source = await db.prepare(`SELECT e.*, i.quantity, i.source_row FROM assembly_flow_inputs i
+    JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key
+    WHERE i.version_id=? AND i.parent_key=? AND e.entity_key=? AND e.family=? AND e.name=? AND e.stock_status='linked'`)
+    .bind(version,definition.id,steelKey,definition.family,line.name).first();
+  if (!source) throw invalidPin();
+  applySteelPinPolicy(version,definition.id,[source],catalog,{});
+  return {name:line.name,catalogId:source.catalog_id,code:source.catalog_code,unit:source.unit};
 }
 
 // A posted output offsets the raw identity established when that lot was made.

@@ -8,6 +8,7 @@ import {operationalSupplyWarehouseCodes,summarizeSupply} from './production-supp
 import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
 import {readMandrelReceiptContents,receiptBackedMandrel} from './mandrel-receipt-contents.mjs';
+import {compareExactQuantity,exactQuantitySum,positiveQuantityDifference} from './purchase-receipts.mjs';
 const tolerance=1e-7;
 const operationalStockFilter="AND w.code IN ("+operationalSupplyWarehouseCodes.map(code=>"'"+code+"'").join(',')+")";
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
@@ -27,17 +28,42 @@ async function cachedInstalled(db,cache){
  if(cache.installed===undefined)cache.installed=await supplyInstalled(db);
  return cache.installed;
 }
-function applyReservationStock(raw,excludeOrderId){
+const outstandingExact=hold=>positiveQuantityDifference(hold.quantity,hold.fulfilled_qty);
+function exactStockReservations(raw,stock,excludeOrderId,pending){
+ const holds=raw.holds.filter(row=>row.item_id===stock.id);
+ const own=holds.filter(row=>row.source_id===excludeOrderId).map(outstandingExact);
+ const consumed=raw.restored.filter(row=>row.item_id===stock.id).map(row=>row.quantity);
+ const allocated=exactQuantitySum(holds.filter(row=>row.source_id!==excludeOrderId).map(outstandingExact));
+ const key=stock.warehouse_id+'|'+stock.catalog_item_id;
+ const legacy=pending.get(key)||'0';
+ const space=positiveQuantityDifference(stock.current_qty,allocated);
+ const assigned=compareExactQuantity(space,legacy)<0?space:legacy;
+ pending.set(key,positiveQuantityDifference(legacy,assigned));
+ const reservedExact=exactQuantitySum([allocated,assigned]);
+ return {...stock,reserved:Number(reservedExact),reservedExact,
+  ownReserved:Number(exactQuantitySum([...own,...consumed])),
+  available:Number(positiveQuantityDifference(stock.current_qty,reservedExact))};
+}
+function applyReservationStock(raw,excludeOrderId,exactStockCatalogId){
  if(raw.simple)return raw.stocks;
- const pending=new Map(raw.pending);
- return raw.stocks.map(s=>{const mine=raw.holds.filter(r=>r.item_id===s.id&&r.source_id===excludeOrderId).reduce((n,r)=>n+Math.max(0,r.quantity-r.fulfilled_qty),0);
+ const pending=new Map(raw.pending),pendingExact=new Map();
+ if(exactStockCatalogId){
+  for(const row of raw.legacy){
+   if(row.catalog_item_id!==exactStockCatalogId)continue;
+   const key=row.warehouse_id+'|'+row.catalog_item_id;
+   pendingExact.set(key,exactQuantitySum([pendingExact.get(key)||'0',outstandingExact(row)]));
+  }
+ }
+ return raw.stocks.map(s=>{
+  if(exactStockCatalogId&&s.catalog_item_id===exactStockCatalogId)return exactStockReservations(raw,s,excludeOrderId,pendingExact);
+  const mine=raw.holds.filter(r=>r.item_id===s.id&&r.source_id===excludeOrderId).reduce((n,r)=>n+Math.max(0,r.quantity-r.fulfilled_qty),0);
   let reserved=raw.holds.filter(r=>r.item_id===s.id&&r.source_id!==excludeOrderId).reduce((n,r)=>n+Math.max(0,r.quantity-r.fulfilled_qty),0);
   const k=s.warehouse_id+'|'+(s.catalog_item_id||s.item_name),old=Math.min(Math.max(0,Number(s.current_qty)-reserved),pending.get(k)||0);pending.set(k,Math.max(0,(pending.get(k)||0)-old));reserved+=old;
   const ownRestored=raw.restored.filter(r=>r.item_id===s.id).reduce((n,r)=>n+Number(r.quantity),0);
   return{...s,reserved,ownReserved:mine+ownRestored,available:Math.max(0,Number(s.current_qty)-reserved)};
  });
 }
-export async function reservationStock(db,{excludeOrderId='',restoredRecordId='',stockScope='operational',cache}={}){
+export async function reservationStock(db,{excludeOrderId='',restoredRecordId='',stockScope='operational',cache,exactStockCatalogId}={}){
  const key=stockScope+'|'+restoredRecordId;
  let raw=cache?.rawStock.get(key);
  if(!raw){
@@ -48,11 +74,11 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
    const legacy=await all(db,"SELECT * FROM stock_reservations r WHERE status='active' AND NOT EXISTS(SELECT 1 FROM production_stock_allocations a WHERE a.reservation_id=r.id)");
    const pending=new Map();for(const r of legacy){const k=r.warehouse_id+'|'+(r.catalog_item_id||r.item_name);pending.set(k,(pending.get(k)||0)+Math.max(0,r.quantity-r.fulfilled_qty));}
    const restored=restoredRecordId?await all(db,'SELECT u.*,a.item_id FROM production_reservation_usage u JOIN production_stock_allocations a ON a.reservation_id=u.reservation_id WHERE u.record_id=? AND u.reversed=0',restoredRecordId):[];
-   raw={simple:false,stocks,holds,pending:[...pending],restored};
+   raw={simple:false,stocks,holds,legacy,pending:[...pending],restored};
   }
   cache?.rawStock.set(key,raw);
  }
- return applyReservationStock(raw,excludeOrderId);
+ return applyReservationStock(raw,excludeOrderId,exactStockCatalogId);
 }
 /** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,planSourceReview?:boolean,explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
 export async function supplyForOrder(db,value,supplyOptions={}){

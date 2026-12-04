@@ -9,10 +9,24 @@ import {stockTransactionGuard,stockResultGuard} from './stock-transaction-guard.
 import {planAssemblyTraceUse,reverseAssemblyTraceUse} from './assembly-module-trace.mjs';
 import {countedHolderSources,countedBaselineIdentities} from './assembly-count-custody.mjs';
 import {resolveApprovedAssemblyIdentity,sideRivetShortageNote} from './assembly-source-approvals.mjs';
+import {directValveReceiptItems,planApprovedDirectValve,planApprovedTrocarDirectInput} from './trocar-direct-input-policy.mjs';
+import {approvedBomUnitConversion} from './bom-unit-approvals.mjs';
+import {resolveDirectSteelPin} from './steel-mandrel-pin.mjs';
+import {exactQuantitySum,exactQuantityDifference,positiveQuantityDifference} from './purchase-receipts.mjs';
+import {exactTransferBalance} from './warehouse-transfer-exact.mjs';
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const normal=value=>String(value||'').trim().replace(/[\s‌]+/g,' ').replace(/[يى]/g,'ی').replace(/ك/g,'ک');
 const guard=db=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END");
 const fail=(message,status=422,code='INVALID_MODULE_EXECUTION',details={})=>{throw new AssemblyModuleError(message,status,code,details);};
+const clipGlueModules=new Set(['clips:ماژول چسب لارج','clips:ماژول چسب مدیوم','clips:ماژول چسب ایکس لارج']);
+const clipGlueUnit=approvedBomUnitConversion('EC013','عدد','رول');
+const sourceGlue=(definition,line)=>clipGlueModules.has(definition.id)&&line.name==='چسب'&&line.unit===clipGlueUnit.from&&!line.catalogItemId&&!line.moduleId;
+const stockRevisionGuard=(db,revision)=>db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(revision);
+const approvedUnitForAllocation=(receipt,allocation)=>receipt.approvedRawIdentities?.find(identity=>identity.name===allocation.name&&identity.catalogId===allocation.catalogItemId&&identity.unit===allocation.unit)?.unitApproval;
+function convertedBalance(db,item,quantity,delta){
+ try{return exactTransferBalance(db,item.id,item.warehouse_id,quantity,delta,true,"json('ASSEMBLY_EXECUTION_CONFLICT')");}
+ catch {fail('ماندهٔ رول چسب در دقت قابل ثبت نیست؛ موجودی را بازبینی کنید.',409);}
+}
 export async function readModuleReceipt(db,recordId){
  if(!await moduleSchemaReady(db))return null;
  const row=await db.prepare('SELECT * FROM assembly_module_receipts WHERE record_id=? ORDER BY revision_no DESC LIMIT 1').bind(recordId).first();
@@ -81,27 +95,43 @@ export async function planModuleExecution(db,user,p,internal={}){
   for(const waste of p.wasteRows||[]){const line=needed.find(r=>r.name===waste.part);if(!line||!Number.isSafeInteger(waste.count)||waste.count<=0||!Number.isSafeInteger(line.quantity+waste.count))fail('ضایعات باید از ورودی مستقیم همین ماژول و صحیح مثبت باشد.');line.quantity+=waste.count;}
   // The old output is about to be reversed. It cannot supply its own replacement.
   const retiringOutputs=new Set((previous?.receipt.outputs||[]).map(output=>output.itemId));
-  const stocks=(await reservationStock(db)).filter(s=>s.warehouse_id===assembly.id&&!retiringOutputs.has(s.id)).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
-  const catalog=await all(db,'SELECT id,code,name,base_unit,is_active FROM inventory_catalog'),countIdentities=await countedBaselineIdentities(db),countCustody=definition.family==='stapler'&&definition.reusePredecessor==='دمونتاژ کارتریج'?await countedHolderSources(db,{recordId:p.recordId,restoringMovementIds:internal.restoringMovementIds||[]}):[];
+  const glueConversion=needed.some(line=>sourceGlue(definition,line));
+  if(!previous&&glueConversion){
+   const stockRevision=await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first();
+   if(stockRevision)statements.push(stockRevisionGuard(db,stockRevision.revision));
+  }
+  const readCatalog=()=>all(db,'SELECT id,code,name,base_unit,is_active FROM inventory_catalog');
+  const glueCatalog=glueConversion?await readCatalog():null;
+  const exactStockCatalogId=glueCatalog?.find(item=>item.is_active===1&&String(item.code).toUpperCase()==='EC013')?.id;
+  const stocks=(await reservationStock(db,{exactStockCatalogId})).filter(s=>s.warehouse_id===assembly.id&&!retiringOutputs.has(s.id)).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
+  const catalog=glueCatalog??await readCatalog(),countIdentities=await countedBaselineIdentities(db),countCustody=definition.family==='stapler'&&definition.reusePredecessor==='دمونتاژ کارتریج'?await countedHolderSources(db,{recordId:p.recordId,restoringMovementIds:internal.restoringMovementIds||[]}):[];
   const flowVersion=!frozen?await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first():null;
   const shortages=[];
   for(const line of needed){
    const names=[line.name,...(state.aliases[line.name]||[])].map(normal),isWip=Boolean(line.moduleId)||!line.catalogItemId&&state.modules.some(m=>m.family===definition.family&&m.name===line.name);
    if(line.catalogItemId){const master=catalog.find(c=>c.id===line.catalogItemId);if(!master||master.is_active!==1||master.base_unit!==line.unit||master.name!==line.name)fail('قطعه انتخاب‌شده در کاتالوگ تغییر کرده است؛ تعریف ماژول را بازبینی کنید.');statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(master.id,master.name,master.base_unit));}
-   // Resolve the same approved raw identity as operational planning, with the
-   // exact parent context. A direct coefficient never changes inventory units.
-   let approvedCatalog;
+   // Resolve raw identity in its exact parent context. The source coefficient
+   // stays in pieces and only the approved clip adhesive uses a roll balance.
+   let approvedCatalog,unitApproval;
    if(!line.catalogItemId&&!isWip&&!line.reuseSource){
     let identity=frozen?.receipt.approvedRawIdentities?.find(item=>item.name===line.name);
     if(!frozen){
+     identity=await resolveDirectSteelPin(db,flowVersion?.id,definition,line,catalog);
      const approved=resolveApprovedAssemblyIdentity({
       entity_key:definition.family+':'+line.name,family:definition.family,name:line.name,
       kind:'raw',unit:line.unit,stock_status:'unit_or_code_missing',catalog_id:'',catalog_code:'',
      },catalog,{parentKey:definition.id});
      if(approved.ownerSpringRequired&&approved.stock_status!=='linked')fail('هویت مصوب فنر در کاتالوگ فعال و یکتا نیست؛ تعریف و موجودی را بازبینی کنید.',409);
      if(approved.ownerBladeRequired&&approved.stock_status!=='linked')fail('هویت مصوب تیغ سایز ۵ در کاتالوگ فعال و یکتا نیست؛ تعریف و موجودی را بازبینی کنید.',409);
-     if(approved.identityApproval&&approved.stock_status==='linked'&&approved.unit===line.unit&&!approved.unitApproval){
+     if(sourceGlue(definition,line)){
+      if(approved.stock_status!=='linked'||approved.unitApproval!==clipGlueUnit||String(approved.catalog_code).toUpperCase()!=='EC013')fail('هویت یا واحد مصوب چسب کلیپس (EC013، رول) معتبر نیست؛ کاتالوگ را بازبینی کنید.',409);
+      identity={name:line.name,catalogId:approved.catalog_id,code:approved.catalog_code,unit:approved.unit,unitApproval:clipGlueUnit};
+     }else if(!identity&&approved.identityApproval&&approved.stock_status==='linked'&&approved.unit===line.unit&&!approved.unitApproval){
       identity={name:line.name,catalogId:approved.catalog_id,code:approved.catalog_code,unit:line.unit};
+     }
+     if(!identity){
+      const valve=await planApprovedDirectValve(db,catalog,{definition,line,productName:p.productName,version:flowVersion?.id});
+      if(valve){identity=valve.identity;statements.push(...valve.statements);}
      }
      if(!identity&&flowVersion){
       const source=await db.prepare("SELECT catalog_id,catalog_code,unit FROM assembly_flow_entities WHERE version_id=? AND entity_key=? AND family=? AND name=? AND kind='raw' AND stock_status='linked'").bind(flowVersion.id,definition.family+':'+line.name,definition.family,line.name).first();
@@ -110,16 +140,28 @@ export async function planModuleExecution(db,user,p,internal={}){
        statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM assembly_flow_entities WHERE version_id=? AND entity_key=? AND family=? AND name=? AND kind='raw' AND stock_status='linked' AND catalog_id=? AND catalog_code=? AND unit=?) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(flowVersion.id,definition.family+':'+line.name,definition.family,line.name,source.catalog_id,source.catalog_code,source.unit));
       }
      }
+     if(!identity&&definition.family==='trocar'){
+      const source=await planApprovedTrocarDirectInput(db,catalog,{definition,line,productName:p.productName});
+      if(source){identity=source.identity;statements.push(...source.statements);}
+     }
     }
     if(identity){
+     if(identity.unitApproval){
+      if(!sourceGlue(definition,line)||identity.code.toUpperCase()!=='EC013'||identity.unitApproval.from!==clipGlueUnit.from||identity.unitApproval.to!==clipGlueUnit.to||identity.unitApproval.factor!==clipGlueUnit.factor)fail('ضریب ثبت‌شدهٔ چسب کلیپس معتبر نیست؛ رسید را بازبینی کنید.',409);
+      unitApproval=identity.unitApproval;
+     }
+     const inventoryUnit=unitApproval?.to||line.unit;
      const matches=catalog.filter(item=>item.is_active===1&&item.code.toUpperCase()===identity.code.toUpperCase());
-     approvedCatalog=matches.length===1&&matches[0].id===identity.catalogId&&matches[0].code===identity.code&&matches[0].base_unit===line.unit&&identity.unit===line.unit?matches[0]:null;
+     approvedCatalog=matches.length===1&&matches[0].id===identity.catalogId&&matches[0].code===identity.code&&matches[0].base_unit===inventoryUnit&&identity.unit===inventoryUnit?matches[0]:null;
      if(!approvedCatalog)fail('هویت مصوب جزء «'+line.name+'» در کاتالوگ تغییر کرده است؛ تعریف را بازبینی کنید.',409);
      (receipt.approvedRawIdentities??=[]).push(identity);
+     if(unitApproval){line.quantity=line.quantity/(1/unitApproval.factor);line.unit=inventoryUnit;}
      statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(approvedCatalog.id,approvedCatalog.code,line.unit,approvedCatalog.code));
     }
    }
+   const valveItems=directValveReceiptItems(frozen,definition,line,p.productName);
    const candidates=stocks.filter(s=>{
+    if(valveItems&&!valveItems.has(s.id))return false;
     const link=links.find(l=>l.item_id===s.id),old=legacy.find(l=>l.item_id===s.id),master=catalog.find(c=>c.id===s.catalog_item_id);
     const counted=countIdentities.get(s.id);if((counted?.recovered||old?.stock_status==='counted_recovered_holder')&&!line.reuseSource)return false;
     if(line.reuseSource)return s.id===line.reuseSource&&(link?.disposition==='reusable'&&link.module_id===definition.family+':'+definition.reusePredecessor||countCustody.some(c=>c.itemId===s.id));
@@ -133,20 +175,30 @@ export async function planModuleExecution(db,user,p,internal={}){
    for(const item of candidates){const count=countCustody.find(c=>c.itemId===item.id);if(!count)continue;item.reuse={sourceKind:'count_baseline',sourceCountId:count.sourceCountId,sourceRow:count.sourceRow,capacity:count.capacity,used:count.used,external:count.external,guards:count.guards};item.available=Math.min(item.available,Math.max(0,count.capacity-count.used));}
    const identities=new Set(candidates.map(s=>s.catalog_item_id).filter(Boolean));const mixedRivet=isWip&&definition.family==='stapler'&&line.name===sideRivetStage&&[...identities].every(id=>catalog.some(c=>c.id===id&&['ES018',sideRivetCode].includes(c.code)&&c.base_unit===line.unit));
    if(identities.size>1&&!mixedRivet)fail('نام جزء «'+line.name+'» به چند کالای پایه متصل است؛ ابتدا هویت را بررسی کنید.');
-   if(candidates.some(s=>s.unit!==line.unit||!Number.isSafeInteger(s.current_qty)||s.current_qty<0))fail('مانده یا واحد موجودی «'+line.name+'» معتبر نیست؛ موجودی قبلی تغییر نکرد.');
-   const available=candidates.reduce((n,s)=>n+s.available,0);
+   const validStock=unitApproval?value=>Number.isFinite(value)&&value<=Number.MAX_SAFE_INTEGER:Number.isSafeInteger;
+   if(candidates.some(s=>s.unit!==line.unit||!validStock(s.current_qty)||s.current_qty<0))fail('مانده یا واحد موجودی «'+line.name+'» معتبر نیست؛ موجودی قبلی تغییر نکرد.');
+   const convertedCurrent=item=>exactQuantitySum([item.current_qty,internal.restored?.get(item.id)||0,...allocations.filter(a=>a.itemId===item.id).map(a=>-a.quantity)]);
+   const freeRolls=item=>positiveQuantityDifference(convertedCurrent(item),item.reservedExact??item.reserved??0);
+   const free=unitApproval?item=>Number(freeRolls(item)):item=>item.available;
+   const availableRolls=unitApproval?exactQuantitySum(candidates.map(freeRolls)):null;
+   const available=unitApproval?Number(availableRolls):candidates.reduce((n,s)=>n+free(s),0);
+   const shortage=unitApproval?Number(positiveQuantityDifference(line.quantity,availableRolls)):Math.max(0,line.quantity-available);
    const catalogCode=line.catalogItemId?catalog.find(item=>item.id===line.catalogItemId)?.code:approvedCatalog?.code;
    const identity=isWip?{sourceStage:line.name}:catalogCode?{catalogCode}:{};
-   previewInputs.push({name:line.name,unit:line.unit,requiredQty:line.quantity,availableQty:available,shortage:Math.max(0,line.quantity-available),reusable:Boolean(line.reuseSource),...identity});
-   if(available<line.quantity){shortages.push({name:line.name,required:line.quantity,available,shortage:line.quantity-available,unit:line.unit,...identity});continue;}
-   let left=line.quantity;for(const item of candidates){const used=Math.min(left,item.available);if(used<=0)continue;left-=used;item.available-=used;
+   previewInputs.push({name:line.name,unit:line.unit,requiredQty:line.quantity,availableQty:available,shortage,reusable:Boolean(line.reuseSource),...identity});
+   if(shortage){shortages.push({name:line.name,required:line.quantity,available,shortage,unit:line.unit,...identity});continue;}
+   let left=line.quantity;for(const item of candidates){const used=Math.min(left,free(item));if(used<=0)continue;
+    const plannedBalance=unitApproval?convertedBalance(db,item,Number(convertedCurrent(item)),-used):null;
+    left=unitApproval?Number(exactQuantityDifference(left,used)):left-used;item.available-=used;
     const movementId='AMMV-'+crypto.randomUUID();allocations.push({itemId:item.id,warehouseId:item.warehouse_id,name:line.name,itemName:item.item_name,unit:item.unit,quantity:used,lot:item.lot_number||'',catalogItemId:item.catalog_item_id||'',movementId,kind:item.reuse?.sourceKind==='count_baseline'?'count_reuse_custody':item.reuse?'reuse_custody':'direct',...(item.reuse?.sourceKind==='count_baseline'?{sourceCountId:item.reuse.sourceCountId,sourceRow:item.reuse.sourceRow}:item.reuse?{sourceReceiptId:item.reuse.receiptId}:{})});
     if(item.reuse?.sourceKind==='count_baseline')statements.push(...item.reuse.guards);
     if(countIdentities.has(item.id))statements.push(...countIdentities.get(item.id).guards);
     if(item.reuse&&item.reuse.sourceKind!=='count_baseline'){const alreadyPlanned=claims.filter(c=>c.itemId===item.id).reduce((n,c)=>n+c.quantity,0);statements.push(db.prepare("SELECT CASE WHEN (SELECT COALESCE(SUM(quantity),0) FROM assembly_module_reuse_claims WHERE item_id=?)=? AND ?-(SELECT COALESCE(SUM(quantity),0) FROM assembly_module_reuse_claims WHERE item_id=?)>=? AND (SELECT id FROM assembly_module_receipts WHERE record_id=(SELECT record_id FROM assembly_module_receipts WHERE id=?) ORDER BY revision_no DESC LIMIT 1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(item.id,item.reuse.used+alreadyPlanned,item.reuse.capacity,item.id,used,item.reuse.receiptId,item.reuse.receiptId));claims.push({itemId:item.id,sourceReceiptId:item.reuse.receiptId,quantity:used});}
     statements.push(stockTransactionGuard(db,item.id,item.warehouse_id,used),stockResultGuard(db,item.id,item.warehouse_id,-used));
     if(item.reuse&&item.reuse.sourceKind!=='count_baseline'){claims.at(-1).movementId=movementId;statements.push(db.prepare(`SELECT CASE WHEN (${externalReuseSql})=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(item.id,item.reuse.external));}
-    statements.push(db.prepare('UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND warehouse_id=? AND item_name=? AND unit=? AND catalog_item_id=? AND lot_number=? AND current_qty>=?').bind(used,p.workDate,item.id,item.warehouse_id,item.item_name,item.unit,item.catalog_item_id||'',item.lot_number||'',used),guard(db),movement(db,user,p,item,-used,'production_consume',item.reuse?.sourceKind==='count_baseline'?'انتقال مالکیت هولدر شمارش مصوب؛ ماده خام تازه نیست':item.reuse?'انتقال مالکیت هولدر برگشتی از دمونتاژ؛ ماده خام تازه نیست':'مصرف مستقیم ماژول '+(definition.displayName||definition.name),movementId));
+    if(plannedBalance)statements.push(plannedBalance.guard);
+    const consumeNote=item.reuse?.sourceKind==='count_baseline'?'انتقال مالکیت هولدر شمارش مصوب؛ ماده خام تازه نیست':item.reuse?'انتقال مالکیت هولدر برگشتی از دمونتاژ؛ ماده خام تازه نیست':'مصرف مستقیم ماژول '+(definition.displayName||definition.name)+(unitApproval?'؛ '+unitApproval.source+'؛ کد EC013':'');
+    statements.push(db.prepare('UPDATE inventory_items SET current_qty=COALESCE(?,current_qty-?),last_movement_at=? WHERE id=? AND warehouse_id=? AND item_name=? AND unit=? AND catalog_item_id=? AND lot_number=? AND current_qty>=?').bind(plannedBalance?.nextQuantity??null,used,p.workDate,item.id,item.warehouse_id,item.item_name,item.unit,item.catalog_item_id||'',item.lot_number||'',used),guard(db),movement(db,user,p,item,-used,'production_consume',consumeNote,movementId));
     if(item.reuse&&item.reuse.sourceKind!=='count_baseline')statements.push(db.prepare('INSERT INTO assembly_module_reuse_claims(id,item_id,source_receipt_id,record_id,execution_receipt_id,movement_id,quantity) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),item.id,item.reuse.receiptId,p.recordId,receiptId,movementId,used));
     if(!left)break;
    }
@@ -187,9 +239,9 @@ export async function reviseModuleExecution(db,user,beforeRecord,afterRecord,was
  const protectOperationalLock=before.definition.family==='stapler'&&before.definition.name==='ماژول فایر';
  if(protectOperationalLock&&await db.prepare(dependentLockQcSql).bind(beforeRecord.id).first())fail('این فایر مرجع آزمون قفل است؛ ابتدا سند وابسته را تعیین تکلیف کنید.',409,'MODULE_OUTPUT_IN_USE');
  const statements=[receiptGuard(db,before)],restored=new Map(),compensationAllocations=[],compensationOutputs=[],p={recordId:beforeRecord.id,workDate:afterRecord.work_date};
- const stockRevision=identityChanged?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null;
+ const stockRevision=identityChanged||before.receipt.approvedRawIdentities?.some(identity=>identity.unitApproval)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null;
  const editableStock=identityChanged?new Map((await reservationStock(db)).map(item=>[item.id,item.available])):null;
- if(stockRevision)statements.push(db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(stockRevision.revision));
+ if(stockRevision)statements.push(stockRevisionGuard(db,stockRevision.revision));
  if(protectOperationalLock)statements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS(${dependentLockQcSql}) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(beforeRecord.id));
  statements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS(${dependentSql}) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`).bind(beforeRecord.id));
  for(const output of before.receipt.outputs){
@@ -207,10 +259,14 @@ export async function reviseModuleExecution(db,user,beforeRecord,afterRecord,was
   const movementId='AMMV-'+crypto.randomUUID();compensationOutputs.push({itemId:item.id,movementId,quantity:output.quantity});
   statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>?) AND NOT EXISTS(SELECT 1 FROM assembly_module_receipts r,json_each(r.receipt_json,'$.referenceSources') s WHERE json_extract(s.value,'$.recordId')=? OR json_extract(s.value,'$.itemId')=?) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(output.itemId,beforeRecord.id,beforeRecord.id,output.itemId),stockTransactionGuard(db,item.id,item.warehouse_id,output.quantity),stockResultGuard(db,item.id,item.warehouse_id,-output.quantity),db.prepare('UPDATE inventory_items SET current_qty=current_qty-? WHERE id=? AND current_qty=?').bind(output.quantity,item.id,output.quantity),guard(db),movement(db,user,p,item,-output.quantity,'adjust','برگشت خروجی رسید ماژول برای اصلاح/ابطال',movementId));
  }
- for(const a of before.receipt.allocations){const item=await db.prepare('SELECT * FROM inventory_items WHERE id=?').bind(a.itemId).first();if(!item||item.warehouse_id!==a.warehouseId||item.unit!==a.unit||item.item_name!==a.itemName||(item.catalog_item_id||'')!==a.catalogItemId||String(item.lot_number||'')!==String(a.lot||''))fail('هویت موجودی مصرف‌شده تغییر کرده است؛ اصلاح متوقف شد.',409);restored.set(item.id,(restored.get(item.id)||0)+a.quantity);
+ for(const a of before.receipt.allocations){const item=await db.prepare('SELECT * FROM inventory_items WHERE id=?').bind(a.itemId).first();if(!item||item.warehouse_id!==a.warehouseId||item.unit!==a.unit||item.item_name!==a.itemName||(item.catalog_item_id||'')!==a.catalogItemId||String(item.lot_number||'')!==String(a.lot||''))fail('هویت موجودی مصرف‌شده تغییر کرده است؛ اصلاح متوقف شد.',409);
+  const restoredBefore=restored.get(item.id)||0,converted=approvedUnitForAllocation(before.receipt,a);
+  const balance=converted?convertedBalance(db,item,Number(exactQuantitySum([item.current_qty,restoredBefore])),a.quantity):null;
+  restored.set(item.id,converted?Number(exactQuantitySum([restoredBefore,a.quantity])):restoredBefore+a.quantity);
   const movementId='AMMV-'+crypto.randomUUID();
   compensationAllocations.push({itemId:a.itemId,movementId,quantity:a.quantity,warehouseId:a.warehouseId,itemName:a.itemName,unit:a.unit});
-  statements.push(stockResultGuard(db,item.id,item.warehouse_id,a.quantity),db.prepare('UPDATE inventory_items SET current_qty=current_qty+? WHERE id=? AND warehouse_id=? AND unit=? AND item_name=? AND catalog_item_id=? AND lot_number=?').bind(a.quantity,item.id,a.warehouseId,a.unit,a.itemName,a.catalogItemId,String(a.lot||'')),guard(db),movement(db,user,p,item,a.quantity,'adjust','برگشت مصرف رسید ماژول برای اصلاح/ابطال',movementId));
+  if(balance)statements.push(balance.guard);
+  statements.push(stockResultGuard(db,item.id,item.warehouse_id,a.quantity),db.prepare('UPDATE inventory_items SET current_qty=COALESCE(?,current_qty+?) WHERE id=? AND warehouse_id=? AND unit=? AND item_name=? AND catalog_item_id=? AND lot_number=?').bind(balance?.nextQuantity??null,a.quantity,item.id,a.warehouseId,a.unit,a.itemName,a.catalogItemId,String(a.lot||'')),guard(db),movement(db,user,p,item,a.quantity,'adjust','برگشت مصرف رسید ماژول برای اصلاح/ابطال',movementId));
   if(a.kind==='reuse_custody')statements.push(db.prepare('INSERT INTO assembly_module_reuse_claims(id,item_id,source_receipt_id,record_id,execution_receipt_id,movement_id,quantity) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),a.itemId,a.sourceReceiptId,beforeRecord.id,before.id,movementId,-a.quantity));
  }
  const traceReversal=await reverseAssemblyTraceUse(db,before,{cancel,compensationAllocations});
