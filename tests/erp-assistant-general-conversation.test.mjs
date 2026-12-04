@@ -50,8 +50,8 @@ for(const id of ['deepseek','openai']) {
         return modelResponse(id,body,'پاسخ کوتاه آزمایشی');
       }
       if(question.includes('یه مثال')){
-        assert.equal(body.input.length,4);
-        assert.equal(body.input[2].content,'پاسخ کوتاه آزمایشی');
+        assert.deepEqual(body.input.filter(item=>item.role==='assistant').map(item=>item.content),
+          ['پاسخ آزمایشی عمومی','پاسخ کوتاه آزمایشی']);
         return modelResponse(id,body,'مثال آزمایشی');
       }
       assert.equal(body.input.length,2);

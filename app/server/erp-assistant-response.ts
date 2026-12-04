@@ -114,7 +114,7 @@ export type ErpAssistantProvider = {
   identity?: AssistantProviderIdentity;
   conversational?:true;
   converse?(question:string, controls:{signal:AbortSignal; beforeModelRequest:()=>Promise<void>; onProgress:()=>void},
-    purpose:'education'|'general'|'report'|'language'|'intent', previous?:AssistantContextTurn):Promise<string>;
+    purpose:'education'|'general'|'report'|'language'|'intent', context?:readonly AssistantContextTurn[]):Promise<string>;
   respond(input: {
     question: string;
     tools: readonly ToolDefinition[];
@@ -518,7 +518,7 @@ async function* answerFrames(
       const presentationSignal=AbortSignal.any([providerSignal,AbortSignal.timeout(12000)]);
       startIdleTimer();
       try {
-        const plan=await abortable(provider.converse(turn.question,{...modelControls,signal:presentationSignal},'report',{question:outline}),presentationSignal);
+        const plan=await abortable(provider.converse(turn.question,{...modelControls,signal:presentationSignal},'report',[{question:outline}]),presentationSignal);
         return renderExplanation(plan,body,production,!reviseReport);
       } catch(error) {
         if(signal.aborted || ['AUTH_REQUIRED','ACCESS_DENIED'].includes(errorCode(error)))throw error;
@@ -587,12 +587,16 @@ async function* answerFrames(
     const mayUseDialogue = auto && !unavailable && !turn.context?.length && !turn.previousHidden
       && !turn.previousDeniedTopics?.length && !coverage.missing().length
       && !assistantNeedsExactReport(turn.question) && !turn.formats.length;
-    const previousDialogue = (conversational ? turn.dialogue?.at(-1) : undefined) ?? (mayUseDialogue && turn.readDialogue ? await abortable(turn.readDialogue(),signal) : undefined);
+    const recentDialogue = conversational ? turn.dialogue : undefined;
+    const fallbackTurn = !recentDialogue?.length && mayUseDialogue && turn.readDialogue
+      ? await abortable(turn.readDialogue(),signal) : undefined;
+    const dialogue = recentDialogue?.length ? recentDialogue : fallbackTurn ? [fallbackTurn] : [];
+    const hasDialogue = dialogue.length > 0;
     // Previous ERP text never becomes conversational memory. A report selector
     // requires an authorized read; an isolated message or public failure can
     // be discussed directly without treating it as a new data request.
     const directReply = conversational && mayUseDialogue && (!turn.previousReportAvailable || Boolean(turn.dialogue?.length));
-    if(turn.readSubject && (!previousDialogue || turn.previousReportAvailable) && (!turn.context?.length || turn.previousReportAvailable))tools.push(previousSubjectTool);
+    if(turn.readSubject && (!hasDialogue || turn.previousReportAvailable) && (!turn.context?.length || turn.previousReportAvailable))tools.push(previousSubjectTool);
     async function independentIntent() {
       if(!provider.converse)return 'records';
       startIdleTimer();
@@ -603,10 +607,10 @@ async function* answerFrames(
         return 'records';
       } finally { stopIdleTimer(); }
     }
-    async function generalReply(previous?:AssistantContextTurn) {
+    async function generalReply() {
       if(!provider.converse)throw new AssistantIssue('ASSISTANT_UNAVAILABLE');
       startIdleTimer();
-      const reply=await abortable(provider.converse(turn.question,modelControls,'general',previous),providerSignal).finally(stopIdleTimer);
+      const reply=await abortable(provider.converse(turn.question,modelControls,'general',dialogue),providerSignal).finally(stopIdleTimer);
       await recheck();
       turn.isolatedDialogue=true;
       return reply;
@@ -615,7 +619,7 @@ async function* answerFrames(
       question: turn.question, tools: turn.exportPrevious ? [...tools, exportPreviousTool, declineTool] : [...tools, declineTool], context: conversational ? turn.dialogue ?? (!turn.readSubject ? turn.context : []) : turn.context,
       // Context lookup and the single routing correction consume planner calls
       // but never increase the separate cap on actual ERP reads.
-      allowGeneral:directReply, conversationMode:conversational, toolBudget:toolBudget+(turn.previousReportAvailable?2:0), awaitingFormat:turn.awaitingFormat, previousDialogueAvailable:!!previousDialogue, previousReportAvailable:turn.previousReportAvailable, reportReady:decision=>coverage.complete(decision),
+      allowGeneral:directReply, conversationMode:conversational, toolBudget:toolBudget+(turn.previousReportAvailable?2:0), awaitingFormat:turn.awaitingFormat, previousDialogueAvailable:hasDialogue, previousReportAvailable:turn.previousReportAvailable, reportReady:decision=>coverage.complete(decision),
       ...modelControls,
     };
     response = provider.respond(modelInput);
@@ -653,7 +657,7 @@ async function* answerFrames(
             intent=await independentIntent();
             if(intent==='language' || intent==='conversation') {
               startIdleTimer();
-              const reply=await abortable(provider.converse(turn.question,modelControls,intent==='language'?'language':'general',previousDialogue),providerSignal);
+              const reply=await abortable(provider.converse(turn.question,modelControls,intent==='language'?'language':'general',dialogue),providerSignal);
               await recheck();
               turn.isolatedDialogue=true;
               yield {type:'delta',text:reply};
@@ -693,8 +697,8 @@ async function* answerFrames(
         if(!body&&!unavailable&&!auto)throw new AssistantIssue('DATA_REQUIRED');
         const nativeAnswer = !text && directReply && !usedTool && directText.trim();
         if (nativeAnswer) turn.isolatedDialogue=true;
-        const continued = !text && !nativeAnswer && previousDialogue && !grounded && !toolCalls && !consultedSelector
-          ? await generalReply(previousDialogue) : '';
+        const continued = !text && !nativeAnswer && hasDialogue && !grounded && !toolCalls && !consultedSelector
+          ? await generalReply() : '';
         yield {type:'delta',text:text || nativeAnswer || continued || (toolCalls ? 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.' : noReadClarification)};
         const downloadableReports = reports.filter(report => supportsAssistantReportFile(report.access));
         if (grounded && requestedOutput.size && downloadableReports.length) {
@@ -738,8 +742,8 @@ async function* answerFrames(
         const selector=prior.history.at(-1)?.selector;
         if(!selector) {
           const denied=stillDeniedReportTopics(prior.previousDeniedTopics??[],tools);
-          if(conversational && !prior.previousHidden && !denied.length && previousDialogue && mayUseDialogue){
-            yield {type:'delta',text:await generalReply(previousDialogue)};
+          if(conversational && !prior.previousHidden && !denied.length && hasDialogue && mayUseDialogue){
+            yield {type:'delta',text:await generalReply()};
             yield completed();
             return;
           }
@@ -781,7 +785,7 @@ async function* answerFrames(
             return;
           }
           startIdleTimer();
-          const reply=await abortable(provider.converse(turn.question,modelControls,'language',previousDialogue),providerSignal).finally(stopIdleTimer);
+          const reply=await abortable(provider.converse(turn.question,modelControls,'language',dialogue),providerSignal).finally(stopIdleTimer);
           await recheck();
           turn.isolatedDialogue=true;
           yield {type:'delta',text:reply};
@@ -808,20 +812,20 @@ async function* answerFrames(
         // An empty decline is a routing miss, not proof of an empty report. Give
         // the planner one opportunity to interpret the message in its conversation.
         if(!retriedRouting && turn.previousReportAvailable && !toolCalls && !consultedSelector && !unavailable
-          && (reply==='' || (generalRequest==='continue' && !previousDialogue))) {
+          && (reply==='' || (generalRequest==='continue' && !hasDialogue))) {
           retriedRouting=true;
           toolResult={tool:event.name,data:{status:'REPORT_CONTEXT_AVAILABLE',instruction:'اگر کاربر دربارهٔ جواب قبلی حرف می‌زند، previous_report_subject را با intent=revise بگیر و داده را دوباره بخوان. برای سؤال مستقل مسیر مناسب همان سؤال را بگیر.'}};
           continue;
         }
         const canConverse=mayUseDialogue && !grounded && !toolCalls && !consultedSelector && !clarification;
-        const continueDialogue=generalRequest==='continue' || (reply==='' && previousDialogue && canConverse);
+        const continueDialogue=generalRequest==='continue' || (reply==='' && hasDialogue && canConverse);
         if(generalRequest==='new' || continueDialogue) {
           if (!canConverse) {
             reply='برای بررسی اطلاعات ثبت‌شده، نام گزارش یا موضوع موردنظرت را بگو.';
-          } else if (continueDialogue && !previousDialogue) {
+          } else if (continueDialogue && !hasDialogue) {
             reply='کدام متن یا موضوع را می‌گویی؟';
           } else {
-            reply=await generalReply(continueDialogue ? previousDialogue : undefined);
+            reply=await generalReply();
           }
         }
         if (reply && event.args && typeof event.args==='object' && ('concept' in event.args || 'greeting' in event.args || 'clarify' in event.args)

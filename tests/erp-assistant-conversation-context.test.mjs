@@ -83,6 +83,25 @@ for (const id of ['deepseek', 'openai']) {
     }
   });
 
+  test(id + ' retains safe dialogue when a rewrite or a recall is delegated to the tool-free model', async t => {
+    const first = 'برای پاکت بنفش یک عنوان با کلمهٔ نارون پیشنهاد کن.';
+    const rewrite = 'حالا فقط یه کلمه از عنوان قبلی رو نگه دار.';
+    const recall = 'Aval goftam pakatam che rangi bood?';
+    const { ask } = setup(t, id, body => {
+      const question = lastQuestion(body);
+      if (question === first) return { text: 'سایهٔ نارون' };
+      if (body.tools.length) return { calls: [{ name: 'no_erp_evidence', args:
+        question === rewrite ? { language: 'rewrite' } : { general: 'new' } }] };
+      const prior = body.input.slice(1, -1).map(item => item.content);
+      if (question === rewrite) return { text: prior.includes('سایهٔ نارون') ? 'نارون' : 'کدام عنوان؟' };
+      return { text: prior.includes(first) && prior.includes('نارون') ? 'بنفش' : 'کدام پاکت؟' };
+    });
+    assert.equal((await ask(first)).text, 'سایهٔ نارون');
+    assert.equal((await ask(rewrite)).text, 'نارون');
+    assert.equal((await ask(recall)).text, 'بنفش');
+    assert.equal((await ask(recall, { conversationId: crypto.randomUUID() })).text, 'کدام پاکت؟');
+  });
+
   test(id + ' can explain the actual preceding service failure without a report or private failure payload', async t => {
     const first = 'امروز برای شروع نامه چه بنویسم؟';
     const followup = id === 'openai' ? 'نتیجه‌اش چی شد که جوابمو نگرفتم؟' : 'Yani chi';
