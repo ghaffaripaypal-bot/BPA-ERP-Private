@@ -19,7 +19,7 @@ function modelResponse(id, body, text, action) {
 }
 
 for(const id of ['deepseek','openai']) {
-  test(id+' answers everyday questions and only carries the immediately preceding isolated reply',async t=>{
+  test(id+' keeps the tool-selected everyday reply path isolated from operational reports',async t=>{
     const f=erpAssistantFixture({});
     t.after(()=>f.close());
     const load=name=>f.load(new URL('../app/server/'+name+'.ts',import.meta.url));
@@ -33,9 +33,9 @@ for(const id of ['deepseek','openai']) {
         assert.ok(body.tools.find(tool=>tool.name==='no_erp_evidence').parameters.properties.general);
         assert.doesNotMatch(JSON.stringify(body.input),/TEST-GENERAL-SECRET|TEST-UNREADABLE/);
         if(question.includes('کوتاه') || question.includes('یه مثال')){
-          assert.match(body.input[0].content,/نوبت قبل همین گفتگو یک پرسش و پاسخ روزمره بود/);
           assert.equal(body.tools.some(tool=>tool.name==='previous_report_subject'),false);
-          assert.equal(body.input.length,2);
+          const preceding=body.input.filter(item=>item.role==='assistant').map(item=>item.content);
+          assert.deepEqual(preceding,question.includes('کوتاه') ? ['پاسخ آزمایشی عمومی'] : ['پاسخ آزمایشی عمومی','پاسخ کوتاه آزمایشی']);
           // A planner can decline ERP reads without selecting a general sub-option.
           return question.includes('کوتاه') ? modelResponse(id,body,'',{}) : modelResponse(id,body,'');
         }

@@ -15,7 +15,17 @@ function events(output, delta = '') {
   });
 }
 
-test('DeepSeek required-tool contract isolates non-ERP questions between a real stock report and its file',async t=>{
+// A presentation pass may choose among server-verified facts. It performs no reads.
+function presentFacts(body) {
+  assert.equal(body.tool_choice,'none');
+  const userTurns=body.input.filter(item=>item.role==='user');
+  const {facts}=JSON.parse(userTurns[0].content);
+  assert.ok(Array.isArray(facts) && facts.length);
+  const focus=facts.filter(item=>item.fact).map(item=>item.index);
+  return events([],JSON.stringify({style:'direct',focus}));
+}
+
+test('DeepSeek isolates non-ERP questions between a real stock report and its file',async t=>{
   const fixture = erpAssistantFixture({});
   t.after(()=>fixture.close());
   seedAssistantFinishedGoods(fixture);
@@ -26,6 +36,7 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
   const provider=createDeepSeekResponsesProvider('sk-'+'c'.repeat(32),{fetcher:async(url,init)=>{
     assert.equal(new URL(url).origin,'https://api.deepseek.com');
     const body=JSON.parse(init.body);
+    if(!body.tools.length)return presentFacts(body);
     const question=body.input.filter(item=>item.role==='user').at(-1).content[0].text;
     if(question==='چرا؟'){
       const context=body.input.filter(item=>item.role==='user').at(-2);
@@ -38,7 +49,7 @@ test('DeepSeek required-tool contract isolates non-ERP questions between a real 
       assert.equal(JSON.parse(result.output).data.productCode,'BPD-10');
       return events([{type:'message',role:'assistant',content:[{type:'output_text',text:'UNSUPPORTED-SUM-787'}]}],'UNSUPPORTED-SUM-787');
     }
-    assert.equal(body.tool_choice,'required');
+    assert.equal(body.tool_choice,'auto');
     const weather=question.includes('هوا');
     if (weather) {
       assert.ok(!body.tools.some(tool=>tool.name==='previous_report_subject'));
@@ -99,6 +110,7 @@ test('one tool flag cannot finish a compound request before both real sources re
   let calls=0;
   const provider=load('erp-assistant-deepseek').createDeepSeekResponsesProvider('sk-'+'c'.repeat(32),{fetcher:async(url,init)=>{
     const payload=JSON.parse(init.body);
+    if(!payload.tools.length)return presentFacts(payload);
     const plan=calls++===0;
     const name=plan?'monthly_production_shortages':'injection_weekly_holds';
     if(calls>2)throw Error('Unexpected generation after both reads');
@@ -129,6 +141,7 @@ test('a purchase result marked finished still waits for the requested production
   let calls=0;
   const provider=load('erp-assistant-deepseek').createDeepSeekResponsesProvider('sk-'+'c'.repeat(32),{fetcher:async(url,init)=>{
     const body=JSON.parse(init.body);
+    if(!body.tools.length)return presentFacts(body);
     const purchase=calls++===0;
     const name=purchase?'open_purchase_requests':'operational_report';
     assert.ok(body.tools.some(tool=>tool.name===name),'registered and authorized reader '+name);

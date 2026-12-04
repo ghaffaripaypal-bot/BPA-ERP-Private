@@ -186,6 +186,7 @@ test('report feedback reroutes a blank decline, explains refreshed evidence, and
   const weather='آب‌وهوای فردا چطوره؟';
   const thread=crypto.randomUUID();
   let rewrites=0;
+  let originalPresentations=0;
   let correctedMiss=false;
   const {f,ask}=setup(t,body=>{
     const messages=body.input.filter(entry=>entry.role==='user');
@@ -200,10 +201,16 @@ test('report feedback reroutes a blank decline, explains refreshed evidence, and
     if(!body.tools.length){
       assert.equal(body.tool_choice,'none');
       assert.equal(messages.length,2);
-      const facts=JSON.parse(messages[0].content).facts.map(row=>row.fact).join('\n');
+      const outline=JSON.parse(messages[0].content);
+      const facts=outline.facts.map(row=>row.fact).join('\n');
       assert.match(facts,/۱۴ عدد سالم/);
       assert.match(facts,/۷ قطعهٔ سالم/);
       assert.doesNotMatch(facts,/PRIVATE|function_call/);
+      if(!outline.previousReportRevision) {
+        originalPresentations++;
+        const focus=outline.facts.filter(entry=>entry.fact).map(entry=>entry.index);
+        return eventStream([],JSON.stringify({style:'direct',focus}));
+      }
       rewrites++;
       const text=question===later?'در کلین‌روم ۷ عدد سالم به علت خاموشی خط تولید شد.':
         JSON.stringify({style:question===shorter?'short':'clarify',focus:[0],...(question===why && {explanation:'cause'})});
@@ -246,6 +253,7 @@ test('report feedback reroutes a blank decline, explains refreshed evidence, and
   const independent=await ask(weather,'SYN-owner',thread);
   assert.match(independent,/پیش‌بینی زنده/);
   assert.doesNotMatch(independent,/کلین‌روم|تزریق/);
+  assert.equal(originalPresentations,1);
   assert.equal(rewrites,4);
 });
 

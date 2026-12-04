@@ -2,7 +2,7 @@ import { priorReportTopics } from './erp-assistant-coverage';
 import { purchaseInboxHref } from './erp-assistant-purchase-evidence';
 import { readerSubject, type SubjectIndex } from './erp-assistant-subject';
 import { assistantChooseExportFormat, assistantReferencesPreviousSubject, assistantRequestedFormats, assistantRequestsPreviousReport } from './erp-assistant-intent';
-import { assistantMessages, assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantFileFormat, type AssistantMode as Mode,
+import { assistantMessages, assistantQuestionLimit, assistantReportLimit, type AssistantArtifact, type AssistantCode, type AssistantFileFormat, type AssistantMode as Mode,
   type AssistantRequestMode, type AssistantSource, type AssistantStoredTurn } from '../lib/erp-assistant-protocol';
 import { getRuntimeD1 } from '../../db/runtime-schema';
 import { assistantImageRef } from './erp-assistant-images';
@@ -20,7 +20,7 @@ export type AssistantPreviousTurn = { question: string; answer: string; mode: Mo
 export type AssistantPriorReport = { status: 'ready'; awaitingFormat?:true; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
   | { status: 'missing' | 'denied' } | {status:'denied_topics';topics:string[]};
 export type AssistantBegin =
-  | { status: 'claimed'; history: AssistantPreviousTurn[]; awaitingFormat?:true; previousReportAvailable?:true; previousHidden?:true; previousDeniedTopics?:string[] }
+  | { status: 'claimed'; history: AssistantPreviousTurn[]; dialogue?: {question:string; answer:string}[]; awaitingFormat?:true; previousReportAvailable?:true; previousHidden?:true; previousDeniedTopics?:string[] }
   | { status: 'replay'; turn: AssistantTurn; requiredTaskIds: string[]; reports?: AssistantSavedReport[] }
   | { status: 'in_progress' | 'conflict' | 'image_not_found' | 'failed' | 'access_changed' | 'turn_limit' };
 
@@ -55,10 +55,55 @@ function sourceRows(value: unknown): AssistantSource[] {
 // Mark only answers known to have been composed independently of ERP evidence.
 const isolatedDialogueEvidence = JSON.stringify([{kind:'isolated-dialogue',version:1}]);
 
+export const incompleteReportNotice = 'بخشی از بررسی باقی ماند و پاسخ کامل این پرسش هنوز از داده‌های ERP تأیید نشده است.';
+const safePublicReplies = new Set<string>([...Object.values(assistantMessages), assistantChooseExportFormat,
+  'کدام گزارش را می‌گویید؟', 'برای تهیهٔ گزارش موجودی، نام یا کد دقیق کالا را بفرستید. اگر انبار یا بازهٔ مشخصی مدنظر است، آن را هم بنویسید.',
+  'برای خواندن این گزارش، نام بخش و کد، تاریخ یا بازهٔ موردنظر را مشخص کنید.']);
+
+// Only server-generated outcomes or explicitly isolated dialogue may enter a model's
+// conversation. Never replay a failed request, partial stream, old report or attachment.
+function conversationDialogue(rows: TurnRow[], fingerprint:string|null) {
+  const turns: {question:string; answer:string}[] = [];
+  let length = 0;
+  for (const row of rows) {
+    if (row.mode !== 'erp' || !sameScope(row,fingerprint) || row.imageId) break;
+    let question = 'درخواست قبلی';
+    let answer: string;
+    if (row.status === 'failed') {
+      const failure = failureMarker(row);
+      if(failure?.repeat)question=row.question;
+      answer = failure ? assistantMessages[failure.code] : 'پاسخ قبلی کامل نشد. دلیل دقیق آن ثبت نشده است.';
+    } else if (row.status === 'complete' && row.answer) {
+      if (row.sources === isolatedDialogueEvidence && row.requiredTaskIds === '[]') {
+        question = row.question;
+        answer = row.answer;
+      } else if (row.answer.includes(incompleteReportNotice)) {
+        answer = incompleteReportNotice;
+      } else if (row.sources === '[]' && row.requiredTaskIds === '[]' && safePublicReplies.has(row.answer)) {
+        answer = row.answer;
+      } else break;
+    } else break;
+    length += question.length + answer.length;
+    if (length > 16000) break;
+    turns.push({question,answer});
+  }
+  return turns.reverse();
+}
+
+function failureMarker(row:TurnRow): {code:AssistantCode; repeat:boolean} | undefined {
+  if(row.status !== 'failed')return;
+  try {
+    const [marker] = JSON.parse(row.sources);
+    return marker?.kind === 'failed-turn' && typeof marker.code === 'string' && Object.hasOwn(assistantMessages,marker.code)
+      ? {code:marker.code,repeat:marker.repeat === true} : undefined;
+  } catch { return undefined; }
+}
+
 type TurnEvidence = { sources: AssistantSource[]; reports: AssistantSavedReport[]; subjects:SubjectIndex };
 
 function turnEvidence(row: TurnRow): TurnEvidence | null {
   try {
+    if (failureMarker(row)) return {sources:[],reports:[],subjects:new Map()};
     if (row.sources===isolatedDialogueEvidence && row.mode==='erp' && !row.imageId && row.requiredTaskIds==='[]'){
       return {sources:[],reports:[],subjects:new Map()};
     }
@@ -250,8 +295,8 @@ export async function beginAssistantTurn(owner: string, input: {
     db.prepare(`${readTurn} WHERE t.owner_user_id=? AND t.request_id=?`).bind(owner, requestId),
     db.prepare(attachmentReady).bind(owner, imageId, owner, imageId),
     db.prepare(`${readTurn} WHERE ?=1 AND t.owner_user_id=? AND t.conversation_id=?
-      AND t.status<>'pending' ORDER BY t.turn_no DESC LIMIT 1`)
-      .bind(Number(assistantReferencesPreviousSubject(question) && !assistantRequestsPreviousReport(question)), owner, conversationId),
+      AND t.status<>'pending' ORDER BY t.turn_no DESC LIMIT 6`)
+      .bind(Number(requestedMode==='auto' || (assistantReferencesPreviousSubject(question) && !assistantRequestsPreviousReport(question))), owner, conversationId),
     db.prepare(dailyCount).bind(owner),
     // A public conversational cue; no prior report names, rows or claims are returned.
     db.prepare(`SELECT (status='complete' AND access_fingerprint=? AND mode='erp' AND answer=?) AS awaiting,
@@ -267,9 +312,12 @@ export async function beginAssistantTurn(owner: string, input: {
   if (row.question !== question || (requestedMode !== 'auto' && row.mode !== mode) || row.conversationId !== conversationId || row.imageId !== imageId) return { status: 'conflict' };
   if (!sameScope(row, accessFingerprint)) return { status: 'access_changed' };
   if (inserted.meta.changes === 1) {
-    const context=await authorizedSubject(owner,history.results as TurnRow[],accessFingerprint,request);
+    const recent = history.results as TurnRow[];
+    const context=await authorizedSubject(owner,assistantReferencesPreviousSubject(question) && !assistantRequestsPreviousReport(question)
+      ? recent.slice(0,1) : [],accessFingerprint,request);
+    const dialogue=requestedMode==='auto' ? conversationDialogue(recent,accessFingerprint) : [];
     const cue=formatPrompt.results[0] as {awaiting?:number;hasReport?:number}|undefined;
-    return {...context,...(cue?.awaiting===1 && {awaitingFormat:true}),...(cue?.hasReport===1 && {previousReportAvailable:true})};
+    return {...context,...(dialogue.length && {dialogue}),...(cue?.awaiting===1 && {awaitingFormat:true}),...(cue?.hasReport===1 && {previousReportAvailable:true})};
   }
   if (row.status === 'complete') {
     const requiredTaskIds = requiredTasks(row, accessFingerprint);
@@ -315,11 +363,12 @@ export async function completeAssistantTurn(owner: string, requestId: string, ou
   return result.meta.changes === 1;
 }
 
-export async function failAssistantTurn(owner: string, requestId: string) {
+export async function failAssistantTurn(owner: string, requestId: string, code?:AssistantCode, canRepeatQuestion=false) {
   const id = assistantUuid(requestId);
   if (!id) return;
-  await getRuntimeD1().prepare(`UPDATE erp_assistant_turns SET status='failed',lease_until=0
-    WHERE owner_user_id=? AND request_id=? AND status='pending'`).bind(owner, id).run();
+  const sources = code && Object.hasOwn(assistantMessages,code) ? JSON.stringify([{kind:'failed-turn',code,repeat:canRepeatQuestion && ['ASSISTANT_UNAVAILABLE','PROVIDER_CONNECTION_LOST','PROVIDER_QUOTA','TIMEOUT'].includes(code)}]) : '[]';
+  await getRuntimeD1().prepare(`UPDATE erp_assistant_turns SET status='failed',lease_until=0,sources=?
+    WHERE owner_user_id=? AND request_id=? AND status='pending'`).bind(sources, owner, id).run();
 }
 
 export async function readAssistantHistory(owner: string, conversationId: string | null, before: string | null,
