@@ -284,7 +284,8 @@ export async function POST(request: Request) {
       if (!current) return Response.json({ error: "درخواست مواد پیدا نشد." }, { status: 404 });
       if (action === "approve") {
         if(current.status!=="requested")return Response.json({error:"این درخواست قبلاً بررسی شده است؛ فهرست را تازه کنید."},{status:409});
-        if(payload.requestRevision!==undefined&&payload.requestRevision!==current.requestRevision){
+        const untouchedLegacyApproval=current.requestRevision==='initial'&&payload.requestRevision===undefined;
+        if(!untouchedLegacyApproval&&payload.requestRevision!==current.requestRevision){
           return Response.json({error:'درخواست ویرایش شده است؛ فهرست را تازه کنید و وزن جدید را بررسی کنید.'},{status:409});
         }
         const approvedKg = amount(payload, "approvedKg") || Number(current.requestedKg);

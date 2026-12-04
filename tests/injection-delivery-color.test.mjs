@@ -99,6 +99,8 @@ test('only the authorized creator can correct an unresolved material request, wi
  globalThis.__delivery.user=warehouseUser;
  const approve={action:'approve',id:after.id,approvedKg:5,requestRevision:before.requestRevision};
  assert.equal((await post(api,approve,crypto.randomUUID())).status,409);
+ const staleLegacyApproval={action:'approve',id:after.id,approvedKg:5};
+ assert.equal((await post(api,staleLegacyApproval,crypto.randomUUID())).status,409);
  assert.equal((await materialRequest(api)).status,'requested');
  const approved=await post(api,{...approve,approvedKg:10,requestRevision:after.requestRevision},crypto.randomUUID());
  assert.equal(approved.status,201,await approved.clone().text());
