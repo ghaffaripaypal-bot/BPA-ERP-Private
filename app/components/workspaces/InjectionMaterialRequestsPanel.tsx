@@ -7,6 +7,7 @@ import {formatBusinessDate,formatLocalNumber,inputNumber} from '../../lib/locale
 import {exactQuantityDifference} from '../../lib/purchase-receipts.mjs';
 import {injectionRequestColor,injectionRequestedColorGrams,migrateInjectionColorDraft} from '../../lib/injection-request-color.mjs';
 import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
+import {InjectionMaterialRequestNotes} from "../../components/InjectionMaterialRequestNotes";
 import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
@@ -267,6 +268,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
             ? "تأیید وزن درخواست مواد"
             : "ثبت وزن تحویلی به تزریق",
         description: `${row.materialName} · Lot ${row.materialLot || "—"} · وزن رنگ درخواستی: ${requestedGrams===null?'ثبت نشده':`${formatLocalNumber(requestedGrams)} گرم`}`,
+        details: <InjectionMaterialRequestNotes notes={row.notes}/>,
         confirmLabel: action === "approve" ? "تأیید وزن" : "ثبت تحویل",
         fields: [
           {
@@ -547,6 +549,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                     <small className="table-subline">
                       {row.requestedMaterialCatalogId&&!row.materialItemId?"در انتظار Lot تحویل":`Lot ${row.materialLot || "—"}`}
                     </small>
+                    <InjectionMaterialRequestNotes notes={row.notes}/>
                   </td>
                   <td>
                     {formatNumber(row.requestedKg)} /{" "}

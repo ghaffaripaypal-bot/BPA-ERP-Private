@@ -154,6 +154,7 @@ export function ActionDialog({
             <div>
               <h2 id="action-dialog-title">{options.title}</h2>
               {options.description && <p>{options.description}</p>}
+              {options.details}
             </div>
           </div>
           <button

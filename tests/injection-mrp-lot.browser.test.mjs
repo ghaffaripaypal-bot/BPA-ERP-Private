@@ -5,6 +5,59 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.BPA_BROWSER_ORIGIN||'http://127.0.0.1:4185';
 
+async function captureRequestNotesEvidence(page,width,evidence,before){
+ await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?correction&notes-demo&mode=injection');
+ const row=page.getByRole('row').filter({hasText:'MR-DEMO-PENDING'});
+ const approve=row.getByRole('button',{name:'تأیید وزن',exact:true});
+ await approve.waitFor();
+ if(!before)await row.getByText('مواد این بچ را جدا تحویل دهید.',{exact:false}).waitFor();
+ await row.getByText('مواد آزمون',{exact:true}).scrollIntoViewIfNeeded();
+ await page.screenshot({animations:'disabled',path:evidence+'/'+(before?'before':'after')+'-requests-'+width+'.png'});
+ if(before)return;
+ await approve.click();
+ const approval=page.getByRole('dialog',{name:'تأیید وزن درخواست مواد'});
+ await approval.screenshot({animations:'disabled',path:evidence+'/after-approval-'+width+'.png'});
+ await approval.getByRole('button',{name:'بستن',exact:true}).click();
+ await page.getByRole('row').filter({hasText:'MR-TEST'}).getByRole('button',{name:'ثبت تحویل',exact:true}).click();
+ await page.getByRole('dialog',{name:'تحویل واقعی مواد و رنگ'}).screenshot({animations:'disabled',path:evidence+'/after-delivery-'+width+'.png'});
+}
+
+for (const width of [1440,390]) test('warehouse sees saved request notes on the row, before approval, and during delivery at '+width, async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width,height:950}});
+  const evidence=process.env.BPA_MATERIAL_NOTES_EVIDENCE;
+  const before=Boolean(process.env.BPA_MATERIAL_NOTES_BASELINE);
+  if(evidence)await captureRequestNotesEvidence(page,width,evidence,before);
+  await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?correction&notes&mode=injection');
+  const pending=page.getByRole('row').filter({hasText:'MR-DEMO-PENDING'});
+  const legacy=page.getByRole('row').filter({hasText:'MR-DEMO-LEGACY'});
+  const approve=pending.getByRole('button',{name:'تأیید وزن',exact:true});
+  await approve.waitFor();
+  const visibleNotes=pending.locator('.injection-request-notes');
+  await visibleNotes.waitFor({timeout:4000});
+  assert.match(await visibleNotes.textContent(),/توضیحات درخواست/);
+  const body=visibleNotes.locator('bdi');
+  assert.match(await body.textContent(),/توضیح برای انبار\n<b>بستهٔ جداگانه<\/b>\n/);
+  assert.equal(await body.locator('b').count(),0,'request text is rendered literally');
+  assert.equal(await body.evaluate(node=>getComputedStyle(node).whiteSpace),'pre-wrap');
+  assert.equal(await body.evaluate(node=>getComputedStyle(node).overflowWrap),'anywhere');
+  assert.ok(await visibleNotes.evaluate(node=>node.getBoundingClientRect().width>=Math.min(160,innerWidth*.43)),'the scrollable table gives the note room to read');
+  assert.equal(await legacy.locator('.injection-request-notes').count(),0,'missing note stays absent');
+  assert.equal(await pending.getByRole('button',{name:'لغو درخواست',exact:true}).count(),0,'warehouse cannot cancel someone else’s request');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await approve.click();
+  const approval=page.getByRole('dialog',{name:'تأیید وزن درخواست مواد'});
+  await approval.locator('.injection-request-notes').getByText(/نمونهٔ توضیح برای انبار/).waitFor();
+  await approval.getByRole('button',{name:'بستن',exact:true}).click();
+  const current=page.getByRole('row').filter({hasText:'MR-TEST'});
+  await current.getByRole('button',{name:'ثبت تحویل',exact:true}).click();
+  const delivery=page.getByRole('dialog',{name:'تحویل واقعی مواد و رنگ'});
+  await delivery.locator('.injection-request-notes').getByText(/نمونهٔ توضیح برای انبار/).waitFor();
+  assert.equal((await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'))).length,0);
+ }finally{await browser.close();}
+});
+
 for (const width of [1440,390]) test('daily material correction and requested color weight are visible on the real forms at '+width,async()=>{
  const browser=await chromium.launch({headless:true});
  try{

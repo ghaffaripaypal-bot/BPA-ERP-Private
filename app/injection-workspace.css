@@ -3,6 +3,20 @@
 .injection-plan-page .injection-status-actions button,.injection-plan-page .approval-queue-card button{min-height:44px;min-width:44px}
 .injection-plan-page .injection-list-table button{min-height:44px;min-width:44px}
 .injection-plan-page .injection-list-table .table-subline{white-space:normal}
+.injection-request-notes {
+ display: block;
+ margin-block-start: .4rem;
+ padding-inline-start: .55rem;
+ border-inline-start: 2px solid var(--line);
+ font-size: .8125rem;
+ line-height: 1.7;
+}
+.injection-material-panel td .injection-request-notes {
+ min-inline-size: min(11rem, 45vw);
+ max-inline-size: min(15rem, 55vw);
+}
+.injection-request-notes-label { display: block; color: var(--muted); }
+.injection-request-notes bdi { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media(max-width:760px){
  .injection-plan-cards{display:block}.injection-plan-page .injection-list-table{display:none}
  .injection-device{margin-block:16px}.injection-device h4{font-size:16px;margin:12px 0;color:var(--ink)}

@@ -3,10 +3,11 @@ import {DraftForm,useDraftState,useDraftActions} from "./FormDraft";
 import {NumericInput} from './NumericInput';
 import {formatLocalNumber} from '../lib/locale-format.mjs';
 import {injectionRequestedColorGrams} from '../lib/injection-request-color.mjs';
+import {InjectionMaterialRequestNotes} from './InjectionMaterialRequestNotes';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {InjectionMaterial} from './workspaces/WorkspaceTypes';
 import {containDialogFocus} from '../lib/dialog-focus.mjs';
-type DeliveryRow={id:string;requestNo:string;materialName:string;materialLot:string;materialItemId:string;requestedMaterialCatalogId?:string|null;approvedKg:number;softenerWeightGrams?:number|null;colorWeightKg:number;colorPercent:number};
+type DeliveryRow={id:string;requestNo:string;materialName:string;materialLot:string;materialItemId:string;requestedMaterialCatalogId?:string|null;approvedKg:number;softenerWeightGrams?:number|null;colorWeightKg:number;colorPercent:number;notes?:string|null};
 type Material=Pick<InjectionMaterial,'id'|'itemName'|'lotNumber'|'unit'|'currentQty'|'isSoftener'|'catalogItemId'|'catalogUnit'|'code'>;
 type Receipt={key:string;payload:{action:'deliver';id:string;materialItemId?:string;deliveredKg:string;deliveredColorGrams:string;colorItemId:string;deliveredSoftenerGrams?:string;softenerItemId?:string}};
 export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,onCommitted}:{row:DeliveryRow;materials:Material[];userId:string;onClose:()=>void;onCommitted:()=>Promise<void>}){
@@ -39,6 +40,7 @@ export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,on
  }
  return <div className="action-dialog-backdrop"><section ref={dialogRef} className="action-dialog" role="dialog" aria-modal="true" aria-label="تحویل واقعی مواد و رنگ" dir="rtl">
   <h2>تحویل واقعی مواد و رنگ</h2><p>{row.requestNo} · {row.materialName} · Lot {row.materialLot||'—'}</p>
+  <InjectionMaterialRequestNotes notes={row.notes}/>
   <DraftForm draftId={`injection:material-delivery:${row.id}`} onSubmit={submit} className="action-dialog-fields">
    {needsMaterial&&<label>Lot واقعی ماده<select aria-label="Lot واقعی ماده" name="materialItemId" value={materialId} required disabled={busy||!!pending||!lotOptions.length} onChange={e=>{const id=e.target.value;setSelectedMaterialId(id);if(id===colorId)setColorId('');if(id===softenerId)setSoftenerId('');}}>
     <option value="">انتخاب Lot از موجودی مواد اولیه</option>

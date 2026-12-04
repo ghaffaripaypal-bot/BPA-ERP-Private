@@ -234,7 +234,8 @@ export async function POST(request: Request) {
         materialItemId,materialName:stock?.itemName??assigned!.itemName,materialLot:stock?.lotNumber??'',
         requestedMaterialCatalogId:materialCatalogId||null,requestedKg,colorType:value(payload,'colorType'),
         colorName:value(payload,'colorName'),colorCode:value(payload,'colorCode'),...color,softenerWeightGrams,
-        dryingTemperature:amount(payload,'dryingTemperature'),dryingDurationMinutes:dryingMinutes,notes:value(payload,'notes'),
+        dryingTemperature:amount(payload,'dryingTemperature'),dryingDurationMinutes:dryingMinutes,
+        notes:Object.hasOwn(payload,'notes')?value(payload,'notes'):String(prior?.notes??''),
       };
       const params=[entry.requestDate,entry.machineCode,entry.moldCode,entry.partName,entry.materialItemId,
         entry.materialName,entry.materialLot,entry.requestedMaterialCatalogId,entry.requestedKg,entry.colorType,

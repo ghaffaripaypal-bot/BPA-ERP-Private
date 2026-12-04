@@ -8,6 +8,7 @@ import {type ProductionConsumption} from '../../sections/ProductionEdits';
 import {type PurchaseReceiptState,type PurchaseDelay} from "../../components/purchase-receipt";
 import {
   InputHTMLAttributes,
+  type ReactNode,
 } from "react";
 
 
@@ -84,6 +85,7 @@ export type ActionDialogOptions = {
     draftId?: string;
   title: string;
   description?: string;
+  details?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "default" | "danger";

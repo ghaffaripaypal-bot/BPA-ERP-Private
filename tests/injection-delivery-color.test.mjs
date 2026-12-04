@@ -60,6 +60,44 @@ const editRequest=revision=>({action:'edit-request',id:'req',requestRevision:rev
  requestDate:'1405/07/30',machineCode:'M',moldCode:'M1',materialItemId:'mat',requestedKg:'۱۰',
  colorType:'مستربچ',colorName:'رنگ آزمایشی',colorWeightGrams:'۱۲۵٫۵',notes:'اصلاح آزمایشی'});
 
+test('the requester’s saved notes reach authorized warehouse reads and survive a correction without a notes field',async()=>{
+ const api=await setupCorrection();
+ const notes='برای ردیف آزمایشی\nجداگانه تحویل شود';
+ const {action:_edit,id:_id,requestRevision:_revision,...form}=editRequest('initial');
+ const created=await post(api,{...form,action:'create',notes});
+ assert.equal(created.status,201,await created.clone().text());
+ const read=async()=>{
+  const result=await api.GET(new Request('http://test/api'));
+  assert.equal(result.status,200,await result.clone().text());
+  return (await result.json()).requests.find(row=>row.id!=='req');
+ };
+ const own=await read();
+ assert.equal(own.notes,notes);
+ assert.equal(own.canCorrect,true);
+ assert.equal(db.prepare('SELECT notes FROM injection_material_requests WHERE id=?').get(own.id).notes,notes);
+ globalThis.__delivery.user=warehouseUser;
+ globalThis.__delivery.deniedGrants.add('forms:record');
+ const warehouseRow=await read();
+ assert.equal(warehouseRow.notes,notes);
+ assert.equal(warehouseRow.canCorrect,false);
+ globalThis.__delivery.deniedGrants.add('warehouse:injection:view');
+ assert.equal((await api.GET(new Request('http://test/api'))).status,403);
+ globalThis.__delivery.deniedGrants.clear();
+ globalThis.__delivery.user=requestAuthor;
+ const {notes:_notes,...change}=form;
+ const edit=await post(api,{...change,action:'edit-request',id:own.id,requestRevision:own.requestRevision,requestedKg:6});
+ assert.equal(edit.status,201,await edit.clone().text());
+ const edited=await read();
+ assert.equal(edited.requestedKg,6);
+ assert.equal(edited.notes,notes);
+ const {before_data,after_data}=db.prepare('SELECT before_data,after_data FROM audit_events WHERE entity_id=?').get(own.id);
+ assert.equal(JSON.parse(before_data).notes,notes);
+ assert.equal(JSON.parse(after_data).notes,notes);
+ const cleared=await post(api,{...change,notes:'',action:'edit-request',id:own.id,requestRevision:edited.requestRevision});
+ assert.equal(cleared.status,201,await cleared.clone().text());
+ assert.equal((await read()).notes,'');
+});
+
 test('only the authorized creator can correct an unresolved material request, with canonical weight and audit but no stock movement',async()=>{
  const api=await setupCorrection();
  globalThis.__delivery.deniedGrants.add('warehouse:edit');

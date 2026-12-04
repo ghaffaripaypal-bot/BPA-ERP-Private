@@ -10,6 +10,8 @@ const query=new URL(location.href).searchParams;
 const mode=query.get('mode')||'injection';
 const catalogScenario=query.has('catalog');
 const correctionScenario=query.has('correction');
+const demoNotes=query.has('notes-demo');
+const notesScenario=query.has('notes')||demoNotes;
 const assignedMaterials=catalogScenario?[{id:'PPA2',code:'EW061',itemName:'PPA2',unit:'کیلوگرم'}]:[];
 const capabilities={canCreate:mode==='request',canApprove:['injection','return'].includes(mode),canReturn:false};
 const user={id:'usr-ghavamzadeh',username:'local',displayName:'قوام‌زاده آزمایشی',roleTitle:'انبار مواد اولیه',isActive:1,permissions:['warehouse','warehouse:injection','warehouse:out','material-needs'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:0,canApprove:1}))};
@@ -22,7 +24,11 @@ const history={...request,id:'old',requestNo:'MR-OLD',status:'delivered',deliver
 const editable={...request,requestNo:'MR-DEMO-OWN',moldCode:'',machineCode:'60 تن',colorWeightKg:.1255,colorPercent:2.51,status:'requested',canCorrect:true,requestRevision:'initial'};
 const pendingForeign={...editable,id:'foreign',requestNo:'MR-DEMO-FOREIGN',canCorrect:false};
 const legacy={...history,id:'legacy',requestNo:'MR-DEMO-LEGACY',colorWeightKg:0,colorPercent:3};
-const correctionList=()=>mode==='request'?[editable,pendingForeign,history]:[request,legacy];
+const sampleNotes=demoNotes?'مواد این بچ را جدا تحویل دهید.\nلطفاً Lot روی کیسه را بررسی کنید.':
+  'نمونهٔ توضیح برای انبار\n<b>بستهٔ جداگانه</b>\n'+'شناسه'.repeat(35);
+const warehousePending={...pendingForeign,id:'pending-warehouse',requestNo:'MR-DEMO-PENDING',colorType:'',colorName:'',colorWeightKg:0,colorPercent:0,notes:sampleNotes};
+const correctionList=()=>mode==='request'?[editable,pendingForeign,history]:[request,legacy,...(notesScenario?[warehousePending]:[])];
+if(notesScenario)Object.assign(request,{notes:sampleNotes});
 if(correctionScenario&&mode==='injection') Object.assign(request,{colorWeightKg:.1255,colorPercent:2.51});
 const returnSource={...history,deliveredKg:query.has('low-stock')?.21:history.deliveredKg,deliveryOriginalKg:3,materialCatalogItemId:'SYN-CAT',materialWarehouseValid:1};
 let returnDeclarations=[{id:'SYN-REPORT',workDate:'1405/08/17',materialName:'مواد آزمون',reportedBy:'اپراتور آزمون',catalogItemId:'SYN-CAT',kg:.25,requiresUnknownLot:query.has('marked')}];
