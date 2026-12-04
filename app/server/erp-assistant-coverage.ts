@@ -95,7 +95,9 @@ export function reportCoverage(question:string,readers:Reader[]) {
   const permitted=expected.filter(topic=>!denied.includes(topic));
   const read=new Set<string>();
   const subject=clean.replace(/(?:اکسل|xlsx|excel)\s*(?:و|and|va|o)\s*(?:پی دی اف|pdf)|(?:پی دی اف|pdf)\s*(?:و|and|va|o)\s*(?:اکسل|xlsx|excel)|حضور و غیاب/gi,' ');
-  const compound=/(?:\s(?:و|همچنین|همراه|and|va|o)\s|[,،؛;]|مقایسه|تفاوت|هر دو|هر سه|compare|versus|\bboth\b)/i.test(subject);
+  // A trailing instruction about the output format adds no second report.
+  const content = subject.replace(/\sو\s+(?:فقط\s+)?(?:یک|یه|۱|1)\s+(?:عدد|رقم)(?:\s+فارسی)?(?:\s+(?:بگو|بده|بنویس|باشه))?[.؟!\s]*$/u,'');
+  const compound=/(?:\s(?:و|همچنین|همراه|and|va|o)\s|[,،؛;]|مقایسه|تفاوت|هر دو|هر سه|compare|versus|\bboth\b)/i.test(content);
   const selections=new Set<string>();
   let latestSuccessful=false;
   return {

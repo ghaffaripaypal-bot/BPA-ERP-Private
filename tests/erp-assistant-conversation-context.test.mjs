@@ -201,12 +201,18 @@ for (const id of ['deepseek', 'openai']) {
   test(id + ' answers a fresh report with the requested fact and keeps verified facts on invalid presentation', async t => {
     const question = 'از گزارش تولید آذر فقط مقدار نهایی کلین‌روم رو برام بگو.';
     let badPlan = false;
+    let scalarPlan = false;
     const { ask, sql, requests } = setup(t, id, body => {
       if (body.tools.length) return { calls: [{ name: 'operational_report', args: {
         resource: 'reports/production', filters: { month: 'آذر ۱۴۰۵' }, finishesQuestion: true,
       } }] };
       const userTurns = body.input.filter(row => row.role === 'user');
       const outline = JSON.parse(userTurns[0].content);
+      if (scalarPlan) {
+        const metric = outline.metrics.find(row => row.label === 'جمع تولید کلین‌روم');
+        assert.ok(metric, 'the presentation includes the authorized aggregate');
+        return { text: JSON.stringify({metric:metric.index}) };
+      }
       const focus = outline.facts.filter(fact => fact.fact.includes('تولید اعلام‌شدهٔ کلین‌روم')).map(fact => fact.index);
       return { text: badPlan ? 'در کلین‌روم ۷ عدد سالم به علت خاموشی خط تولید شد.' : JSON.stringify({ style: 'short', focus }) };
     });
@@ -227,6 +233,12 @@ for (const id of ['deepseek', 'openai']) {
     const outline = JSON.parse(presentation.input.find(item => item.role === 'user').content);
     assert.ok(outline.facts.some(entry => entry.fact.includes('۷ قطعهٔ سالم')));
     assert.doesNotMatch(JSON.stringify(outline), /SYN-PRIVATE-CREATOR|function_call/);
+    scalarPlan = true;
+    const single = await ask('همون جمع تولید کلین‌روم رو با یه برچسب و فقط یه عدد بده.');
+    assert.equal(single.last.type, 'done');
+    assert.equal(single.text, 'جمع تولید کلین‌روم: ۱۵');
+    assert.ok(single.frames.some(frame => frame.type === 'source'));
+    scalarPlan = false;
     badPlan = true;
     const fallback = await ask(question, { conversationId: crypto.randomUUID() });
     assert.match(fallback.text, /کلین‌روم.*۱۵ عدد/);

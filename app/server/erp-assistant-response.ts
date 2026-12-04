@@ -25,6 +25,7 @@ import { additionalReportDefinitions, readAdditionalReportTool, sensitiveReportT
 import { workspaceReportTool } from './erp-assistant-workspace-report';
 import { WorkspaceReportError } from './erp-assistant-workspace-data';
 import { AssistantSensitiveReadError } from './erp-assistant-sensitive-read';
+import type { ReportMetric } from './erp-production-summary';
 import { operationalReportTool } from './erp-operational-report';
 import { OperationalReportError } from './erp-operational-registry';
 import { assistantReadBudget, incompleteReportNotice, type AssistantPriorReport } from './erp-assistant-history';
@@ -389,13 +390,18 @@ const productionExplanations={
 type ExplanationKey=keyof typeof productionExplanations;
 type ReportExplanationPlan = { style:'clarify'|'short'|'direct'; focus:number[]; explanation?:ExplanationKey };
 
-function renderExplanation(planText:string,body:string,production:boolean,fresh=false) {
-  // Select whole statements; a model cannot assign a verified number to a different
-  // product or stage. Keep report headings and qualifications with the selected lines.
-  let plan:ReportExplanationPlan;
+function renderExplanation(planText:string,body:string,production:boolean,fresh=false,metrics:ReportMetric[]=[]) {
+  // Both the metric label and its value come from the same authorized read.
+  let plan:ReportExplanationPlan | {metric:number};
   try { plan=JSON.parse(planText); } catch { return body; }
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return body;
+  if ('metric' in plan) {
+    if (Object.keys(plan).length !== 1 || !Number.isSafeInteger(plan.metric)) return body;
+    const metric = metrics[plan.metric];
+    return metric ? metric.label + ': ' + metric.value : body;
+  }
   const lines=body.split('\n');
-  if(!plan || !['clarify','short','direct'].includes(plan.style) || !Array.isArray(plan.focus)
+  if(!['clarify','short','direct'].includes(plan.style) || !Array.isArray(plan.focus)
       || !plan.focus.length || plan.focus.length>lines.length || Object.keys(plan).some(k=>!['style','focus','explanation'].includes(k))
       || !plan.focus.every(i=>Number.isSafeInteger(i)&&i>=0&&i<lines.length&&lines[i]))return body;
   let index=0;
@@ -447,7 +453,7 @@ async function* answerFrames(
     const tools:ToolDefinition[] = turn.mayReadReport ? [...access.tools] : [];
     const canDiscover = tools.some(tool => isGlobalRead(tool.name));
     const toolBudget = canDiscover ? assistantReadBudget : legacyToolCalls;
-    const evidence:(ProviderToolResult & {presentation?:ReportPresentation; summary?:string})[]=[];
+    const evidence:(ProviderToolResult & {presentation?:ReportPresentation; summary?:string; metrics?:ReportMetric[]})[]=[];
     const sourceLabels=new Set<string>();
     const requestedOutput=new Set<AssistantFileFormat>();
     let clarification='';
@@ -506,10 +512,11 @@ async function* answerFrames(
         }
       },
     };
-    async function presentReport(body:string,production=false) {
+    async function presentReport(body:string,production=false,metrics:ReportMetric[]=[]) {
       if(!body || !provider.converse || (!conversational && !reviseReport))return body;
       const outline=JSON.stringify({
         facts:body.split('\n').map((fact,index)=>({index,fact})),
+        ...(metrics.length > 0 && {metrics:metrics.map(({label},index)=>({index,label}))}),
         explanations:production?productionExplanations:commonExplanations,
         previousReportRevision:reviseReport,
       });
@@ -519,7 +526,7 @@ async function* answerFrames(
       startIdleTimer();
       try {
         const plan=await abortable(provider.converse(turn.question,{...modelControls,signal:presentationSignal},'report',[{question:outline}]),presentationSignal);
-        return renderExplanation(plan,body,production,!reviseReport);
+        return renderExplanation(plan,body,production,!reviseReport,metrics);
       } catch(error) {
         if(signal.aborted || ['AUTH_REQUIRED','ACCESS_DENIED'].includes(errorCode(error)))throw error;
         return body;
@@ -689,7 +696,7 @@ async function* answerFrames(
         let body=assistantEvidenceText(evidence,turn.question);
         if(body && grounded && !limited && !missing.length && !unavailable) {
           const production=reports.length===1 && reports[0].access.kind==='operational-report' && reports[0].access.resource==='reports/production';
-          body=await presentReport(body,production);
+          body=await presentReport(body,production,production ? evidence[0]?.metrics : undefined);
         }
         const note=missing.length?'برای بخش «'+missing.join('، ')+'» دادهٔ تأییدشده‌ای در این پاسخ ندارم.'
           :coverage.needsScopeNote()&&sourceLabels.size?'دامنهٔ تأییدشدهٔ این پاسخ: '+[...sourceLabels].join('، ')+'.':'';
@@ -924,7 +931,11 @@ async function* answerFrames(
           grounded = true;
           await recheck();
           toolResult = result.output;
-          evidence.push({...toolResult,presentation:event.presentation,summary:'summary' in result?result.summary:undefined});
+          evidence.push({
+            ...toolResult, presentation:event.presentation,
+            summary:'summary' in result ? result.summary : undefined,
+            metrics:'metrics' in result ? result.metrics : undefined,
+          });
           coverage.include(event.name,event.args);
           sourceLabels.add(result.source.label);
           yield { type:'source',source:result.source };

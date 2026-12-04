@@ -99,7 +99,7 @@ export async function readAdditionalReportTool(request: Request, name: Additiona
   if (name === operationalReportTool) {
     const production = (input as {resource?:unknown}|null)?.resource === 'reports/production';
     const usePresentation = presentation && !(production && presentation.operation === 'summary');
-    const { preview, summary, source, accessSpec, canExport, canPrint, filename } = await readOperationalReport(request, input,
+    const { preview, summary, metrics, source, accessSpec, canExport, canPrint, filename } = await readOperationalReport(request, input,
       usePresentation ? report => metricSummary(report, presentation, production) : undefined);
     const report = assistantSavedReport({
       kind: accessSpec.kind, access: accessSpec, fileBase: filename.slice(0, -5),
@@ -107,7 +107,7 @@ export async function readAdditionalReportTool(request: Request, name: Additiona
     });
     if (!report) throw new OperationalReportError('REPORT_UNAVAILABLE', 503);
     const citation: AssistantSource = { label: source.label, href: source.href, readAt: source.readAt };
-    return { output: { tool: name, data: preview }, source: citation, report, summary };
+    return { output: { tool: name, data: preview }, source: citation, report, summary, metrics };
   }
   const query = parseAssistantSensitiveQuery(input);
   if (!query || 'cursor' in query) throw new AssistantSensitiveReadError('INVALID_ARGUMENTS',400);

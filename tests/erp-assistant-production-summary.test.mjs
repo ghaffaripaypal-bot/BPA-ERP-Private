@@ -29,6 +29,12 @@ test('production dialogue summarizes every authorized row in a Jalali month, sep
   assert.equal(result.output.data.rows.length,8);
   assert.deepEqual(result.report.access.filters,{from:'1405/09/01',to:'1405/09/30'});
   assert.equal(result.summary,result.output.data.productionSummary);
+  assert.deepEqual(result.metrics.slice(0,3), [
+    {label:'جمع تولید کلین‌روم',value:'۱۳۲'},
+    {label:'محصول سالم کلین‌روم',value:'۱۲۰'},
+    {label:'محصول تعمیری کلین‌روم',value:'۱۲'},
+  ]);
+  assert.deepEqual((await read({month:'1406/09'})).metrics, []);
   assert.match(result.summary,/کلین‌روم در آذر ۱۴۰۵ ۱۳۲ عدد/);
   assert.match(result.summary,/۱۲۰ عدد سالم و ۱۲ عدد تعمیری/);
   assert.match(result.summary,/محصول الف \(۶۶ عدد\)/);

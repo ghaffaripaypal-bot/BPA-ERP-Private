@@ -1,4 +1,4 @@
-import {productionSummary} from './erp-production-summary';
+import {productionMetrics, productionSummary} from './erp-production-summary';
 import type {AuthUser} from '../../db/auth';
 import {requireSessionUser, roleAllowsWorkflow} from '../../db/auth';
 import {purchaseReadScope} from '../../db/purchase-access';
@@ -339,6 +339,7 @@ export async function readOperationalReport(request: Request, args: unknown, sum
     ]))),
   };
   return {
+    metrics:production ? productionMetrics(report.rows) : [],
     preview, summary:summarize ? summarize(report) : production, source: {label: report.sourceLabel, href: report.sourceHref, readAt, view: def.view, scope: def.scope},
     accessSpec, canExport: mayOutput(user, def, 'export'), canPrint: mayOutput(user, def, 'print'),
     filename: workbookName(def.key), mediaType: workbookType,

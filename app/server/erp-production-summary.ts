@@ -33,6 +33,28 @@ function quantity(value:number|null, unit:string) {
   return value === null ? 'مقدار نامشخص' : digits.format(value) + ' ' + unit;
 }
 
+export type ReportMetric = {label:string; value:string};
+
+export function productionMetrics(rows:Row[]):ReportMetric[] {
+  const cleanroom = rows.filter(row => row.formType === 'production');
+  const injection = rows.filter(row => row.formType === 'injection');
+  const qc = rows.filter(row => row.formType === 'qc');
+  const metrics:ReportMetric[] = [];
+  function add(label:string, group:Row[], ...fields:string[]) {
+    const value = group.length ? sum(group, ...fields) : null;
+    if (value !== null) metrics.push({label, value:digits.format(value)});
+  }
+  add('جمع تولید کلین‌روم', cleanroom, 'acceptedCount', 'repairedCount');
+  add('محصول سالم کلین‌روم', cleanroom, 'acceptedCount');
+  add('محصول تعمیری کلین‌روم', cleanroom, 'repairedCount');
+  add('قطعات سالم تزریق', injection, 'acceptedCount');
+  add('قطعات ضایعاتی تزریق', injection, 'scrapCount');
+  add('نمونه‌های کنترل کیفیت', qc, 'totalCount');
+  add('نمونه‌های پذیرفته کنترل کیفیت', qc, 'acceptedCount');
+  add('نمونه‌های ردشده کنترل کیفیت', qc, 'rejectedCount');
+  return metrics;
+}
+
 // Match the cleanroom declaration (healthy + repaired). An injected component
 // or a QC sample can describe the same item at a different stage.
 export function productionSummary(rows:Row[], filters:OperationalFilters) {
