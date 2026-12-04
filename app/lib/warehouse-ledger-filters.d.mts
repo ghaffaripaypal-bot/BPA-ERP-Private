@@ -3,6 +3,7 @@ export function readWarehouseLedgerFilters(params:URLSearchParams,prefix?:string
 export function writeWarehouseLedgerFilters(params:URLSearchParams,filters:WarehouseLedgerFilters,prefix?:string):URLSearchParams;
 export const warehouseTransferEvidenceSql:string;
 export const warehouseLedgerTypeSql:string;
+export function productionConsumptionMovementLabel(quantity:number):string;
 export const warehouseLedgerDateSql:string;
 export function warehouseLedgerPredicate(filters:WarehouseLedgerFilters,scope:string,scopeArgs:unknown[]):{where:string;args:unknown[]};
 

@@ -48,8 +48,12 @@ export const warehouseTransferEvidenceSql=`EXISTS (SELECT 1 FROM warehouse_trans
        AND source.unit=t.unit AND target.unit=t.unit AND source.lot_number=t.lot_number AND target.lot_number=t.lot_number)))
  AND (SELECT COUNT(*) FROM inventory_movements peer WHERE peer.reference_no=m.reference_no
    AND peer.movement_type=m.movement_type AND peer.warehouse_id=m.warehouse_id)=1)`;
+export const productionConsumptionMovementLabel=quantity=>quantity>0?'برگشت مصرف تولید':'مصرف تولید';
 export const warehouseLedgerTypeSql=`CASE WHEN ${warehouseTransferEvidenceSql} THEN 'transfer'
- WHEN m.movement_type IN ('in','out') THEN m.movement_type ELSE 'other' END`;
+ WHEN m.movement_type IN ('in','out') THEN m.movement_type
+ WHEN m.movement_type='production_consume' AND m.quantity>0 THEN 'in'
+ WHEN m.movement_type='production_consume' AND m.quantity<0 THEN 'out'
+ ELSE 'other' END`;
 export const warehouseLedgerDateSql=normalizeDateSql('m.movement_date');
 // Convert only the ordering key, never historical saved dates. Intl supplies
 // official Persian new-year anchors instead of an approximate leap-year cycle.
@@ -76,7 +80,7 @@ export function warehouseLedgerPredicate(filters,scope,scopeArgs) {
  }
  const query=latinDigits(filters.q).toLocaleLowerCase('fa').replace(/[ييى]/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').trim();
  const fields=['m.movement_date','w.name','m.item_name','m.quantity','m.lot_number','m.requester_name','m.deliverer_name','m.keeper_name','m.reference_no','m.notes','m.created_by_name',
-  `CASE WHEN ${warehouseTransferEvidenceSql} THEN 'انتقال — ' || CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' END ELSE CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' WHEN 'return' THEN 'برگشت' WHEN 'initial_import' THEN 'موجودی اولیه' WHEN 'count_adjustment_in' THEN 'اصلاح افزایشی انبارگردانی' WHEN 'count_adjustment_out' THEN 'اصلاح کاهشی انبارگردانی' WHEN 'processing_scrap' THEN 'ضایعات عملیات پیش از کلین‌روم' ELSE m.movement_type END END`];
+  `CASE WHEN ${warehouseTransferEvidenceSql} THEN 'انتقال — ' || CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' END ELSE CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' WHEN 'return' THEN 'برگشت' WHEN 'initial_import' THEN 'موجودی اولیه' WHEN 'count_adjustment_in' THEN 'اصلاح افزایشی انبارگردانی' WHEN 'count_adjustment_out' THEN 'اصلاح کاهشی انبارگردانی' WHEN 'processing_scrap' THEN 'ضایعات عملیات پیش از کلین‌روم' WHEN 'production_consume' THEN CASE WHEN m.quantity>0 THEN '${productionConsumptionMovementLabel(1)}' ELSE '${productionConsumptionMovementLabel(-1)}' END ELSE m.movement_type END END`];
  if(query){terms.push('('+fields.map(field=>`instr(lower(replace(replace(replace(replace(coalesce(cast(${field} as text),''),'ي','ی'),'ى','ی'),'ك','ک'),char(8204),' ')),?)>0`).join(' OR ')+')');args.push(...fields.map(()=>query));}
  return {where:'WHERE '+terms.join(' AND '),args};
 }
