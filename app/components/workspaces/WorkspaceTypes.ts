@@ -470,6 +470,7 @@ export type InventoryMovement = {
     | "ledger_baseline_in"
     | "ledger_baseline_out"
     | "initial_import"
+    | "production_consume"
     | "count_adjustment_in"
     | "count_adjustment_out";
   warehouseId: string;

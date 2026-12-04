@@ -26,5 +26,23 @@ export async function warehouseLedgerFixture() {
  transfer('T3','DOC-AMBIGUOUS');movement('AMBIGUOUS-1',{type:'out',quantity:7,reference:'DOC-AMBIGUOUS'});movement('AMBIGUOUS-2',{type:'out',quantity:7,reference:'DOC-AMBIGUOUS'});
  transfer('T4','DOC-REQUESTED','requested');movement('NOT-DISPATCHED',{type:'out',quantity:7,reference:'DOC-REQUESTED'});
  const api=await mod.route('warehouses');
- return {db,movement,transfer,state:globalThis.__releaseTest,async raw(query=''){return api.GET(new Request('http://test.invalid/api/warehouses?'+query));},async get(query='') {return api.GET(new Request('http://test.invalid/api/warehouses?action=movement-history&'+query));},close(){db.close();}};
+ return {db,movement,transfer,state:globalThis.__releaseTest,async raw(query=''){return api.GET(new Request('http://test.invalid/api/warehouses?'+query));},async get(query='') {return api.GET(new Request('http://test.invalid/api/warehouses?action=movement-history&'+query));},async post(payload){return api.POST(new Request('http://test.invalid/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}));},close(){db.close();}};
+}
+
+export function seedWarehouseRefundCardex(f){
+ f.db.exec(`INSERT INTO inventory_catalog(id,code,name) VALUES('CT','CT','قطعه آزمون');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES
+   ('T1','W1','CT','عنوان تاریخی مشترک','عدد','L1',120),('T2','W1','CT','عنوان تاریخی مشترک','عدد','L1',73);
+  INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes)
+   VALUES('MOD-T','1405/08/02','آزمون','ماژول','محصول','',150,150,'','',0);`);
+ for(const [id,item,type,quantity,date,reference] of [
+  ['STOCK-1','T1','in',120,'1405/07/30','STOCK-1'],
+  ['STOCK-2','T2','in',80,'1405/07/30','STOCK-2'],
+  ['OLD-OUT','T2','out',7,'1405/08/01','OLD-OUT'],
+  ['DEBIT-1','T1','production_consume',-120,'1405/08/02','MOD-T'],
+  ['DEBIT-2','T2','production_consume',-30,'1405/08/02','MOD-T'],
+  ['REFUND-1','T1','production_consume',120,'1405/08/02','MOD-T'],
+  ['REFUND-2','T2','production_consume',21,'1405/08/03','MOD-T'],
+  ['VOID-REST','T2','production_consume',9,'1405/08/04','MOD-T']
+ ])f.movement(id,{item,type,quantity,date,reference});
 }

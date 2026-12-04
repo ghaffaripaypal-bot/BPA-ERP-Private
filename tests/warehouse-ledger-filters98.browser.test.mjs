@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import fs from 'node:fs/promises';
 import XLSX from 'xlsx-js-style';
 import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
-import {warehouseLedgerFixture} from './fixtures/warehouse-ledger98-api.mjs';
+import {seedWarehouseRefundCardex,warehouseLedgerFixture} from './fixtures/warehouse-ledger98-api.mjs';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(()=>import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href));
 test('actual WarehouseView combined server filters, URL restoration, date sort and canceled response at desktop/mobile',{timeout:180000},async()=>{
  const api=await warehouseLedgerFixture(),server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']}),browser=await chromium.launch({channel:'msedge',headless:true});
@@ -69,4 +69,43 @@ test('actual WarehouseView combined server filters, URL restoration, date sort a
   }
   assert.deepEqual(errors,[]);
  }finally{await browser.close();await server.close();api.close();}
+});
+
+test('actual warehouse cardex shows production refunds as incoming and exports the corrected balance',{timeout:90000},async t=>{
+ const fixture=await warehouseLedgerFixture();
+ t.after(()=>fixture.close());
+ seedWarehouseRefundCardex(fixture);
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']});
+ t.after(()=>server.close());
+ const browser=await chromium.launch({headless:true});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1280,height:950}});
+ await page.route('**/api/access-operation**',route=>route.fulfill({json:{ok:true}}));
+ await page.route('**/api/warehouses?**',async route=>{
+  const url=new URL(route.request().url());
+  const result=await fixture.raw(url.searchParams.toString());
+  await route.fulfill({status:result.status,contentType:'application/json',body:await result.text()});
+ });
+ await page.goto(server.url+'/tests/fixtures/warehouse-ledger98.html?refundSample=1');
+ await page.getByRole('button',{name:'قطعه آزمون',exact:true}).click();
+ const cardex=page.locator('.inventory-cardex-panel');
+ await cardex.getByRole('heading',{name:'قطعه آزمون · CT'}).waitFor();
+ const refunds=cardex.locator('tbody tr').filter({hasText:'برگشت مصرف تولید'});
+ assert.equal(await refunds.count(),3);
+ assert.deepEqual((await refunds.first().getByRole('cell').allTextContents()).slice(3,6),['۹','—','۱۹۳']);
+ assert.equal(await cardex.getByRole('alert').count(),0);
+ assert.equal(await cardex.getByText('مانده فعلی',{exact:true}).locator('..').getByText('۱۹۳',{exact:true}).count(),1);
+ const output='output/warehouse-cardex-refunds';
+ await fs.mkdir(output,{recursive:true});
+ await page.evaluate(()=>document.fonts.ready);
+ await cardex.screenshot({path:join(output,'corrected-cardex.png')});
+ const downloading=page.waitForEvent('download');
+ await cardex.getByRole('button',{name:'خروجی Excel',exact:true}).click();
+ const download=await downloading;
+ const file=join(output,'synthetic-cardex.xlsx');
+ await download.saveAs(file);
+ const spreadsheet=XLSX.read(await fs.readFile(file),{type:'buffer'});
+ const rows=XLSX.utils.sheet_to_json(spreadsheet.Sheets['کاردکس']);
+ const returned=rows.filter(row=>row['نوع']==='برگشت مصرف تولید');
+ assert.deepEqual(returned.map(row=>[row['ورود'],row['خروج'],row['مانده']]),[[9,0,193],[21,0,184],[120,0,163]]);
 });

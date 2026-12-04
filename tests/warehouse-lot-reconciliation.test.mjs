@@ -25,6 +25,19 @@ test('already linked known and unknown Lot rows produce documented NOOP while ev
  assert.deepEqual(report.ledger.find(row=>row.inventoryItemId==='I'),{inventoryItemId:'I',currentQty:7,grossIn:9,grossOut:2,net:7,baselineCount:1,initialImportCount:1});assert.equal(report.accountingDelta,0);assert.equal(report.writesPerformed,0);assert.equal(entireDb(db),before);assert.equal(m.applyWarehouseLotTrace,undefined);
  }finally{db.close();}
 });
+test('signed production refunds restore the offline ledger without changing movements or stock',async t=>{
+ const m=await load(),db=fixture();
+ t.after(()=>db.close());
+ db.exec(`INSERT INTO inventory_movements VALUES
+  ('USE','I','W','Part','unit','LOT','Supplier',-3,'production_consume','module'),
+  ('REFUND','I','W','Part','unit','LOT','Supplier',3,'production_consume','module')`);
+ const before=entireDb(db);
+ const report=m.reconcileWarehouseLotReferences(m.readLotTraceSnapshot(db));
+ const ledger=report.ledger.find(row=>row.inventoryItemId==='I');
+ assert.deepEqual([ledger.grossIn,ledger.grossOut,ledger.net,ledger.currentQty],[12,5,7,7]);
+ assert.equal(entireDb(db),before);
+});
+
 test('source and report hashes are deterministic independent of source row/key ordering and change on relevant source changes',async()=>{
  const m=await load(),db=fixture();try{const source=m.readLotTraceSnapshot(db),first=m.reconcileWarehouseLotReferences(source),reordered={movements:[...source.movements].reverse(),items:[...source.items].reverse(),schema:[...source.schema].reverse(),format:source.format};assert.deepEqual(m.reconcileWarehouseLotReferences(reordered),first);assert.match(first.sourceSha256,/^[a-f0-9]{64}$/);assert.match(first.reportSha256,/^[a-f0-9]{64}$/);db.exec("UPDATE inventory_items SET current_qty=8 WHERE id='I'");assert.notEqual(m.reconcileWarehouseLotReferences(m.readLotTraceSnapshot(db)).sourceSha256,first.sourceSha256);}finally{db.close();}
 });

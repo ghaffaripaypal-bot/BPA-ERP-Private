@@ -2,8 +2,8 @@ import {exactQuantitySum,compareExactQuantity} from './purchase-receipts.mjs';
 import {reportInstantIso} from './report-time.mjs';
 
 const forbidden=new Set(['qc_rejected','rejected','quarantine','quarantined','hold']);
-// Same sign contract as factory-integrity.mjs ledgerSignedSql, including the
-// positive quantities written by generic outbound and signed revision rows.
+// Receipt provenance needs its own conservative contribution. A production
+// refund can restore physical stock without proving a receipt or its QC origin.
 const debitTypes=new Set(['out','count_adjustment_out','production_consume','ledger_baseline_out']);
 const signedQuantity=row=>row.quantity<0||debitTypes.has(row.movement_type)?-Math.abs(row.quantity):row.quantity;
 const validQuantity=value=>typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=Number.MAX_SAFE_INTEGER;

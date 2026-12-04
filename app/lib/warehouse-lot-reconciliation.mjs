@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {traceableLot} from './factory-integrity.mjs';
+import {ledgerSignedQuantity,traceableLot} from './factory-integrity.mjs';
 
 // Offline analysis only. The physical stock-row ID already is the runtime Lot reference.
 // Candidates never feed accounting item_id, physical receipt provenance, or QC decisions.
@@ -12,7 +12,7 @@ const nonblank=value=>typeof value==='string'&&value.trim().length>0;
 const knownLot=value=>typeof value==='string'&&traceableLot(value);
 const validTuple=row=>['warehouse_id','item_name','unit'].every(key=>nonblank(row[key]))&&knownLot(row.lot_number)&&typeof row.supplier==='string';
 const tuple=row=>canonical(fields.map(key=>row[key]));
-const signed=row=>row.quantity<0||['out','count_adjustment_out','production_consume','ledger_baseline_out'].includes(row.movement_type)?-Math.abs(row.quantity):row.quantity;
+const signed=row=>ledgerSignedQuantity(row.movement_type,row.quantity);
 
 /** The caller holds a read transaction. No DDL, seed, UPDATE or write-capable apply exists. */
 export function readLotTraceSnapshot(db){

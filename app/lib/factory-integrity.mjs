@@ -8,9 +8,14 @@ export function openStateSql(kind,column='status'){
  if(!states)throw Error('Unknown workflow');
  return `${column} IN (${states.map(state=>`'${state}'`).join(',')})`;
 }
+// Module consumption and compensation both use production_consume with a signed quantity.
+const legacyDebitTypes=['out','count_adjustment_out','ledger_baseline_out'];
+export function ledgerSignedQuantity(type,quantity){
+ return legacyDebitTypes.includes(type)?-Math.abs(quantity):quantity;
+}
 export function ledgerSignedSql(prefix=''){
  const q=prefix+'quantity',type=prefix+'movement_type';
- return `CASE WHEN ${q}<0 OR ${type} IN ('out','count_adjustment_out','production_consume','ledger_baseline_out') THEN -ABS(${q}) ELSE ${q} END`;
+ return `CASE WHEN ${type} IN (${legacyDebitTypes.map(name=>"'"+name+"'").join(',')}) THEN -ABS(${q}) ELSE ${q} END`;
 }
 export function traceableLot(value){return !['','—','-','بدون','نامشخص'].includes(String(value||'').trim());}
 export function productionDateKey(value){

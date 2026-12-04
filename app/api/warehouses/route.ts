@@ -470,15 +470,19 @@ export async function GET(request: Request) {
         const split=await d1.prepare("SELECT code,name,base_unit as baseUnit,is_active as isActive FROM inventory_catalog WHERE code='WIP-STP-SIDE-RIVET'").first();
         if(isSideRivetDisplayCatalog(split))identity=`i.catalog_item_id=? AND NOT (${legacySideStage})`;
       }
-      const rows = await d1.prepare(`${groupedMovements} JOIN inventory_items i ON i.id = m.item_id
+      const cardexMovements=groupedMovements.replace('SELECT MIN(m.id)',`SELECT SUM(${ledgerSignedSql('m.')}) as signedQuantity, MIN(m.id)`);
+      const rows = await d1.prepare(`${cardexMovements} JOIN inventory_items i ON i.id = m.item_id
         WHERE ${identity} AND (? = '' OR m.warehouse_id = ?)
         GROUP BY ${moduleDocumentKey} ORDER BY ${warehouseLedgerSortDateSql} ASC, MIN(m.created_at) ASC, MIN(m.id) ASC`).bind(...identityArgs, warehouseId, warehouseId).all<Record<string, unknown>>();
       let runningBalance = 0; let totalIn = 0; let totalOut = 0;
       const entries = rows.results.map((row) => {
-        const outgoing = Number(row.quantity) < 0 || row.movementType === "out" || row.movementType === "count_adjustment_out" || row.movementType === "production_consume";
-        const quantity = Math.abs(Number(row.quantity || 0)); if (outgoing) totalOut += quantity; else totalIn += quantity;
-        runningBalance += outgoing ? -quantity : quantity;
-        return { ...movementParts(row), incomingQty: outgoing ? 0 : quantity, outgoingQty: outgoing ? quantity : 0, runningBalance };
+        const {signedQuantity,...movement}=row;
+        const quantity=Number(signedQuantity || 0);
+        const incomingQty=Math.max(0,quantity),outgoingQty=Math.max(0,-quantity);
+        totalIn+=incomingQty;
+        totalOut+=outgoingQty;
+        runningBalance+=quantity;
+        return { ...movementParts(movement), incomingQty, outgoingQty, runningBalance };
       }).reverse();
       const balance = await d1.prepare(`SELECT COALESCE(SUM(i.current_qty), 0) as balance FROM inventory_items i WHERE ${identity} AND (? = '' OR i.warehouse_id = ?)`).bind(...identityArgs, warehouseId, warehouseId).first<{ balance: number }>();
       const reconciliation=await d1.prepare(`SELECT i.id,i.item_name AS itemName,i.lot_number AS lotNumber,i.unit,i.current_qty AS currentQty,

@@ -6,7 +6,7 @@ import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {authorizedPrint,authorizeOutput} from '../../lib/access-output-client.mjs';
 
 import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
-import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
+import {productionConsumptionMovementLabel,readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
 import {flushSync} from "react-dom";
 import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
 import "../../injection-workspace.css";
@@ -343,7 +343,7 @@ export function WarehouseView({
       : movementType === "out"
         ? "خروج / تحویل کالا"
         : "برگشت به انبار";
-  const movementLabels: Record<InventoryMovement["movementType"], string> = {
+  const movementLabels: Partial<Record<InventoryMovement["movementType"], string>> = {
     in: "ورود",
     out: "خروج",
     return: "برگشت",
@@ -353,6 +353,9 @@ export function WarehouseView({
     count_adjustment_in: "اصلاح افزایشی انبارگردانی",
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
+  const historyMovementLabel = (movement: InventoryMovement) => movement.movementType === 'production_consume'
+    ? productionConsumptionMovementLabel(movement.quantity)
+    : movementLabels[movement.movementType];
   const [accessWarehouseId, setAccessWarehouseId] = useDraftState("warehouse:access","warehouseId","");
   const canManageAccess = permissionAllows(currentUser,'warehouse:access','edit') &&
     (permissions.accessManageIds?.includes(accessWarehouseId) ??
@@ -1219,7 +1222,7 @@ export function WarehouseView({
         cardex.entries.map((row) => ({
           تاریخ: row.movementDate,
           انبار: row.warehouseName,
-          نوع: movementLabels[row.movementType],
+          نوع: historyMovementLabel(row),
           سند: row.referenceNo,
           Lot: row.lotNumber,
           ورود: row.incomingQty,
@@ -1238,7 +1241,7 @@ export function WarehouseView({
   };
 
   const ledgerHeadings=['نوع','تاریخ','انبار','کالا','مقدار','واحد','Lot','درخواست‌کننده','تحویل‌دهنده','انباردار','سند','توضیحات'];
-  const ledgerCells=(r:InventoryMovement)=>[r.ledgerType==='transfer'?`انتقال — ${movementLabels[r.movementType]||r.movementType}`:movementLabels[r.movementType]||r.movementType,r.movementDate,r.warehouseName,r.itemName,r.quantity,r.unit,r.lotNumber,r.requesterName,r.delivererName,r.keeperName,r.referenceNo,r.notes];
+  const ledgerCells=(r:InventoryMovement)=>[r.ledgerType==='transfer'?`انتقال — ${historyMovementLabel(r)||r.movementType}`:historyMovementLabel(r)||r.movementType,r.movementDate,r.warehouseName,r.itemName,r.quantity,r.unit,r.lotNumber,r.requesterName,r.delivererName,r.keeperName,r.referenceNo,r.notes];
   const readCompleteHistory=async(purpose:'export'|'print'='export')=>{
     await authorizeOutput(purpose,'warehouse:history');
     if(historyFilterError)throw Error(historyFilterError);
@@ -2667,7 +2670,7 @@ export function WarehouseView({
                           {row.referenceNo || "بدون شماره سند"}
                         </small>
                       </td>
-                      <td>{movementLabels[row.movementType]}</td>
+                      <td>{historyMovementLabel(row)}</td>
                       <td>{row.lotNumber || "—"}</td>
                       <td className="green-text">
                         {row.incomingQty ? formatNumber(row.incomingQty) : "—"}
@@ -2764,7 +2767,7 @@ export function WarehouseView({
                       <span
                         className={`status ${movement.movementType === "out" ? "pending" : "done"}`}
                       >
-                        {movement.ledgerType==='transfer'?`انتقال — ${movementLabels[movement.movementType]}`:movementLabels[movement.movementType]||'نوع نامشخص'}
+                        {movement.ledgerType==='transfer'?`انتقال — ${historyMovementLabel(movement)}`:historyMovementLabel(movement)||'نوع نامشخص'}
                       </span>
                     </td>
                     <td>{displayDigits(normalizeJalaliDate(movement.movementDate))}</td>
