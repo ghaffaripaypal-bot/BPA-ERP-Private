@@ -41,6 +41,101 @@ test('daily entry option references are exact, opt-in, read-only and permission 
 const payload={action:'deliver',id:'req',deliveredKg:2,deliveredColorGrams:250,colorItemId:'color'};
 const post=(api,p=payload,key='test-key')=>api.POST(new Request('http://test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 const qty=id=>db.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(id).n;
+
+const requestAuthor={id:'usr-arefnia',displayName:'اپراتور آزمون',roleTitle:'سرپرست تزریق'};
+async function setupCorrection() {
+ const api=await setup();
+ db.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('CORRECTION-MOLD','mold','M1','قالب آزمایشی'); UPDATE injection_material_requests SET status='requested',mold_code='M1',machine_code='M',approved_kg=0,requested_by_user_id='usr-arefnia' WHERE id='req'");
+ globalThis.__delivery.user=requestAuthor;
+ return api;
+}
+
+async function materialRequest(api) {
+ const response=await api.GET(new Request('http://test/api'));
+ assert.equal(response.status,200,await response.clone().text());
+ return (await response.json()).requests.find(row=>row.id==='req');
+}
+
+const editRequest=revision=>({action:'edit-request',id:'req',requestRevision:revision,
+ requestDate:'1405/07/30',machineCode:'M',moldCode:'M1',materialItemId:'mat',requestedKg:'۱۰',
+ colorType:'مستربچ',colorName:'رنگ آزمایشی',colorWeightGrams:'۱۲۵٫۵',notes:'اصلاح آزمایشی'});
+
+test('only the authorized creator can correct an unresolved material request, with canonical weight and audit but no stock movement',async()=>{
+ const api=await setupCorrection();
+ globalThis.__delivery.deniedGrants.add('warehouse:edit');
+ const before=await materialRequest(api);
+ assert.equal(before.canCorrect,true);
+ assert.equal(typeof before.requestRevision,'string');
+ assert.equal(Object.hasOwn(before,'requesterId'),false);
+ const edit=editRequest(before.requestRevision);
+ globalThis.__delivery.user={...requestAuthor,id:'other-operator'};
+ assert.equal((await materialRequest(api)).canCorrect,false);
+ assert.equal((await post(api,edit,crypto.randomUUID())).status,404);
+ globalThis.__delivery.user=requestAuthor;
+ globalThis.__delivery.deniedGrants.add('warehouse:injection:record');
+ assert.equal((await materialRequest(api)).canCorrect,false);
+ assert.equal((await post(api,edit,crypto.randomUUID())).status,403);
+ globalThis.__delivery.deniedGrants.delete('warehouse:injection:record');
+ assert.equal((await post(api,{...edit,requestDate:'1405/07/31'},crypto.randomUUID())).status,400);
+ const saved=await post(api,edit,crypto.randomUUID());
+ assert.equal(saved.status,201,await saved.clone().text());
+ const after=await materialRequest(api);
+ assert.equal(after.id,before.id);
+ assert.equal(after.requestNo,before.requestNo);
+ assert.equal(after.createdAt,before.createdAt);
+ assert.equal(after.requestedKg,10);
+ assert.equal(after.colorWeightKg,0.1255);
+ assert.ok(Math.abs(after.colorPercent-1.255)<1e-12);
+ assert.notEqual(after.requestRevision,before.requestRevision);
+ assert.equal((await post(api,edit,crypto.randomUUID())).status,409);
+ const audit=db.prepare("SELECT action,before_data,after_data,created_by_user_id FROM audit_events WHERE entity_id='req'").all();
+ assert.equal(audit.length,1);
+ assert.equal(audit[0].action,'edit-request');
+ assert.equal(audit[0].created_by_user_id,requestAuthor.id);
+ assert.equal(JSON.parse(audit[0].before_data).requestedKg,5);
+ assert.equal(JSON.parse(audit[0].after_data).requestedKg,10);
+ assert.equal(qty('mat'),10000);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
+ globalThis.__delivery.user=warehouseUser;
+ const approve={action:'approve',id:after.id,approvedKg:5,requestRevision:before.requestRevision};
+ assert.equal((await post(api,approve,crypto.randomUUID())).status,409);
+ assert.equal((await materialRequest(api)).status,'requested');
+ const approved=await post(api,{...approve,approvedKg:10,requestRevision:after.requestRevision},crypto.randomUUID());
+ assert.equal(approved.status,201,await approved.clone().text());
+ assert.equal((await materialRequest(api)).approvedKg,10);
+});
+
+test('cancellation keeps the original pending document and audit, and a competing warehouse approval fences changes',async()=>{
+ const api=await setupCorrection();
+ let row=await materialRequest(api);
+ const cancellation={action:'cancel-request',id:row.id,requestRevision:row.requestRevision,reason:'درخواست تکراری آزمایشی'};
+ globalThis.__delivery.user={...requestAuthor,id:'other-operator'};
+ assert.equal((await post(api,cancellation,crypto.randomUUID())).status,404);
+ globalThis.__delivery.user=requestAuthor;
+ assert.equal((await post(api,{...cancellation,reason:'  '},crypto.randomUUID())).status,400);
+ beforeBatch=()=>db.exec("UPDATE injection_material_requests SET status='approved' WHERE id='req'");
+ assert.equal((await post(api,cancellation,crypto.randomUUID())).status,409);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events").get().n,0);
+ row=await materialRequest(api);
+ assert.equal(row.canCorrect,false);
+ assert.equal((await post(api,editRequest(row.requestRevision),crypto.randomUUID())).status,409);
+ db.exec("UPDATE injection_material_requests SET status='requested' WHERE id='req'");
+ const saved=await post(api,cancellation,crypto.randomUUID());
+ assert.equal(saved.status,201,await saved.clone().text());
+ row=await materialRequest(api);
+ assert.equal(row.status,'cancelled');
+ assert.equal(row.requestNo,'REQ');
+ assert.equal(row.canCorrect,false);
+ assert.equal((await post(api,cancellation,crypto.randomUUID())).status,409);
+ const audit=db.prepare("SELECT action,summary,before_data,after_data FROM audit_events WHERE entity_id='req'").all();
+ assert.equal(audit.length,1);
+ assert.equal(audit[0].action,'cancel-request');
+ assert.equal(audit[0].summary,cancellation.reason);
+ assert.equal(JSON.parse(audit[0].before_data).status,'requested');
+ assert.equal(JSON.parse(audit[0].after_data).status,'cancelled');
+ assert.equal(qty('mat'),10000);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
+});
 test('assigned EW061 can be requested without a lot, and delivery binds a real same-catalog raw lot exactly once',async()=>{
  const api=await setup();
  db.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','M1','قالب آزمون'),('MASTER-PPA2','material','PPA2','PPA2');

@@ -4,6 +4,66 @@ import {mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.BPA_BROWSER_ORIGIN||'http://127.0.0.1:4185';
+
+for (const width of [1440,390]) test('daily material correction and requested color weight are visible on the real forms at '+width,async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width,height:1000}});
+  const root=base+'/tests/fixtures/injection-mrp-lot.html?correction&mode=';
+  const table=page.locator('.injection-material-panel .responsive-table');
+  await page.goto(root+'request');
+  const own=table.getByRole('row').filter({hasText:'MR-DEMO-OWN'});
+  const foreign=table.getByRole('row').filter({hasText:'MR-DEMO-FOREIGN'});
+  await table.getByRole('button',{name:'ویرایش',exact:true}).waitFor();
+  assert.equal(await foreign.getByRole('button').count(),0);
+  assert.equal(await table.getByRole('row').filter({hasText:'MR-OLD'}).getByRole('button').count(),0);
+  const evidence=process.env.BPA_MATERIAL_EVIDENCE;
+  if(evidence&&width===1440)await table.screenshot({path:evidence+'/04-after-request-actions.png'});
+  const materialForm=page.locator('.injection-material-panel form.warehouse-form:visible');
+  await materialForm.locator('[name=notes]').fill('پیش‌نویس درخواست تازه');
+  await own.getByRole('button',{name:'ویرایش',exact:true}).click();
+  await page.getByRole('heading',{name:/ویرایش درخواست MR-DEMO-OWN/}).waitFor();
+  assert.equal(await materialForm.locator('[name=requestedKg]').inputValue(),'۵');
+  assert.equal(await materialForm.locator('[name=colorWeightGrams]').inputValue(),'۱۲۵٫۵');
+  await materialForm.locator('[name=moldCode]').selectOption({index:1});
+  await materialForm.locator('[name=requestedKg]').fill('۱۰');
+  await materialForm.locator('[name=notes]').fill('اصلاح آزمایشی');
+  if(evidence&&width===1440)await materialForm.screenshot({path:evidence+'/05-after-request-editor.png'});
+  await materialForm.getByRole('button',{name:'ذخیره اصلاحات',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'MR-DEMO-OWN اصلاح شد.'}).waitFor();
+  assert.equal(await materialForm.locator('[name=notes]').inputValue(),'پیش‌نویس درخواست تازه');
+  const edited=await page.evaluate(()=>window.__warehouseCalls.find(call=>call.payload?.action==='edit-request').payload);
+  assert.equal(edited.requestedKg,'10');
+  assert.equal(edited.colorWeightGrams,'125.5');
+  assert.equal(edited.notes,'اصلاح آزمایشی');
+  assert.equal(edited.requestRevision,'initial');
+  await own.getByRole('button',{name:'لغو درخواست',exact:true}).click();
+  const cancel=page.getByRole('dialog',{name:'لغو درخواست مواد'});
+  await cancel.getByLabel('علت لغو').fill('درخواست تکراری آزمایشی');
+  await cancel.getByRole('button',{name:'لغو درخواست',exact:true}).click();
+  await own.getByText('درخواست لغوشده',{exact:true}).waitFor();
+  assert.equal(await own.getByRole('button').count(),0);
+  const cancelled=await page.evaluate(()=>window.__warehouseCalls.find(call=>call.payload?.action==='cancel-request').payload);
+  assert.equal(cancelled.requestRevision,'second');
+  assert.equal(cancelled.reason,'درخواست تکراری آزمایشی');
+  if(evidence&&width===1440)await table.screenshot({path:evidence+'/06-after-cancelled-request.png'});
+
+  await page.goto(root+'injection');
+  const current=table.getByRole('row').filter({hasText:'MR-TEST'});
+  await current.getByText('وزن رنگ درخواستی: ۱۲۵٫۵ گرم',{exact:true}).waitFor();
+  assert.equal(await current.getByText('۲٫۵۱٪',{exact:true}).count(),1);
+  const legacy=table.getByRole('row').filter({hasText:'MR-DEMO-LEGACY'});
+  assert.equal(await legacy.getByText('وزن رنگ درخواستی: ثبت نشده',{exact:true}).count(),1);
+  assert.equal(await legacy.getByText('۳٪',{exact:true}).count(),1);
+  if(evidence&&width===1440)await table.screenshot({path:evidence+'/07-after-request-color.png'});
+  await current.getByRole('button',{name:'ثبت تحویل',exact:true}).click();
+  const delivery=page.getByRole('dialog',{name:'تحویل واقعی مواد و رنگ'});
+  await delivery.getByText('وزن رنگ درخواستی: ۱۲۵٫۵ گرم · ۲٫۵۱٪',{exact:true}).waitFor();
+  assert.equal(await delivery.getByLabel('رنگ تحویلی (گرم)',{exact:true}).inputValue(),'');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  if(evidence)await delivery.screenshot({path:evidence+'/08-after-delivery-color-'+width+'.png'});
+ }finally{await browser.close();}
+});
 await mkdir(new URL('../output/warehouse-qc-20261022/',import.meta.url),{recursive:true});
 for(const width of [1440,390])test('actual page delivery, scoped MRP and exact selected LOT '+width,async()=>{
  const browser=await chromium.launch({headless:true,channel:'msedge'});

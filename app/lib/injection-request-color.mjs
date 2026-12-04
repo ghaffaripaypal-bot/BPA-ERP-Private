@@ -11,6 +11,11 @@ export function injectionRequestColor(requestedWeight, colorWeightGrams) {
   return {colorWeightKg, colorPercent};
 }
 
+export function injectionRequestedColorGrams(weightKg, percent) {
+  if (!Number.isFinite(weightKg) || weightKg < 0 || (weightKg === 0 && percent > 0)) return null;
+  return shiftMass(weightKg, 3);
+}
+
 export function migrateInjectionColorDraft(fields) {
   const {colorWeightKg, ...remaining} = fields;
   delete remaining.colorPercent;

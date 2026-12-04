@@ -1075,6 +1075,8 @@ export type InjectionMaterial = {
 };
 
 export type InjectionMaterialRequest = {
+  canCorrect?:boolean;
+  requestRevision?:string;
   programRowId?:string;
   programStatus?:string;
   expectedOutputName?:string;

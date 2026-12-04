@@ -2,10 +2,11 @@
 import {DraftForm,useDraftState,useDraftActions} from "./FormDraft";
 import {NumericInput} from './NumericInput';
 import {formatLocalNumber} from '../lib/locale-format.mjs';
+import {injectionRequestedColorGrams} from '../lib/injection-request-color.mjs';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {InjectionMaterial} from './workspaces/WorkspaceTypes';
 import {containDialogFocus} from '../lib/dialog-focus.mjs';
-type DeliveryRow={id:string;requestNo:string;materialName:string;materialLot:string;materialItemId:string;requestedMaterialCatalogId?:string|null;approvedKg:number;softenerWeightGrams?:number|null};
+type DeliveryRow={id:string;requestNo:string;materialName:string;materialLot:string;materialItemId:string;requestedMaterialCatalogId?:string|null;approvedKg:number;softenerWeightGrams?:number|null;colorWeightKg:number;colorPercent:number};
 type Material=Pick<InjectionMaterial,'id'|'itemName'|'lotNumber'|'unit'|'currentQty'|'isSoftener'|'catalogItemId'|'catalogUnit'|'code'>;
 type Receipt={key:string;payload:{action:'deliver';id:string;materialItemId?:string;deliveredKg:string;deliveredColorGrams:string;colorItemId:string;deliveredSoftenerGrams?:string;softenerItemId?:string}};
 export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,onCommitted}:{row:DeliveryRow;materials:Material[];userId:string;onClose:()=>void;onCommitted:()=>Promise<void>}){
@@ -26,6 +27,7 @@ export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,on
  useEffect(()=>{const node=dialogRef.current;if(!node)return;const release=containDialogFocus(node);const before=document.body.style.overflow;document.body.style.overflow='hidden';node.querySelector<HTMLInputElement>('input')?.focus();return()=>{release();document.body.style.overflow=before;};},[]);
  const remember=(r:Receipt|null)=>{setPending(r);try{if(r)sessionStorage.setItem(slot,JSON.stringify(r));else sessionStorage.removeItem(slot);}catch{/* Keep the same request in memory. */}};
  const draftActions=useDraftActions(`injection:material-delivery:${row.id}`);
+ const requestedGrams=injectionRequestedColorGrams(row.colorWeightKg,row.colorPercent);
  async function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();if(fence.current||(!pending&&!materialReady))return;fence.current=true;setBusy(true);setError('');
   const receipt=pending??{key:crypto.randomUUID(),payload:{action:'deliver' as const,id:row.id,...(needsMaterial?{materialItemId:materialId}:{}),deliveredKg:kg,deliveredColorGrams:grams,colorItemId:Number(grams)>0?colorId:'',deliveredSoftenerGrams:softenerGrams,softenerItemId:Number(softenerGrams)>0?softenerId:''}};
   remember(receipt);
@@ -43,6 +45,7 @@ export function InjectionMaterialDeliveryDialog({row,materials,userId,onClose,on
     {lotOptions.map(m=><option key={m.id} value={m.id}>{m.code} — {m.itemName} · Lot {m.lotNumber} · {formatLocalNumber(m.currentQty)} {m.unit}</option>)}
    </select>{!lotOptions.length&&<small className="form-hint">برای این ماده هنوز Lot واقعی با موجودی مثبت در انبار مواد اولیه ثبت نشده است.</small>}</label>}
    <label>مواد تحویلی (کیلوگرم)<NumericInput name="deliveredKg" type="number" min="0.000001" max={row.approvedKg} step="any" required value={kg} disabled={busy||!!pending} onChange={e=>setKg(e.target.value)}/></label>
+   <p className="form-hint">وزن رنگ درخواستی: {requestedGrams===null?'ثبت نشده':`${formatLocalNumber(requestedGrams)} گرم`}{row.colorPercent>0&&` · ${formatLocalNumber(row.colorPercent)}٪`}</p>
    <label>رنگ تحویلی (گرم)<NumericInput name="deliveredColorGrams" type="number" min="0" step="any" required value={grams} disabled={busy||!!pending} onChange={e=>{setGrams(e.target.value);if(Number(e.target.value)===0)setColorId('');}}/></label>
    <p className="form-hint">برای تحویل بدون رنگ، صفر وارد کنید.</p>
    <label>موجودی واقعی رنگ / Lot<select aria-label="موجودی واقعی رنگ / Lot" name="colorItemId" value={colorId} required={Number(grams)>0} disabled={busy||!!pending||Number(grams)===0} onChange={e=>setColorId(e.target.value)}><option value="">انتخاب ردیف موجودی رنگ</option>{materials.filter(m=>m.id!==materialId&&m.id!==softenerId&&m.currentQty>0).map(m=><option key={m.id} value={m.id}>{m.itemName} · Lot {m.lotNumber||'—'} · {formatLocalNumber(m.currentQty)} {m.unit}</option>)}</select></label>

@@ -5,7 +5,7 @@ import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
 import {formatBusinessDate,formatLocalNumber,inputNumber} from '../../lib/locale-format.mjs';
 import {exactQuantityDifference} from '../../lib/purchase-receipts.mjs';
-import {injectionRequestColor,migrateInjectionColorDraft} from '../../lib/injection-request-color.mjs';
+import {injectionRequestColor,injectionRequestedColorGrams,migrateInjectionColorDraft} from '../../lib/injection-request-color.mjs';
 import {InjectionMaterialDeliveryDialog} from "../../components/InjectionMaterialDeliveryDialog";
 import "../../injection-workspace.css";
 import "../../design-system.css";
@@ -21,6 +21,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useRef,
   useState,
 } from "react";
 
@@ -115,13 +116,19 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   const [programOptions,setProgramOptions]=useState<any[]>([]);
   const [authority,setAuthority]=useState<{userId:string;canCreate:boolean;canApprove:boolean;canReturn:boolean;canVoid?:boolean}|null>(null);
   const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
+  const [editingRow,setEditingRow]=useState<InjectionMaterialRequest|null>(null);
+  const editHeading=useRef<HTMLHeadingElement>(null);
+  const [correctionNotice,setCorrectionNotice]=useState('');
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [colorWeights, setColorWeights] = useState({requestedKg:'', colorWeightGrams:''});
-  const colorPercent = injectionRequestColor(colorWeights.requestedKg, colorWeights.colorWeightGrams)?.colorPercent;
+  const [editColorWeights,setEditColorWeights]=useState({requestedKg:'',colorWeightGrams:''});
   const canCreate=authority?.userId===currentUser.id&&authority.canCreate;
   const canWarehouse=authority?.userId===currentUser.id&&authority.canApprove;
   const canReturn=authority?.userId===currentUser.id&&authority.canReturn;
+  const machineChoices=machineDefinitions.length?machineDefinitions.map(row=>row.name):["60 تن","120-1","120-2"];
+  const moldChoices=moldDefinitions.length?moldDefinitions.map(row=>[row.code,row.name] as const):moldOptions;
+  const colorChoices=colorDefinitions.length?colorDefinitions.map(row=>row.name):colorOptions;
   const load = useCallback(async () => {
     const response = await fetch("/api/injection-material-requests", {
       cache: "no-store",
@@ -150,7 +157,21 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   useEffect(() => {
     void load();
   }, [load]);
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  useEffect(()=>{
+    if(editingRow)editHeading.current?.focus();
+  },[editingRow]);
+  const beginEditing=(row:InjectionMaterialRequest)=>{
+    const grams=injectionRequestedColorGrams(row.colorWeightKg,row.colorPercent);
+    setError('');
+    setCorrectionNotice('');
+    setEditColorWeights({requestedKg:String(row.requestedKg),colorWeightGrams:grams===null?'':String(grams)});
+    setEditingRow(row);
+  };
+  const closeEditing=()=>{
+    setEditingRow(null);
+    setError('');
+  };
+  const submit = async (event: FormEvent<HTMLFormElement>, editingRow?:InjectionMaterialRequest) => {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
@@ -163,7 +184,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "create",
+          ...(editingRow?{action:'edit-request',id:editingRow.id,requestRevision:editingRow.requestRevision}:{action:'create'}),
           programRowId:form.get("programRowId"),
           requestDate: form.get("requestDate"),
           machineCode: form.get("machineCode"),
@@ -184,12 +205,36 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       if (!response.ok)
         throw new Error(data.error || "ثبت درخواست مواد انجام نشد.");
       markFormCommitted(formElement);formElement.reset();
+      if(editingRow){
+        setCorrectionNotice(`درخواست ${editingRow.requestNo} اصلاح شد.`);
+        closeEditing();
+      }
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت درخواست مواد انجام نشد.");
     } finally {
       setSaving(false);
     }
+  };
+  const cancelRequest=async(row:InjectionMaterialRequest)=>{
+    const values=await openDialog({draftId:'injection:cancel-request:'+row.id,title:'لغو درخواست مواد',
+      description:`درخواست ${row.requestNo} از صف تأیید خارج می‌شود و در سابقه می‌ماند.`,
+      confirmLabel:'لغو درخواست',fields:[{name:'reason',label:'علت لغو',type:'textarea',required:true}]});
+    if(!values)return;
+    setSaving(true);
+    setError('');
+    setCorrectionNotice('');
+    try{
+      const response=await fetch('/api/injection-material-requests',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'cancel-request',id:row.id,requestRevision:row.requestRevision,reason:values.reason})});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error||'لغو درخواست انجام نشد.');
+      markFormCommitted(values);
+      if(editingRow?.id===row.id)closeEditing();
+      setCorrectionNotice(`درخواست ${row.requestNo} لغو شد.`);
+      await load();
+    }catch(error){setError(error instanceof Error?error.message:'لغو درخواست انجام نشد.');}
+    finally{setSaving(false);}
   };
   const voidDelivery=async(row:InjectionMaterialRequest)=>{
     const values=await openDialog({draftId:"injection:void-delivery:"+row.id,title:"ابطال تحویل اشتباه",
@@ -214,13 +259,14 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     let entered = suggested;
     let dialogValues:Record<string,string>|null=null;
     if (action !== "return-remainder") {
+      const requestedGrams=injectionRequestedColorGrams(row.colorWeightKg,row.colorPercent);
       const values = await openDialog({
         draftId:`injection:material-request:${action}:${row.id}`,
         title:
           action === "approve"
             ? "تأیید وزن درخواست مواد"
             : "ثبت وزن تحویلی به تزریق",
-        description: `${row.materialName} · Lot ${row.materialLot || "—"}`,
+        description: `${row.materialName} · Lot ${row.materialLot || "—"} · وزن رنگ درخواستی: ${requestedGrams===null?'ثبت نشده':`${formatLocalNumber(requestedGrams)} گرم`}`,
         confirmLabel: action === "approve" ? "تأیید وزن" : "ثبت تحویل",
         fields: [
           {
@@ -248,6 +294,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       body: JSON.stringify({
         action,
         id: row.id,
+        ...(action==='approve'?{requestRevision:row.requestRevision}:{}),
         approvedKg: entered,
         deliveredKg: entered,
       }),
@@ -285,6 +332,147 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     }catch(error){setError(error instanceof Error?error.message:'ثبت برگشت انجام نشد.');}
     finally{setSaving(false);}
   };
+  const renderRequestForm=(editingRow?:InjectionMaterialRequest)=>{
+    const editingMaterial=editingRow?.materialItemId||(editingRow?.requestedMaterialCatalogId?'catalog:'+editingRow.requestedMaterialCatalogId:'');
+    const originalMaterialAvailable=selectableStock.some(item=>item.id===editingMaterial)
+      ||onlyCatalog.some(item=>'catalog:'+item.id===editingMaterial);
+    const editingColorGrams=editingRow?injectionRequestedColorGrams(editingRow.colorWeightKg,editingRow.colorPercent):null;
+    const weights=editingRow?editColorWeights:colorWeights;
+    const updateWeights=editingRow?setEditColorWeights:setColorWeights;
+    const colorPercent=injectionRequestColor(weights.requestedKg,weights.colorWeightGrams)?.colorPercent;
+    return (
+    <DraftForm key={editingRow?.id??'new'} draftId={editingRow?`injection:material-request:edit:${editingRow.id}:${editingRow.requestRevision}`:'injection:material-request:new'} migrateNativeDraft={migrateInjectionColorDraft} className="warehouse-form" onSubmit={event=>submit(event,editingRow)}
+      onReset={()=>updateWeights({requestedKg:'', colorWeightGrams:''})}
+      onInput={event=>{
+        const field = event.target;
+        if (!(field instanceof HTMLInputElement)) return;
+        if (field.name !== 'requestedKg' && field.name !== 'colorWeightGrams') return;
+        const {name, value} = field;
+        updateWeights(previous=>({...previous, [name]:value}));
+      }}>
+      {editingRow&&<h4 tabIndex={-1} ref={editHeading}>ویرایش درخواست <bdi dir="ltr">{editingRow.requestNo}</bdi></h4>}
+      {editingRow?<><input type="hidden" name="programRowId" value={editingRow.programRowId||''}/>
+        {editingRow.programRowId&&<p className="form-hint">برای تغییر برنامهٔ متصل، درخواست را لغو کنید و درخواست تازه بفرستید.</p>}</>:
+        <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {formatBusinessDate(p.startDate)} تا {formatBusinessDate(p.endDate)}</option>)}</select></label>}
+      <div className="fields four">
+        <JalaliDatePicker
+          label="تاریخ درخواست"
+          name="requestDate"
+          defaultValue={editingRow?.requestDate??toJalaliString(new Date())}
+        />
+        <label>
+          دستگاه
+          {editingRow?.programRowId?<input name="machineCode" value={editingRow.machineCode} readOnly/>:
+          <select name="machineCode" defaultValue={editingRow?.machineCode}>
+            {editingRow?.machineCode&&!machineChoices.includes(editingRow.machineCode)&&<option>{editingRow.machineCode}</option>}
+            {machineChoices.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>}
+        </label>
+        <label>
+          قالب
+          {editingRow?.programRowId?<><input name="moldCode" type="hidden" value={editingRow.moldCode}/><span>{editingRow.moldCode} · {editingRow.partName}</span></>:
+          <select name="moldCode" defaultValue={editingRow?.moldCode} required>
+            <option value="">انتخاب قالب</option>
+            {moldChoices.map(([code, name]) => (
+              <option key={code} value={code}>
+                {code} — {name}
+              </option>
+            ))}
+          </select>}
+        </label>
+        <label>زمان خشک‌کن (ساعت)<NumericInput name="dryingDurationHours" defaultValue={editingRow?editingRow.dryingDurationMinutes/60:undefined} type="number" min="0" step={editingRow?"any":"0.1"} placeholder="مثلاً ۳٫۵" /></label>
+      </div>
+      <div className="fields four">
+        <label>
+          ماده و Lot
+          <select name="materialItemId" aria-label="ماده و Lot" defaultValue={editingMaterial||undefined} required>
+            <option value="">انتخاب مادهٔ اولیه</option>
+            {editingRow&&editingMaterial&&!originalMaterialAvailable&&<option value={editingMaterial}>{editingRow.materialName} · {editingRow.materialLot||'مادهٔ ثبت‌شده'}</option>}
+            {selectableStock.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.code&&item.code+' — '}{item.itemName} · {item.returnOriginId?`برگشتی بدون Lot · مرجع ${item.returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:`Lot ${item.lotNumber || "—"}`} ·{" "}
+                  {formatNumber(item.currentQty)} {item.unit}
+                </option>
+              ))}
+            {onlyCatalog.length>0&&<optgroup label="شناسنامهٔ تخصیص‌یافته · انتخاب Lot در تحویل">
+              {onlyCatalog.map(item=><option key={item.id} value={'catalog:'+item.id}>{item.code} — {item.itemName} · در انتظار ورود موجودی</option>)}
+            </optgroup>}
+          </select>
+          {onlyCatalog.length>0&&<small className="form-hint">درخواست مادهٔ تخصیص‌یافته بدون Lot ثبت می‌شود. انباردار پس از رسید واقعی Lot را برای تحویل انتخاب می‌کند.</small>}
+        </label>
+        <label>
+          وزن درخواستی kg
+          <NumericInput
+            name="requestedKg"
+            defaultValue={editingRow?.requestedKg}
+            type="number"
+            min="0.001"
+            step="0.001"
+            required
+          />
+        </label>
+        <label>
+          نوع رنگ
+          <select name="colorType" defaultValue={editingRow?.colorType}>
+            <option value="">بدون رنگ</option>
+            {editingRow?.colorType&&!['پیگمنت','مستربچ','نرم‌کننده'].includes(editingRow.colorType)&&<option>{editingRow.colorType}</option>}
+            <option>پیگمنت</option>
+            <option>مستربچ</option>
+            <option>نرم‌کننده</option>
+          </select>
+        </label>
+        <label>
+          رنگ
+          <select name="colorName" defaultValue={editingRow?.colorName}>
+            <option value="">—</option>
+            {editingRow?.colorName&&!colorChoices.includes(editingRow.colorName)&&<option>{editingRow.colorName}</option>}
+            {colorChoices.map((item) => (
+              <option key={item}>{item}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="fields four">
+        <label>
+          کد رنگ
+          <input name="colorCode" defaultValue={editingRow?.colorCode}/>
+        </label>
+        <label>
+          وزن رنگ (گرم)
+          <NumericInput name="colorWeightGrams" type="number" min="0" step="any"
+            defaultValue={editingRow?editingColorGrams??'':undefined}
+            required={!!editingRow&&editingColorGrams===null}/>
+          {editingRow&&editingColorGrams===null&&
+            <small className="form-hint">در درخواست قبلی فقط درصد ثبت شده. وزن واقعی درخواستی را وارد کنید.</small>}
+        </label>
+        <label>
+          وزن نرم‌کننده (گرم)
+          <NumericInput name="softenerWeightGrams" defaultValue={editingRow?.softenerWeightGrams??undefined} type="number" min="0" step="any" />
+        </label>
+        <label>
+          درصد نسبت به وزن مادهٔ درخواستی
+          <output aria-label="درصد نسبت به وزن مادهٔ درخواستی">{colorPercent===undefined?'—':`${formatLocalNumber(colorPercent)}٪`}</output>
+        </label>
+        <label>
+          دمای خشک‌کن °C
+          <NumericInput name="dryingTemperature" defaultValue={editingRow?.dryingTemperature} type="number" min="0" step="1" />
+        </label>
+      </div>
+      <label className="full-field">
+        توضیحات
+        <textarea name="notes" defaultValue={editingRow?.notes}/>
+      </label>
+      <div className="form-actions">
+        <button className="primary" disabled={saving}>
+          {saving?"در حال ثبت…":editingRow?"ذخیره اصلاحات":"ارسال درخواست به انبار"}
+        </button>
+        {editingRow&&<button type="button" className="secondary" onClick={closeEditing} disabled={saving}>انصراف از ویرایش</button>}
+      </div>
+    </DraftForm>
+    );
+  };
   const statusLabel: Record<string, string> = {
     requested: "در انتظار تأیید انبار",
     approved: "تأییدشده",
@@ -314,137 +502,14 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       {canWarehouse&&<OperationRecovery endpoint="/api/injection-material-requests" action="confirm-report-return" userId={currentUser.id}
         title="نتیجهٔ تأیید قبلی برگشت مواد" onResolved={async result=>{if(result.status==='committed')setReturnNotice('برگشت قبلی ثبت شده است.');await load();}}/>}
       {returnNotice&&<p role="status" className="notice">{returnNotice}</p>}
+      {correctionNotice&&<p role="status" className="notice">{correctionNotice}</p>}
       {canWarehouse&&returnDeclarations.length>0&&<section className="panel" aria-label="اعلام‌های برگشت مواد">
         <h4>اعلام‌های برگشت مواد منتظر تأیید انباردار</h4>
         {returnDeclarations.map(row=><InjectionReturnForm key={row.id} row={row} requests={requests} saving={saving} onSubmit={confirmReturn}/>)}
       </section>}
-      {canCreate && (
-        <DraftForm draftId="injection:material-request:new" migrateNativeDraft={migrateInjectionColorDraft} className="warehouse-form" onSubmit={submit}
-          onReset={()=>setColorWeights({requestedKg:'', colorWeightGrams:''})}
-          onInput={event=>{
-            const field = event.target;
-            if (!(field instanceof HTMLInputElement)) return;
-            if (field.name !== 'requestedKg' && field.name !== 'colorWeightGrams') return;
-            const {name, value} = field;
-            setColorWeights(previous=>({...previous, [name]:value}));
-          }}>
-          <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {formatBusinessDate(p.startDate)} تا {formatBusinessDate(p.endDate)}</option>)}</select></label>
-          <div className="fields four">
-            <JalaliDatePicker
-              label="تاریخ درخواست"
-              name="requestDate"
-              defaultValue={toJalaliString(new Date())}
-            />
-            <label>
-              دستگاه
-              <select name="machineCode">
-                {(machineDefinitions.length
-                  ? machineDefinitions.map((row) => row.name)
-                  : ["60 تن", "120-1", "120-2"]
-                ).map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              قالب
-              <select name="moldCode" required>
-                <option value="">انتخاب قالب</option>
-                {(moldDefinitions.length
-                  ? moldDefinitions.map((row) => [row.code, row.name] as const)
-                  : moldOptions
-                ).map(([code, name]) => (
-                  <option key={code} value={code}>
-                    {code} — {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>زمان خشک‌کن (ساعت)<NumericInput name="dryingDurationHours" type="number" min="0" step="0.1" placeholder="مثلاً ۳٫۵" /></label>
-          </div>
-          <div className="fields four">
-            <label>
-              ماده و Lot
-              <select name="materialItemId" aria-label="ماده و Lot" required>
-                <option value="">انتخاب مادهٔ اولیه</option>
-                {selectableStock.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.code&&item.code+' — '}{item.itemName} · {item.returnOriginId?`برگشتی بدون Lot · مرجع ${item.returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:`Lot ${item.lotNumber || "—"}`} ·{" "}
-                      {formatNumber(item.currentQty)} {item.unit}
-                    </option>
-                  ))}
-                {onlyCatalog.length>0&&<optgroup label="شناسنامهٔ تخصیص‌یافته · انتخاب Lot در تحویل">
-                  {onlyCatalog.map(item=><option key={item.id} value={'catalog:'+item.id}>{item.code} — {item.itemName} · در انتظار ورود موجودی</option>)}
-                </optgroup>}
-              </select>
-              {onlyCatalog.length>0&&<small className="form-hint">درخواست مادهٔ تخصیص‌یافته بدون Lot ثبت می‌شود. انباردار پس از رسید واقعی Lot را برای تحویل انتخاب می‌کند.</small>}
-            </label>
-            <label>
-              وزن درخواستی kg
-              <NumericInput
-                name="requestedKg"
-                type="number"
-                min="0.001"
-                step="0.001"
-                required
-              />
-            </label>
-            <label>
-              نوع رنگ
-              <select name="colorType">
-                <option value="">بدون رنگ</option>
-                <option>پیگمنت</option>
-                <option>مستربچ</option>
-                <option>نرم‌کننده</option>
-              </select>
-            </label>
-            <label>
-              رنگ
-              <select name="colorName">
-                <option value="">—</option>
-                {(colorDefinitions.length
-                  ? colorDefinitions.map((row) => row.name)
-                  : colorOptions
-                ).map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="fields four">
-            <label>
-              کد رنگ
-              <input name="colorCode" />
-            </label>
-            <label>
-              وزن رنگ (گرم)
-              <NumericInput name="colorWeightGrams" type="number" min="0" step="any" />
-            </label>
-            <label htmlFor="injection-request-softener-grams">
-              وزن نرم‌کننده (گرم)
-              <NumericInput id="injection-request-softener-grams" name="softenerWeightGrams" type="number" min="0" step="any" />
-            </label>
-            <label>
-              درصد نسبت به وزن مادهٔ درخواستی
-              <output aria-label="درصد نسبت به وزن مادهٔ درخواستی">{colorPercent===undefined?'—':`${formatLocalNumber(colorPercent)}٪`}</output>
-            </label>
-            <label>
-              دمای خشک‌کن °C
-              <NumericInput name="dryingTemperature" type="number" min="0" step="1" />
-            </label>
-          </div>
-          <label className="full-field">
-            توضیحات
-            <textarea name="notes" />
-          </label>
-          <div className="form-actions">
-            <button className="primary" disabled={saving}>
-              {saving ? "در حال ثبت…" : "ارسال درخواست به انبار"}
-            </button>
-          </div>
-        </DraftForm>
-      )}
-      {error && <div className="form-error">{readableError(error)}</div>}
+      {canCreate&&<div hidden={!!editingRow}>{renderRequestForm()}</div>}
+      {canCreate&&editingRow&&renderRequestForm(editingRow)}
+      {error && <div role="alert" className="form-error">{readableError(error)}</div>}
       <div className="responsive-table">
         <SortableTable>
           <thead>
@@ -461,7 +526,9 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
           </thead>
           <tbody>
             {requests.length ? (
-              requests.map((row,index) => (
+              requests.map((row,index) => {
+                const requestedGrams=injectionRequestedColorGrams(row.colorWeightKg,row.colorPercent);
+                return (
                 <tr key={row.id} data-workbench-record={row.id} tabIndex={-1}>
                   <td>{formatNumber(index+1)}</td>
                   <td>
@@ -488,6 +555,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                   </td>
                   <td>
                     {row.colorType || "—"} {row.colorName || ""}
+                    <small className="table-subline">وزن رنگ درخواستی: {requestedGrams===null?'ثبت نشده':`${formatLocalNumber(requestedGrams)} گرم`}</small>
                     {row.softenerWeightGrams!=null&&<small className="table-subline">نرم‌کننده درخواستی: {formatNumber(row.softenerWeightGrams)} گرم</small>}
                     {row.deliveredAt&&<small className="table-subline">نرم‌کننده تحویلی: {row.deliveredSoftenerGrams==null?'نامشخص':`${formatNumber(row.deliveredSoftenerGrams)} گرم`}{row.deliveredSoftenerItemId&&` · ${row.deliveredSoftenerName} · Lot ${row.deliveredSoftenerLot||'—'}`}</small>}
                     <small className="table-subline">رنگ تحویلی: {row.deliveredColorGrams==null?"نامشخص":`${formatNumber(row.deliveredColorGrams)} گرم`}</small>
@@ -498,13 +566,17 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                   </td>
                   <td>
                     <span
-                      className={`status ${["consumed", "closed"].includes(row.status) ? "done" : "active"}`}
+                      className={`status ${["consumed", "closed", "cancelled"].includes(row.status) ? "done" : "active"}`}
                     >
-                      {statusLabel[row.status] || row.status}
+                      {row.status==='cancelled'&&!row.deliveredAt?'درخواست لغوشده':statusLabel[row.status]||row.status}
                     </span>
                   </td>
                   <td>
                     <div className="row-actions">
+                      {canCreate&&row.canCorrect&&row.status==='requested'&&<>
+                        <button type="button" className="row-edit" onClick={()=>beginEditing(row)} disabled={saving||editingRow?.id===row.id}>ویرایش</button>
+                        <button type="button" className="secondary small-action" onClick={()=>void cancelRequest(row)} disabled={saving}>لغو درخواست</button>
+                      </>}
                       {canWarehouse && row.status === "requested" && (
                         <button
                           type="button"
@@ -539,7 +611,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                     </div>
                   </td>
                 </tr>
-              ))
+              );})
             ) : (
               <tr>
                 <td colSpan={9} className="empty-cell">
