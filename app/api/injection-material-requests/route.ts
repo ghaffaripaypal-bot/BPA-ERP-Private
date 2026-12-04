@@ -3,7 +3,7 @@ import {voidInjectionDelivery} from '../../lib/injection-material-void.mjs';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
 import {confirmInjectionReportReturn,injectionReturnDeclarations} from '../../lib/injection-report-return.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
-import { deliverInjectionMaterial, stockQuantity, shiftMass, softenerCatalogPredicate, rawAssignedCatalog, unassignedOpeningLotSql } from "../../lib/injection-material-delivery.mjs";
+import { deliverInjectionMaterial, isInjectionMassUnit, stockQuantity, shiftMass, softenerCatalogPredicate, rawAssignedCatalog, unassignedOpeningLotSql } from "../../lib/injection-material-delivery.mjs";
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
 import {injectionRequestColor} from '../../lib/injection-request-color.mjs';
 import {injectionOutputOptions} from '../../lib/injection-output-options.mjs';
@@ -13,7 +13,9 @@ import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { warehouseActionScope } from "../../../db/warehouse-access";
 
-const programMaterialCatalogId="(SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE '' END FROM inventory_catalog c WHERE c.name=p.material_name AND c.is_active=1)";
+const activeProgramMaterials="FROM inventory_catalog c WHERE c.name=p.material_name AND c.is_active=1";
+const programMaterialCatalogId=`(SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE '' END ${activeProgramMaterials})`;
+const programMaterialCatalogCount=`(SELECT COUNT(*) ${activeProgramMaterials})`;
 
 // The most recent edit audit is the revision for the warehouse and requester forms.
 const requestRevision=`COALESCE((SELECT event.id FROM audit_events event
@@ -160,7 +162,10 @@ export async function POST(request: Request) {
       const hasLinkedProgram=await d1.prepare("SELECT 1 FROM injection_weekly_plans p JOIN injection_supply_links s ON s.program_row_id=p.id WHERE p.status IN ('approved','in_progress') LIMIT 1").first();
       if(!prior&&!programRowId&&hasLinkedProgram)return Response.json({error:'ردیف برنامهٔ تأییدشدهٔ تزریق را برای درخواست مواد انتخاب کنید.'},{status:409});
       if(prior&&programRowId!==String(prior.programRowId??''))return Response.json({error:'برای تغییر برنامه، این درخواست را لغو کنید و درخواست تازه بفرستید.'},{status:409});
-      const program=programRowId?await d1.prepare(`SELECT p.id,p.machine_code,p.mold_code,${programMaterialCatalogId} AS materialCatalogId FROM injection_weekly_plans p WHERE p.id=? AND p.status IN ('approved','in_progress')`).bind(programRowId).first<{id:string;machine_code:string;mold_code:string;materialCatalogId:string}>():null;
+      const program=programRowId?await d1.prepare(`SELECT p.id,p.machine_code,p.mold_code,p.material_name AS materialName,
+        ${programMaterialCatalogId} AS materialCatalogId,${programMaterialCatalogCount} AS materialCatalogCount
+        FROM injection_weekly_plans p WHERE p.id=? AND p.status IN ('approved','in_progress')`)
+        .bind(programRowId).first<{id:string;machine_code:string;mold_code:string;materialName:string;materialCatalogId:string;materialCatalogCount:number}>():null;
       if(programRowId&&(!program||program.machine_code!==value(payload,'machineCode')||program.mold_code!==mold.code))return Response.json({error:'برنامه باید تأییدشده و دستگاه و قالب آن با درخواست یکسان باشد.'},{status:409});
       const hoursText=value(payload,"dryingDurationHours").replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace('٫','.');
       const hours=Number(hoursText||0);
@@ -173,18 +178,44 @@ export async function POST(request: Request) {
         ? await d1.prepare(`SELECT c.name AS itemName,c.base_unit AS unit ${rawAssignedCatalog} AND c.id=?`).bind(materialCatalogId).first<{itemName:string;unit:string}>()
         : null;
       const stock=materialItemId
-        ? await d1.prepare(`SELECT i.item_name AS itemName,i.lot_number AS lotNumber,${unassignedOpeningLotSql} AS unassignedOpeningLot FROM inventory_items i
-          JOIN warehouses w ON w.id=i.warehouse_id WHERE i.id=? AND w.code='WH-RAW' AND w.is_active=1`).bind(materialItemId).first<{itemName:string;lotNumber:string;unassignedOpeningLot:number}>()
+        ? await d1.prepare(`SELECT i.item_name AS itemName,i.lot_number AS lotNumber,i.unit,COALESCE(i.catalog_item_id,'') AS catalogItemId,
+          COALESCE(c.base_unit,'') AS catalogUnit,${unassignedOpeningLotSql} AS unassignedOpeningLot FROM inventory_items i
+          JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+          WHERE i.id=? AND w.code='WH-RAW' AND w.is_active=1`).bind(materialItemId)
+          .first<{itemName:string;lotNumber:string;unit:string;catalogItemId:string;catalogUnit:string;unassignedOpeningLot:number}>()
         : null;
       if(!stock&&!assigned)return Response.json({error:'ردیف موجودی یا شناسنامهٔ فعالِ تخصیص‌یافته در انبار مواد اولیه پیدا نشد.'},{status:400});
       if(stock?.unassignedOpeningLot)return Response.json({error:'برای درخواست ماده با ماندهٔ اولیهٔ بدون Lot، شناسنامهٔ کالا را انتخاب کنید.'},{status:400});
       if(assigned&&program&&program.materialCatalogId!==materialCatalogId)return Response.json({error:'شناسنامهٔ ماده باید با مادهٔ تعریف‌شده در برنامهٔ تزریق یکسان باشد.'},{status:409});
-      const assignedGuards=assigned?[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 ${rawAssignedCatalog}
+      const materialGuards=assigned?[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 ${rawAssignedCatalog}
         AND c.id=? AND c.name=? AND c.base_unit=?) THEN 1 ELSE json('INJECTION_CATALOG_CONFLICT') END`)
         .bind(materialCatalogId,assigned.itemName,assigned.unit)]:[];
-      if(assigned&&program)assignedGuards.push(d1.prepare(`SELECT CASE WHEN EXISTS(
+      if(assigned&&program)materialGuards.push(d1.prepare(`SELECT CASE WHEN EXISTS(
         SELECT 1 FROM injection_weekly_plans p WHERE p.id=? AND ${programMaterialCatalogId}=?
       ) THEN 1 ELSE json('INJECTION_CATALOG_CONFLICT') END`).bind(program.id,materialCatalogId));
+      if(stock&&program){
+        const sameCatalog=program.materialCatalogId&&stock.catalogItemId===program.materialCatalogId&&isInjectionMassUnit(stock.catalogUnit);
+        // Old stock may predate catalog links. Require exact identity by name
+        // only when the program material has no active catalog identity.
+        const sameLegacyMaterial=program.materialCatalogCount===0&&!stock.catalogItemId&&
+          Boolean(program.materialName)&&stock.itemName===program.materialName;
+        if((!sameCatalog&&!sameLegacyMaterial)||!isInjectionMassUnit(stock.unit)){
+          return Response.json({error:'Lot انتخابی باید متعلق به مادهٔ همان برنامه و دارای واحد گرم یا کیلوگرم باشد.'},{status:409});
+        }
+        materialGuards.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans p
+          WHERE p.id=? AND p.material_name=? AND ${programMaterialCatalogId}=? AND ${programMaterialCatalogCount}=?)
+          THEN 1 ELSE json('INJECTION_CATALOG_CONFLICT') END`)
+          .bind(program.id,program.materialName,program.materialCatalogId,program.materialCatalogCount));
+      }
+      if(stock&&(prior||program)){
+        materialGuards.push(d1.prepare(`SELECT CASE WHEN EXISTS(
+          SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id
+          LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+          WHERE i.id=? AND i.item_name=? AND i.lot_number=? AND w.code='WH-RAW' AND w.is_active=1 AND NOT (${unassignedOpeningLotSql})
+          AND COALESCE(i.catalog_item_id,'')=? AND i.unit=? AND COALESCE(c.base_unit,'')=?
+          ) THEN 1 ELSE json('INJECTION_CATALOG_CONFLICT') END`)
+          .bind(materialItemId,stock.itemName,stock.lotNumber,stock.catalogItemId,stock.unit,stock.catalogUnit));
+      }
 
       if(prior&&(!Object.hasOwn(payload,'colorWeightGrams')||
         (Number(prior.colorWeightKg)===0&&Number(prior.colorPercent)>0&&!value(payload,'colorWeightGrams')))){
@@ -214,11 +245,7 @@ export async function POST(request: Request) {
       ]:[];
       if(prior){
         const before=fieldsForEdit(prior);
-        const stockGuards=stock?[d1.prepare(`SELECT CASE WHEN EXISTS(
-          SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id
-          WHERE i.id=? AND i.item_name=? AND i.lot_number=? AND w.code='WH-RAW' AND w.is_active=1 AND NOT (${unassignedOpeningLotSql})
-          ) THEN 1 ELSE json('INJECTION_CORRECTION_CONFLICT') END`).bind(materialItemId,stock.itemName,stock.lotNumber)]:[];
-        await d1.batch([correctionGuard(),...assignedGuards,...sourceGuards,...stockGuards,
+        await d1.batch([correctionGuard(),...materialGuards,...sourceGuards,
           d1.prepare(`UPDATE injection_material_requests SET request_date=?,machine_code=?,mold_code=?,part_name=?,
             material_item_id=?,material_name=?,material_lot=?,requested_material_catalog_id=?,requested_kg=?,
             color_type=?,color_name=?,color_code=?,color_weight_kg=?,color_percent=?,softener_weight_grams=?,
@@ -232,7 +259,7 @@ export async function POST(request: Request) {
         part_name, material_item_id, material_name, material_lot, requested_material_catalog_id, requested_kg, color_type, color_name, color_code,
         color_weight_kg, color_percent, softener_weight_grams, drying_temperature, drying_duration_minutes, notes, requested_by_user_id, requested_by_name)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id,requestNo,...params,user.id,user.displayName);
-      await d1.batch([...assignedGuards,...sourceGuards,insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
+      await d1.batch([...materialGuards,...sourceGuards,insert,...(program?[d1.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,program.id,user.id,user.displayName)]:[])]);
     } else {
       const warehouseAction=['approve','deliver','void-delivery','confirm-report-return'].includes(action)?'approve':'edit';
       await requireRolePermission(user,"warehouse",warehouseAction);

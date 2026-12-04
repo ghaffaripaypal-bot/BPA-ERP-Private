@@ -136,6 +136,45 @@ test('cancellation keeps the original pending document and audit, and a competin
  assert.equal(qty('mat'),10000);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
 });
+
+test('creating and correcting a linked request accepts only the program material and fences lot changes',async()=>{
+ const api=await setupCorrection();
+ db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+  ('PROGRAM-MATERIAL','MAT-1','ABS','کیلوگرم'),('OTHER-MATERIAL','MAT-2','PP','کیلوگرم');
+  UPDATE inventory_items SET item_name='ABS',catalog_item_id='PROGRAM-MATERIAL',lot_number='ABS-OLD' WHERE id='mat';
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES
+   ('other-mat','raw','OTHER-MATERIAL','PP','کیلوگرم','PP-1',20),
+   ('other-unit','raw','PROGRAM-MATERIAL','ABS','عدد','ABS-COUNT',20),
+   ('new-mat','raw','PROGRAM-MATERIAL','ABS','گرم','ABS-NEW',20000);
+  INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,status,announced_by_user_id,announced_by_name,machine_code,mold_code,material_name)
+   VALUES('linked','هفته','محصول',100,'approved','tester','آزمون','M','M1','ABS');
+  INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name)
+   VALUES('req','linked','tester','آزمون');`);
+ const before=await materialRequest(api);
+ const edit={...editRequest(before.requestRevision),programRowId:'linked'};
+ for(const materialItemId of ['other-mat','other-unit']){
+  const updated=await post(api,{...edit,materialItemId});
+  assert.equal(updated.status,409,await updated.clone().text());
+  const created=await post(api,{...edit,action:'create',materialItemId});
+  assert.equal(created.status,409,await created.clone().text());
+ }
+ beforeBatch=()=>db.exec("UPDATE inventory_items SET catalog_item_id='OTHER-MATERIAL' WHERE id='new-mat'");
+ const concurrent=await post(api,{...edit,materialItemId:'new-mat'});
+ assert.equal(concurrent.status,409,await concurrent.clone().text());
+ assert.deepEqual(await materialRequest(api),before);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id='req'").get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ db.exec("UPDATE inventory_items SET catalog_item_id='PROGRAM-MATERIAL' WHERE id='new-mat'");
+ const accepted=await post(api,{...edit,materialItemId:'new-mat'});
+ assert.equal(accepted.status,201,await accepted.clone().text());
+ const after=await materialRequest(api);
+ assert.equal(after.materialLot,'ABS-NEW');
+ assert.equal(after.programRowId,'linked');
+ const created=await post(api,{...edit,action:'create',materialItemId:'new-mat'});
+ assert.equal(created.status,201,await created.clone().text());
+ assert.equal(qty('new-mat'),20000);
+});
+
 test('assigned EW061 can be requested without a lot, and delivery binds a real same-catalog raw lot exactly once',async()=>{
  const api=await setup();
  db.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MOLD','mold','M1','قالب آزمون'),('MASTER-PPA2','material','PPA2','PPA2');

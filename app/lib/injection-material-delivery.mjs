@@ -21,6 +21,13 @@ export const rawAssignedCatalog = `FROM warehouse_catalog_assignments a JOIN war
  AND lower(replace(replace(c.base_unit,' ',''),'‌','')) IN ('g','gr','gram','grams','گرم','kg','kilogram','kilograms','کیلوگرم','کیلو')`;
 
 const invalid=message=>{throw Error('INJECTION_INPUT:'+message);};
+const gramUnits=new Set(['g','gr','gram','grams','گرم']);
+const kilogramUnits=new Set(['kg','kilogram','kilograms','کیلوگرم','کیلو']);
+const normalizedMassUnit=unit=>String(unit).trim().toLowerCase().replace(/[\s‌]/g,'');
+export function isInjectionMassUnit(unit){
+ const normalized=normalizedMassUnit(unit);
+ return gramUnits.has(normalized)||kilogramUnits.has(normalized);
+}
 export function shiftMass(value,exponent){const [base,power='0']=String(value).split('e');return Number(`${base}e${Number(power)+exponent}`);}
 export function deliveryAmount(value,label){
  if(value===null||value===undefined||typeof value==='boolean'||String(value).trim()==='')invalid(`${label} را صریح وارد کنید.`);
@@ -29,9 +36,9 @@ export function deliveryAmount(value,label){
  const n=Number(text);if(!Number.isFinite(n)||n<0||n>1e9)invalid(`${label} معتبر نیست.`);return n;
 }
 export function stockQuantity(grams,unit){
- const u=String(unit).trim().toLowerCase().replace(/[\s‌]/g,'');
- if(['g','gr','gram','grams','گرم'].includes(u))return grams;
- if(['kg','kilogram','kilograms','کیلوگرم','کیلو'].includes(u))return shiftMass(grams,-3);
+ const normalized=normalizedMassUnit(unit);
+ if(gramUnits.has(normalized))return grams;
+ if(kilogramUnits.has(normalized))return shiftMass(grams,-3);
  invalid('واحد موجودی باید گرم یا کیلوگرم باشد.');
 }
 export async function deliverInjectionMaterial(d1,current,payload,user,key){
