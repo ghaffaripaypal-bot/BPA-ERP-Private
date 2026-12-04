@@ -1,6 +1,7 @@
 import { STAPLER_PRODUCT, STAPLER_STAGES } from "./stapler-pilot.mjs";
 import {processingRules} from './component-processing.mjs';
 import {printingStatisticParts} from './printing-statistics.mjs';
+import {isLabelAttachmentModule,LABEL_ATTACHMENT_MODULE} from './ready-packaging-statistics.mjs';
 
 // Names come from the active catalog; this list is an observation selector,
 // never a recipe, catalog mutation or source of physical stock.
@@ -38,6 +39,7 @@ export function belongsToModule(section, moduleName) {
 // They never define a recipe or replace the stored route label/entity key.
 function operationKey(moduleName) {
   const name = normalizeModuleText(moduleName);
+  if (isLabelAttachmentModule(name)) return LABEL_ATTACHMENT_MODULE;
   if (['پیش تولید ولو یک تکه', 'پرس ولو یک تکه', 'ولو یک تکه'].includes(name)) return 'پیش تولید ولو یک تکه';
   if (['پیش تولید ولو 4 تکه', 'پیش تولید ولو چهارتکه', 'پیش تولید ولو چهار تکه', 'پرس ولو 4 تکه', 'پرس ولو چهار تکه', 'پرس ولو چهارتکه'].includes(name)) return 'پیش تولید ولو 4 تکه';
   return name;
@@ -45,13 +47,18 @@ function operationKey(moduleName) {
 
 export function moduleOperationTitle(moduleName) {
   const key = operationKey(moduleName);
+  if(key===LABEL_ATTACHMENT_MODULE)return LABEL_ATTACHMENT_MODULE;
   return key === 'پیش تولید ولو یک تکه' ? 'پیش‌تولید ولو یک‌تکه' : key === 'پیش تولید ولو 4 تکه' ? 'پیش‌تولید ولو چهارتکه' : moduleName;
 }
 
 // Keep the stored stage identity; clarify its QC nature only in the selector.
 export function displayModuleOperations(productName, modules) {
-  if (!/استپلر/.test(normalizeModuleText(productName))) return modules;
-  return modules.map(row => normalizeModuleText(row.label) === 'تست عملکرد 1' ? {...row, title:'QC تست عملکرد ۱'} : row);
+  const stapler=/استپلر/.test(normalizeModuleText(productName));
+  return modules.map(row => {
+    if(isLabelAttachmentModule(row.label))return {...row,title:LABEL_ATTACHMENT_MODULE,group:'packaging',
+      ...(!row.entityKey&&!row.definitionId&&{observationOnly:true})};
+    return stapler&&normalizeModuleText(row.label)==='تست عملکرد 1'?{...row,title:'QC تست عملکرد ۱'}:row;
+  });
 }
 
 export function resolveModuleOperation(moduleName, modules = []) {
@@ -176,6 +183,7 @@ export function modulePartLabel(part, productName) {
 export function moduleWasteParts(productName, moduleName, modules = []) {
   const selected = modules.find(row => row.label === moduleName);
   if (!selected) return [];
+  if (selected.wasteParts) return selected.wasteParts;
   const extra = /کلیپس/.test(productName) ? modules.flatMap(row => row.parts || []).filter(part => /^(بلیستر|تایوک)/.test(normalizeModuleText(part))) : [];
   return [...new Set([...(selected.parts || []), ...extra])];
 }

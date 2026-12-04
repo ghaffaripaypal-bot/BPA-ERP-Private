@@ -29,7 +29,7 @@ import { displayDigits } from "../../lib/display-format.mjs";
 import { STAPLER_STAGES } from "../../lib/stapler-pilot.mjs";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { buildModuleContext, isRetiredNewModuleOption, moduleContextWithPrintParts, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield } from "../../lib/module-context.mjs";
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyQualityActivity,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isLabelAttachmentModule,isReadyQualityActivity,isQualityStatisticsPersonnel,isReadyPackagingStatisticsManager} from '../../lib/ready-packaging-statistics.mjs';
 import {SupportWorkFields,emptySupportWork} from '../../components/SupportWorkFields';
 import {
   FormEvent,
@@ -253,7 +253,7 @@ export function ModuleForm({
   const readyStatisticsHint=!module||module===READY_PACKAGING_STATISTICS_MODULE
     ? 'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.'
     : forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود.':'این ثبت فقط آمار فعالیت و کارکرد است و گردش انبار ندارد.';
-  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;fireQcSources?:Array<{id:string;healthyCount:number;workDate:string}>;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId?:string;sourceCountId?:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;requiresOperationalHolder?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
+  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;fireQcSources?:Array<{id:string;healthyCount:number;workDate:string}>;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId?:string;sourceCountId?:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];wasteParts?:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;requiresOperationalHolder?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowRefresh,setFlowRefresh]=useState(0);
   const [flowError,setFlowError]=useState('');
   useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions(current=>current.productName===productName&&current.recordMode===selectedRecordMode?current:{productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName,recordMode:selectedRecordMode});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly,flowRefresh]);
@@ -277,12 +277,13 @@ export function ModuleForm({
   const availableModules = useMemo(() => moduleContextWithPrintParts(!statisticsOnly?productFlowOptions?.routes||[]:readyStatisticsContext?readyStatisticsContext.routes:productFlowOptions?.active?productFlowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines),productFlowOptions?.routes).filter(row=>!isRetiredNewModuleOption(productName,row.label)&&(!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label))), [statisticsOnly,productName, productModuleLines,productFlowOptions,readyStatisticsContext]);
   // Keep all route metadata for return/stock lookup. Only the fresh picker is scoped.
   const selectableModules=useMemo(()=>packagingProduct
-    ? availableModules.filter(row=>/بسته.?بندی/.test(row.label)||row.label===module)
+    ? availableModules.filter(row=>/بسته.?بندی/.test(row.label)||isLabelAttachmentModule(row.label)||row.label===module)
     : availableModules,[availableModules,packagingProduct,module]);
   const moduleOptions = useMemo(() => selectableModules.map(row => row.label), [selectableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const ownParts = moduleWasteParts(productName,module,availableModules);
+  const observationWaste=Boolean(availableModules.find(row=>row.label===module)?.wasteParts?.length);
   const printingParts=availableModules.find(row=>row.label===module)?.printingParts||[];
   const actualMinutes = effectiveWorkMinutes(
     startTime,
@@ -686,7 +687,7 @@ export function ModuleForm({
                 <option value="support">فعالیت جانبی / پشتیبان</option>
               </select>
             </label>
-            {productFlowOptions?.strictModules&&<><button type="button" className="secondary" onClick={()=>{setInventoryPreview(null);setFlowRefresh(n=>n+1);}}>تازه‌سازی تعریف و مراجع ماژول</button><p className="form-hint">ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود. کسری موجودی ثبت را متوقف می‌کند؛ مواد مراحل قبل دوباره مصرف نمی‌شوند.</p></>}
+            {productFlowOptions?.strictModules&&productFlowOptions.definitionRevisionId&&<><button type="button" className="secondary" onClick={()=>{setInventoryPreview(null);setFlowRefresh(n=>n+1);}}>تازه‌سازی تعریف و مراجع ماژول</button><p className="form-hint">ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود. کسری موجودی ثبت را متوقف می‌کند؛ مواد مراحل قبل دوباره مصرف نمی‌شوند.</p></>}
             {operationalObservation&&module==='QC قفل'&&<label>مرجع QC فایر سالم<select name="fireQcRecordId" required defaultValue=""><option value="">انتخاب ثبت فایر</option>{productFlowOptions?.fireQcSources?.map(source=><option key={source.id} value={source.id}>{source.id} · {source.workDate} · سالم {formatNumber(source.healthyCount)}</option>)}</select></label>}
             {(selectedDefinition?.references||[]).map(name=><label key={name}>مرجع {name}<select name={'moduleReference:'+name} required defaultValue="" onChange={()=>setInventoryPreview(null)}><option value="">انتخاب مرجع واقعی</option>{productFlowOptions?.referenceOptions?.filter(r=>r.name===name).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>)}
             {(selectedRoute?.requiresOperationalHolder||selectedDefinition?.reusePredecessor)&&<label>هولدر برگشتی · ۱ عدد برای هر واحد<select name={selectedRoute?.requiresOperationalHolder?'operationalHolderItemId':'reusableHolderItemId'} defaultValue="" required onChange={()=>{holderPreviewRevision.current++;setInventoryPreview(null);}}><option value="">انتخاب شمارش مصوب یا رسید دمونتاژ</option>{productFlowOptions?.reusableSources?.filter(r=>r.sourceCountId||r.receiptId&&r.moduleName===(selectedDefinition?.reusePredecessor||'دمونتاژ کارتریج')).map(r=><option key={r.itemId} value={r.itemId}>{r.label}</option>)}</select><small>ضریب هولدر ماده خام در فرمول صفر می‌ماند؛ هولدر برگشتی یک‌بار به این مونتاژ منتقل می‌شود.</small></label>}
@@ -1039,10 +1040,10 @@ export function ModuleForm({
             ＋ افزودن ردیف مرجوعی
           </button>
           </>}
-          {!isSupportActivity && !assemblyObservation && (!operationalObservation||wasteRows.length>0) && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
+          {!isSupportActivity && !assemblyObservation && (!operationalObservation||observationWaste||wasteRows.length>0) && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
-            <p className="form-hint">{readyPackagingStatistics?readyStatisticsHint:statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
+            <p className="form-hint">{observationWaste?'تعداد ضایعات تایوک و بلیستر ثبت می‌شود. گردش موجودی در فرم بسته‌بندی ثبت می‌شود.':readyPackagingStatistics?readyStatisticsHint:statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
             {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
               <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
                 <option value="">انتخاب قطعهٔ ضایعات</option>{ownParts.map(part => <option key={part} value={part}>{modulePartLabel(part,productName)}</option>)}

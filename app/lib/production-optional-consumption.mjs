@@ -46,7 +46,9 @@ export async function optionalConsumptionStatements(db,user,p){
  if(p.activityType==='support'){status='not_required';reason='no_inputs';message='این فعالیت مصرف مواد ندارد';}
  else if(readyModuleProduct){
   const context=readyPackagingStatisticsContext(readyModuleProduct,'statistics_only');
-  if(!context?.routes.some(row=>row.label===p.moduleName)||p.actualConsumptionSource||(p.wasteRows||[]).length)throw Object.assign(Error('آمار بسته‌بندی محصول آماده معتبر نیست.'),{status:400});
+  const selected=context?.routes.find(row=>row.label===p.moduleName);
+  if(!selected||p.actualConsumptionSource||(p.wasteRows||[]).some(row=>!selected.wasteParts?.includes(row.part)))
+   throw Object.assign(Error('آمار بسته‌بندی محصول آماده معتبر نیست.'),{status:400});
   const packaging=p.moduleName===READY_PACKAGING_STATISTICS_MODULE;
   status='not_required';reason=packaging?'ready_product_packaging_statistics':'ready_product_activity_statistics';sourceKind=reason;sourceId='';message=packaging?'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود':'فقط آمار فعالیت و کارکرد ثبت شد؛ گردش انبار ندارد';
  }

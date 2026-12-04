@@ -109,7 +109,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
    nextDetails.fireQcReference=plan.reference;lockReferenceGuard=plan.guard;
   }
  }
- if(nextDetails.operationalObservation&&(identityChanged||waste.length||returns.length))fail('هویت و گردش موجودی این ثبت اطلاعاتی قابل تغییر نیست.',409);
+ if(nextDetails.operationalObservation&&(identityChanged||returns.length||(waste.length&&!context.observationWasteAllowed)))fail('هویت و گردش موجودی این ثبت اطلاعاتی قابل تغییر نیست.',409);
  if(isStatisticsRecord(before)||nextDetails.operationalObservation){
   if(!identityChanged&&after.module_name==='چاپ قطعات')try{validateLegacyPrintingQuantities(oldParts,{waste,returns},context.printingParts||[]);}catch(e){fail(e.message);}
   let printedPart;try{printedPart=resolvePrintingStatisticPart(input.printedPart,{productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,options:context.printingParts||[],previous:nextDetails.printedPart,unchanged:printingCountsUnchanged(before,after,oldParts,{waste,returns})});}catch(e){fail(e.message);}
@@ -141,7 +141,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const strictRevision=await reviseModuleExecution(d1,user,before,after,waste,{definitionRevisionId:String(input.definitionRevisionId||'')});
  if(strictRevision)statements.push(...strictRevision);
  else if(isStatisticsRecord(before))statements.push(...await reviseConsumptionStatements(d1,user,{recordId:before.id,sourceType:'module',productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,wasteRows:waste}));
- if(!strictRevision&&changedCounts&&!isStatisticsRecord(before)){
+ if(!strictRevision&&changedCounts&&!isStatisticsRecord(before)&&!nextDetails.operationalObservation){
   if(nextDetails.staplerIndicatorApproval!==undefined)
    statements.unshift(await staplerIndicatorReversalFence(d1,before,nextDetails.staplerIndicatorApproval));
   if(nextDetails.trocarTyvekApproval!==undefined)

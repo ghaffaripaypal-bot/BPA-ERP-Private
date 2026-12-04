@@ -1,6 +1,8 @@
 import type {ModuleOption} from './module-context.mjs';
 export const READY_PACKAGING_STATISTICS_MODULE:'بسته‌بندی';
 export const FORCEPS_QC_STATISTICS_MODULE:'کنترل کیفیت';
+export const LABEL_ATTACHMENT_MODULE:'چسباندن لیبل';
+export function isLabelAttachmentModule(label:unknown):boolean;
 export function isReadyExtraActivity(label:unknown):boolean;
 export function isReadyQualityActivity(label:unknown):boolean;
 export function isForcepsStatisticsProduct(product:{code?:string}|null|undefined):boolean;

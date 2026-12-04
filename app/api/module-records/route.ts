@@ -18,7 +18,7 @@ import {nextPerformanceState} from '../../lib/assembly-performance-review.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
-import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyExtraActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
+import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,LABEL_ATTACHMENT_MODULE,isLabelAttachmentModule,isReadyExtraActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {activityProducts,isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
@@ -256,6 +256,7 @@ async function readyModuleProduct(d1:D1Database,productName:string){
 async function readyModuleStatisticsContext(d1:D1Database,productName:string){
  return readyPackagingStatisticsContext(await readyModuleProduct(d1,productName),RECORD_MODE_STATISTICS);
 }
+const productLabelObservation:ModuleOption={label:LABEL_ATTACHMENT_MODULE,title:LABEL_ATTACHMENT_MODULE,group:'packaging',parts:[],observationOnly:true};
 async function managerReadyStatisticsPurpose(d1:D1Database,user:{id:string},payload:Record<string,unknown>){
  if(!isReadyPackagingStatisticsManager(user))return false;
  const action=String(payload.action||'create');let before:Record<string,unknown>|null=null;
@@ -271,8 +272,14 @@ async function moduleFlowOptions(d1:D1Database,productName:string,recordMode='op
  if(recordMode===RECORD_MODE_STATISTICS&&assemblyModuleFamily(productName)&&!(options as {includeRetired?:boolean}).includeRetired){
   const state=await readModuleDefinitions(d1),definitions=eligibleAssemblyModules(state.modules,productName);
   const routes=definitions.map(m=>({label:m.displayName||m.name,title:m.displayName||m.name,family:m.family,group:'main',parts:m.inputs.map(i=>i.name),definitionId:m.id,kind:m.kind,references:m.references,reusePredecessor:m.reusePredecessor}));
-  const recordOnly=buildModuleContext(modulesForProduct(productName),[]).filter(m=>isRecordOnlyModule(productName,m.label)&&!routes.some(r=>r.label===m.label));
+  const recordOnly=buildModuleContext(modulesForProduct(productName),[]).filter(m=>isRecordOnlyModule(productName,m.label)
+   &&!routes.some(r=>r.label===m.label||(isLabelAttachmentModule(r.label)&&isLabelAttachmentModule(m.label))));
   return {active:true,strictModules:true,definitionRevisionId:state.revisionId,schemaReady:state.schemaReady,referenceOptions:await moduleReferenceOptions(d1,productName,definitions),reusableSources:await reusableModuleSources(d1),trace:assemblyModuleFamily(productName)==='stapler'?await assemblyTraceOptions(d1):undefined,routes:[...routes,...recordOnly,...assemblyStatisticsObservations(productName,definitions).filter(item=>!routes.some(route=>route.label===item.label))]};
+ }
+ if(recordMode===RECORD_MODE_STATISTICS&&!assemblyModuleFamily(productName)){
+  const active=await d1.prepare('SELECT COUNT(*) AS count FROM products WHERE name=? AND is_active=1').bind(productName).first<{count:number}>();
+  const found=active?.count===1;
+  return {active:found,strictModules:true,routes:found?[productLabelObservation]:[]};
  }
  return assemblyRouteOptions(d1,productName,options);
 }
@@ -315,7 +322,8 @@ async function operationalModuleOptions(d1:D1Database,productName:string,withRef
  const exact=products.filter(product=>product.name===productName);
  const ready=exact.length===1?readyPackagingStatisticsContext(exact[0],RECORD_MODE_STATISTICS):null;
  if(ready)return {...ready,routes:ready.routes.map(route=>({...route,operationalInformationOnly:true,observationOnly:true}))};
- if(!assemblyModuleFamily(productName)||!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
+ if(!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
+ if(!assemblyModuleFamily(productName))return {active:exact.length===1,routes:exact.length===1?[{...productLabelObservation,operationalInformationOnly:true}]:[]};
  const flow=await assemblyRouteOptions(d1,productName);
  const options=await approvedModuleContext(d1,productName,flow,[]);
  const routes:ModuleOption[]=options.flatMap<ModuleOption>((route:ModuleOption)=>{
@@ -349,10 +357,11 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  if(activityType==='production'&&identityChanged){const p=await d1.prepare('SELECT name FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1').bind(JSON.stringify(names)).first();if(!p)throw new ProductionRevisionError('محصول فعال را انتخاب کنید.');}
  const lines=(await d1.prepare(`SELECT section,item_name AS itemName FROM bom_lines WHERE bom_revision_id IN(SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?)) AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>()).results;
  const recordMode=isStatisticsRecord(before)?RECORD_MODE_STATISTICS:'operational';
- const readyContext=recordMode===RECORD_MODE_STATISTICS?await readyModuleStatisticsContext(d1,productName):null;
+ const readyContext=await readyModuleStatisticsContext(d1,productName);
  const strictReceipt=await readModuleReceipt(d1,before.id);
  const flow=strictReceipt&&!identityChanged?{active:true,strictModules:true,routes:[{label:before.module_name,title:before.module_name,parts:strictReceipt.definition.inputs.map(i=>i.name),group:'main'}]}:await moduleFlowOptions(d1,productName,recordMode,{includeRetired:!identityChanged&&!isAssemblyStatisticsObservation(productName,moduleName)});
- const modules=await approvedModuleContext(d1,productName,flow,lines,recordMode),selected=modules.find((m:any)=>m.label===moduleName);
+ const modules=readyContext?.routes??await approvedModuleContext(d1,productName,flow,lines,recordMode);
+ const selected=modules.find((m:ModuleOption)=>m.label===moduleName);
  if(activityType==='production'&&identityChanged&&!selected)throw new ProductionRevisionError('ماژول باید متعلق به محصول انتخاب‌شده باشد.');
  let operatorId=String(input.operatorPersonnelId??input.operatorUserId??before.operator_user_id).trim(),operatorName=before.operator_name;
  if(operatorId!==before.operator_user_id){const p=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(operatorId).first<{id:string;name:string}>();if(!p)throw new ProductionRevisionError('اپراتور جدید را از فهرست پرسنل فعال انتخاب کنید.');operatorId=p.id;operatorName=p.name;}
@@ -368,7 +377,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  if((workOrder!==before.work_order||productName!==before.product_name)&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
  const oldParts=decodeModuleDetails(before.scrap_details),standard=performanceStandards.find(r=>r.moduleName===moduleName||r.moduleName===selected?.title||(moduleName==='QC مرحلهٔ نهایی'&&r.moduleName==='QC نهایی'));
  const activeProductGuard=activityType==='production'&&identityChanged?d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?))) THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(JSON.stringify(names)):undefined;
- return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},activeProductGuard,printingParts:selected?.printingParts||[],wasteParts:readyContext?[]:[...moduleWasteParts(productName,moduleName,modules),...(!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
+ return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},activeProductGuard,printingParts:selected?.printingParts||[],observationWasteAllowed:Boolean(selected?.wasteParts?.length),wasteParts:[...moduleWasteParts(productName,moduleName,modules),...(!readyContext&&!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
 }
 
 async function ensureSchema() {
@@ -597,8 +606,10 @@ export async function POST(request: Request) {
       if(operationalObservation)return Response.json({preview:{...preview,output:'ثبت تعداد و کارکرد',destination:'بدون گردش انبار'},ready:true});
       if(statistics&&isReadyExtraActivity(normalizeFa(String(payload.moduleName??'')))){
         const options=await readyModuleStatisticsContext(getRuntimeD1(),String(payload.productName??'').trim());
-        if(!options?.routes.some(route=>route.label===String(payload.moduleName??'').trim()))return Response.json({error:'این فعالیت برای محصول انتخاب‌شده مجاز نیست.'},{status:400});
-        return Response.json({preview:{...preview,output:'فقط آمار مرحله',destination:'بدون گردش انبار'},ready:true});
+        if(options||!isLabelAttachmentModule(payload.moduleName)){
+          if(!options?.routes.some(route=>route.label===String(payload.moduleName??'').trim()))return Response.json({error:'این فعالیت برای محصول انتخاب‌شده مجاز نیست.'},{status:400});
+          return Response.json({preview:{...preview,output:'فقط آمار مرحله',destination:'بدون گردش انبار'},ready:true});
+        }
       }
       if(statistics&&isAssemblyStatisticsObservation(String(payload.productName||''),String(payload.moduleName||''))){
         const flow=await moduleFlowOptions(getRuntimeD1(),String(payload.productName||''),RECORD_MODE_STATISTICS);
@@ -685,7 +696,8 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     const operation = await beginOperation(d1, request, user.id, "module:create", payload);
     return await operation.run(async () => {
-    if(operationalObservation&&(text('workOrder')||text('actualConsumptionSource')||wasteRows.length||previousModuleReturnDetails.length))return Response.json({error:'این فعالیت فقط تعداد و کارکرد دارد و به مصرف، مرجوعی یا دستور کار متصل نمی‌شود.'},{status:400});
+    if(operationalObservation&&(text('workOrder')||text('actualConsumptionSource')||previousModuleReturnDetails.length||
+      (wasteRows.length&&!operationalObservation.wasteParts?.length)))return Response.json({error:'این فعالیت فقط آمار دارد و به مصرف، مرجوعی یا دستور کار متصل نمی‌شود.'},{status:400});
     let printingParts:Array<{code:string;name:string}>=[];
     if(statistics){
       if(!text('workDate')||['totalCount','healthyCount','repairedCount','repairPendingCount','washingCount','returnedCount','downtimeMinutes'].some(k=>payload[k]!==undefined&&(!['number','string'].includes(typeof payload[k])||!String(payload[k]).trim()||!Number.isSafeInteger(inputNumber(payload[k]))||inputNumber(payload[k])<0)))return Response.json({error:'تاریخ و تعدادهای صحیح نامنفی معتبر الزامی است.'},{status:400});
@@ -750,7 +762,8 @@ export async function POST(request: Request) {
         SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?))
         AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>();
       const flow=await moduleFlowOptions(d1,text('productName'),statistics?RECORD_MODE_STATISTICS:'operational');
-      const modules = await approvedModuleContext(d1,text('productName'),flow,lines.results,statistics?RECORD_MODE_STATISTICS:'operational');
+      const modules = operationalObservation?[operationalObservation]:
+        await approvedModuleContext(d1,text('productName'),flow,lines.results,statistics?RECORD_MODE_STATISTICS:'operational');
       const ownParts = moduleWasteParts(text('productName'),text('moduleName'),modules);
       const previousParts = moduleReturnParts(text("moduleName"), modules, lines.results);
       if (wasteRows.some(row => !ownParts.includes(row.part)) || previousModuleReturnDetails.some(row => !previousParts.includes(row.part))) {

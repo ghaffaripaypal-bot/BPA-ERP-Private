@@ -1,7 +1,7 @@
 import {assemblyModuleFamily} from './assembly-module-eligibility.mjs';
 import {normalizeModuleText} from './module-context.mjs';
 import {isSharedTrocar} from './production-activity.mjs';
-import {READY_PACKAGING_STATISTICS_MODULE} from './ready-packaging-statistics.mjs';
+import {isLabelAttachmentModule,READY_PACKAGING_STATISTICS_MODULE} from './ready-packaging-statistics.mjs';
 
 const valvePressStages=[
  {source:'پیش تولید ولو یک تکه',label:'پرس ولو یک‌تکه'},
@@ -12,6 +12,7 @@ export function hasValvePressStatistics(productName){
  return assemblyModuleFamily(name)==='trocar'&&(/(?:^|\D)(?:10|12)(?:\D|$)/.test(name)||/اپتیک|optic/i.test(name));
 }
 export function isAssemblyStatisticsObservation(productName,moduleName){
+ if(isLabelAttachmentModule(moduleName))return Boolean(productName)&&!isSharedTrocar(productName);
  if(moduleName===READY_PACKAGING_STATISTICS_MODULE)return Boolean(assemblyModuleFamily(productName))&&!isSharedTrocar(productName);
  return hasValvePressStatistics(productName)&&valvePressStages.some(stage=>stage.label===moduleName);
 }

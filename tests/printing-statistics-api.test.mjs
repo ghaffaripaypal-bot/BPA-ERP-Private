@@ -114,3 +114,29 @@ test('statistics print API lists exactly the active unique catalog identities fo
   assert.deepEqual(f.snapshot(),afterSelection);
  }finally{f.sql.close();}
 });
+
+test('Azizi can record active EOT003 only for optical printing without a physical stock write',async()=>{
+ const f=await printingFixture();
+ try{
+  f.state.user={...f.state.user,id:'usr-azizi'};
+  f.sql.exec(`
+   INSERT OR IGNORE INTO products(id,code,name,family) VALUES('LOCAL-PRINT-OPTICAL','BPO-12','تروکار 12 اپتیک','تروکار');
+   INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES('LOCAL-OPTICAL-CAP','EOT003','آپرکپ اپتیکال','عدد',1);
+  `);
+  const before=f.snapshot();
+  const code='EOT003',productName='تروکار 12 اپتیک';
+  const options=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(productName));
+  const print=(await options.json()).routes.find(row=>row.label==='چاپ قطعات');
+  assert.equal(print.operationalInformationOnly,true);
+  assert.deepEqual(print.printingParts.find(part=>part.code===code),{code,name:'آپرکپ اپتیکال'});
+  const input={...payload(f,productName),recordMode:'operational',printedPart:{code,name:'نام جعلی'}};
+  const ordinary=await f.dispatch('/api/module-records','POST',{...input,productName:'تروکار 12'});
+  assert.equal(ordinary.status,400,await ordinary.clone().text());
+  const created=await f.dispatch('/api/module-records','POST',input);
+  assert.equal(created.status,201,await created.clone().text());
+  const {record}=await created.json();
+  assert.deepEqual(details(f,record.id).printedPart,{code,name:'آپرکپ اپتیکال'});
+  assert.equal(details(f,record.id).operationalObservation,true);
+  assert.deepEqual(f.snapshot(),before);
+ }finally{f.sql.close();}
+});

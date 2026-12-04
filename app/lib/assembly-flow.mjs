@@ -14,6 +14,7 @@ import {staplerIndicatorCatalog,staplerIndicatorEvidence,staplerIndicatorFence,s
 import {planTrocarTyvek,trocarTyvekEvidence,trocarTyvekFence,trocarTyvekRoute} from './trocar-tyvek-policy.mjs';
 import {isTrocarSiliconeTwelveInput,trocarSiliconeTwelve,trocarSiliconeTwelveCatalog} from './trocar-silicone-policy.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
+import {isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
 const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -350,5 +351,5 @@ export function mergeAssemblyContext(flow,legacy){
  if(!flow.active)return legacy;
  const recordOnly=new Set([...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','تست نشتی','تیغ و روغن','تست عملکرد 1','دمونتاژ پیش تولید ماژول 1']);
  const clips=[...flow.routes,...legacy].some(r=>['clip','clips'].includes(r.family));
- return [...flow.routes,...legacy.filter(r=>(recordOnly.has(r.label)||r.needsBomRoute)&&!flow.routes.some(a=>a.label===r.label))].filter(r=>!clips||normalizeModuleText(r.label)!=='چاپ قطعات').map(r=>({...r,title:moduleOperationTitle(r.label)}));
+ return [...flow.routes,...legacy.filter(r=>(recordOnly.has(r.label)||r.needsBomRoute)&&!flow.routes.some(a=>a.label===r.label||(isLabelAttachmentModule(a.label)&&isLabelAttachmentModule(r.label))))].filter(r=>!clips||normalizeModuleText(r.label)!=='چاپ قطعات').map(r=>({...r,title:moduleOperationTitle(r.label)}));
 }

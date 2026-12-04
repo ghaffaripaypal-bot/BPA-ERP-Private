@@ -258,7 +258,7 @@ test('Forceps label and QC are separate statistics-only activities with no inven
   assert.equal(response.status,200,await response.clone().text());return (await response.json()).routes;
  };
  const before=f.snapshot(),handle=f.products.find(p=>p.code==='HPB-L');
- assert.deepEqual((await options(handle.name)).map(route=>route.label),['بسته‌بندی','کنترل کیفیت بسته‌بندی','چسباندن لیبل']);
+ assert.deepEqual((await options(handle.name)).map(route=>route.label),['بسته‌بندی','کنترل کیفیت بسته‌بندی','چک محصول','چسباندن لیبل']);
  f.state.user={...f.state.user,id:'usr-milad-zamani'};
  assert.deepEqual((await options(handle.name)).map(route=>route.label),['بسته‌بندی']);
  assert.equal((await f.post('module',{...modulePayload(),productName:handle.name,moduleName:'کنترل کیفیت بسته‌بندی',needleType:'',inventoryPolicy:'if_available'})).status,403);
@@ -290,6 +290,52 @@ test('Forceps label and QC are separate statistics-only activities with no inven
  }
  assert.deepEqual(f.snapshot(),before);
 });
+test('Handle product check and packaging scrap are separate observations without stock movements',async t=>{
+ const f=await fixture(t);
+ f.sql.exec(readFileSync(new URL('drizzle/0098_optional_production_consumption.sql',root),'utf8'));
+ const handle=f.products.find(product=>product.code==='HPB-L');
+ const before=f.snapshot();
+ const entry={...modulePayload(),productName:handle.name,needleType:''};
+ const wasteRows=[{part:'تایوک',count:2,reason:'پارگی',detail:''},{part:'بلیستر',count:1,reason:'شکستگی',detail:''}];
+ for(const [actor,mode] of [['usr-azizi','operational'],['usr-yazdan','statistics_only']]){
+  f.state.user={...f.state.user,id:actor};
+  const options=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?'+new URLSearchParams({optionsFor:handle.name,recordMode:mode})));
+  const routes=(await options.json()).routes;
+  assert.ok(routes.some(route=>route.label==='چک محصول'));
+  assert.ok(routes.some(route=>route.label==='کنترل کیفیت بسته‌بندی'));
+  assert.deepEqual(routes.find(route=>route.label==='بسته‌بندی').wasteParts,wasteRows.map(row=>row.part));
+  const payload={...entry,recordMode:mode,inventoryPolicy:mode==='statistics_only'?'if_available':undefined};
+  const checked=await f.post('module',{...payload,moduleName:'چک محصول'});
+  assert.equal(checked.status,201,await checked.clone().text());
+  const checkWithPackagingWaste=await f.post('module',{...payload,moduleName:'چک محصول',wasteRows});
+  assert.equal(checkWithPackagingWaste.status,400,await checkWithPackagingWaste.clone().text());
+  const created=await f.post('module',{...payload,moduleName:'بسته‌بندی',wasteRows});
+  assert.equal(created.status,201,await created.clone().text());
+  const {record}=await created.json();
+  assert.equal(record.scrap_count,3);
+  const update=await f.post('module',{...payload,action:'update',id:record.id,expectedRevision:0,reason:'اصلاح شمارش ضایعات',moduleName:'بسته‌بندی',wasteRows:[{...wasteRows[0],count:1}]});
+  assert.equal(update.status,200,await update.clone().text());
+  assert.equal(f.sql.prepare('SELECT scrap_count FROM module_records WHERE id=?').get(record.id).scrap_count,1);
+ }
+ assert.deepEqual(f.snapshot(),before);
+});
+
+test('assembly packaging stages expose one equivalent label-attachment observation',async t=>{
+ const f=await fixture(t);
+ f.sql.exec("INSERT OR IGNORE INTO products(id,code,name) VALUES('LOCAL-TEST-TROCAR','BPD-10','تروکار 10 دوقلو')");
+ f.state.user={...f.state.user,id:'usr-azizi'};
+ const before=f.snapshot();
+ const productName='تروکار 10 دوقلو';
+ const options=await f.apis.module.GET(new Request('http://local.invalid/api/module-records?'+new URLSearchParams({optionsFor:productName})));
+ const routes=(await options.json()).routes.filter(route=>route.title==='چسباندن لیبل');
+ assert.deepEqual(routes.map(route=>[route.label,route.group,route.observationOnly]),[['نصب لیبل محصول','packaging',true]]);
+ const result=await f.post('module',{...modulePayload(),productName,moduleName:routes[0].label,recordMode:'operational',needleType:''});
+ assert.equal(result.status,201,await result.clone().text());
+ const {record}=await result.json();
+ assert.equal(record.module_name,'نصب لیبل محصول');
+ assert.deepEqual(f.snapshot(),before);
+});
+
 test('Azizi can only create operational modules, preserves daily statistics and edits prior statistics without movement',async t=>{
  const f=await fixture(t),payload=modulePayload();
  f.sql.exec("INSERT OR IGNORE INTO products(id,code,name) VALUES('LOCAL-PRODUCT-TROCAR','LOCAL-TROCAR-10','تروکار 10')");

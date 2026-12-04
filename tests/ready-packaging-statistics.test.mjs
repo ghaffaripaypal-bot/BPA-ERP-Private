@@ -24,14 +24,14 @@ test('ready products use canonical identities and offer only their statistical a
   const before=f.snapshot();for(const product of f.readyProducts){const url='/api/module-records?optionsFor='+encodeURIComponent(product.name);
   const statistical=await f.dispatch(url+'&recordMode=statistics_only');assert.equal(statistical.status,200);
   const options=await statistical.json();assert.equal(options.active,true);
-  const labels=product.code==='HPB-L'?['بسته‌بندی','کنترل کیفیت بسته‌بندی','چسباندن لیبل']:['بسته‌بندی','چسباندن لیبل','کنترل کیفیت'];
+  const labels=product.code==='HPB-L'?['بسته‌بندی','کنترل کیفیت بسته‌بندی','چک محصول','چسباندن لیبل']:['بسته‌بندی','چسباندن لیبل','کنترل کیفیت'];
   assert.deepEqual(options.routes.map(r=>({label:r.label,group:r.group,parts:r.parts})),labels.map(label=>({label,group:'packaging',parts:[]})));
   }
   assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
  }finally{f.sql.close();}
 });
 
-test('Azizi can preview and record all three Handle operations without a packaging debit or defective Forceps movement',async()=>{
+test('Azizi can preview and record Handle operations without a packaging debit or defective Forceps movement',async()=>{
  const f=await readyStatisticsFixture();
  try{
   await f.useActor('usr-azizi');
@@ -39,7 +39,7 @@ test('Azizi can preview and record all three Handle operations without a packagi
   const url='/api/module-records';
   const formOptions=await (await f.dispatch(url+'?recordMode=operational&optionsFor='+encodeURIComponent(f.handle.name))).json();
   assert.deepEqual(formOptions.routes.map(r=>[r.label,r.operationalInformationOnly]),[
-   ['بسته‌بندی',true],['کنترل کیفیت بسته‌بندی',true],['چسباندن لیبل',true],
+   ['بسته‌بندی',true],['کنترل کیفیت بسته‌بندی',true],['چک محصول',true],['چسباندن لیبل',true],
   ]);
   for(const {label} of formOptions.routes){
    const entry=f.payload({moduleName:label,recordMode:'operational',inventoryPolicy:undefined});
@@ -91,16 +91,16 @@ test('ready statistics reject unrelated modules and preserve actual actor active
  }finally{f.sql.close();}
 });
 
-test('canonical Handle code follows its actual DB name and id and never infers an observation from a similar name with another code',async()=>{
+test('canonical Handle code follows its actual DB name and keeps Handle-specific activities out of other active products',async()=>{
  const f=await readyStatisticsFixture();try{
   const before=f.snapshot(),current={id:'LOCAL-CBA-EXISTING-HANDLE',name:'هندل با نام تغییر یافته در کپی آزمون'};
   // Change only this existing row on the disposable copy to catch runtime
   // assumptions about the old label or PRD-HPB-L id. No master is added.
   f.sql.prepare('UPDATE products SET id=?,name=? WHERE code=?').run(current.id,current.name,'HPB-L');
-  let r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(current.name)+'&recordMode=statistics_only');assert.deepEqual((await r.json()).routes.map(m=>m.label),['بسته‌بندی','کنترل کیفیت بسته‌بندی','چسباندن لیبل']);
+  let r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(current.name)+'&recordMode=statistics_only');assert.deepEqual((await r.json()).routes.map(m=>m.label),['بسته‌بندی','کنترل کیفیت بسته‌بندی','چک محصول','چسباندن لیبل']);
   r=await f.dispatch('/api/module-records','POST',f.payload({productName:current.name}));assert.equal(r.status,201,await r.clone().text());
   f.sql.prepare('UPDATE products SET code=? WHERE id=?').run('LOCAL-CBA-INVALID-CODE',current.id);
-  r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(current.name)+'&recordMode=statistics_only');assert.deepEqual((await r.json()).routes,[]);
+  r=await f.dispatch('/api/module-records?optionsFor='+encodeURIComponent(current.name)+'&recordMode=statistics_only');assert.deepEqual((await r.json()).routes.map(m=>m.label),['چسباندن لیبل']);
   assert.equal((await f.dispatch('/api/module-records','POST',f.payload({productName:current.name}))).status,400);
   f.sql.prepare('UPDATE products SET id=?,code=?,name=? WHERE id=?').run(f.handle.id,'HPB-L',f.handle.name,current.id);
   assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);
