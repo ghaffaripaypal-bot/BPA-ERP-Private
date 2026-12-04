@@ -254,7 +254,10 @@ async function nailFlowFixture(){
 }
 test('new nail stage converts source BOM parts once and later valve press consumes its WIP rather than raw parts again',async()=>{
  await nailFlowFixture();const before=sql.prepare("SELECT * FROM assembly_flow_inputs WHERE parent_key='trocar:پیش تولید ولو 4 تکه' ORDER BY component_key").all();
- assert.ok((await assemblyRouteOptions(db,'تروکار 10')).routes.find(r=>r.label==='مونتاژ ناخنی'));
+ for(const size of [10,12]){
+  const {routes}=await assemblyRouteOptions(db,'تروکار '+size);
+  assert.equal(routes.find(r=>r.label==='مونتاژ ناخنی')?.entityKey,'trocar:مونتاژ ناخنی');
+ }
  sql.exec("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('NAIL','module','{}'),('VALVE','module','{}')");
  await db.batch(await assemblyConversionStatements(db,{...params,recordId:'NAIL',productName:'تروکار 10',moduleName:'مونتاژ ناخنی'}));
  const qty=c=>sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id=?").get(c).n;

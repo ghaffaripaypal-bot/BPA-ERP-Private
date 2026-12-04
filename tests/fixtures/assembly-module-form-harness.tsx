@@ -12,6 +12,8 @@ const products=[
  {id:'F18',code:'PA-BF-18',name:'فورسپس سایز 18',family:'فورسپس',variant:'18',isActive:1,bomStatus:'ready'},
  {id:'F23',code:'PA-BF-23',name:'فورسپس سایز 23',family:'فورسپس',variant:'23',isActive:1,bomStatus:'ready'},
 ] as CatalogProduct[];
+if(new URLSearchParams(location.search).has('optical'))products.push(
+ {id:'SYN-OPT',code:'SYN-OPT',name:'تروکار اپتیکال',family:'تروکار',variant:'اپتیکال',isActive:1,bomStatus:'ready'} as CatalogProduct);
 window.addEventListener('bpa:confirm-form-context',event=>{const d=(event as CustomEvent<{handled:boolean;complete:(yes:boolean)=>void}>).detail;d.handled=true;d.complete(true);});
 const form=<main dir="rtl" className="content"><ModuleForm currentUser={user} products={products} revisions={[]} bomLines={[]} records={[]} canRecord={canRecord} onSaved={async()=>{}}/></main>;
 createRoot(document.getElementById('root')!).render(azizi?<FormDraftProvider userId={user.id}>{form}</FormDraftProvider>:form);
