@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
 import {
   opticalCommonCannulaFixture,opticalProduct,commonCannulaStages,unrelatedTwelveStage,
+  commonTenTwelveProduct,commonOpticalTwelveProduct,commonTenAndTwelveStages,
 } from './fixtures/optical-common-cannula.mjs';
 
 test('real optical ModuleForm reads the three approved size 12 stages from the operational API',{timeout:90000},async t=>{
@@ -33,7 +34,8 @@ test('real optical ModuleForm reads the three approved size 12 stages from the o
       });
       await page.goto(url);
       const form=page.locator('.module-form');
-      await form.getByLabel('محصول',{exact:true}).selectOption(opticalProduct);
+      const product=form.getByLabel('محصول',{exact:true});
+      await product.selectOption(opticalProduct);
       const select=form.locator('select[name="moduleName"]');
       await select.locator('option[value="'+commonCannulaStages[0]+'"]').waitFor({state:'attached'});
       const options=await select.locator('option').evaluateAll(rows=>rows.map(row=>row.value));
@@ -44,7 +46,39 @@ test('real optical ModuleForm reads the three approved size 12 stages from the o
         // Make the native select's options visible in a headless screenshot.
         await select.evaluate(field=>{field.size=Math.max(9,field.options.length+2);field.style.height='auto';});
         await select.locator('xpath=..').screenshot({path:process.env.BPA_OPTICAL_EVIDENCE+'/02-after-'+width+'.png'});
+        await select.evaluate(field=>{field.removeAttribute('size');field.style.height='';});
       }
+      for(const [productName,stages] of [[commonTenTwelveProduct,[...commonTenAndTwelveStages,'مونتاژ ناخنی']],[commonOpticalTwelveProduct,commonCannulaStages]]){
+        const groupOption=product.locator('option[value="'+productName+'"]');
+        assert.match(await groupOption.textContent(),/^مشترک/);
+        await product.selectOption(productName);
+        await select.locator('option[value="'+stages[0]+'"]').waitFor({state:'attached'});
+        const groupStages=await select.locator('option').evaluateAll(rows=>rows.map(row=>row.value).filter(Boolean));
+        assert.deepEqual(groupStages.sort(),[...stages].sort());
+        await select.selectOption(stages[0]);
+        assert.equal(await form.locator('#module-total-count').count(),1);
+        assert.equal(await form.getByLabel('محصول بسته‌بندی',{exact:true}).count(),0);
+        assert.equal(await form.getByText('تعداد را یک بار وارد کنید. خروجی این ماژول در موجودی مشترک همین محصول‌ها ثبت می‌شود.').count(),1);
+        if(process.env.BPA_OPTICAL_EVIDENCE&&width===1440){
+          await select.evaluate(field=>{field.size=7;field.style.height='auto';});
+          await select.locator('xpath=..').screenshot({path:process.env.BPA_OPTICAL_EVIDENCE+'/05-stages-'+stages.length+'.png'});
+          await select.evaluate(field=>{field.removeAttribute('size');field.style.height='';});
+        }
+      }
+      if(process.env.BPA_OPTICAL_EVIDENCE){
+        await product.evaluate(field=>{field.size=Math.max(9,field.options.length+1);field.style.height='auto';});
+        await product.locator('xpath=..').screenshot({path:process.env.BPA_OPTICAL_EVIDENCE+'/04-group-after-'+width+'.png'});
+      }
+      await form.locator('select[name="activityType"]').selectOption('support');
+      await form.locator('select').filter({has:page.locator('option[value="پلیسه‌گیری"]')}).selectOption('پلیسه‌گیری');
+      const support=form.getByRole('heading',{name:'قطعهٔ فعالیت جانبی'}).locator('xpath=..');
+      await support.locator('[name=supportPartName]').fill('محافظ شفت سایز ۱۰ و ۱۲');
+      await support.locator('[name=supportSize]').fill('۱۰ و ۱۲');
+      await support.locator('[name=supportQuantity]').fill('۲۴');
+      await support.locator('[name=supportProductName]').selectOption(commonTenTwelveProduct);
+      assert.equal(await support.locator('[name=supportQuantity]').count(),1);
+      assert.equal(await form.locator('#module-total-count').count(),0);
+      if(process.env.BPA_OPTICAL_EVIDENCE&&width===1440)await support.screenshot({path:process.env.BPA_OPTICAL_EVIDENCE+'/06-shared-deburring.png'});
     }finally{
       await page.close();
     }

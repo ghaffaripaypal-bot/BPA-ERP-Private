@@ -12,7 +12,7 @@ import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
 import {performanceStandards} from '../../lib/production-standards.mjs';
-import {leakTestParts,supportActivities,supportWorkRequired,disassemblyActivity,activityProducts,isSharedTrocar,isSharedTrocarLabelAttachment,sharedTrocarName} from '../../lib/production-activity.mjs';
+import {leakTestParts,supportActivities,supportWorkRequired,disassemblyActivity,activityProductMatches,activityProducts,commonTrocarAssembly,isSharedTrocar,isSharedTrocarLabelAttachment,sharedTrocarName} from '../../lib/production-activity.mjs';
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord,requiresOperationalModuleEntry} from '../../lib/production-record-mode.mjs';
 import {ModuleCancellationControl,ProductionRecordEditor,ProductionEditHistory,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
 import {readableError} from "../../lib/ui-feedback.mjs";
@@ -108,8 +108,9 @@ export function ModuleForm({
   const selectedRecordMode=statisticsOnly?RECORD_MODE_STATISTICS:'operational';
   const moduleProducts = activityProducts(products,{recordMode:selectedRecordMode,includeReadyObservations:activityType==='production'});
   const productSelection=sharedTrocarName(productName)||productName;
+  const commonActivity=commonTrocarAssembly(productName);
   const productChoices=moduleProducts.filter(product=>product.shared||!sharedTrocarName(product.name));
-  const packagingProducts=isSharedTrocar(productSelection)
+  const packagingProducts=isSharedTrocar(productSelection)&&!commonActivity
     ? moduleProducts.filter(product=>!product.shared&&!isSharedTrocar(product.name)&&sharedTrocarName(product.name)===productSelection)
     : [];
   const packagingProduct=packagingProducts.some(product=>product.name===productName)?productName:"";
@@ -241,7 +242,7 @@ export function ModuleForm({
     )[0];
   const productModuleLines = useMemo(() => {
     if(!isSharedTrocar(productName))return bomLines.filter(line=>line.bomRevisionId===activeRevision?.id);
-    const ids=new Set(products.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.id));
+    const ids=new Set(products.filter(p=>activityProductMatches(p.name,productName)).map(p=>p.id));
     const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
     return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
@@ -711,7 +712,7 @@ export function ModuleForm({
                     required
                   >
                     <option value="">انتخاب محصول</option>
-                    {productChoices.map(product=><option key={product.id} value={product.name}>{product.code==="BPO-12"?"تروکار اپتیک":product.name}</option>)}
+                    {productChoices.map(product=><option key={product.id} value={product.name}>{product.code==="BPO-12"?"تروکار اپتیک":commonTrocarAssembly(product.name)?'مشترک '+displayDigits(product.name):product.name}</option>)}
                   </select>
                 </label>
                 {!!packagingProducts.length&&<label>
@@ -778,7 +779,8 @@ export function ModuleForm({
           </>}
           {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
 
-          {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">برای بسته‌بندی، محصول مشخص را از فهرست «محصول بسته‌بندی» انتخاب کنید.</p>}
+          {!isSupportActivity&&commonActivity&&<p className="form-hint">تعداد را یک بار وارد کنید. خروجی این ماژول در موجودی مشترک همین محصول‌ها ثبت می‌شود.</p>}
+          {!isSupportActivity&&isSharedTrocar(productName)&&!commonActivity&&<p className="form-hint">برای بسته‌بندی، محصول مشخص را از فهرست «محصول بسته‌بندی» انتخاب کنید.</p>}
           {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
           {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} activityName={activityName} required={supportWorkRequired(activityName)}/>}
           {!statisticsOnly&&!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
@@ -1183,7 +1185,7 @@ export function ModuleForm({
                   <tr key={record.id}>
                     <td>{displayDigits(record.workDate)}</td>
                     <td>
-                      <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record} corrections={formCorrections} sourceType="module"/>
+                      <b>{record.moduleName}</b>{commonTrocarAssembly(record.productName)&&<small className="table-subline">مشترک {displayDigits(record.productName)}</small>}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record} corrections={formCorrections} sourceType="module"/>
                     </td>
                     <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {formatBusinessTime(helper.startTime)} تا {formatBusinessTime(helper.endTime)} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>

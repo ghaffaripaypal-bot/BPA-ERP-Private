@@ -11,7 +11,7 @@ import {Time24Picker} from '../components/Time24Picker';
 import {buildModuleContext,moduleContextWithPrintParts,moduleReturnParts,moduleWasteParts,modulePartLabel} from '../lib/module-context.mjs';
 import {SupportWorkFields,emptySupportWork} from '../components/SupportWorkFields';
 import {modulesForProduct} from '../data/factory-source-data';
-import {activityProducts,sharedTrocarName,isSharedTrocar,isSharedTrocarLabelAttachment,supportActivities,supportWorkRequired,disassemblyActivity} from '../lib/production-activity.mjs';
+import {activityProductMatches,activityProducts,isSharedTrocar,isSharedTrocarLabelAttachment,supportActivities,supportWorkRequired,disassemblyActivity} from '../lib/production-activity.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,isReadyQualityActivity,isReadyPackagingStatisticsManager} from '../lib/ready-packaging-statistics.mjs';
 export function moduleRevisionValues(values:Record<string,FormDataEntryValue>){
  const rows=(prefix:string)=>Array.from({length:Number(values[prefix+'Count']||0)},(_,i)=>({part:String(values[`${prefix}-${i}-part`]||''),count:Number(values[`${prefix}-${i}-count`]),reason:String(values[`${prefix}-${i}-reason`]||''),detail:String(values[`${prefix}-${i}-detail`]||'')})).filter(r=>r.count!==0);
@@ -35,7 +35,7 @@ export function ModuleRevisionFields({record,catalog={},DatePicker,userId}:{reco
  const currentFlow=flow&&flow.productName===product&&flow.recordMode===selectedRecordMode?flow:null;
  const readyContext=readyPackagingStatisticsContext((catalog.products||[]).find((p:{name:string})=>p.name===product),selectedRecordMode);
  const readyRoutes=readyContext?.routes.filter(route=>!isReadyPackagingStatisticsManager({id:userId})||route.label===READY_PACKAGING_STATISTICS_MODULE);
- const products=activityProducts(catalog.products||[],{recordMode:selectedRecordMode}),names=isSharedTrocar(product)?(catalog.products||[]).filter((p:any)=>sharedTrocarName(p.name)===product).map((p:any)=>p.name):[product];
+ const products=activityProducts(catalog.products||[],{recordMode:selectedRecordMode}),names=isSharedTrocar(product)?(catalog.products||[]).filter((p:any)=>activityProductMatches(p.name,product)).map((p:any)=>p.name):[product];
  const revisionIds=new Set(names.map((name:string)=>{const id=(catalog.products||[]).find((p:any)=>p.name===name)?.id;return (catalog.revisions||[]).filter((r:any)=>r.productId===id).sort((a:any,b:any)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id;}));
  const lines=(catalog.bomLines||[]).filter((l:any)=>revisionIds.has(l.bomRevisionId)),modules=moduleContextWithPrintParts(readyRoutes??(currentFlow?.active?currentFlow.routes:buildModuleContext(modulesForProduct(product),lines)),currentFlow?.routes),parts=moduleWasteParts(product,module,modules),returnParts=moduleReturnParts(module,modules,lines);
  const observationWaste=Boolean(modules.find(row=>row.label===module)?.wasteParts?.length);

@@ -15,6 +15,7 @@ import {planTrocarTyvek,trocarTyvekEvidence,trocarTyvekFence,trocarTyvekRoute} f
 import {isTrocarSiliconeTwelveInput,trocarSiliconeTwelve,trocarSiliconeTwelveCatalog} from './trocar-silicone-policy.mjs';
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
+import {commonOpticalCannulaAssembly,commonTrocarAssembly} from './production-activity.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
 const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -88,11 +89,7 @@ function movement(db,id,warehouse,item,name,unit,qty,lot,date,reference,notes,us
 // Retire only this owner-rejected alternate packing choice. Keep the immutable
 // source entity/recipe and explicit historical edit/replay path intact.
 const retiredNewRoute = e => e.family==='stapler'&&e.entity_key==='stapler:بسته بندی 03001'&&e.name==='بسته بندی 03001';
-const opticalCannulaStages = new Set([
- 'trocar:کانولا شیرخورده سایز 12',
- 'trocar:پیش تولید کانولا سایز 12',
- 'trocar:پرس کانولا سایز 12',
-]);
+const opticalCannulaStages = new Set(commonOpticalCannulaAssembly.stageKeys);
 const opticalPackingKeys = [
  'trocar:بسته بندی تروکار اپتیکال - ولو یک تکه',
  'trocar:بسته بندی تروکار اپتیکال - ولو 4 تکه',
@@ -113,30 +110,31 @@ function commonOpticalCannulaKeys(productName,size,rows,inputs){
 export async function assemblyRouteOptions(db,productName,{includeRetired=false}={}){
  const installed=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_flow_versions'").first();if(!installed)return {active:false,routes:[]};
  const version=await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first();if(!version)return {active:false,routes:[]};
- const family=familyOf(productName),size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(normalizeModuleText(productName))?.[1];
+ const common=commonTrocarAssembly(productName),routeProduct=common?.routeProduct||productName;
+ const family=familyOf(routeProduct),size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(normalizeModuleText(routeProduct))?.[1];
  const rows=(await db.prepare("SELECT e.* FROM assembly_flow_entities e WHERE e.version_id=? AND e.family=? AND e.kind IN ('module','ready') AND EXISTS(SELECT 1 FROM assembly_flow_inputs i WHERE i.version_id=e.version_id AND i.parent_key=e.entity_key)").bind(version.id,family).all()).results;
  const inputs=(await db.prepare('SELECT i.parent_key,i.component_key,i.quantity,i.source_row,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
- const sharedOptical=family==='trocar'?commonOpticalCannulaKeys(productName,size,rows,inputs):new Set();
- const routes=rows.filter(e=>{if(!includeRetired&&retiredNewRoute(e))return false;if(family==='clips'){const clipSize=n=>/ایکس|xlarge|(?:^|[^a-z])xl(?:[^a-z]|$)/i.test(n)?'xl':/لارج|large|(?:^|[^a-z])l(?:[^a-z]|$)/i.test(n)?'l':/مدیوم|medium|(?:^|[^a-z])m(?:[^a-z]|$)/i.test(n)?'m':'';const a=clipSize(productName),b=clipSize(e.name);return !a||!b||a===b;}if(family!=='trocar')return true;if(e.kind==='ready'){
+ const sharedOptical=family==='trocar'?commonOpticalCannulaKeys(routeProduct,size,rows,inputs):new Set();
+ const routes=rows.filter(e=>{if(common&&!common.stageKeys.includes(e.entity_key))return false;if(!includeRetired&&retiredNewRoute(e))return false;if(family==='clips'){const clipSize=n=>/ایکس|xlarge|(?:^|[^a-z])xl(?:[^a-z]|$)/i.test(n)?'xl':/لارج|large|(?:^|[^a-z])l(?:[^a-z]|$)/i.test(n)?'l':/مدیوم|medium|(?:^|[^a-z])m(?:[^a-z]|$)/i.test(n)?'m':'';const a=clipSize(routeProduct),b=clipSize(e.name);return !a||!b||a===b;}if(family!=='trocar')return true;if(e.kind==='ready'){
  const dual=n=>/دوقلو|دابل|double/i.test(n),single=n=>/سینگل|single/i.test(n);
- if((single(productName)&&dual(e.name))||(dual(productName)&&single(e.name)))return false;
- if(/استیل/.test(productName)!==/استیل/.test(e.name))return false;
- const v=trocarValveVariant(productName);if(v&&trocarValveVariant(e.name)!==v)return false;
+ if((single(routeProduct)&&dual(e.name))||(dual(routeProduct)&&single(e.name)))return false;
+ if(/استیل/.test(routeProduct)!==/استیل/.test(e.name))return false;
+ const v=trocarValveVariant(routeProduct);if(v&&trocarValveVariant(e.name)!==v)return false;
  }
  if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;
  const legacyValve=['10','12'].includes(size)&&e.kind==='module'&&['trocar:پیش تولید ولو یک تکه','trocar:پیش تولید ولو 4 تکه'].includes(e.entity_key);
  const approvedOpticalCannula=e.kind==='module'&&e.entity_key===key('trocar',e.name)&&sharedOptical.has(e.entity_key);
- if(/اپتیک/.test(e.name)!==/اپتیک/.test(productName)&&!legacyValve&&!approvedOpticalCannula)return false;
+ if(/اپتیک/.test(e.name)!==/اپتیک/.test(routeProduct)&&!legacyValve&&!approvedOpticalCannula)return false;
  const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;
  }).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>includeRetired?i.name:steelPinPartName(version.id,i))}));
- const clipPress=family==='clips'?clipPressContract(productName,rows,inputs):null;
+ const clipPress=family==='clips'?clipPressContract(routeProduct,rows,inputs):null;
  if(clipPress&&!routes.some(r=>r.entityKey===clipPress.press.entity_key)){
   const {press,assembly,glue}=clipPress;
   const glueRoute=routes.find(r=>r.entityKey===glue.entity_key);
   if(glueRoute)glueRoute.parts=glueRoute.parts.map(name=>name===assembly.name?press.name:name);
   routes.push({label:press.name,title:press.name,family:'clips',group:'main',entityKey:press.entity_key,parts:[assembly.name]});
  }
- if(family==='trocar'&&['10','12'].includes(size)&&!/اپتیک/.test(productName)){
+ if(family==='trocar'&&['10','12'].includes(size)&&!/اپتیک/.test(routeProduct)){
   const nail=await readNailExtension(db,version.id);
   if(nail){if(!routes.some(r=>r.entityKey===nail.entity.entity_key))routes.push(nail.routeOption);
    for(const row of routes)if(nail.parentKeys.includes(row.entityKey))row.parts=[...row.parts.filter(name=>!nail.rawInputs.some(e=>e.name===name)),nail.entity.name];}

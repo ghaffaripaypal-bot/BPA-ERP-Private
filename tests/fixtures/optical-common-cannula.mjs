@@ -9,6 +9,8 @@ export const commonCannulaStages=[
   'پرس کانولا سایز 12',
 ];
 export const commonTenAndTwelveStages=['پیش تولید در کانولا','پیش تولید ولو یک تکه','پیش تولید ولو 4 تکه'];
+export const commonTenTwelveProduct='تروکار 10 و 12';
+export const commonOpticalTwelveProduct='تروکار 12 و اپتیکال';
 export const unrelatedTwelveStage='ماندرن سایز 12';
 
 export async function opticalCommonCannulaFixture({omitOpticalReference}={}){
@@ -29,8 +31,9 @@ export async function opticalCommonCannulaFixture({omitOpticalReference}={}){
     const moduleNames=new Set(recipes.map(row=>row.parent));
     const rawNames=[...new Set(recipes.map(row=>row.component))].filter(name=>!moduleNames.has(name));
     const codeMap={};
+    const nailSourceCodes={'سیلیکون ناخنی':'ET035','سیلیکون کف':'ET038','هولدر کف سایز 10/12':'ET041'};
     rawNames.forEach((name,index)=>{
-      const code='SYN-CAN-'+index;
+      const code=nailSourceCodes[name]||'SYN-CAN-'+index;
       codeMap['trocar:'+name]=code;
       sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES(?,?,?,'عدد',1)").run(code,code,name);
     });

@@ -2,22 +2,52 @@ import {normalizeModuleText} from './module-context.mjs';
 import {isReadyProduct} from './ready-product-identity.mjs';
 import {isForcepsStatisticsProduct,isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
 export const productionSupervisorAccount = user => ['usr-azizi','usr-yazdan'].includes(user?.id);
+
+export const commonOpticalCannulaAssembly = {
+ name:'تروکار 12 و اپتیکال', routeProduct:'تروکار اپتیکال',
+ members:['تروکار 12','تروکار اپتیکال'],
+ stageKeys:['trocar:کانولا شیرخورده سایز 12','trocar:پیش تولید کانولا سایز 12','trocar:پرس کانولا سایز 12'],
+};
+const commonTrocarAssemblies = [{
+ name:'تروکار 10 و 12', routeProduct:'تروکار 10',
+ members:['تروکار 10','تروکار 12'],
+ stageKeys:['trocar:مونتاژ ناخنی','trocar:پیش تولید ولو یک تکه','trocar:پیش تولید ولو 4 تکه','trocar:پیش تولید در کانولا'],
+}, commonOpticalCannulaAssembly];
+export function commonTrocarAssembly(value) {
+ const name=normalizeModuleText(value);
+ return commonTrocarAssemblies.find(group=>group.name===name);
+}
+
 // An activity identity is deliberately never a Product Master / stock identity.
 export function sharedTrocarName(value) {
  const name=normalizeModuleText(value);
- if(!/تروکار/.test(name)||/اپتیک|optic/i.test(name))return '';
+ if(!/تروکار/.test(name)||/اپتیک|optic/i.test(name)||commonTrocarAssembly(name))return '';
  const size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(name)?.[1];
  return size?`تروکار ${size}`:'';
 }
 export const isSharedTrocar = name => {
  const shared=sharedTrocarName(name);
- return Boolean(shared)&&shared===normalizeModuleText(name);
+ return Boolean(commonTrocarAssembly(name))||Boolean(shared)&&shared===normalizeModuleText(name);
 };
 export const isSharedTrocarLabelAttachment = (productName,moduleName) => isSharedTrocar(productName)&&isLabelAttachmentModule(moduleName);
+function commonTrocarMember(value) {
+ const name=normalizeModuleText(value);
+ if(/تروکار/.test(name)&&/اپتیک/.test(name)&&!/دوقلو|دابل|double/i.test(name))return 'تروکار اپتیکال';
+ return sharedTrocarName(name);
+}
+export function activityProductMatches(productName,selection) {
+ const common=commonTrocarAssembly(selection);
+ if(common)return common.members.includes(commonTrocarMember(productName));
+ return isSharedTrocar(selection)?sharedTrocarName(productName)===selection:productName===selection;
+}
 export function activityProducts(products,{recordMode,includeReadyObservations=false,includeForcepsObservations=false}={}) {
  products=products.filter(p=>!isReadyProduct(p)||recordMode==='statistics_only'||includeReadyObservations||(includeForcepsObservations&&isForcepsStatisticsProduct(p)));
- const groups=[...new Set(products.filter(p=>p.isActive).map(p=>sharedTrocarName(p.name)).filter(Boolean))];
- return [...groups.map(name=>({id:`activity:${name}`,name,shared:true})),...products.filter(p=>p.isActive).map(p=>({...p,shared:false}))];
+ const active=products.filter(p=>p.isActive);
+ const groups=[...new Set(active.map(p=>sharedTrocarName(p.name)).filter(Boolean))];
+ const common=recordMode==='operational'?commonTrocarAssemblies.filter(group=>
+  group.members.every(member=>active.some(product=>commonTrocarMember(product.name)===member))
+ ).map(group=>group.name):[];
+ return [...[...common,...groups].map(name=>({id:`activity:${name}`,name,shared:true})),...active.map(p=>({...p,shared:false}))];
 }
 export function leakTestParts(productName='') {
  return /تروکار\s*5(?:\D|$)/.test(normalizeModuleText(productName))?['canula']:['canula','ultrasonic'];

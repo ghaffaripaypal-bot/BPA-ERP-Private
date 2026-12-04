@@ -19,7 +19,7 @@ import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,LABEL_ATTACHMENT_MODULE,isLabelAttachmentModule,isReadyExtraActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
-import {activityProducts,isSharedTrocar,isSharedTrocarLabelAttachment,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
+import {activityProductMatches,activityProducts,commonTrocarAssembly,isSharedTrocar,isSharedTrocarLabelAttachment,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
@@ -268,6 +268,7 @@ async function managerReadyStatisticsPurpose(d1:D1Database,user:{id:string},payl
  return mode===RECORD_MODE_STATISTICS&&activity==='production'&&moduleName===READY_PACKAGING_STATISTICS_MODULE&&managerReadyPackagingStatistics(user,await readyModuleProduct(d1,productName));
 }
 async function moduleFlowOptions(d1:D1Database,productName:string,recordMode='operational',options={}){
+ if(recordMode===RECORD_MODE_STATISTICS&&commonTrocarAssembly(productName))return {active:false,routes:[]};
  if(recordMode===RECORD_MODE_STATISTICS){const ready=await readyModuleStatisticsContext(d1,productName);if(ready)return ready;}
  if(recordMode===RECORD_MODE_STATISTICS&&assemblyModuleFamily(productName)&&!(options as {includeRetired?:boolean}).includeRetired){
   const state=await readModuleDefinitions(d1),definitions=eligibleAssemblyModules(state.modules,productName);
@@ -284,6 +285,7 @@ async function moduleFlowOptions(d1:D1Database,productName:string,recordMode='op
  return assemblyRouteOptions(d1,productName,options);
 }
 async function approvedModuleContext(d1:D1Database,productName:string,flow:{active:boolean;routes:ModuleOption[]},lines:ModuleLine[],recordMode='operational'){
+ if(commonTrocarAssembly(productName))return flow.routes;
  if(recordMode===RECORD_MODE_STATISTICS){const ready=await readyModuleStatisticsContext(d1,productName);if(ready)return ready.routes;}
  const modules=displayModuleOperations(productName,(flow as {strictModules?:boolean}).strictModules?flow.routes:mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(productName),lines)));
  if(!modules.some((row:ModuleOption)=>row.label==='چاپ قطعات'))return modules;
@@ -325,6 +327,10 @@ async function operationalModuleOptions(d1:D1Database,productName:string,withRef
  if(!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
  if(!assemblyModuleFamily(productName))return {active:exact.length===1,routes:exact.length===1?[{...productLabelObservation,operationalInformationOnly:true}]:[]};
  const flow=await assemblyRouteOptions(d1,productName);
+ if(commonTrocarAssembly(productName)){
+  const routes:ModuleOption[]=flow.routes.map((route:ModuleOption)=>({...route,operationalInformationOnly:false}));
+  return {...flow,routes};
+ }
  const options=await approvedModuleContext(d1,productName,flow,[]);
  const routes:ModuleOption[]=options.flatMap<ModuleOption>((route:ModuleOption)=>{
   const physical=flow.routes.some((item:ModuleOption)=>item.label===route.label)||(!flow.active&&normalizeFa(productName)===normalizeFa(STAPLER_PRODUCT.name)&&STAPLER_STAGES.some(stage=>!stage.qualityOnly&&stage.name===route.label));
@@ -346,6 +352,12 @@ async function operationalModuleOptions(d1:D1Database,productName:string,withRef
  return {...flow,routes};
 }
 
+async function moduleProductNames(d1:D1Database,productName:string){
+ if(!isSharedTrocar(productName))return [productName];
+ const {results}=await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>();
+ return results.filter(row=>activityProductMatches(row.name,productName)).map(row=>row.name);
+}
+
 async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id:string}){
  const next=(key:string,oldKey:string)=>String(input[key]??before[oldKey]??'').trim();
  const activityType=next('activityType','activity_type'),activityName=activityType==='support'?next('activityName','activity_name'):'';
@@ -354,7 +366,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  if(isReadyPackagingStatisticsManager(user)&&isStatisticsRecord(before)&&!await managerReadyStatisticsPurpose(d1,user,{...input,action:'update',id:before.id}))throw new ProductionRevisionError('مجوز مدیر فقط برای آمار بسته‌بندی همین محصولات آماده است.',403);
  const identityChanged=productName!==before.product_name||moduleName!==before.module_name||activityType!==before.activity_type;
  if(identityChanged&&isSharedTrocarLabelAttachment(productName,moduleName))throw new ProductionRevisionError('برای ثبت چسباندن لیبل، محصول بسته‌بندی را انتخاب کنید.',422);
- const names=isSharedTrocar(productName)?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.name):[productName];
+ const names=await moduleProductNames(d1,productName);
  if(activityType==='production'&&identityChanged){const p=await d1.prepare('SELECT name FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1').bind(JSON.stringify(names)).first();if(!p)throw new ProductionRevisionError('محصول فعال را انتخاب کنید.');}
  const lines=(await d1.prepare(`SELECT section,item_name AS itemName FROM bom_lines WHERE bom_revision_id IN(SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?)) AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>()).results;
  const recordMode=isStatisticsRecord(before)?RECORD_MODE_STATISTICS:'operational';
@@ -368,6 +380,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  if(operatorId!==before.operator_user_id){const p=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(operatorId).first<{id:string;name:string}>();if(!p)throw new ProductionRevisionError('اپراتور جدید را از فهرست پرسنل فعال انتخاب کنید.');operatorId=p.id;operatorName=p.name;}
  const shift=next('shift','shift');if(shift!==before.shift&&!await d1.prepare('SELECT code FROM work_shifts WHERE is_active=1 AND code=?').bind(shift).first())throw new ProductionRevisionError('شیفت معتبر را انتخاب کنید.');
  const workOrder=activityType==='support'?'':next('workOrder','work_order');
+ if(commonTrocarAssembly(productName)&&workOrder)throw new ProductionRevisionError('ثبت مشترک ماژول به دستور یک محصول متصل نمی‌شود.');
  if(isStatisticsRecord(before)){
   if(workOrder)throw new ProductionRevisionError('آمار مستقل به دستور مصرف متصل نمی‌شود.');
   if(activityType==='production'){
@@ -584,6 +597,10 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "module", "record");
     if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
     const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
+    const sharedActivity=commonTrocarAssembly(String(payload.productName??''));
+    if(sharedActivity&&(statistics||String(payload.workOrder??'').trim())){
+      return Response.json({error:'ثبت مشترک ماژول فقط در فرم عملیاتی و بدون اتصال به دستور یک محصول انجام می‌شود.'},{status:422});
+    }
     let operationalObservation:ModuleOption|undefined;
     if(statistics&&requiresOperationalModuleEntry(user))return await replayHistoricalModuleStatistics(request,user.id,payload);
     if(isSharedTrocarLabelAttachment(String(payload.productName??''),String(payload.moduleName??'')))return Response.json({error:'برای ثبت چسباندن لیبل، محصول بسته‌بندی را انتخاب کنید.'},{status:422});
@@ -707,7 +724,7 @@ export async function POST(request: Request) {
       if(!person)return Response.json({error:'اپراتور اصلی را از پرسنل فعال انتخاب کنید.'},{status:400});
       if(!await d1.prepare('SELECT id FROM work_shifts WHERE code=? AND is_active=1').bind(text('shift')||'1').first())return Response.json({error:'شیفت فعال را انتخاب کنید.'},{status:400});
       if(!isSupportActivity){
-        const names=isSharedTrocar(text('productName'))?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===text('productName')).map(p=>p.name):[text('productName')];
+        const names=await moduleProductNames(d1,text('productName'));
         const product=await d1.prepare("SELECT id FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1").bind(JSON.stringify(names)).first();
         if(!product)return Response.json({error:'محصول تولیدی فعال را انتخاب کنید.'},{status:400});
         const readyContext=await readyModuleStatisticsContext(d1,text('productName'));
@@ -759,7 +776,7 @@ export async function POST(request: Request) {
       helperRows.push(row);
     }
     if (!isSupportActivity && (previousModuleReturnDetails.length || wasteRows.length)) {
-      const names=isSharedTrocar(text('productName'))?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===text('productName')).map(p=>p.name):[text('productName')];
+      const names=await moduleProductNames(d1,text('productName'));
       const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id IN (
         SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?))
         AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>();
