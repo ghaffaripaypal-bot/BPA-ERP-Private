@@ -273,21 +273,23 @@ test('an ERP turn rejects idempotent replay after its saved authorization scope 
 });
 
 
-test('date-bound new-turn quota counts concurrent failed attempts but leaves existing replays and other owners alone',async t=>{
+test('rolling quota allows 36 new turns, counts failed attempts, and leaves replays and other owners alone',async t=>{
   const f=await fixture(t);
-  const requests=Array.from({length:25},()=>({requestId:random(),conversationId:random(),question:'گفت‌وگو',mode:'chat'}));
+  const requests=Array.from({length:37},()=>({requestId:random(),conversationId:random(),question:'گفت‌وگو',mode:'chat'}));
   const claims=await Promise.all(requests.map(call=>f.history.beginAssistantTurn('U1',call)));
-  assert.equal(claims.filter(row=>row.status==='claimed').length,24);
+  assert.equal(claims.filter(row=>row.status==='claimed').length,36);
   assert.equal(claims.filter(row=>row.status==='turn_limit').length,1);
+  assert.equal(claims[35].status,'claimed');
+  assert.equal(claims[36].status,'turn_limit');
   assert.equal(await f.history.completeAssistantTurn('U1',requests[0].requestId,{answer:'پاسخ محفوظ',sources:[]}),true);
   await Promise.all(requests.slice(1).map(call=>f.history.failAssistantTurn('U1',call.requestId)));
-  assert.deepEqual(await f.history.beginAssistantTurn('U1',requests[24]),{status:'turn_limit'});
+  assert.deepEqual(await f.history.beginAssistantTurn('U1',requests[36]),{status:'turn_limit'});
   assert.equal((await f.history.beginAssistantTurn('U1',requests[0])).status,'replay');
   assert.equal((await f.history.beginAssistantTurn('U1',requests[1])).status,'failed');
-  assert.equal((await f.history.beginAssistantTurn('U2',requests[24])).status,'claimed');
-  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM erp_assistant_turns WHERE owner_user_id='U1'").get().count,24);
+  assert.equal((await f.history.beginAssistantTurn('U2',requests[36])).status,'claimed');
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM erp_assistant_turns WHERE owner_user_id='U1'").get().count,36);
   f.sql.prepare("UPDATE erp_assistant_turns SET created_at='2000-01-01T00:00:00.000Z' WHERE owner_user_id=? AND request_id=?").run('U1',requests[1].requestId);
-  assert.equal((await f.history.beginAssistantTurn('U1',requests[24])).status,'claimed');
+  assert.equal((await f.history.beginAssistantTurn('U1',requests[36])).status,'claimed');
 });
 
 test('same active owner loses ERP answers and links immediately after warehouse scope revocation; historic general output remains archived',async t=>{
