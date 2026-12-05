@@ -441,3 +441,26 @@ test('raw parts competing deliveries cannot overspend and only the identical des
     .map(row=>Object.values(row)),[['matching',21],['other-catalog',4],['other-lot',3]]);
   assert.equal(countMovements(),2);
 });
+
+test('raw parts reservation check ignores stock with the same name and a different catalog identity',async()=>{
+  rawPartsFixture();
+  db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('other-pin','OTHER-PIN','پین متفاوت','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES
+    ('other-source','raw','other-pin','پین آزمایشی','عدد',100,'LOT-OTHER');
+  INSERT INTO stock_reservations (id,warehouse_id,catalog_item_id,item_name,source_type,source_id,source_line_id,quantity,
+    created_by_user_id,created_by_name) VALUES('hold','raw','raw-pin','نام قدیمی پین','work-order','test-order','test-line',20,'test','آزمایشی');`);
+  const saved=await rawPost(rawRequest);
+  assert.equal(saved.status,200,await saved.clone().text());
+  const {documentId:id}=await saved.json();
+  actor=rawDeliverer;
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,409);
+  assert.equal(rawBalance(),24);
+  assert.equal(countMovements(),0);
+  db.exec("UPDATE stock_reservations SET catalog_item_id='',item_name='پین آزمایشی' WHERE id='hold'");
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,409);
+  assert.equal(rawBalance(),24);
+  db.exec("UPDATE stock_reservations SET quantity=18 WHERE id='hold'");
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,200);
+  assert.equal(rawBalance(),18);
+  assert.equal(countMovements(),2);
+});

@@ -55,7 +55,7 @@ async function sourceStock(db, warehouseId, id) {
   const stock = await db.prepare(`SELECT ${stockFields}, inventory_items.supplier, inventory_items.item_category AS itemCategory,
     inventory_items.unit, c.id AS catalogItemId, c.code AS itemCode FROM ${sql} AND inventory_items.id=?`)
     .bind(moldedCodes, warehouseId, id).first();
-  return {stock, origins};
+  return {stock, origins, sql};
 }
 
 function sourceIdentityGuard(db, raw, stock) {
@@ -111,7 +111,7 @@ export async function deliverRawPartsStatements(db, route, actor, transfer, move
     throw new RawPartsTransferError('این حواله آمادهٔ تحویل نیست. فهرست را تازه‌سازی کنید.', 409);
 
   const snapshot = await db.prepare("SELECT raw_parts_catalog_id AS catalogItemId FROM warehouse_transfers WHERE id=?").bind(id).first();
-  const {stock, origins} = await sourceStock(db, raw.id, itemId);
+  const {stock, origins, sql: sourceSql} = await sourceStock(db, raw.id, itemId);
   if (!stock || stock.catalogItemId !== snapshot?.catalogItemId || stock.itemName !== itemName || stock.unit !== unit || stock.lotNumber !== lotNumber || stock.supplier !== supplier)
     throw new RawPartsTransferError('هویت قطعه یا Lot مبدا تغییر کرده است. حواله قابل تحویل نیست.', 409);
 
@@ -145,10 +145,11 @@ export async function deliverRawPartsStatements(db, route, actor, transfer, move
     ...availability.guards,
     sourceBalance.guard,
     db.prepare(`SELECT CASE WHEN
-      (SELECT COALESCE(SUM(current_qty),0) FROM inventory_items WHERE warehouse_id=? AND item_name=?)
+      (SELECT COALESCE(SUM(inventory_items.current_qty),0) FROM ${sourceSql} AND c.id=?)
       - (SELECT COALESCE(SUM(MAX(quantity-fulfilled_qty,0)),0) FROM stock_reservations
-        WHERE warehouse_id=? AND item_name=? AND status='active') >= ?
-      THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(raw.id,itemName,raw.id,itemName,quantity),
+        WHERE warehouse_id=? AND status='active' AND (catalog_item_id=? OR (catalog_item_id='' AND item_name=?))) >= ?
+      THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`)
+      .bind(moldedCodes,raw.id,stock.catalogItemId,raw.id,stock.catalogItemId,itemName,quantity),
     db.prepare(`SELECT CASE WHEN (SELECT count(*) ${targetSql})=? AND (?=0 OR EXISTS(SELECT 1 ${targetSql} AND id=?))
       THEN 1 ELSE json('TRANSFER_DESTINATION_CONFLICT') END`)
       .bind(...targetArgs,targetRows.length,targetRows.length,...targetArgs,targetId),
