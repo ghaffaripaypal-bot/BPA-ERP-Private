@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {findModuleTreeChild,moveModuleTreeInput} from '../app/lib/product-definition-tree.mjs';
 
 const input=(name,quantity=1,identity={})=>({name,quantity,unit:'عدد',source:'fixture',...identity});
-const module=(name,inputs=[],family='trocar')=>({id:family+':'+name,name,family,kind:'module',inputs,references:[],source:'fixture'});
+const makeModule=(name,inputs=[],family='trocar')=>({id:family+':'+name,name,family,kind:'module',inputs,references:[],source:'fixture'});
 const pin=input('مغزی شیر','۲',{catalogItemId:'catalog-pin'});
-const fixture=()=>[module('پیش‌تولید',[pin,input('بدنه')]),module('پرس',[input('پیش‌تولید')]),module('بسته‌بندی',[input('پرس')]),module('قطعه مستقل',[],'clips')];
+const fixture=()=>[makeModule('پیش‌تولید',[pin,input('بدنه')]),makeModule('پرس',[input('پیش‌تولید')]),makeModule('بسته‌بندی',[input('پرس')]),makeModule('قطعه مستقل',[],'clips')];
 
 test('moving a confirmed catalog row retains its quantity, unit, reference and any other stage',()=>{
  const source=fixture();
