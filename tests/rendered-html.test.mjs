@@ -673,7 +673,8 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.doesNotMatch(page, /"forms",\s*"module",\s*"bom"/);
   assert.match(page, /view === "ppc" \|\| view === "bom"/);
   assert.match(page, /<MaterialNeedsWorkspace canCreatePurchase=/);
-  assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(true\), refreshWarehouses\(true\)/);
+  // The tree is reachable with master-definitions alone. Normal BOM refresh still requires BOM access.
+  assert.match(page, /else if \(view === "bom" && userVisibleViews\(currentUser\)\.has\('bom'\)\) \{\s*await Promise\.allSettled\(\[refreshCatalog\(true\), refreshWarehouses\(true\)\]\)/);
   assert.match(catalog, /sourceRevisionId/);
   assert.match(catalog, /INSERT INTO bom_lines[\s\S]*FROM bom_lines WHERE bom_revision_id = \?/);
   assert.match(page, /activeDefinitions\("unit"\)/);
@@ -968,7 +969,9 @@ test("standardizes operation feedback, formatted executive quantities, and the p
   assert.match(page, /<IntegerInput[\s\S]{0,100}name="targetCount"[\s\S]{0,100}min=\{1\}/);
   // Report filter expansion is covered by management-reports.browser.test.mjs.
   // Report filter interaction is covered by management-reports.browser.test.mjs; the report no longer uses this private component.
-  assert.match(page, /const canOpenView = \(target: View\) =>\s*allowedViews\.has\(target\)/);
+  assert.match(page, /const canOpenView = \(target: View\) =>\s*hasView\(target\) &&/);
+  assert.match(page, /const canViewProductTree\s*=\s*allowedViews\.has\('master-definitions'\)/);
+  assert.match(page, /const hasView\s*=\s*\(target:View\)\s*=>\s*allowedViews\.has\(target\)\s*\|\|\s*\(target==='bom'&&canViewProductTree\)/);
   assert.match(page, /useGrouping: false/);
   assert.match(css, /\.operation-feedback/);
   assert.match(css, /\.collapsible-filters/);

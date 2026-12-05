@@ -29,7 +29,7 @@ test('products and BOM opens the selection-only tree and saves a reviewed recipe
  for(const width of[1280,390])await t.test('approved current defaults and operational workflow at '+width,async()=>{
   const page=await browser.newPage({viewport:{width,height:900}}),post=[],modulePosts=[];
   page.setDefaultTimeout(10000);
-  let grants=['bom','master-definitions'],productList=[product,secondProduct],currentDefinitions=definitions,emptyDefinition=false,catalogReads=0;
+  let grants=['bom','master-definitions'],productList=[product,secondProduct],currentDefinitions=definitions,emptyDefinition=false,catalogReads=0,treeReads=0;
   let recipe={flowVersionId:'installed',revisionId:'',schemaReady:true,canEdit:true,editableStageKeys:[pre,joined],overrides:{},
    lockedStageReasons:{[pack]:'این مسیر بسته‌بندی منبع مصوب مستقل دارد.'}};
   await page.route('**/*',async route=>{
@@ -53,6 +53,7 @@ test('products and BOM opens the selection-only tree and saves a reviewed recipe
    return route.fulfill({json:currentDefinitions});
   });
   await page.route('**/api/product-definition-tree*',async route=>{
+   treeReads++;
    const productId=new URL(route.request().url()).searchParams.get('productId');
    if(!productId)return route.fulfill({json:{products:productList}});
    return route.fulfill({json:{product:productId===secondProduct.id?secondProduct:product,moduleRevisionId:currentDefinitions.revisionId,
@@ -159,9 +160,19 @@ test('products and BOM opens the selection-only tree and saves a reviewed recipe
   await page.getByLabel('نوع تعریف').selectOption('bom');
   await page.getByText('مجوز مشاهدهٔ BOM برای این حساب فعال نیست.',{exact:true}).waitFor();
   grants=['bom'];
+  const treeReadsBeforeBomOnly=treeReads;
+  const catalogReady=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/catalog');
   await page.goto(origin+'/?view=bom&tab=tree');
   await page.getByRole('tabpanel',{name:'نسخه‌های BOM'}).waitFor();
+  await catalogReady;
   assert.equal(await treeTab.count(),0);
+  assert.equal(treeReads,treeReadsBeforeBomOnly,'BOM-only role does not fetch the product tree');
+  grants=[];
+  const readsWithoutAccess={catalogReads,treeReads};
+  await page.goto(origin+'/?view=bom&tab=tree');
+  await page.getByText('این بخش برای نقش شما مجاز نیست؛ به نمای کلی هدایت شدید.').waitFor();
+  assert.equal(await page.getByRole('tablist',{name:'محصولات و BOM'}).count(),0);
+  assert.deepEqual({catalogReads,treeReads},readsWithoutAccess,'account without either permission reads neither source');
   grants=['bom','master-definitions'];emptyDefinition=true;
   await page.goto(origin+'/?view=bom&tab=tree&productId='+secondProduct.id);
   await page.getByLabel('نوع تعریف').selectOption('operational');
