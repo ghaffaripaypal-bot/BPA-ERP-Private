@@ -832,6 +832,7 @@ export const warehouseTransfers = sqliteTable("warehouse_transfers", {
   sourceWarehouseId: text("source_warehouse_id").notNull(),
   targetWarehouseId: text("target_warehouse_id").notNull(),
   itemId: text("item_id").notNull(),
+  rawPartsCatalogId: text("raw_parts_catalog_id").references(() => inventoryCatalog.id, { onDelete: "restrict" }),
   itemName: text("item_name").notNull(),
   unit: text("unit").notNull(),
   quantity: real("quantity").notNull(),

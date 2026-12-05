@@ -83,6 +83,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0163-goods-requests',file:'0163_goods_requests.sql',mode:'additive'},
  {id:'0164-goods-request-approvals',file:'0164_goods_request_approvals.sql',mode:'additive'},
  {id:'0165-erp-assistant-preferences',file:'0165_erp_assistant_preferences.sql',mode:'additive'},
+ {id:'0166-raw-parts-transfer-catalog',file:'0166_raw_parts_transfer_catalog.sql',mode:'additive'},
  {id:'0167-assembly-flow-recipe-revisions',file:'0167_assembly_flow_recipe_revisions.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
@@ -144,13 +145,11 @@ function verifyInjectionWeightSchema(database,source){
  if(triggers.length!==4||triggers.some(row=>!expected.includes(row.name)))throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
  for(const table of ['injection_weight_batches','injection_weight_standards'])if(database.prepare(`PRAGMA foreign_key_check(${table})`).all().length)throw Error('INJECTION_WEIGHT_SCHEMA_MISMATCH');
 }
-function verifyInjectionRequestCatalogSource(database){
- const table='injection_material_requests';
- const name='requested_material_catalog_id';
+function verifyCatalogIdentityColumn(database,table,name,errorCode){
  const column=database.prepare(`PRAGMA table_info(${table})`).all().find(row=>row.name===name);
  const foreign=database.prepare(`PRAGMA foreign_key_list(${table})`).all().find(row=>row.from===name);
  if(column?.type!=='TEXT'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||foreign?.table!=='inventory_catalog'||foreign.to!=='id'||foreign.on_delete!=='RESTRICT')
-  throw Error('INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');
+  throw Error(errorCode);
 }
 
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -205,6 +204,8 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const supervisionError='PERSONNEL_SUPERVISION_SCHEMA_MISMATCH';
     const supervisionDefinitions=migration.id==='0162-personnel-supervision-overrides'
      ?additiveDefinitions(contents[index],{personnel_supervision_overrides:'table'},supervisionError):null;
+    const rawTransferCatalog=migration.id==='0166-raw-parts-transfer-catalog'
+     ?['warehouse_transfers','raw_parts_catalog_id','RAW_PARTS_TRANSFER_CATALOG_SCHEMA_MISMATCH']:null;
     if(installed[index]){
      if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
      if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
@@ -213,6 +214,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(aliasDefinitions)verifyAdditiveSchema(database,aliasDefinitions,aliasError);
      if(supervisionDefinitions)verifyAdditiveSchema(database,supervisionDefinitions,supervisionError);
      if(preferenceDefinitions)verifyAdditiveSchema(database,preferenceDefinitions,preferenceError);
+     if(rawTransferCatalog)verifyCatalogIdentityColumn(database,...rawTransferCatalog);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
      if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
@@ -308,11 +310,16 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(column){if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''")throw Error('CHAT_CURSOR_SCHEMA_MISMATCH');executable='';}
     }
     if(migration.id==='0152-injection-request-catalog-source'&&database.prepare('PRAGMA table_info(injection_material_requests)').all().some(row=>row.name==='requested_material_catalog_id')){
-     verifyInjectionRequestCatalogSource(database);
+     verifyCatalogIdentityColumn(database,'injection_material_requests','requested_material_catalog_id','INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');
+     executable='';
+    }
+    if(rawTransferCatalog&&database.prepare('PRAGMA table_info(warehouse_transfers)').all().some(row=>row.name==='raw_parts_catalog_id')){
+     verifyCatalogIdentityColumn(database,...rawTransferCatalog);
      executable='';
     }
     database.exec(executable);
-    if(migration.id==='0152-injection-request-catalog-source')verifyInjectionRequestCatalogSource(database);
+    if(migration.id==='0152-injection-request-catalog-source')verifyCatalogIdentityColumn(database,'injection_material_requests','requested_material_catalog_id','INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');
+    if(rawTransferCatalog)verifyCatalogIdentityColumn(database,...rawTransferCatalog);
     if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
     if(changeoverDefinitions)verifyAdditiveSchema(database,changeoverDefinitions,changeoverError);
     if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);

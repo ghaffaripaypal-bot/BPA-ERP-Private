@@ -1,7 +1,7 @@
 "use client";
 
 import { DiagnosticReference, useDiagnosticError } from '../DiagnosticReference';
-import {DraftForm,useDraftState} from "../FormDraft";
+import {DraftForm,useDraftCommitter,useDraftState} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {releaseCanReceive} from "../../lib/qc-receipt-policy.mjs";
 import "../../injection-workspace.css";
@@ -113,6 +113,97 @@ function ReleaseReceiptDraft({id,onDate,countable,children}:{id:string;onDate:(i
    {children}
  </DraftForm>;
 }
+type RawPartOption = {id:string;itemName:string;itemCode:string;lotNumber:string};
+const rawPartsDraftId="warehouse:transfer:raw-parts";
+
+function RawPartsRequestForm({userId,onSaved}:{userId:string;onSaved:()=>Promise<void>}) {
+  const [open,setOpen]=useState(false);
+  const [items,setItems]=useState<RawPartOption[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [loadError,setLoadError]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState("");
+  const busy=useRef(false);
+  useEffect(()=>{
+    if(!open)return;
+    const controller=new AbortController();
+    setLoading(true);
+    setLoadError("");
+    async function load() {
+      try {
+        const response=await fetch("/api/warehouse-transfers?rawParts=1",{cache:"no-store",signal:controller.signal});
+        const data=await response.json() as {items?:RawPartOption[];error?:string};
+        if(!response.ok)throw Error(data.error||"دریافت قطعات مواد اولیه انجام نشد.");
+        if(!controller.signal.aborted)setItems(data.items??[]);
+      } catch(error) {
+        if(!controller.signal.aborted)setLoadError(readableError(error));
+      } finally {
+        if(!controller.signal.aborted)setLoading(false);
+      }
+    }
+    void load();
+    return ()=>controller.abort();
+  },[open,attempt,userId]);
+
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if(busy.current)return;
+    busy.current=true;
+    setSaving(true);
+    setError("");
+    const form=event.currentTarget, values=new FormData(form);
+    try {
+      const response=await operationFetch("/api/warehouse-transfers",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"request-raw-parts",itemId:values.get("itemId"),quantity:values.get("quantity"),
+          movementDate:values.get("movementDate"),notes:values.get("notes")}),
+      },userId);
+      const data=await response.json() as {error?:string};
+      if(!response.ok)throw Error(data.error||"ثبت درخواست قطعه انجام نشد.");
+      markFormCommitted(form);
+      form.reset();
+      markFormSaved(form);
+      setOpen(false);
+      await onSaved();
+    } catch(error) {
+      setError(readableError(error));
+    } finally {
+      busy.current=false;
+      setSaving(false);
+    }
+  }
+  return <article className="panel transfer-form">
+    <button type="button" className="secondary" aria-expanded={open} aria-controls="raw-parts-request" disabled={saving}
+      onClick={()=>setOpen(!open)}>درخواست قطعه از مواد اولیه</button>
+    <div id="raw-parts-request" hidden={!open}>
+      {open&&<>
+        <p>مبدأ انبار مواد اولیه · مقصد انبار کلین‌روم</p>
+        {loading&&<p role="status">در حال دریافت قطعات و سری ساخت…</p>}
+        {loadError&&<div role="alert" className="form-error">{loadError} <button type="button" onClick={()=>setAttempt(value=>value+1)}>تلاش دوباره</button></div>}
+        {!loading&&!loadError&&items.length===0&&<p role="status">قطعهٔ شمارشی در انبار مواد اولیه پیدا نشد.</p>}
+        {error&&<div role="alert" className="form-error">{error}</div>}
+        <DraftForm draftId={rawPartsDraftId} onSubmit={submit}>
+          <fieldset className="warehouse-field-lock" disabled={saving||loading||Boolean(loadError)||!items.length}>
+            <div className="fields two">
+              <label>قطعه و سری ساخت
+                <select name="itemId" required data-searchable-select="true">
+                  <option value="">انتخاب قطعه</option>
+                  {items.map(item=><option key={item.id} value={item.id}>{item.itemName} · {item.itemCode} · {item.lotNumber.trim()||"سری ساخت ثبت نشده"}</option>)}
+                </select>
+              </label>
+              <label>تعداد قطعه<input type="text" name="quantity" inputMode="numeric" required/></label>
+              <JalaliDatePicker label="تاریخ درخواست" name="movementDate" defaultValue={toJalaliString(new Date())}/>
+              <label>توضیحات<textarea name="notes" maxLength={1000}/></label>
+            </div>
+            <div className="form-actions"><button type="submit" className="primary">{saving?"در حال ثبت…":"ثبت درخواست قطعه"}</button></div>
+          </fieldset>
+        </DraftForm>
+      </>}
+    </div>
+  </article>;
+}
+
 export function TransfersView({
   currentUser,
   warehouses,
@@ -154,6 +245,8 @@ export function TransfersView({
   const [receiptDates,setReceiptDates]=useState<Record<string,string>>({});
   const onReceiptDate=useCallback((id:string,date:string)=>setReceiptDates(all=>all[id]===date?all:{...all,[id]:date}),[]);
   const operationBusy=useRef(false);
+  const commitDraft=useDraftCommitter();
+  const [rawFormRevision,setRawFormRevision]=useState(0);
   const [message,setMessage]=useState("");
   const [itemId,setItemId]=useDraftState("warehouse:transfer:new","itemId","");
   const [quantity,setQuantity]=useDraftState("warehouse:transfer:new","quantity","");
@@ -261,7 +354,7 @@ export function TransfersView({
   };
   const act = async (
     transfer: WarehouseTransfer,
-    action: "dispatch" | "receive",
+    action: "dispatch" | "receive" | "deliver-raw-parts",
   ) => {
     if(operationBusy.current)return;operationBusy.current=true;
     setError("");setMessage("");setSaving(true);
@@ -280,7 +373,7 @@ export function TransfersView({
       setError(data.error || "عملیات حواله انجام نشد.", response);
       return;
     }
-    setMessage(action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"نتیجهٔ بررسی QC حواله ثبت شد.");
+    setMessage(action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"تحویل ثبت شد؛ موجودی مواد اولیه و کلین‌روم به‌روز شد.");
     const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
     finally {operationBusy.current=false;setSaving(false);}
@@ -347,12 +440,23 @@ export function TransfersView({
         ["create","نتیجه ایجاد حواله قبلی",recordWarehouses.length>0],
         ["dispatch","نتیجه ارسال قبلی حواله",permissions.recordWarehouseIds.length>0],
         ["receive","نتیجه دریافت قبلی حواله",permissions.approveWarehouseIds.length>0],
+        ["request-raw-parts","نتیجهٔ درخواست قبلی قطعه",Boolean(permissions.canRequestRawParts)],
+        ["deliver-raw-parts","نتیجهٔ تحویل قبلی قطعه",Boolean(permissions.canDeliverRawParts)],
         ["qc-approve","نتیجه تأیید قبلی QC حواله",permissions.canQc],
         ["qc-reject","نتیجه رد قبلی QC حواله",permissions.canQc],
       ] as const).map(([action,title,canCancel])=><OperationRecovery key={action} endpoint="/api/warehouse-transfers" userId={currentUser.id} action={action} title={title} canCancel={canCancel} onResolved={async(result)=>{
-        setError("");if(result.status==="committed"){if(action==="create")markFormCommitted(formRef.current);setMessage("عملیات قبلی حواله ثبت شده است؛ دوباره ثبت نکنید.");}
+        setError("");if(result.status==="committed"){
+          if(action==="create")markFormCommitted(formRef.current);
+          if(action==="request-raw-parts"){commitDraft(rawPartsDraftId);setRawFormRevision(value=>value+1);}
+          setMessage("عملیات قبلی حواله ثبت شده است؛ دوباره ثبت نکنید.");
+        }
         const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />)}
+      {permissions.canRequestRawParts&&<RawPartsRequestForm key={`${currentUser.id}:${rawFormRevision}`} userId={currentUser.id} onSaved={async()=>{
+        setMessage("درخواست قطعه برای مسئول انبار مواد اولیه ثبت شد.");
+        const warning=await refreshCommittedRecord(onChanged);
+        if(warning)setMessage(previous=>`${previous} ${warning}`);
+      }}/>}
       {recordWarehouses.length > 0 && <DraftForm draftId="warehouse:transfer:new" ref={formRef} className="panel transfer-form" onSubmit={submit}>
         <fieldset className="warehouse-field-lock" disabled={saving}>
         <div className="panel-head">
@@ -642,19 +746,26 @@ export function TransfersView({
                       <td>
                         <b>{transfer.itemName}</b>
                         <small className="table-subline">
-                          Lot: {transfer.lotNumber || "—"}
+                          Lot: {transfer.lotNumber?.trim() || (transfer.isRawPartsRequest?"سری ساخت ثبت نشده":"—")}
                         </small>
                       </td>
                       <td>
                         {formatNumber(transfer.quantity)} {transfer.unit}
                       </td>
-                      <td>{transfer.requestedByName}</td>
+                      <td>{transfer.requestedByName}
+                        {transfer.isRawPartsRequest&&transfer.notes&&<small className="table-subline">{transfer.notes}</small>}
+                      </td>
                       <td>
                         <span
                           className={`status ${transfer.status === "received" ? "done" : "active"}`}
                         >
-                          {statusLabel[transfer.status]}
+                          {transfer.isRawPartsRequest
+                            ? transfer.status==="received"?"تحویل به کلین‌روم ثبت شد":"منتظر تحویل از مواد اولیه"
+                            : statusLabel[transfer.status]}
                         </span>
+                        {transfer.isRawPartsRequest&&transfer.receivedByName&&<small className="table-subline">
+                          {transfer.receivedByName} · {displayDigits(normalizeJalaliDate(transfer.receivedAt))}
+                        </small>}
                         {transfer.qcStatus !== "not_required" && (
                           <small className="table-subline">
                             سابقه QC (اطلاعاتی):{" "}
@@ -669,7 +780,10 @@ export function TransfersView({
                       <td>
                         <div className="row-actions">
                           {transfer.isPurchaseCleanroom&&<small>دریافت شمارش‌شده از بخش «تحویل خرید به کلین‌روم» بالای صفحه</small>}
-                          {transfer.status === "requested" && canDispatch && !transfer.isPurchaseCleanroom && (
+                          {transfer.isRawPartsRequest&&transfer.status==="requested"&&permissions.canDeliverRawParts&&(
+                            <button type="button" className="row-edit" disabled={saving} onClick={()=>void act(transfer,"deliver-raw-parts")}>ثبت تحویل به کلین‌روم</button>
+                          )}
+                          {transfer.status === "requested" && canDispatch && !transfer.isPurchaseCleanroom && !transfer.isRawPartsRequest && (
                             <button
                               type="button"
                               className="row-edit"
@@ -678,7 +792,7 @@ export function TransfersView({
                               ارسال از مبدا
                             </button>
                           )}
-                          {transfer.status === "dispatched" && canReceive && !transfer.isPurchaseCleanroom && (
+                          {transfer.status === "dispatched" && canReceive && !transfer.isPurchaseCleanroom && !transfer.isRawPartsRequest && (
                             <button
                               type="button"
                               className="row-edit"

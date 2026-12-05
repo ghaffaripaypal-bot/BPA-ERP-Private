@@ -8,7 +8,7 @@ import {enforceRequestOperation,warehouseInventoryOutputScope} from '../app/lib/
 import {permissionAllows} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,beforeDispatchCommit,writes=0,denied="",strictOperations=false;
-const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>item.sql.includes('BPA_TRANSFER_DISPATCH_STATE'))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>/BPA_TRANSFER_DISPATCH_STATE|TRANSFER_STATE_CONFLICT/.test(item.sql))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={adapter,get user(){return actor;},allow(v,a){return `${v}:${a}`!==denied;},
   authorize(request){return strictOperations?enforceRequestOperation(actor,request,permissionAllows):undefined;}};
 
@@ -306,4 +306,138 @@ test('dashboard stock reads only active scoped finished goods, including empty w
   assert.equal((await api.GET(request)).status,403);
   denied='warehouse:view';
   assert.equal((await api.GET(request)).status,403);
+});
+
+function rawPartsFixture(){
+  fixture();
+  db.exec(`INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id)
+    VALUES('raw','WH-RAW','مواد اولیه','raw','usr-ghavamzadeh');
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+      ('raw-pin','TEST-PIN','پین آزمایشی','عدد'),('molded','EC004','قطعهٔ قالبی','عدد'),
+      ('raw-weight','TEST-WEIGHT','مواد وزنی','گرم');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number,supplier)
+    VALUES ('pin-lot','raw','raw-pin','پین آزمایشی','عدد',24,'LOT-PIN','تأمین‌کنندهٔ آزمایشی'),
+       ('molded-lot','raw','molded','قطعهٔ قالبی','عدد',6,'LOT-MOLD',''),
+       ('weight-lot','raw','raw-weight','مواد وزنی','گرم',5,'LOT-WEIGHT','');`);
+}
+const rawRequest={action:'request-raw-parts',itemId:'pin-lot',quantity:'۶',movementDate:'1405/08/01',notes:'برای تولید آزمایشی'};
+const rawPost=(body,key=crypto.randomUUID())=>transfers.POST(new Request('http://localhost/api/warehouse-transfers',{
+  method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(body),
+}));
+const rawOptions=()=>transfers.GET(new Request('http://localhost/api/warehouse-transfers?rawParts=1'));
+const rawDeliverer={id:'usr-ghavamzadeh',displayName:'قوام‌زاده',roleTitle:materialsKeeperRole};
+const countMovements=()=>db.prepare('SELECT count(*) n FROM inventory_movements').get().n;
+const rawBalance=()=>db.prepare("SELECT current_qty n FROM inventory_items WHERE id='pin-lot'").get().n;
+
+test('active Vahedi requests a counted raw Lot without any debit and Ghavamzadeh makes both ledger entries once',async()=>{
+  rawPartsFixture();
+  const options=await rawOptions();
+  assert.equal(options.status,200);
+  assert.deepEqual((await options.json()).items.map(row=>row.id),['pin-lot']);
+  const key=crypto.randomUUID();
+  let response=await rawPost(rawRequest,key);
+  assert.equal(response.status,200,await response.clone().text());
+  const id=(await response.json()).documentId;
+  assert.equal((await rawPost(rawRequest,key)).headers.get('Idempotency-Status'),'replayed');
+  assert.equal(countMovements(),0);
+  assert.equal(rawBalance(),24);
+  assert.equal(db.prepare('SELECT count(*) n FROM warehouse_transfers').get().n,1);
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,403);
+  actor=rawDeliverer;
+  assert.equal((await rawOptions()).status,403);
+  const transfersForKeeper=await (await get(transfers)).json();
+  assert.equal(transfersForKeeper.permissions.canDeliverRawParts,true);
+  assert.equal(transfersForKeeper.transfers.find(row=>row.id===id).isRawPartsRequest,true);
+  assert.equal((await rawPost({action:'dispatch',id})).status,409);
+  const delivery={action:'deliver-raw-parts',id};
+  const deliveryKey=crypto.randomUUID();
+  response=await rawPost(delivery,deliveryKey);
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await rawPost(delivery,deliveryKey)).headers.get('Idempotency-Status'),'replayed');
+  assert.equal((await rawPost(delivery)).status,409);
+  assert.equal(rawBalance(),18);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE warehouse_id='clean' AND catalog_item_id='raw-pin' AND lot_number='LOT-PIN'").get().current_qty,6);
+  assert.deepEqual(db.prepare('SELECT movement_type,warehouse_id,quantity,unit,lot_number FROM inventory_movements ORDER BY rowid').all().map(row=>Object.values(row)),
+    [['out','raw',6,'عدد','LOT-PIN'],['in','clean',6,'عدد','LOT-PIN']]);
+  assert.equal(db.prepare('SELECT count(DISTINCT reference_no) n FROM inventory_movements').get().n,1);
+  assert.equal(db.prepare("SELECT status FROM warehouse_transfers WHERE id=?").get(id).status,'received');
+});
+
+test('raw parts path rejects other roles, invalid counted stock, altered sources and insufficient balance',async()=>{
+  rawPartsFixture();
+  for(const input of [{itemId:'molded-lot'},{itemId:'weight-lot'},{itemId:'stock'},{quantity:'۱٫۰۰۰۰۱'}])
+    assert.equal((await rawPost({...rawRequest,...input})).status,400);
+  denied='transfer:view';
+  assert.equal((await rawOptions()).status,403);
+  assert.equal((await rawPost(rawRequest)).status,403);
+  denied='transfer:approve';
+  assert.equal((await rawPost(rawRequest)).status,403);
+  denied='';
+  const saved=await rawPost(rawRequest);
+  assert.equal(saved.status,200,await saved.clone().text());
+  const {documentId:id}=await saved.json();
+  actor=rawDeliverer;
+  denied='transfer:record';
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,403);
+  denied='';
+  db.exec("UPDATE inventory_items SET lot_number='NEW-LOT' WHERE id='pin-lot'");
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,409);
+  db.exec("UPDATE inventory_items SET lot_number='LOT-PIN',current_qty=5 WHERE id='pin-lot'");
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,409);
+  assert.equal(countMovements(),0);
+  assert.equal(db.prepare("SELECT status FROM warehouse_transfers WHERE id=?").get(id).status,'requested');
+});
+
+test('raw parts keeps pre-existing stock with a blank Lot separate from lots with identifiers',async()=>{
+  rawPartsFixture();
+  db.exec(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number,supplier) VALUES
+    ('old-source','raw','raw-pin','پین آزمایشی','عدد',9,'','تأمین‌کنندهٔ آزمایشی'),
+    ('other-target','clean','raw-pin','پین آزمایشی','عدد',5,'LOT-PIN','تأمین‌کنندهٔ آزمایشی');`);
+  assert.equal((await (await rawOptions()).json()).items.find(row=>row.id==='old-source').lotNumber,'');
+  const saved=await rawPost({...rawRequest,itemId:'old-source'});
+  assert.equal(saved.status,200,await saved.clone().text());
+  const {documentId:id}=await saved.json();
+  actor=rawDeliverer;
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,200);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='other-target'").get().current_qty,5);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE warehouse_id='clean' AND catalog_item_id='raw-pin' AND lot_number=''").get().current_qty,6);
+  assert.equal(db.prepare("SELECT count(*) n FROM inventory_movements WHERE lot_number=''").get().n,2);
+});
+
+test('raw parts transfer rolls back the source debit when the destination entry fails',async()=>{
+  rawPartsFixture();
+  const requested=await rawPost(rawRequest);
+  assert.equal(requested.status,200,await requested.clone().text());
+  const {documentId:id}=await requested.json();
+  actor=rawDeliverer;
+  db.exec(`CREATE TRIGGER test_fail_clean_credit BEFORE INSERT ON inventory_movements
+    WHEN NEW.movement_type='in' BEGIN SELECT RAISE(ABORT,'STOCK_TRANSACTION_CONFLICT'); END;`);
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,409);
+  assert.equal(rawBalance(),24);
+  assert.equal(countMovements(),0);
+  assert.equal(db.prepare("SELECT status FROM warehouse_transfers WHERE id=?").get(id).status,'requested');
+  assert.equal(db.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='clean' AND catalog_item_id='raw-pin'").get().n,0);
+});
+
+test('raw parts competing deliveries cannot overspend and only the identical destination Lot changes',async()=>{
+  rawPartsFixture();
+  db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('other-pin','OTHER-PIN','پین متفاوت','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number,supplier) VALUES
+    ('matching','clean','raw-pin','پین آزمایشی','عدد',2,'LOT-PIN','تأمین‌کنندهٔ آزمایشی'),
+    ('other-lot','clean','raw-pin','پین آزمایشی','عدد',3,'OTHER-LOT','تأمین‌کنندهٔ آزمایشی'),
+    ('other-catalog','clean','other-pin','پین آزمایشی','عدد',4,'LOT-PIN','تأمین‌کنندهٔ آزمایشی');`);
+  const first=await rawPost({...rawRequest,quantity:19}), second=await rawPost({...rawRequest,quantity:19});
+  assert.equal(first.status,200,await first.clone().text());
+  assert.equal(second.status,200,await second.clone().text());
+  const [{documentId:firstId},{documentId:secondId}]=await Promise.all([first.json(),second.json()]);
+  actor=rawDeliverer;
+  let winner;
+  beforeDispatchCommit=async()=>{winner=await rawPost({action:'deliver-raw-parts',id:secondId});};
+  const loser=await rawPost({action:'deliver-raw-parts',id:firstId});
+  assert.equal(winner?.status,200,winner&&await winner.clone().text());
+  assert.equal(loser.status,409,await loser.clone().text());
+  assert.equal(rawBalance(),5);
+  assert.deepEqual(db.prepare("SELECT id,current_qty FROM inventory_items WHERE id IN ('matching','other-lot','other-catalog') ORDER BY id").all()
+    .map(row=>Object.values(row)),[['matching',21],['other-catalog',4],['other-lot',3]]);
+  assert.equal(countMovements(),2);
 });

@@ -6,6 +6,7 @@ import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync} from
 import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
 import {operationScopeDefinition} from "../../lib/operation-scopes.mjs";
 import {canManageCleanroomCustody} from '../../lib/cleanroom-custody.mjs';
+import {activeRawPartsRoute} from '../../lib/raw-parts-cleanroom.mjs';
 import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
 
 async function handle(request: Request, cancel: boolean) {
@@ -32,6 +33,12 @@ async function handle(request: Request, cancel: boolean) {
     if(scope==='purchase-cleanroom:dispatch'||scope==='purchase-cleanroom:receive'){
       if(user.id!==(scope.endsWith(':dispatch')?'usr-ghavamzadeh':'usr-vahedi'))throw new Error('ROLE_PERMISSION_DENIED');
       await requireRolePermission(user,'transfer',scope.endsWith(':dispatch')?'record':'approve');
+    }
+    if(scope==='transfer:request-raw-parts'||scope==='transfer:deliver-raw-parts'){
+      const requesting=scope==='transfer:request-raw-parts';
+      const route=await activeRawPartsRoute(getD1());
+      if(!route||user.id!==(requesting?route.cleanroom.keeperUserId:route.raw.keeperUserId))throw Error('ROLE_PERMISSION_DENIED');
+      await requireRolePermission(user,'transfer',requesting?'approve':'record');
     }
     if(scope==='packaging:receive'||scope.startsWith('packaging:carton:')){
       await requireRolePermission(user,'packaging','record');

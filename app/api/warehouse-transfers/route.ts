@@ -1,6 +1,9 @@
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInjectionReturnStock, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {warehouseGuardSql, withWarehouseDiagnostic} from '../../lib/warehouse-diagnostics.mjs';
-import {canonicalNumericText} from '../../lib/locale-format.mjs';
+import {canonicalNumericText,latinDigits} from '../../lib/locale-format.mjs';
+import {isValidJalaliDate} from '../../lib/production-period.mjs';
+import {activeRawPartsRoute,rawPartChoices,rawPartsTransferPrefix,RawPartsTransferError,requestRawPartsStatements,deliverRawPartsStatements} from '../../lib/raw-parts-cleanroom.mjs';
+import {goodsKeeperId} from '../../lib/jk4-access-names.mjs';
 import {exactTransferAvailability,exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
 import { stockResultGuard } from "../../lib/stock-transaction-guard.mjs";
@@ -12,14 +15,16 @@ import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {existingWarehouseReadIds,historicalAssemblyActionAllowed,historicalWarehouseActionFence,warehouseTransferReadScope} from '../../lib/warehouse-settings.mjs';
 
-const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
+const transferProjection = `t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
   t.lot_number as lotNumber, t.supplier, t.notes, t.requested_by_name as requestedByName,
   t.dispatched_by_name as dispatchedByName, t.received_by_name as receivedByName,
   t.requested_at as requestedAt, t.dispatched_at as dispatchedAt, t.received_at as receivedAt,
   t.qc_status as qcStatus, t.qc_by_name as qcByName, t.qc_comment as qcComment, t.qc_at as qcAt,
-  s.name as sourceWarehouseName, d.name as targetWarehouseName FROM warehouse_transfers t
+  s.name as sourceWarehouseName, d.name as targetWarehouseName`;
+const transferFrom = `FROM warehouse_transfers t
   JOIN warehouses s ON s.id = t.source_warehouse_id JOIN warehouses d ON d.id = t.target_warehouse_id`;
+const transferFields = `SELECT ${transferProjection} ${transferFrom}`;
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 function amount(payload: Record<string, unknown>, key: string) {
@@ -86,10 +91,15 @@ const warehouseCapabilities=async(d1:D1Database,user:AuthUser)=>{
   const result=await transferCapabilities(d1,user);
   if(!result.recordWarehouseIds.includes(assemblyId)&&await hasRolePermission(user,'transfer','record')&&await historicalAssemblyActionAllowed(d1,user,assemblyId,'record'))result.recordWarehouseIds.push(assemblyId);
   if(!result.approveWarehouseIds.includes(assemblyId)&&await hasRolePermission(user,'transfer','approve')&&await historicalAssemblyActionAllowed(d1,user,assemblyId,'approve'))result.approveWarehouseIds.push(assemblyId);
-  return result;
+  const route = [goodsKeeperId,"usr-vahedi"].includes(user.id) ? await activeRawPartsRoute(d1) : null;
+  return { ...result,
+    canRequestRawParts: Boolean(route?.cleanroom.keeperUserId === user.id && await hasRolePermission(user,"transfer","approve")),
+    canDeliverRawParts: Boolean(route?.raw.keeperUserId === user.id && await hasRolePermission(user,"transfer","record")),
+  };
 };
 
-async function markPurchaseCustody(d1:D1Database,rows:Record<string,unknown>[]){
+async function markTransferKinds(d1:D1Database,rows:Record<string,unknown>[]){
+  rows = rows.map(row => String(row.transferNo).startsWith(rawPartsTransferPrefix) ? {...row,isRawPartsRequest:true} : row);
   if(!rows.length||!await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='purchase_cleanroom_handoffs'").first())return rows;
   const ids=rows.map(r=>String(r.id));
   const linked=(await d1.prepare(`SELECT transfer_id FROM purchase_cleanroom_handoffs WHERE transfer_id IN (${ids.map(()=>'?').join(',')})`).bind(...ids).all<{transfer_id:string}>()).results;
@@ -101,7 +111,7 @@ async function visibleTransfers(d1: D1Database, user: AuthUser) {
     isManager(user) || await hasRolePermission(user, "qc-inspections", "view"));
   const result = await d1.prepare(`${transferFields} WHERE ${scope.sql} ORDER BY t.requested_at DESC LIMIT 200`)
     .bind(...scope.args).all();
-  return markPurchaseCustody(d1,result.results);
+  return markTransferKinds(d1,result.results);
 }
 
 async function pagedVisibleTransfers(d1: D1Database, user: AuthUser, cursor: [string,string] | null, pageSize: number) {
@@ -113,7 +123,7 @@ async function pagedVisibleTransfers(d1: D1Database, user: AuthUser, cursor: [st
     .bind(...values,pageSize+1).all<{id:string;requestedAt:string}>();
   const transfers = result.results.slice(0,pageSize);
   const last = transfers.at(-1);
-  return {transfers:await markPurchaseCustody(d1,transfers),nextCursor:result.results.length > pageSize && last ? JSON.stringify([last.requestedAt,last.id]) : null};
+  return {transfers:await markTransferKinds(d1,transfers),nextCursor:result.results.length > pageSize && last ? JSON.stringify([last.requestedAt,last.id]) : null};
 }
 
 export async function GET(request: Request) {
@@ -121,6 +131,12 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "transfer", "view")) return Response.json({ error: "مجوز مشاهده انتقال انبار برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
+    if (url.searchParams.get("rawParts") === "1") {
+      const d1 = getD1(), route = await activeRawPartsRoute(d1);
+      if (route?.cleanroom.keeperUserId !== user.id || !await hasRolePermission(user,"transfer","approve"))
+        return Response.json({error:"مجوز درخواست قطعه از مواد اولیه فعال نیست."},{status:403});
+      return Response.json({items:await rawPartChoices(d1,route.raw.id)},{headers:{"Cache-Control":"private, no-store"}});
+    }
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string,string] | null = null;
     if (cursorText) {
@@ -145,6 +161,8 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    if (action === "request-raw-parts" || action === "deliver-raw-parts")
+      return await handleRawParts(request, user, action, payload);
     if (!["create","dispatch","receive","qc-approve","qc-reject"].includes(action)) return Response.json({error:"عملیات حواله شناخته نشد."},{status:400});
     await requireRolePermission(user, "transfer", action === "qc-approve" || action === "qc-reject" || action === "receive" ? "approve" : "record");
     if (action === "qc-approve" || action === "qc-reject") return Response.json({error:"تأیید یا رد مرحله QC غیرفعال است؛ نتیجه واقعی را در فرم بازرسی ثبت کنید. QC مانع عملیات نیست."},{status:409});
@@ -157,6 +175,8 @@ export async function POST(request: Request) {
     const grant=action==='receive'?'approve':'record';
     const legacy=await historicalAssemblyActionAllowed(d1,user,warehouseId,grant);
     if(!await hasWarehouseAccess(d1,user,warehouseId,action==="receive"))return Response.json({error:"مجوز عملیات در این انبار فعال نیست."},{status:403});
+    if (existingTransfer?.transferNo.startsWith(rawPartsTransferPrefix))
+      return Response.json({error:"تحویل این درخواست از دکمهٔ «ثبت تحویل به کلین‌روم» انجام می‌شود."},{status:409});
     const sourceStockId=action==='create'?text(payload,'itemId'):existingTransfer!.itemId;
     const originTable=await hasInjectionReturnStockOrigins(d1);
     if(await isUnknownInjectionReturnStock(d1,originTable,sourceStockId))return Response.json({error:'حوالهٔ عادی برای برگشت تزریق با منشأ نامعلوم مجاز نیست؛ تحویل ماده را از مسیر تزریق ثبت کنید.'},{status:409});
@@ -262,4 +282,49 @@ export async function POST(request: Request) {
     if (error instanceof Error && /malformed JSON|TRANSFER_.*CONFLICT/i.test(error.message)) return Response.json({ error: "وضعیت حواله یا موجودی تغییر کرده است؛ صفحه را تازه‌سازی کنید. عملیات تکراری ثبت نشد." }, { status: 409 });
     return Response.json({ error: error instanceof Error ? error.message : "ثبت حواله انتقال انجام نشد." }, { status: 500 });
   }
+}
+
+async function handleRawParts(request:Request,user:AuthUser,action:"request-raw-parts"|"deliver-raw-parts",payload:Record<string,unknown>) {
+  const requesting = action === "request-raw-parts";
+  await requireRolePermission(user,"transfer","view");
+  await requireRolePermission(user,"transfer",requesting?"approve":"record");
+  const d1 = getD1(), route = await activeRawPartsRoute(d1);
+  if (!route || (requesting ? route.cleanroom.keeperUserId : route.raw.keeperUserId) !== user.id)
+    return Response.json({error:"این عملیات فقط برای مسئول انبار همین مسیر مجاز است."},{status:403});
+  const id = requesting ? `TR-${crypto.randomUUID()}` : text(payload,"id");
+  const date = latinDigits(text(payload,"movementDate")).replaceAll("-","/");
+  const movementDate = date || (requesting ? "" : latinDigits(new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    timeZone:"Asia/Tehran", year:"numeric", month:"2-digit", day:"2-digit",
+  }).format(new Date())));
+  if (!isValidJalaliDate(movementDate))
+    return Response.json({error:"تاریخ معتبر را از تقویم انتخاب کنید."},{status:400});
+  const operation = await beginOperation(d1,request,user.id,`transfer:${action}`,payload);
+  const respond = async (documentId:string) => Response.json({
+    documentId, transfers:await visibleTransfers(d1,user), permissions:await warehouseCapabilities(d1,user),
+  });
+  return operation.run(async () => {
+    try {
+      if (requesting) {
+        const quantityText = canonicalNumericText(payload.quantity);
+        const quantity = Number(quantityText);
+        const itemId = text(payload,"itemId"), notes = text(payload,"notes");
+        if (!quantityText || !/^\d+$/.test(quantityText) || !Number.isSafeInteger(quantity) || quantity <= 0 || !itemId || notes.length > 1000)
+          return Response.json({error:"قطعه، تعداد صحیح مثبت و حداکثر ۱۰۰۰ نویسه توضیح وارد کنید."},{status:400});
+        const transferNo = `${rawPartsTransferPrefix}${id.slice(-12).toUpperCase()}`;
+        const statements = await requestRawPartsStatements(d1,route,user,{id,transferNo,itemId,quantity,movementDate,notes});
+        await operation.commit(statements,{id});
+      } else {
+        const transfer = await d1.prepare(`SELECT ${transferProjection}, t.requested_by_user_id AS requestedById ${transferFrom}
+          WHERE t.id=? AND t.source_warehouse_id=? AND t.target_warehouse_id=? AND t.transfer_no LIKE ?`)
+          .bind(id,route.raw.id,route.cleanroom.id,`${rawPartsTransferPrefix}%`).first();
+        if (!transfer) return Response.json({error:"درخواست قطعه برای این مسیر پیدا نشد."},{status:404});
+        const statements = await deliverRawPartsStatements(d1,route,user,transfer,movementDate);
+        await operation.commit(statements,{id});
+      }
+      return respond(id);
+    } catch (error) {
+      if (error instanceof RawPartsTransferError) return Response.json({error:error.message},{status:error.status});
+      throw error;
+    }
+  },async result=>respond(result.id));
 }

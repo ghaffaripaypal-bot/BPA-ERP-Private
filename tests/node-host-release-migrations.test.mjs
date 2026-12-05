@@ -93,6 +93,25 @@ test('assistant preferences migrate an existing database once and detect drift o
   await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'ERP_ASSISTANT_PREFERENCES_SCHEMA_MISMATCH'});
  }finally{db.close();}
 });
+test('raw part transfer catalog identity adds a nullable reference and preserves legacy documents on replay',async()=>{
+ const {releaseMigrations,applyPublisherReleaseMigrations}=await runner();
+ const migration=releaseMigrations.find(row=>row.id==='0166-raw-parts-transfer-catalog');
+ assert.equal(migration?.mode,'additive');
+ assert.deepEqual(readFileSync(new URL('deployment/node-host/release-migrations/'+migration.file,root)),
+   readFileSync(new URL('drizzle/'+migration.file,root)));
+ const db=fixture();
+ try {
+  db.exec(`INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,
+   requested_by_user_id,requested_by_name) VALUES('old','HVL-OLD','RAW','CLEAN','OLD-STOCK','قطعه','عدد',6,'usr-vahedi','آزمایشی')`);
+  const options={...maintenance,migrations:[migration]};
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[migration.id]});
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[]});
+  const old=db.prepare("SELECT transfer_no,quantity,raw_parts_catalog_id FROM warehouse_transfers WHERE id='old'").get();
+  assert.deepEqual(Object.values(old),['HVL-OLD',6,null]);
+  db.exec('ALTER TABLE warehouse_transfers DROP COLUMN raw_parts_catalog_id');
+  await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'RAW_PARTS_TRANSFER_CATALOG_SCHEMA_MISMATCH'});
+ } finally {db.close();}
+});
 test('weight migration rejects orphan references before or after its marker without touching rows',async()=>{
  const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner();
  for(const marked of [false,true]){const db=fixture();try{

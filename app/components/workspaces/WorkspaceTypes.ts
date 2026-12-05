@@ -511,7 +511,13 @@ export type InventoryCardex = {
   >;
 };
 
-export type TransferPermissions = { recordWarehouseIds: string[]; approveWarehouseIds: string[]; canQc: boolean };
+export type TransferPermissions = {
+  recordWarehouseIds: string[];
+  approveWarehouseIds: string[];
+  canQc: boolean;
+  canRequestRawParts?: boolean;
+  canDeliverRawParts?: boolean;
+};
 
 export type WarehousePermissions = {
   canCreate?: boolean;
@@ -761,6 +767,7 @@ export type PurchaseHistory = {
 
 export type WarehouseTransfer = {
   isPurchaseCleanroom?: boolean;
+  isRawPartsRequest?: boolean;
   id: string;
   transferNo: string;
   status: "requested" | "dispatched" | "received";

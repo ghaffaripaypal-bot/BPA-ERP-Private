@@ -58,6 +58,8 @@ const operationActions = {
   '/api/warehouse-transfers': {
     dispatch:{scope:'transfer:dispatch',view:'transfer'},
     receive:{scope:'transfer:receive',view:'transfer',permission:'approve'},
+    'request-raw-parts':{scope:'transfer:request-raw-parts',view:'transfer',permission:'approve'},
+    'deliver-raw-parts':{scope:'transfer:deliver-raw-parts',view:'transfer'},
     'qc-approve':{scope:'transfer:qc-approve',view:'transfer',permission:'approve',qc:true},
     'qc-reject':{scope:'transfer:qc-reject',view:'transfer',permission:'approve',qc:true},
   },
