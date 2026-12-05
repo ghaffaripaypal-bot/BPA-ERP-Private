@@ -44,11 +44,13 @@ const ApiKeyPanel = lazy(() => import("../ApiKeyPanel").then((module) => ({ defa
 export function ProfileView({
   currentUser,
   organizationalTitle,
+  showErpAssistant = false,
   onChanged,
   onNavigate,
 }: {
   currentUser: FactoryUser;
   organizationalTitle?: string;
+  showErpAssistant?: boolean;
   onChanged: (user: FactoryUser) => void;
   onNavigate: (view: View, qcSection?: string) => void;
 }) {
@@ -68,6 +70,7 @@ export function ProfileView({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const isOwnerAccount = currentUser.id === ownerAccountId;
+  const showAssistantSettings = showErpAssistant && isOwnerAccount;
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/profile", { cache: "no-store" });
@@ -162,7 +165,7 @@ export function ProfileView({
           <span className="revision-chip">نقش دسترسی · {currentUser.roleTitle}</span></div>
       </div>
 
-      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],...(isOwnerAccount ? [['assistant','دستیار ERP']] : []),['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
+      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],...(showAssistantSettings ? [['assistant','دستیار ERP']] : []),['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
       <details className="profile-section" id="profile-account" open><summary>اطلاعات حساب، عکس و رمز عبور</summary>
       <article className="panel profile-photo-panel">
         <div>
@@ -284,7 +287,7 @@ export function ProfileView({
           </div>
         </DraftForm>      </details>
       <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
-      {isOwnerAccount && <ErpAssistantSettings key={currentUser.id} />}
+      {showAssistantSettings && <ErpAssistantSettings key={currentUser.id} />}
       <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PersonalSoundPreference key={currentUser.id} userId={currentUser.id}/><PushPreferences /><NativePushPreferences userId={currentUser.id}/></details>
       <details className="profile-section" id="profile-security"><summary>روش ورود، نشست‌ها و تأیید دومرحله‌ای</summary><ActiveSessions key={currentUser.id}/><LoginMethods /><SecondFactorSettings /></details>
         {isOwnerAccount && (<details className="profile-section" id="profile-connections"><summary>اتصال‌های نرم‌افزاری</summary>

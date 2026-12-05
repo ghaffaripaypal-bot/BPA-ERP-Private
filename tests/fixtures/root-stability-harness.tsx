@@ -56,6 +56,11 @@ window.fetch=async(input,options)=>{
   const response=(data:any,status=200)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
   if(url.pathname==='/api/auth/me')return response({user:currentUser()});
   if(url.pathname==='/api/appearance')return response({preferences:{theme,backgroundKey:''}});
+  if(url.pathname==='/api/push')return response({preferences:{action:true,purchase:true,ncr:true,approval:true},devices:[],configured:false,publicKey:''});
+  if(url.pathname==='/api/erp-assistant'||url.pathname==='/api/erp-assistant/settings'){
+    document.body.dataset.assistantReads=String(Number(document.body.dataset.assistantReads||0)+1);
+    return response({available:true,history:true,provider:'deepseek',providers:[]});
+  }
   if(url.pathname==='/api/workbench')return offline?response({error:'خطای نمونهٔ اتصال'},503):response(workbench(url));
   if(url.pathname==='/api/notifications')return response({notifications:[notice()]});
   if(url.pathname==='/api/production-orders')return response({orders:actor===roles.production?[assignedOrder]:[],executors:[]});

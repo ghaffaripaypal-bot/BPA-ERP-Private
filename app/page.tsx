@@ -1739,6 +1739,7 @@ export const ProfileView = lazy(() => import('./components/workspaces/ProfileVie
 export const InjectionWeeklyView = lazy(() => import('./components/workspaces/InjectionWeeklyView').then(module => ({default: module.InjectionWeeklyView})));
 const InjectionWeeklySuggestion = lazy(() => import('./components/InjectionWeeklySuggestion').then(module => ({default: module.InjectionWeeklySuggestion})));
 const ErpAssistantEntry = lazy(() => import('./components/ErpAssistantEntry'));
+const SHOW_ERP_ASSISTANT = false;
 
 export const PpcView = lazy(() => import('./components/workspaces/PpcView').then(module => ({default: module.PpcView})));
 
@@ -3838,7 +3839,7 @@ export default function Home() {
     ),
     backup: <BackupRestoreView currentUser={currentUser} />,
     profile: (
-      <ProfileView currentUser={currentUser} organizationalTitle={organizationalTitle} onChanged={setCurrentUser} onNavigate={(target, section) => { void navigateTo(target, true, section); }} />
+      <ProfileView currentUser={currentUser} organizationalTitle={organizationalTitle} showErpAssistant={SHOW_ERP_ASSISTANT} onChanged={setCurrentUser} onNavigate={(target, section) => { void navigateTo(target, true, section); }} />
     ),
   }[activeView];
   return (
@@ -4072,7 +4073,7 @@ export default function Home() {
             </a>
           ))}
         </nav>
-        <Suspense fallback={null}><ErpAssistantEntry /></Suspense>
+        {SHOW_ERP_ASSISTANT && <Suspense fallback={null}><ErpAssistantEntry /></Suspense>}
         {unsavedChangesDialog}
       </main></PushProvider></AppearanceProvider></FormDraftProvider>
   );
