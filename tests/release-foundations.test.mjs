@@ -167,9 +167,41 @@ test('custom packaging grants do not imply an independent monthly-plan grant',as
 
 test('view-only transfer UI capabilities and received quality batches fail closed',async()=>{
   setup();stock();for(const action of ['record','approve'])globalThis.__releaseTest.denied.add(`transfer:${action}`);
-  const api=await route('warehouse-transfers');const data=await(await api.GET(new Request('http://localhost/api/test'))).json();
-  assert.deepEqual(data.permissions,{recordWarehouseIds:[],approveWarehouseIds:[],canQc:false});
+  const api=await route('warehouse-transfers');
+  const capabilities=async()=>{
+    const response=await api.GET(new Request('http://localhost/api/warehouse-transfers'));
+    assert.equal(response.status,200);
+    return (await response.json()).permissions;
+  };
+  const viewOnly={recordWarehouseIds:[],approveWarehouseIds:[],canQc:false,
+    canRequestRawParts:false,canDeliverRawParts:false,rawPartsSources:[],rawPartsDeliveryWarehouseIds:[]};
+  assert.deepEqual(await capabilities(),viewOnly);
   const quality=await route('quality-releases');assert.equal((await post(quality,{action:'receive',id:'MISSING'})).status,403);
+
+  seedCleanroomCustody('TEST-DST');
+  db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active)
+    VALUES('usr-ghavamzadeh','fixture-ghavam','قوام‌زاده','انباردار کل',1);
+    UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='TEST-RAW';
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST-COUNTS','TEST-COUNTS','قطعه آزمون','عدد');
+    UPDATE inventory_items SET catalog_item_id='TEST-COUNTS',item_name='قطعه آزمون',unit='عدد' WHERE id='TEST-STOCK';`);
+  actAsCleanroomKeeper();
+  globalThis.__releaseTest.denied.clear();
+  const options=new Request('http://localhost/api/warehouse-transfers?rawParts=1&sourceCode=WH-RAW');
+  assert.equal((await api.GET(options)).status,200);
+  const payload={action:'request-raw-parts',sourceCode:'WH-RAW',itemId:'TEST-STOCK',quantity:1,movementDate:'1405/06/20'};
+  const created=await post(api,payload);
+  assert.equal(created.status,200,await created.clone().text());
+  const {documentId}=await created.json();
+
+  for(const action of ['record','approve'])globalThis.__releaseTest.denied.add(`transfer:${action}`);
+  assert.deepEqual(await capabilities(),viewOnly);
+  assert.equal((await api.GET(options)).status,403);
+  assert.equal((await post(api,payload)).status,403);
+  user.id='usr-ghavamzadeh';user.roleTitle='انباردار کل';
+  assert.deepEqual(await capabilities(),viewOnly);
+  assert.equal((await post(api,{action:'deliver-raw-parts',id:documentId})).status,403);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouse_transfers').get().n,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
 });
 test('transfer scope applies before row limit and is preserved in mutation responses',async()=>{
   setup();stock();const api=await route('warehouse-transfers');await api.GET(new Request('http://localhost/api/test'));
