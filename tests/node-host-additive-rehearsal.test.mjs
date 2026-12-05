@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {schemaState,captureReviewedColumns,checkBusinessRecords} from '../scripts/release/rehearse.mjs';
-import {applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+import * as rehearsal from '../scripts/release/rehearse.mjs';
+import {migrationDelta} from '../scripts/release/lib/migrations.mjs';
+import {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
+import {stageHostMigrationFixture} from './helpers/host-migration-fixture.mjs';
+const {schemaState,captureReviewedColumns,checkBusinessRecords}=rehearsal;
 const Database=createRequire(new URL('../deployment/node-host/package.json',import.meta.url))('better-sqlite3');
 const ids=['0145-daily-report-reminder-structure','0146-chat-read-cursor'];
 const migrate=db=>applyPublisherReleaseMigrations(db,{environment:'liara-production',productionEnabled:'0',backupVerified:true,sqlDirectory:new URL('../deployment/node-host/release-migrations/',import.meta.url),migrations:releaseMigrations.filter(m=>ids.includes(m.id))});
@@ -171,4 +175,56 @@ test('0152 rehearsal preserves an already installed populated source column',asy
  assert.deepEqual(installed(),{changedTables:[],additions:[]});
  const mutation=await injectionCatalogRehearsal(t,{beforeMigration:prior,afterMigration:db=>db.exec("UPDATE injection_material_requests SET requested_material_catalog_id=NULL WHERE id='R'")});
  assert.throws(mutation,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
+});
+
+const installedRecipeId='0167-assembly-flow-recipe-revisions';
+const startupIds=['0166-raw-parts-transfer-catalog','0168-hr-request-amendments'];
+
+test('0166 and 0168 append to the already deployed registry and preserve its order',()=>{
+ const installed=releaseMigrations.filter(row=>!startupIds.includes(row.id));
+ assert.equal(installed.at(-1).id,installedRecipeId);
+ const delta=migrationDelta(installed,releaseMigrations);
+ assert.deepEqual(delta.ids,startupIds);
+ assert.deepEqual(delta.additive.map(row=>row.id),startupIds);
+});
+
+test('late-numbered migration rehearsal checks applied order and canonical installed markers',()=>{
+ const before=[installedRecipeId];
+ const after=[startupIds[0],installedRecipeId,startupIds[1]];
+ assert.equal(rehearsal.rehearsedMigrationMarkersMatch(before,startupIds,after,startupIds),true);
+ assert.equal(rehearsal.rehearsedMigrationMarkersMatch(before,[...startupIds].reverse(),after,startupIds),false);
+ assert.equal(rehearsal.rehearsedMigrationMarkersMatch(before,startupIds,[...after,'1699-extra'],startupIds),false);
+ assert.equal(rehearsal.rehearsedMigrationMarkersMatch(before,startupIds,after.slice(1),startupIds),false);
+});
+
+test('0166 keeps old transfer rows and indexes exact, then replays both startup migrations without writes',async t=>{
+ const db=new Database(':memory:');
+ t.after(()=>db.close());
+ const drizzle=new URL('../drizzle/',import.meta.url);
+ const candidateNumbers=startupIds.map(id=>id.slice(0,4));
+ for(const name of readdirSync(drizzle).filter(name=>/^\d{4}_.+\.sql$/.test(name)&&!candidateNumbers.includes(name.slice(0,4))).sort())
+  db.exec(readFileSync(new URL(name,drizzle),'utf8'));
+ db.exec(`PRAGMA foreign_keys=ON;
+   CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+   INSERT INTO inventory_catalog(id,code,name) VALUES('CAT','SYNTHETIC-CAT','Synthetic part');
+   INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name)
+     VALUES('X','SYNTHETIC-X','FROM','TO','PART','Synthetic part','piece',2,'USER','Synthetic user'),
+           ('Y','SYNTHETIC-Y','FROM','TO','PART','Synthetic part','piece',5,'USER','Synthetic user');`);
+ for(const row of releaseMigrations.filter(row=>!startupIds.includes(row.id)))
+  db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(row.id);
+ const before=schemaState(db),reviewed=captureReviewedColumns(db,startupIds);
+ const options={sqlDirectory:stageHostMigrationFixture(t)};
+ const first=await applyAdditiveReleaseMigrations(db,options);
+ const after=schemaState(db);
+ assert.deepEqual(first.applied,startupIds);
+ assert.equal(rehearsal.rehearsedMigrationMarkersMatch(before.migrations,first.applied,after.migrations,startupIds),true);
+ const check=()=>checkBusinessRecords(db,before.fingerprints,schemaState(db).fingerprints,reviewed);
+ assert.deepEqual(check(),{changedTables:[],additions:[{table:'warehouse_transfers',column:'raw_parts_catalog_id',rows:2}]});
+ assert.equal(after.fingerprints.hr_request_amendments.rows,0);
+ assert.deepEqual((await applyAdditiveReleaseMigrations(db,options)).applied,[]);
+ assert.deepEqual(schemaState(db),after);
+ db.exec("UPDATE warehouse_transfers SET raw_parts_catalog_id='CAT' WHERE id='X'");
+ assert.throws(check,/REHEARSAL_ADDED_COLUMN_VALUE_CHANGED/);
+ db.exec("UPDATE warehouse_transfers SET raw_parts_catalog_id=NULL,quantity=9 WHERE id='X'");
+ assert.throws(check,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
 });

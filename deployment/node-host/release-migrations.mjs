@@ -83,8 +83,9 @@ export const releaseMigrations=Object.freeze([
  {id:'0163-goods-requests',file:'0163_goods_requests.sql',mode:'additive'},
  {id:'0164-goods-request-approvals',file:'0164_goods_request_approvals.sql',mode:'additive'},
  {id:'0165-erp-assistant-preferences',file:'0165_erp_assistant_preferences.sql',mode:'additive'},
- {id:'0166-raw-parts-transfer-catalog',file:'0166_raw_parts_transfer_catalog.sql',mode:'additive'},
  {id:'0167-assembly-flow-recipe-revisions',file:'0167_assembly_flow_recipe_revisions.sql',mode:'additive'},
+ // The host registry follows publication order. 0167 was published before 0166.
+ {id:'0166-raw-parts-transfer-catalog',file:'0166_raw_parts_transfer_catalog.sql',mode:'additive'},
  {id:'0168-hr-request-amendments',file:'0168_hr_request_amendments.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);

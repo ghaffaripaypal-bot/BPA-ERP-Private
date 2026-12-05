@@ -33,6 +33,8 @@ const reviewedColumns=[
   {migration:'0146-chat-read-cursor',table:'conversation_members',column:'last_read_message_id',type:'TEXT',defaultSql:"''",defaultValue:''},
   {migration:'0152-injection-request-catalog-source',table:'injection_material_requests',column:'requested_material_catalog_id',type:'TEXT',defaultSql:null,defaultValue:null,
    foreignKey:{table:'inventory_catalog',to:'id',onDelete:'RESTRICT'}},
+  {migration:'0166-raw-parts-transfer-catalog',table:'warehouse_transfers',column:'raw_parts_catalog_id',type:'TEXT',defaultSql:null,defaultValue:null,
+   foreignKey:{table:'inventory_catalog',to:'id',onDelete:'RESTRICT'}},
 ];
 const ident=name=>'"'+name.replaceAll('"','""')+'"';
 const tableColumns=(db,table)=>db.prepare('SELECT * FROM pragma_table_xinfo(?) ORDER BY cid').all(table);
@@ -109,6 +111,11 @@ export function checkBusinessRecords(db,before,after,reviewed){
  return {changedTables,additions};
 }
 
+export function rehearsedMigrationMarkersMatch(before, applied, after, expected) {
+  // The host applies in registry order while schema snapshots read markers ordered by ID.
+  return same(applied, expected) && same(after, [...before, ...expected].sort());
+}
+
 export async function rehearseMigrations(repo) {
   const candidate = await loadCandidate(repo);
   const [seal, fresh, reference] = await Promise.all([
@@ -143,7 +150,7 @@ export async function rehearseMigrations(repo) {
     const reviewed=captureReviewedColumns(database,expectedMarkers);
     const first = await applyAdditiveReleaseMigrations(database, options);
     const after = schemaState(database, hash);
-    assert(after.integrity === 'ok' && !after.foreignKeyViolations && same(first.applied, expectedMarkers) && same(after.migrations, [...before.migrations, ...expectedMarkers]), 'ADDITIVE_SCHEMA_REHEARSAL_FAILED');
+    assert(after.integrity === 'ok' && !after.foreignKeyViolations && rehearsedMigrationMarkersMatch(before.migrations, first.applied, after.migrations, expectedMarkers), 'ADDITIVE_SCHEMA_REHEARSAL_FAILED');
     const beforeEntries = Object.entries(before.fingerprints);
     const {changedTables,additions}=checkBusinessRecords(database,before.fingerprints,after.fingerprints,reviewed);
     const addedTables = Object.keys(after.fingerprints).filter(name => !Object.hasOwn(before.fingerprints, name)).sort();
