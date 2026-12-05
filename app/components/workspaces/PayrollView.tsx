@@ -25,6 +25,7 @@ import '../../components/collection-filter-status.css';
 import {PayrollTableDisclosure} from '../../components/PayrollTableDisclosure';
 import {SortableTable} from '../../components/SortableTable';
 import {PersonnelWorkRecords} from '../../sections/ProductionEdits';
+import {LeaveAmendmentReadback,amendmentReasonLimit,amendmentReasonRequired,amendmentRejectionReasonIssue,isPendingAmendment,type HrRequestAmendment,type LeaveAmendmentFields} from '../HrRequestAmendment';
 import {CollectionTable} from "../../components/CollectionTable";
 import {readableError} from "../../lib/ui-feedback.mjs";
 import {advanceMatchesSearch,summarizePayrollAdvances} from "../../lib/payroll-advance.mjs";
@@ -60,7 +61,8 @@ import {loadXlsx,writeRtlWorkbook,useActionDialog,formatNumber,jalaliMonths,toJa
 import {ManualAttendance,PersonnelSummary,formatJalaliDateTime,jalaliDateRange,PayrollPeriodPicker} from './WorkspacePrivate';
 
 
-type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;canAdjustTime?:boolean;reviewClosed?:boolean;canCorrectAbsence?:boolean;rejectionReason?:string};
+type WorkflowLeave=PersonnelLeave&{hasSupervisor?:number;canReview?:boolean;canAdjustTime?:boolean;reviewClosed?:boolean;canCorrectAbsence?:boolean;rejectionReason?:string;
+  canEditRequest?:boolean;amendment?:HrRequestAmendment<LeaveAmendmentFields>};
 type LeaveSupervisors={assigned:{personnelId:string;supervisorUserId:string}[];accounts:{id:string;name:string;role:string}[]};
 type TeamMember = Pick<PersonnelRecord, "id" | "personnelNo" | "fullName" | "department" | "jobTitle">;
 type LeaveWriteScope = { all:boolean; personnelIds:string[] };
@@ -169,7 +171,9 @@ export function PayrollView({
   const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
   const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
   const [selectedLeave,setSelectedLeave]=useState<WorkflowLeave|null>(null);
-  const leaveDraftId=`payroll-leave:${tab}:${selectedLeave?.id||'new'}`;
+  const requestEdit=tab==='leaves'&&selectedLeave?.canEditRequest===true;
+  const editingApprovedRequest=requestEdit&&selectedLeave.status==='registered';
+  const leaveDraftId=requestEdit?`payroll-leave-request:${selectedLeave.id}:${selectedLeave.revision}`:`payroll-leave:${tab}:${selectedLeave?.id||'new'}`;
   const [leavePersonId,setLeavePersonId]=useDraftState(leaveDraftId,'personnelId',selectedLeave?.personnelId||'');
   const [leavePersonQuery,setLeavePersonQuery]=useState('');
   useEffect(()=>{setLeavePersonQuery('');},[selectedLeave,tab]);
@@ -204,7 +208,10 @@ export function PayrollView({
   const canWriteLeavePerson=(id:string)=>Boolean((permissions.canCreateLeaves||permissions.canEditLeaves)&&(leaveWriteScope.all||leaveWriteScope.personnelIds.includes(id)));
   const editScope=leaveEditScope??leaveWriteScope;
   const canEditLeavePerson=(id:string)=>Boolean(permissions.canEditLeaves&&(editScope.all||editScope.personnelIds.includes(id)));
-  const canSelectLeavePerson=selectedLeave?canEditLeavePerson:canWriteLeavePerson;
+  const canEditLeaveRequest=(row:WorkflowLeave)=>tab==='leaves'&&row.canEditRequest===true&&!isPendingAmendment(row.amendment?.status);
+  const currentRequestWritable=requestEdit&&leaves.some(row=>row.id===selectedLeave.id&&row.revision===selectedLeave.revision&&canEditLeaveRequest(row));
+  const canSelectLeavePerson=selectedLeave?requestEdit?(id:string)=>id===selectedLeave.personnelId:canEditLeavePerson:canWriteLeavePerson;
+  const canSubmitLeave=selectedLeave?requestEdit?currentRequestWritable:permissions.canEditLeaves:permissions.canCreateLeaves;
   const leaveWritePeople=leavePersonnel.filter(person=>canSelectLeavePerson(person.id)&&(Boolean(person.isActive)||person.id===selectedLeave?.personnelId));
   if(selectedLeave&&canEditLeavePerson(selectedLeave.personnelId)&&!leaveWritePeople.some(person=>person.id===selectedLeave.personnelId))leaveWritePeople.push({id:selectedLeave.personnelId,fullName:selectedLeave.personnelName,personnelNo:'',isActive:false} as PersonnelRecord);
   const leavePersonNeedle=normalizeSelectSearch(leavePersonQuery);
@@ -499,18 +506,19 @@ export function PayrollView({
   };
   const saveLeave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if(!canSelectLeavePerson(leavePersonId)||(!selectedLeave&&!permissions.canCreateLeaves)||(selectedLeave&&!canEditLeavePerson(selectedLeave.personnelId))){setError('دسترسی ثبت یا ویرایش مرخصی این پرسنل فعال نیست.');return;}
+    if(saving||!canSubmitLeave||(!requestEdit&&(!canSelectLeavePerson(leavePersonId)||(selectedLeave&&!canEditLeavePerson(selectedLeave.personnelId))))){setError('دسترسی ثبت یا ویرایش مرخصی این پرسنل فعال نیست.');return;}
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const reason=String(form.get('reason')??'').trim();
+    if(editingApprovedRequest&&!reason){setError(amendmentReasonRequired);return;}
     try {
       const summary=await mutate({
-        action: selectedLeave ? "update-leave" : "save-leave",
+        action: requestEdit?"edit-leave-request":selectedLeave?"update-leave":"save-leave",
         id: selectedLeave?.id,
         expectedRevision: selectedLeave?.revision,
-        reason: form.get("reason"),
-        personnelId: form.get("personnelId"),
+        reason: requestEdit?reason:form.get("reason"),
+        ...(!requestEdit?{personnelId:form.get("personnelId"),leaveCategory:tab==="absences"?"absence":form.get("leaveCategory")}:{}),
         leaveType,
-        leaveCategory:tab==="absences"?"absence":form.get("leaveCategory"),
         leaveDate: leaveStartDate,
         leaveEndDate: leaveType === "daily" ? leaveEndDate : leaveStartDate,
         startTime: form.get("startTime"),
@@ -526,16 +534,18 @@ export function PayrollView({
       setLeaveStartDate(todayJalali);
       setLeaveEndDate(todayJalali);
       if(summary?.warning)setMessage(summary.warning);
+      else if(editingApprovedRequest)setMessage('اصلاحیه برای تأیید ارسال شد. ثبت قبلی فعلاً مبنای سهمیه و حقوق است.');
       else if(summary?.status==="pending_supervisor")setMessage("درخواست برای تأیید سرپرست ثبت شد.");
       else if(summary?.status==="pending_manager")setMessage("درخواست برای تأیید نهایی مدیریت ارسال شد.");
+      else if(requestEdit)setMessage('ویرایش درخواست ثبت شد.');
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
       );
     }
   };
-  const editLeave=(leave:PersonnelLeave)=>{
-    if(!canEditLeavePerson(leave.personnelId))return;
+  const editLeave=(leave:WorkflowLeave)=>{
+    if(!canEditLeaveRequest(leave)&&!canEditLeavePerson(leave.personnelId))return;
     void requestWorkspaceChange(workspaceRef.current,()=>{
       setSelectedLeave(leave);
       document.getElementById("payroll-leave-form")?.scrollIntoView({behavior:"smooth",block:"start"});
@@ -579,6 +589,20 @@ export function PayrollView({
       markFormCommitted(answer);
       setMessage(result?.warning||(reject?"درخواست رد شد.":result?.status==="registered"?"مرخصی تأیید نهایی شد.":"درخواست برای تأیید نهایی ارسال شد."));
     }catch(e){setError(e instanceof Error?e.message:"ثبت نتیجهٔ بررسی انجام نشد.");}
+  };
+  const decideLeaveAmendment=async(leave:WorkflowLeave,reject:boolean)=>{
+    const amendment=leave.amendment;
+    if(saving||!amendment?.canReview||!isPendingAmendment(amendment.status))return;
+    const title=reject?'رد اصلاحیه':'تأیید اصلاحیه';
+    const answer=await openDialog({draftId:`payroll-review-leave-amendment:${amendment.id}:${amendment.revision}`,title,confirmLabel:title,
+      description:`${leave.personnelName} · ${displayDigits(leave.leaveDate)}`,details:<LeaveAmendmentReadback amendment={amendment} current={leave}/>,
+      tone:reject?'danger':undefined,fields:reject?[{name:'reason',label:'دلیل رد',type:'textarea',required:true,validate:amendmentRejectionReasonIssue}]:[]});
+    if(!answer)return;
+    try{
+      const result=await mutate({action:reject?'reject-leave-amendment':'approve-leave-amendment',id:leave.id,amendmentId:amendment.id,expectedRevision:amendment.revision,reason:answer.reason});
+      markFormCommitted(answer);
+      setMessage(result?.warning||(reject?'اصلاحیه رد شد و مرخصی قبلی معتبر است.':amendment.status==='pending_manager'?'اصلاحیهٔ مرخصی تأیید نهایی شد.':'اصلاحیه برای تأیید نهایی ارسال شد.'));
+    }catch(error){setError(error instanceof Error?error.message:'ثبت تصمیم اصلاحیه انجام نشد.');}
   };
   const savePayroll = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1338,21 +1362,27 @@ export function PayrollView({
             <a href="/?view=org-chart">چارت سازمانی و سرپرستان</a>
             ویرایش می‌شود. درخواست‌های جدید برای تصمیم نهایی مدیریت ارسال می‌شوند.</p>}
           {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
-          <DraftForm draftId={`payroll-leave:${tab}:${selectedLeave?.id||'new'}`} id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
-            <fieldset disabled={saving || !(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
-            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"درخواست مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. پس از تأیید مدیر کارخانه قطعی می‌شود. درخواست خود مدیر کارخانه را میلاد زمانی بررسی می‌کند."}</p></div></div>
+          <DraftForm draftId={leaveDraftId} id="payroll-leave-form" key={leaveDraftId} className="panel warehouse-form" onSubmit={saveLeave}>
+            <fieldset disabled={saving || !canSubmitLeave}><legend>{editingApprovedRequest?'اصلاحیهٔ مرخصی':requestEdit?'ویرایش درخواست مرخصی':selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
+            <div className="panel-head"><div><h3>{editingApprovedRequest?'اصلاح مرخصی تأییدشده':requestEdit?'ویرایش درخواست مرخصی':selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"درخواست مرخصی پرسنل"}</h3>
+            <p>{editingApprovedRequest?'ثبت فعلی تا تأیید نهایی اصلاحیه در سهمیه و حقوق معتبر می‌ماند.':requestEdit?'ویرایش درخواست برای بررسی دوباره ارسال می‌شود.':tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. پس از تأیید مدیر کارخانه قطعی می‌شود. درخواست خود مدیر کارخانه را میلاد زمانی بررسی می‌کند."}</p></div></div>
             <div className="fields four">
-              <label>جست‌وجوی پرسنل مرخصی<input type="search" aria-label="جست‌وجوی پرسنل مرخصی" placeholder="نام یا کد پرسنلی" value={leavePersonQuery} onChange={event=>setLeavePersonQuery(event.target.value)}/></label>
-              <label>پرسنل<select name="personnelId" required value={leavePersonId} onChange={event=>setLeavePersonId(event.target.value)}><option value="">انتخاب پرسنل</option>{leavePersonChoices.map(person=><option key={person.id} value={person.id}>{person.personnelNo?`${person.personnelNo} · `:''}{person.fullName}</option>)}</select></label>
+              {requestEdit?<p>پرسنل · {selectedLeave.personnelName}</p>:<>
+                <label>جست‌وجوی پرسنل مرخصی<input type="search" aria-label="جست‌وجوی پرسنل مرخصی" placeholder="نام یا کد پرسنلی" value={leavePersonQuery} onChange={event=>setLeavePersonQuery(event.target.value)}/></label>
+                <label>پرسنل<select name="personnelId" required value={leavePersonId} onChange={event=>setLeavePersonId(event.target.value)}><option value="">انتخاب پرسنل</option>{leavePersonChoices.map(person=><option key={person.id} value={person.id}>{person.personnelNo?`${person.personnelNo} · `:''}{person.fullName}</option>)}</select></label>
+              </>}
               <label>واحد ثبت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
-              {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory" defaultValue={selectedLeave?.leaveCategory||"annual"}><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
+              {tab!=="absences"&&(requestEdit?<p>نوع مرخصی · {leaveCategoryLabels[selectedLeave.leaveCategory||'annual']}</p>:<label>نوع مرخصی<select name="leaveCategory" defaultValue={selectedLeave?.leaveCategory||"annual"}><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>)}
               <JalaliDatePicker label={leaveType==="daily"?"از تاریخ":"تاریخ مرخصی"} name="leaveDate" required={tab === "leaves"} allowTextInput={false} showTomorrow={tab === "leaves"} value={leaveStartDate} onChange={value=>{setLeaveStartDate(value);if(leaveType==="hourly"||leaveEndDate<value)setLeaveEndDate(value);}}/>
               {leaveType==="daily"?<JalaliDatePicker label="تا تاریخ" name="leaveEndDate" required={tab === "leaves"} allowTextInput={false} showTomorrow={tab === "leaves"} value={leaveEndDate} onChange={setLeaveEndDate}/>:<><div className="time-field">شروع<Time24Picker name="startTime" label="شروع مرخصی" required defaultValue={selectedLeave?.startTime||""}/></div><div className="time-field">پایان<Time24Picker name="endTime" label="پایان مرخصی" required defaultValue={selectedLeave?.endTime||""}/></div></>}
               <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
             {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${displayDigits(leaveStartDate)} تا ${displayDigits(leaveEndDate)}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
-            <div className="form-actions">{(selectedLeave?permissions.canEditLeaves:permissions.canCreateLeaves)&&<button className="primary" disabled={saving||!canSelectLeavePerson(leavePersonId)}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ارسال درخواست مرخصی"}</button>}{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);})}>انصراف از ویرایش</button>}</div>
-          </fieldset></DraftForm>
+            {requestEdit&&<label className="hr-amendment-reason">دلیل اصلاح<textarea name="reason" required={editingApprovedRequest} maxLength={amendmentReasonLimit}/></label>}
+            </fieldset>{requestEdit&&!currentRequestWritable&&<p role="status">درخواست تغییر کرده است. ویرایش را ببندید و ردیف تازه را بررسی کنید.</p>}
+            {(canSubmitLeave||selectedLeave)&&<div className="form-actions">{canSubmitLeave&&<button className="primary" disabled={saving||(!requestEdit&&!canSelectLeavePerson(leavePersonId))}>{editingApprovedRequest?'ارسال اصلاحیه برای تأیید':requestEdit?'ذخیرهٔ ویرایش درخواست':selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ارسال درخواست مرخصی"}</button>}
+              {selectedLeave&&<button type="button" className="secondary" disabled={saving} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);})}>انصراف از ویرایش</button>}
+            </div>}</DraftForm>
           <article className="panel table-panel payroll-leave-history">
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"درخواست‌ها و سوابق مرخصی"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
@@ -1365,7 +1395,7 @@ export function PayrollView({
                 <td data-label="نوع">{leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType==="hourly"?"ساعتی":"روزانه"}</td>
                 <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
                 <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}{Number(leave.unpaidMinutes)>0&&<small className="table-subline">بدون حقوق: {formatNumber(leave.unpaidMinutes||0)} دقیقه</small>}</td>
-                <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}{leave.rejectionReason&&<small className="table-subline">دلیل رد · {leave.rejectionReason}</small>}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leaveStatusLabel(leave)}</small></td>
+                <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}{leave.rejectionReason&&<small className="table-subline">دلیل رد · {leave.rejectionReason}</small>}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leaveStatusLabel(leave)}</small>{leave.amendment&&<LeaveAmendmentReadback amendment={leave.amendment} current={leave}/>}</td>
                 <td data-label="عملیات">{leave.canReview?<HrReviewTimeActions key={leave.revision} startTime={leave.startTime} endTime={leave.endTime} disabled={saving}
                   onSave={leave.canAdjustTime?async(startTime,endTime)=>{
                     await mutate({action:"adjust-leave-time",id:leave.id,expectedRevision:leave.revision,startTime,endTime});
@@ -1375,8 +1405,12 @@ export function PayrollView({
                   <button type="button" className="secondary red-text" disabled={saving} onClick={()=>void decideLeave(leave,true)}>رد درخواست</button>
                 </HrReviewTimeActions>:<>
                   {leave.canCorrectAbsence&&<button type="button" className="secondary" disabled={saving} onClick={()=>void correctAbsence(leave)}>اصلاح به مرخصی</button>}
-                  {!leave.reviewClosed&&canEditLeavePerson(leave.personnelId)&&["registered","pending_supervisor","pending_manager"].includes(leave.status)?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:!leave.canCorrectAbsence&&"فقط مشاهده"}
-                </>}</td>
+                  {!leave.reviewClosed&&canEditLeavePerson(leave.personnelId)&&["registered","pending_supervisor","pending_manager"].includes(leave.status)?<div className="finance-row-actions">{!canEditLeaveRequest(leave)&&<button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button>}<button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:!leave.canCorrectAbsence&&!canEditLeaveRequest(leave)&&!leave.amendment?.canReview&&"فقط مشاهده"}
+                </>}{canEditLeaveRequest(leave)&&<div className="hr-amendment-actions"><button type="button" className="secondary" disabled={saving} onClick={()=>editLeave(leave)}>{leave.status==='registered'?'درخواست اصلاح مرخصی':'ویرایش درخواست مرخصی'}</button></div>}
+                {leave.amendment?.canReview&&isPendingAmendment(leave.amendment.status)&&<div className="hr-amendment-actions">
+                  <button type="button" className="primary" disabled={saving} onClick={()=>void decideLeaveAmendment(leave,false)}>{leave.amendment.status==='pending_manager'?'تأیید نهایی اصلاحیه':'تأیید اصلاحیه'}</button>
+                  <button type="button" className="secondary red-text" disabled={saving} onClick={()=>void decideLeaveAmendment(leave,true)}>رد اصلاحیه</button>
+                </div>}</td>
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
             </tbody></CollectionTable></div>

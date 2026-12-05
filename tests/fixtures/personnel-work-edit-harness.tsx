@@ -9,9 +9,28 @@ const data={personnel:[{id:'SELF',personnelNo:'39',fullName:'پرسنل خود'}
 if(new URLSearchParams(location.search).has('finalReview')){
  Object.assign(data.rows[0],{canReview:true,canAdjustTime:true,status:'pending_manager'});
 }
+const amendMode=new URLSearchParams(location.search).get('amend');
+const proposed={workDate:'1405/08/02',startTime:'16:00',endTime:'19:00',notes:'شرح اصلاح‌شده آزمایشی'};
+if(amendMode){
+ Object.assign(data.rows[0],{status:'registered',reviewClosed:true,canEditRequest:amendMode==='recorder'});
+ data.rows.push({...data.rows[0],id:'W2',revision:'revision-2',status:'pending_manager',reviewClosed:false,canReview:amendMode==='reviewer',canEditRequest:amendMode!=='view'});
+ if(amendMode!=='recorder')Object.assign(data.rows[0],{amendment:{id:'WORK-AMEND-1',revision:2,status:'pending_manager',reason:'رفع اختلاف مدت آزمایشی',fields:proposed,canReview:amendMode==='reviewer'}});
+}
 window.__workWrites=[];window.__rejectEdit=false;
 const retry=new URLSearchParams(location.search).has('retry');
 window.fetch=async(input,init)=>{if(init?.method==='POST'){const p=JSON.parse(String(init.body));window.__workWrites.push(p);if(p.action==='adjust-work-time')Object.assign(data.rows[0],{startTime:p.startTime,endTime:p.endTime,revision:'revised-time'});
+ if(amendMode&&p.action==='edit-overtime-request'){
+  const row=data.rows.find(item=>item.id===p.id);
+  if(row.status==='registered')Object.assign(row,{canEditRequest:false,amendment:{id:'WORK-AMEND-1',revision:1,status:'pending_supervisor',reason:p.reason,fields:p,canReview:false}});
+  else Object.assign(row,{notes:p.notes,status:'pending_supervisor'});
+  return Response.json(data);
+ }
+ if(amendMode&&amendMode==='reviewer'&&['approve-overtime-amendment','reject-overtime-amendment'].includes(p.action)){
+  const status=p.action==='approve-overtime-amendment'?'approved':'rejected';
+  if(status==='approved')Object.assign(data.rows[0],proposed,{minutes:180});
+  Object.assign(data.rows[0],{amendment:{id:'WORK-AMEND-1',revision:3,status,reason:'رفع اختلاف مدت آزمایشی',fields:proposed,canReview:false}});
+  return Response.json(data);
+ }
  if(p.action==='approve-work')Object.assign(data.rows[0],{canReview:false,canAdjustTime:false,status:'registered',reviewClosed:true});
  if(p.action==='update-work'){if(window.__rejectEdit)return Response.json({error:'خطای آزمایشی اصلاح'},{status:409});data.rows[0]={...data.rows[0],notes:p.notes,revision:'revision-2'};}if(retry&&p.action==='save-work-group'){
  if(window.__holdGroup400){

@@ -1,0 +1,15 @@
+.hr-request-amendment {
+  margin-block-start: .5rem;
+  padding: .5rem .65rem;
+  border-inline-start: 2px solid var(--accent);
+  border-radius: .375rem;
+  background: var(--surface-soft);
+  font-size: .8125rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hr-request-amendment > p { margin: 0; }
+.hr-request-amendment > p + p { margin-block-start: .25rem; }
+.hr-amendment-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-block-start: .45rem; }
+.hr-amendment-actions > button { min-block-size: 44px; max-inline-size: 100%; }
+.hr-amendment-reason { display: grid; gap: .375rem; margin-block: .75rem; max-inline-size: 34rem; }
