@@ -4,7 +4,7 @@ import {compareExactQuantity,exactQuantityDifference,exactQuantitySum} from './p
 import {preparePooledInjectionReturn} from './injection-pooled-return.mjs';
 
 const detailsSql=includeOrigins=>`
- SELECT r.id,r.work_date AS workDate,r.material_name AS materialName,r.created_by_name AS reportedBy,r.created_at AS reportedAt,
+ SELECT r.id,r.work_date AS workDate,r.material_name AS materialName,r.created_by_name AS reportedBy,r.created_by_user_id AS reporterId,r.created_at AS reportedAt,
   r.injection_material_request_id AS reportSourceId,d.details_json AS evidence,c.id AS catalogItemId,
   ${includeOrigins?`COALESCE((SELECT o.return_audit_id FROM injection_material_requests src
     JOIN injection_return_stock_origins o ON o.item_id=src.material_item_id WHERE src.id=r.injection_material_request_id),'')`:"''"} AS returnOriginId,
@@ -25,10 +25,12 @@ export function prepareInjectionReturnDeclaration(details,catalogItemId){
  }
 }
 
-export async function injectionReturnDeclarations(d1,includeOrigins=false){
- const rows=await d1.prepare(detailsSql(includeOrigins)+`
+export const pendingInjectionReturnsSql=(includeOrigins=false)=>detailsSql(includeOrigins)+`
  AND NOT EXISTS(SELECT 1 FROM audit_events a WHERE a.id='INJECTION-REPORT-RETURN-'||r.id)
- ORDER BY r.created_at DESC,r.id LIMIT 100`).all();
+ ORDER BY r.created_at DESC,r.id LIMIT 100`;
+
+export async function injectionReturnDeclarations(d1,includeOrigins=false){
+ const rows=await d1.prepare(pendingInjectionReturnsSql(includeOrigins)).all();
  return rows.results.map(({id,workDate,materialName,reportedBy,catalogItemId,kg,returnOriginId})=>({
   id,workDate,materialName,reportedBy,catalogItemId,kg:deliveryAmount(kg,'وزن مواد برگشتی'),requiresUnknownLot:Boolean(returnOriginId),
  }));

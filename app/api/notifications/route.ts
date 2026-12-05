@@ -110,9 +110,11 @@ function visibleNotificationActions(rows:Record<string,unknown>[]){
 }
 
 export async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  // Return bells join their read receipt to the still-pending, authorized source.
   const {results} = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ?
     AND dedupe_key NOT LIKE 'quality-review-%' AND dedupe_key NOT LIKE 'transfer-quality-%'
+    AND dedupe_key NOT LIKE 'injection-material:return:%'
     AND NOT (?='usr-milad-zamani' AND (title='بچ منتظر تأیید QC' OR dedupe_key LIKE 'daily-report-sms:%'))
     ORDER BY julianday(created_at) DESC, id DESC`).bind(user.id,user.id).all<Record<string,unknown>>();
   const stored=results.filter(row=>!miladNotificationMuted(user.id,row));

@@ -5,6 +5,9 @@ import * as dailyReportRecipient from '../app/lib/daily-report-recipient.mjs';
 import * as purchaseApprovalAudience from '../app/lib/purchase-approval-audience.mjs';
 import * as purchaseBuyerNotes from '../app/lib/purchase-buyer-notes.mjs';
 import * as purchaseStageAccess from '../app/lib/purchase-stage-access.mjs';
+import {pendingAssignments} from '../app/lib/assigned-notifications.mjs';
+import {prepareInjectionReturnDeclaration} from '../app/lib/injection-report-return.mjs';
+import {routePushNotice} from '../db/push-routing.mjs';
 import test from 'node:test';
 import * as goods from '../app/lib/goods-requests.mjs';
 import assert from 'node:assert/strict';
@@ -18,9 +21,9 @@ import * as custody from '../app/lib/cleanroom-custody.mjs';
 import * as time from '../app/lib/notification-time.mjs';
 import * as purchaseReviewReminders from '../db/purchase-review-reminders.mjs';
 const root=new URL('../',import.meta.url);
-function fixture(){const sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-abdoli','abdoli','عبدلی','برنامه‌ریز'),('usr-vahedi','vahedi','واحدی','انبار'),('usr-ghavamzadeh','ghavam','قوام','سرپرست انبارها');INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id) VALUES('clean','WH-CLEAN','کلین‌روم','cleanroom','usr-vahedi');INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name,status) VALUES('req','CR-1','','','محصول','',0,'clean','1405/08/01','usr-ghavamzadeh','قوام','requested');INSERT INTO cleanroom_material_request_history(id,request_id,action,detail,created_by_user_id,created_by_name) VALUES('history','req','delivery','تحویل','usr-vahedi','واحدی');`);
+function fixture(auth={}){const sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-abdoli','abdoli','عبدلی','برنامه‌ریز'),('usr-vahedi','vahedi','واحدی','انبار'),('usr-ghavamzadeh','ghavam','قوام','سرپرست انبارها');INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id) VALUES('clean','WH-CLEAN','کلین‌روم','cleanroom','usr-vahedi');INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name,status) VALUES('req','CR-1','','','محصول','',0,'clean','1405/08/01','usr-ghavamzadeh','قوام','requested');INSERT INTO cleanroom_material_request_history(id,request_id,action,detail,created_by_user_id,created_by_name) VALUES('history','req','delivery','تحویل','usr-vahedi','واحدی');`);
 let user={id:'usr-abdoli',roleTitle:'برنامه‌ریز',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:0,canEdit:0,canApprove:0},{viewId:'plan:monthly',canView:1,canRecord:0,canEdit:0,canApprove:0}]},writes=0;const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async all(){return{results:sql.prepare(q).all(...args)}},async first(){return sql.prepare(q).get(...args)||null},async run(){writes++;return{meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(st){sql.exec('BEGIN');try{for(const s of st)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
-const mocks={'../../lib/goods-requests.mjs':goods,'../../lib/milad-notification-policy.mjs':miladNotificationPolicy,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':custody,'../../../db':{getD1:()=>db},'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':{requireSessionUser:async()=>user,hasRolePermission:async()=>true,isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+const mocks={'../../lib/goods-requests.mjs':goods,'../../lib/milad-notification-policy.mjs':miladNotificationPolicy,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':custody,'../../../db':{getD1:()=>db},'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':{requireSessionUser:async()=>user,hasRolePermission:async(_user,view,action)=>auth.denied!==`${view}:${action}`,isProductionManager:()=>auth.globalWarehouse??true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:auth.assignments??(async()=>[])},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
 mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
 mocks['../../lib/daily-work-report.mjs']=dailyWorkReport;
 mocks['../../lib/daily-report-recipient.mjs']=dailyReportRecipient;
@@ -58,4 +61,73 @@ test('goods inbox resolves only scoped manager queues and decisions for the requ
  f.user.roleTitle='مدیر کارخانه';assert.ok(!(await f.get()).some(n=>n.id==='review'));
  f.notice('reject','goods-rejected-'+id,original,'goods-requests');f.user.id=original;
  assert.equal((await f.get()).find(n=>n.id==='reject')?.targetRecordId,id);
+});
+
+test('only the authorized raw-material keeper gets pending injection-return bells and stable read state',async t=>{
+ const receiver='usr-ghavamzadeh',author='usr-arefnia';
+ const auth={assignments:pendingAssignments,globalWarehouse:false,denied:''};
+ const f=fixture(auth);t.after(()=>f.sql.close());
+ Object.assign(f.user,{id:receiver,displayName:'قوام',roleTitle:'انبار'});
+ f.sql.exec(`INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id) VALUES('raw','WH-RAW','مواد اولیه','raw','usr-ghavamzadeh');
+ INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST-RAW-CATALOG','TEST-RAW-CODE','ماده آزمون','کیلوگرم');
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit) VALUES('raw-item','raw','TEST-RAW-CATALOG','ماده آزمون','کیلوگرم');
+ INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name)
+ VALUES('WF-PENDING-1','MR-TEST','1405/09/07','آزمون','raw-item','ماده آزمون',3,'usr-arefnia','عارف‌نیا');`);
+ const addReport=(id,reportedBy,stamp,result='',form='injection')=>{
+  f.sql.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,material_name,result,created_by_user_id,created_by_name,created_at)
+  VALUES(?,?,'','','','قطعه آزمون','1405/09/06','ماده آزمون',?,?,'عارف‌نیا',?)`).run(id,form,result,reportedBy,stamp);
+  const details={injection:{returnedMaterialKg:2}};
+  prepareInjectionReturnDeclaration(details,'TEST-RAW-CATALOG');
+  f.sql.prepare("INSERT INTO record_operation_details VALUES(?,'production',?)").run(id,JSON.stringify(details));
+ };
+ addReport('WF-PENDING-1',author,'2026-11-27 08:15:00');
+ addReport('WF-PENDING-2',author,'2026-11-28 09:30:00');
+ addReport('WF-OTHER-AUTHOR','usr-vahedi','2026-11-28 10:30:00');
+ addReport('WF-CANCELLED',author,'2026-11-28 10:30:00','cancelled');
+ addReport('WF-OTHER-FORM',author,'2026-11-28 10:30:00','','production');
+ const returns=async()=>(await f.get()).filter(n=>n.dedupeKey?.startsWith('injection-material:return:'));
+ const pending=await returns();
+ assert.deepEqual(pending.map(n=>n.targetRecordId),['WF-PENDING-2','WF-PENDING-1']);
+ assert.ok(pending.every(n=>n.targetView==='injection-materials'&&n.isRead===0));
+ assert.equal(pending[0].createdAt,'2026-11-28 09:30:00');
+ assert.equal(f.writes(),0);
+ const normal=(await f.get()).find(n=>n.dedupeKey?.startsWith('injection-material:requested:'));
+ assert.equal(normal.targetRecordId,'WF-PENDING-1');
+ const can=async()=>true;
+ assert.ok(await routePushNotice(f.db,f.user,normal,can));
+ assert.equal(await routePushNotice(f.db,f.user,pending[1],can),null);
+
+ const read=async payload=>{
+  const response=await f.api.POST(new Request('http://test/api/notifications',{method:'POST',body:JSON.stringify(payload)}));
+  assert.equal(response.status,200,await response.clone().text());
+  return (await response.json()).notifications;
+ };
+ for(let attempt=0;attempt<2;attempt++)await read({action:'read',id:pending[0].id});
+ assert.deepEqual((await returns()).map(n=>[n.id,n.isRead]),[[pending[0].id,1],[pending[1].id,0]]);
+ await read({action:'read-all'});
+ assert.ok((await returns()).every(n=>n.isRead===1));
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'injection-material:return:%'").get().n,2);
+
+ for(const other of [author,'usr-vahedi','usr-milad-zamani']){
+  f.user.id=other;
+  auth.globalWarehouse=true;
+  assert.deepEqual(await returns(),[]);
+  await read({action:'read',id:pending[0].id});
+ }
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'injection-material:return:%'").get().n,2);
+ f.user.id=receiver;
+ auth.globalWarehouse=false;
+ for(const grant of ['warehouse:approve','warehouse:injection:approve']){
+  auth.denied=grant;
+  assert.deepEqual(await returns(),[]);
+ }
+ auth.denied='';
+ f.sql.exec("UPDATE warehouses SET is_active=0 WHERE id='raw'");
+ assert.deepEqual(await returns(),[]);
+ f.sql.exec("UPDATE warehouses SET is_active=1 WHERE id='raw'; UPDATE warehouses SET keeper_user_id='usr-vahedi' WHERE id='raw'");
+ assert.deepEqual(await returns(),[]);
+ f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='raw'");
+ f.sql.exec("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name) VALUES('INJECTION-REPORT-RETURN-WF-PENDING-2','injection','confirm_report_return','workflow','WF-PENDING-2','آزمون','usr-ghavamzadeh','انبار')");
+ assert.deepEqual((await returns()).map(n=>n.targetRecordId),['WF-PENDING-1']);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE 'injection-material:return:%'").get().n,2);
 });

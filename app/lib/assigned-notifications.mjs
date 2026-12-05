@@ -1,5 +1,6 @@
 import {miladNotificationMuted} from './milad-notification-policy.mjs';
-import {injectionReviewerUserId} from './injection-workflow-policy.mjs';
+import {INJECTION_EXECUTOR_ID,injectionReviewerUserId} from './injection-workflow-policy.mjs';
+import {pendingInjectionReturnsSql} from './injection-report-return.mjs';
 import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
 export function injectionStageNotices({action,id,partName,executorId=null,reviewerId=null,creatorId='',eventId=id}) {
   const recipients=action==='submit'?[reviewerId]:action==='approve'?[executorId,creatorId]:action==='complete'?[creatorId,reviewerId]:[];
@@ -68,6 +69,19 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
       WHERE r.status IN ('requested','approved') AND w.is_active=1 AND ${warehouseScope}
       AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='injection-material:'||r.status||':'||r.id||':'||?) ORDER BY julianday(r.created_at) DESC, r.id DESC`).bind(...scopeArgs,user.id,user.id).all();
     for(const row of rows.results)add(row.id,`injection-material:${row.status}:${row.id}:${user.id}`,row.status==='requested'?'درخواست مواد تزریق منتظر تأیید':'مواد تزریق منتظر تحویل',`${row.requestNo} · ${row.materialName}`,'injection-materials',row.createdAt);
+  }
+  if(user.id==='usr-ghavamzadeh'&&['warehouses','warehouse_user_access','workflow_records','record_operation_details','inventory_catalog','audit_events'].every(table=>tables.has(table))&&
+     await canView('warehouse','approve')&&await canView('warehouse:injection')&&await canView('warehouse:injection','approve')&&
+     await d1.prepare(`SELECT w.id FROM warehouses w WHERE w.code='WH-RAW' AND w.is_active=1 AND ${warehouseScope}`).bind(...scopeArgs).first()) {
+    const rows=await d1.prepare(`SELECT r.id,r.materialName,r.reportedBy,r.reportedAt,n.is_read AS isRead,n.read_at AS readAt
+      FROM (${pendingInjectionReturnsSql()}) r
+      LEFT JOIN user_notifications n ON n.user_id=? AND n.target_view='injection-materials' AND n.dedupe_key='injection-material:return:'||r.id||':'||?
+      WHERE r.reporterId=?`).bind(user.id,user.id,INJECTION_EXECUTOR_ID).all();
+    for(const row of rows.results){
+      const key=`injection-material:return:${row.id}:${user.id}`;
+      notices.push({id:`ASSIGNMENT:${key}`,dedupeKey:key,title:'برگشت مواد تزریق منتظر تأیید',detail:`${row.materialName} · ${row.reportedBy}`,
+        targetView:'injection-materials',targetRecordId:row.id,targetRecordType:'',isRead:row.isRead??0,readAt:row.readAt??'',createdAt:row.reportedAt,requestKey:key});
+    }
   }
   return notices.filter(notice=>!miladNotificationMuted(user.id,notice));
 }
