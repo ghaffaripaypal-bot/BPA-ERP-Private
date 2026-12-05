@@ -297,7 +297,7 @@ async function editLeaveRequest(
   if(!authority)throw new HrRequestEditError('دسترسی اصلاح این درخواست فعال نیست.',403);
   const reason=requestEditReason(payload,['leaveType','leaveCategory','leaveDate','leaveEndDate','startTime','endTime','notes'],approvedLeave(before));
   if(text(payload,'expectedRevision')!==revision)throw editConflict();
-  const fields=leaveTerms(payload,before);
+  const fields=leaveTerms({...payload,leaveCategory:text(payload,'leaveCategory')||before.leaveCategory},before);
   const after={...before,...fields};
   const overlap=await leaveOverlapFence(d1,after);
   const actorFence=authority==='creator'?leaveRegistrationFence(d1,user,access.write,before.personnelId)

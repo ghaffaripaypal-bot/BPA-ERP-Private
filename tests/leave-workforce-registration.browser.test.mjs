@@ -24,7 +24,10 @@ test('FIN17 actual Payroll UI exposes only permitted workforce and self for Aziz
    const form=page.locator('#payroll-leave-form'),select=form.locator('select[name=personnelId]');await select.waitFor();
    const ids=await select.locator('option').evaluateAll(elements=>elements.map(option=>option.value));
    assert.deepEqual([...ids].sort(),['','SELF','PER-HR-007','PER-HR-008','WORKFORCE','CLEAN-AS','CLEAN-INJ'].sort());assert.equal(await select.inputValue(),'');
-   await select.selectOption('WORKFORCE');await form.locator('input[name=notes]').fill('ثبت ساختگی رابط تولید');
+   const category=width===1440?'sick':'annual';
+   await select.selectOption('WORKFORCE');
+   await form.locator('select[name=leaveCategory]').selectOption(category);
+   await form.locator('input[name=notes]').fill('ثبت ساختگی رابط تولید');
    const saved=page.waitForResponse(response=>response.url().includes('/api/payroll')&&response.request().method()==='POST');await form.getByRole('button',{name:'ارسال درخواست مرخصی',exact:true}).click();
    const response=await saved;assert.equal(response.status(),200,await response.text());
    const registered=await response.json(),recordId=registered.operationSummary?.id;
@@ -32,6 +35,7 @@ test('FIN17 actual Payroll UI exposes only permitted workforce and self for Aziz
    const original=registered.leaves.find(row=>row.id===recordId);
    assert.equal(original?.canEditRequest,true);
    assert.equal(original.personnelId,'WORKFORCE');
+   assert.equal(original.leaveCategory,category);
    assert.equal(original.status,'pending_manager');
    assert.equal(writes.length,1);assert.equal(writes[0].personnelId,'WORKFORCE');assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leaves WHERE personnel_id='WORKFORCE' AND status='pending_manager'").get().n,1);
    assert.equal(db.prepare("SELECT COUNT(*) n FROM personnel_leave_allocations a JOIN personnel_leaves l ON l.id=a.leave_id WHERE l.personnel_id='WORKFORCE'").get().n,0);
@@ -46,6 +50,7 @@ test('FIN17 actual Payroll UI exposes only permitted workforce and self for Aziz
    const editResponse=await savedEdit;assert.equal(editResponse.status(),200,await editResponse.text());
    const updated=(await editResponse.json()).leaves.find(row=>row.id===recordId);
    assert.equal(updated?.notes,editedNote);
+   assert.equal(updated.leaveCategory,category);
    assert.equal(updated.status,'pending_manager');
    assert.equal(updated.canEditRequest,true);
    await history.getByText(editedNote,{exact:true}).waitFor({state:'attached'});
@@ -53,8 +58,9 @@ test('FIN17 actual Payroll UI exposes only permitted workforce and self for Aziz
    assert.equal(writes[1].action,'edit-leave-request');
    assert.equal(writes[1].id,recordId);
    assert.equal(writes[1].expectedRevision,original.revision);
-   const persisted=db.prepare('SELECT id,personnel_id,created_by_user_id,status,notes FROM personnel_leaves WHERE id=?').get(recordId);
-   assert.deepEqual({...persisted},{id:recordId,personnel_id:'WORKFORCE',created_by_user_id:userId,status:'pending_manager',notes:editedNote});
+   assert.equal(Object.hasOwn(writes[1],'leaveCategory'),false);
+   const persisted=db.prepare('SELECT id,personnel_id,created_by_user_id,leave_category,status,notes FROM personnel_leaves WHERE id=?').get(recordId);
+   assert.deepEqual({...persisted},{id:recordId,personnel_id:'WORKFORCE',created_by_user_id:userId,leave_category:category,status:'pending_manager',notes:editedNote});
    assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leave_allocations WHERE leave_id=?').get(recordId).n,0);
    assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    await page.close();db.close();

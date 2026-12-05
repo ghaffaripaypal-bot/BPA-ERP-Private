@@ -162,6 +162,37 @@ test('FIN17 workforce recorders edit their own pending request with a current ac
  }
 });
 
+test('leave edits preserve the existing sick or incentive category omitted by the request form',async()=>{
+ for(const [id,leaveCategory] of [['usr-azizi','sick'],['usr-yazdan','incentive']]){
+  await fixture(id);
+  const recorder=actor,manager=factoryManager(db);
+  const result=await post({...leave('WORKFORCE'),leaveCategory});
+  assert.equal(result.status,200,await result.clone().text());
+  let row=(await result.json()).leaves.find(item=>item.personnelId==='WORKFORCE');
+  const edit={action:'edit-leave-request',id:row.id,leaveType:row.leaveType,leaveDate:row.leaveDate,leaveEndDate:row.leaveEndDate};
+  const pending=await post({...edit,expectedRevision:row.revision,notes:'توضیح ویرایش درخواست'});
+  assert.equal(pending.status,200,await pending.clone().text());
+  row=(await pending.json()).leaves.find(item=>item.id===row.id);
+  assert.equal(row.leaveCategory,leaveCategory);
+  actor=manager;
+  const approved=await post({action:'approve-leave',id:row.id,expectedRevision:row.revision});
+  assert.equal(approved.status,200,await approved.clone().text());
+  row=(await approved.json()).leaves.find(item=>item.id===row.id);
+  assert.equal(row.status,'registered');
+  actor=recorder;
+  const amendment=await post({...edit,expectedRevision:row.revision,notes:'توضیح اصلاحیه',reason:'تکمیل توضیح ثبت'});
+  assert.equal(amendment.status,200,await amendment.clone().text());
+  row=(await amendment.json()).leaves.find(item=>item.id===row.id);
+  assert.equal(row.leaveCategory,leaveCategory);
+  assert.equal(row.amendment.fields.leaveCategory,leaveCategory);
+  actor=manager;
+  const settled=await post({action:'approve-leave-amendment',id:row.id,amendmentId:row.amendment.id,expectedRevision:row.amendment.revision});
+  assert.equal(settled.status,200,await settled.clone().text());
+  assert.equal(db.prepare('SELECT leave_category FROM personnel_leaves WHERE id=?').get(row.id).leave_category,leaveCategory);
+  assert.equal(db.prepare('SELECT annual_minutes FROM personnel_leave_allocations WHERE leave_id=?').get(row.id)?.annual_minutes??0,0);
+ }
+});
+
 test('FIN17 workforce write eligibility is rechecked atomically for create edit cancel and retarget',async()=>{
  for(const id of ['usr-azizi','usr-yazdan'])for(const action of ['save-leave','update-leave','cancel-leave','retarget-source','retarget-destination']){
   await fixture(id);let response=await post(leave('WORKFORCE'));assert.equal(response.status,200,await response.clone().text());
