@@ -16,6 +16,7 @@ import {isTrocarSiliconeTwelveInput,trocarSiliconeTwelve,trocarSiliconeTwelveCat
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
 import {commonOpticalCannulaAssembly,commonTrocarAssembly} from './production-activity.mjs';
+import {operationalRecipeStageIsSupported,readOperationalRecipeState,operationalRecipeHeadGuard,overlayOperationalRecipeInputs} from './assembly-operational-recipes.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
 const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -107,10 +108,11 @@ function commonOpticalCannulaKeys(productName,size,rows,inputs){
   .map(line=>line.component_key));
 }
 
-export async function assemblyRouteOptions(db,productName,{includeRetired=false}={}){
+export async function assemblyRouteOptions(db,productName,{includeRetired=false,operationalRecipe=false,pinnedRecipeRevisionId}={}){
  const installed=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_flow_versions'").first();if(!installed)return {active:false,routes:[]};
  const version=await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first();if(!version)return {active:false,routes:[]};
  const common=commonTrocarAssembly(productName),routeProduct=common?.routeProduct||productName;
+ const recipeState=operationalRecipe?await readOperationalRecipeState(db,version.id,pinnedRecipeRevisionId):null;
  const family=familyOf(routeProduct),size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(normalizeModuleText(routeProduct))?.[1];
  const rows=(await db.prepare("SELECT e.* FROM assembly_flow_entities e WHERE e.version_id=? AND e.family=? AND e.kind IN ('module','ready') AND EXISTS(SELECT 1 FROM assembly_flow_inputs i WHERE i.version_id=e.version_id AND i.parent_key=e.entity_key)").bind(version.id,family).all()).results;
  const inputs=(await db.prepare('SELECT i.parent_key,i.component_key,i.quantity,i.source_row,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
@@ -127,6 +129,13 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false}
  if(/اپتیک/.test(e.name)!==/اپتیک/.test(routeProduct)&&!legacyValve&&!approvedOpticalCannula)return false;
  const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;
  }).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>includeRetired?i.name:steelPinPartName(version.id,i))}));
+ if(recipeState?.revisionId){
+  const names=new Map((await db.prepare('SELECT entity_key,name FROM assembly_flow_entities WHERE version_id=?').bind(version.id).all()).results.map(e=>[e.entity_key,e.name]));
+  for(const candidate of routes){
+   const override=recipeState.overrides[candidate.entityKey];
+   if(override)candidate.parts=override.map(input=>names.get(input.componentKey)).filter(Boolean);
+  }
+ }
  const clipPress=family==='clips'?clipPressContract(routeProduct,rows,inputs):null;
  if(clipPress&&!routes.some(r=>r.entityKey===clipPress.press.entity_key)){
   const {press,assembly,glue}=clipPress;
@@ -139,7 +148,7 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false}
   if(nail){if(!routes.some(r=>r.entityKey===nail.entity.entity_key))routes.push(nail.routeOption);
    for(const row of routes)if(nail.parentKeys.includes(row.entityKey))row.parts=[...row.parts.filter(name=>!nail.rawInputs.some(e=>e.name===name)),nail.entity.name];}
  }
- return {active:Boolean(family),versionId:version.id,clipPress,routes:routes.map(row=>({...row,title:moduleOperationTitle(row.label)}))};
+ return {active:Boolean(family),versionId:version.id,clipPress,recipeState,routes:routes.map(row=>({...row,title:moduleOperationTitle(row.label)}))};
 }
 export class AssemblyInputAuthorityError extends Error {}
 
@@ -149,7 +158,7 @@ const assemblyInputRows = `SELECT e.*,i.quantity,i.source_row FROM assembly_flow
 
 /** Project the same approved inputs as a new assembly form, before any stock reads. */
 export async function readAssemblyOperationalDefinitionTree(db, productName) {
- const flow=await assemblyRouteOptions(db,productName);
+ const flow=await assemblyRouteOptions(db,productName,{operationalRecipe:true});
  if(!flow.routes.length)return {revisionId:null,roots:[],stages:[]};
  const [entities,edges,catalog,assembly,nail]=await Promise.all([
   db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=?').bind(flow.versionId).all(),
@@ -205,7 +214,8 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  const captured=[];
  if(!Number.isSafeInteger(p.totalCount)||p.totalCount<=0||!Number.isSafeInteger(p.healthyCount)||p.healthyCount<0||p.healthyCount>p.totalCount)error('تعداد کل و سالم معتبر نیست.');
  if(!Array.isArray(p.wasteRows||[])||(p.wasteRows||[]).some(w=>!Number.isSafeInteger(w.count)||w.count<=0||typeof w.part!=='string'))error('تعداد یا قطعهٔ ضایعات معتبر نیست.');
- const options=definitionTree?.flow||await assemblyRouteOptions(db,p.productName,{includeRetired:Boolean(p.restored)});if(!options.active)return null;
+ const useCurrentRecipe=!p.captureInputs&&!p.restored&&!p.workOrder&&(p.operationalRecipe===true||Boolean(definitionTree));
+ const options=definitionTree?.flow||await assemblyRouteOptions(db,p.productName,{includeRetired:Boolean(p.restored),operationalRecipe:useCurrentRecipe});if(!options.active)return null;
  const moduleName=normalizeModuleText(p.moduleName),selected=options.routes.find(r=>r.label===moduleName);
  const clips=familyOf(p.productName)==='clips';
  if(clips&&moduleName==='چاپ قطعات')error('چاپ قطعات برای کلیپس تعریف نشده است.');
@@ -216,6 +226,17 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  const nailContext=definitionTree?definitionTree.nail:/تروکار/.test(p.productName)&&/(?:^|\D)(10|12)(?:\D|$)/.test(normalizeModuleText(p.productName))&&!/اپتیک/.test(p.productName)?await readNailExtension(db,options.versionId):null;
  const prior=p.restored?await db.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(p.recordId).first():null;
  let priorDetails={};try{priorDetails=JSON.parse(prior?.details_json||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }
+ const storedRecipeId=priorDetails.assemblyRecipeRevisionId;
+ const supportedRecipe=selected&&operationalRecipeStageIsSupported(selected.entityKey);
+ if(p.restored&&((Object.hasOwn(priorDetails,'assemblyRecipeStageKey')&&priorDetails.assemblyRecipeStageKey!==selected?.entityKey)
+   ||(storedRecipeId&&(!supportedRecipe||typeof storedRecipeId!=='string'))))
+  throw Object.assign(Error('تعریف ثبت‌شدهٔ مصرف با مرحلهٔ قبلی مطابقت ندارد.'),{status:409});
+ const recipeState=supportedRecipe&&(p.restored&&storedRecipeId
+  ?await readOperationalRecipeState(db,options.versionId,storedRecipeId):options.recipeState);
+ if(supportedRecipe&&useCurrentRecipe&&p.expectedOperationalRecipeRevisionId!==undefined&&
+    p.expectedOperationalRecipeRevisionId!==(recipeState?.revisionId||''))
+  throw Object.assign(Error('نسخهٔ دستور مصرف تغییر کرده است. پیش‌نمایش را تازه کنید.'),{status:409,code:'ASSEMBLY_RECIPE_PREVIEW_STALE'});
+ if(p.preview&&supportedRecipe&&useCurrentRecipe)p.preview.operationalRecipeRevisionId=recipeState?.revisionId||'';
  const useNail=Boolean(nailContext&&(!p.restored||(priorDetails.assemblyNailExtension?.rule===nailContext.rule&&priorDetails.assemblyNailExtension?.versionId===options.versionId))&&selected&&(selected.entityKey===nailContext.entity.entity_key||nailContext.parentKeys.includes(selected.entityKey)));
  const clipPress=options.clipPress,isClipPress=Boolean(clipPress&&selected?.entityKey===clipPress.press.entity_key);
  const useClipGlue=Boolean(clipPress&&selected?.entityKey===clipPress.glue.entity_key&&(!p.restored||priorDetails.clipGluePressVersion===options.versionId));
@@ -245,8 +266,12 @@ export async function assemblyConversionStatements(db,p,definitionTree){
    ||priorSilicone.code!==silicone.code||priorSilicone.unit!==silicone.base_unit))
    throw Object.assign(Error(trocarSiliconeTwelve.conflictMessage),{status:409});
  const useSilicone=silicone&&(!p.restored||priorSilicone||(p.captureInputs&&p.priorSpringCatalogIds?.includes(silicone.id)));
- let inputs=selected?(definitionTree?(definitionTree.inputByStage.get(route.entity_key)||[]).map(row=>({...row})):
-  (await db.prepare(assemblyInputRows).bind(options.versionId,route.entity_key).all()).results).map(e=>{
+ const cachedInputs=definitionTree?(definitionTree.inputByStage.get(route.entity_key)||[]):null;
+ const baseInputs=selected
+  ? cachedInputs??(await db.prepare(assemblyInputRows).bind(options.versionId,route.entity_key).all()).results
+  : [];
+ const hasRecipeOverride=Boolean(recipeState?.overrides?.[route.entity_key]);
+ let inputs=(await overlayOperationalRecipeInputs(db,recipeState,route.entity_key,baseInputs)).map(e=>{
   if(indicator&&e.entity_key===staplerIndicatorInput.componentKey&&e.kind==='raw'&&e.catalog_code===staplerIndicatorInput.legacyCode&&e.quantity===staplerIndicatorInput.quantity)
    return {...e,catalog_id:indicator.id,catalog_code:indicator.code,unit:staplerIndicatorInput.unit,stock_status:'linked',ownerStaplerIndicator:true,identityApproval:staplerIndicatorInput};
   if(tyvek&&e.entity_key===tyvekPolicy.componentKey&&e.kind==='raw'&&e.source_row===tyvekPolicy.sourceRow&&
@@ -273,7 +298,7 @@ export async function assemblyConversionStatements(db,p,definitionTree){
   const targetSpring=(e.entity_key==='trocar:فنر کلید'&&mandrelParents.includes(route.entity_key)&&((!e.catalog_id&&!e.catalog_code)||e.catalog_code==='ITM-55B210CF'))||(e.entity_key==='trocar:فنر کف بلند'&&longBottomSpringParents.includes(route.entity_key)&&!e.catalog_id&&!e.catalog_code);
   if(p.restored&&p.captureInputs&&targetSpring&&!priorIdentity)throw Object.assign(Error('هویت فنر در رسید قبلی با مرجع مصوب قابل تطبیق نیست؛ اصلاح خودکار متوقف شد.'),{status:409});
   return resolveApprovedAssemblyIdentity(e,catalog,{parentKey:route.entity_key,legacyRevision:Boolean(p.restored&&!frozenSpring&&!priorIdentity&&!frozenBlade&&!priorBladeIdentity)});
- }):[];
+ });
  const steelPin=applySteelPinPolicy(options.versionId,route.entity_key,inputs,catalog,p,priorDetails.steelMandrelPin);
  if(indicator&&!inputs.some(e=>e.ownerStaplerIndicator))throw Object.assign(Error('ردیف مصوب اندیکاتور EO863 در مسیر بسته‌بندی استپلر تطابق ندارد.'),{status:priorIndicator?409:422});
  if(tyvek&&!inputs.some(e=>e.ownerTrocarTyvek))throw Object.assign(Error('ردیف مصوب تایوک '+tyvekPolicy.code+' در مسیر بسته‌بندی انتخاب‌شده تطابق ندارد.'),{status:priorTyvek?409:422});
@@ -319,6 +344,11 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  for(const s of stock)s.current_qty=p.captureInputs&&!reservationState.some(r=>r.id===s.id)?0:Math.max(0,Number(s.current_qty)-Number(reservationState.find(r=>r.id===s.id)?.reserved||0));
  for(const s of stock)s.current_qty+=p.restored?.get(s.id)||0;
  const statements=useNail&&!p.preview&&!p.captureInputs?nailExtensionStatements(db,nailContext,p.recordId,{install:route.entity_key===nailContext.entity.entity_key}):[],needed=inputs.map(e=>({...e,need:e.quantity*p.totalCount*(e.unitApproval?.factor||1)}));
+ if(useCurrentRecipe&&supportedRecipe&&recipeState?.schemaReady&&!p.preview){
+  statements.push(operationalRecipeHeadGuard(db,recipeState));
+  statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.assemblyRecipeRevisionId',?,'$.assemblyRecipeStageKey',?) WHERE record_id=? AND record_type='module'")
+    .bind(recipeState.revisionId,route.entity_key,p.recordId),stockGuard(db));
+ }
  if(indicator&&!p.preview&&!p.captureInputs)statements.push(staplerIndicatorFence(db,indicatorProduct,assembly.id,indicator));
  if(tyvekPlan&&!p.preview&&!p.captureInputs)statements.push(trocarTyvekFence(db,tyvekPlan.product,assembly.id,tyvek,tyvekPolicy));
  if(isClipPress&&!p.preview&&!p.captureInputs)statements.push(...installClipPress(db,clipPress.press));
@@ -388,7 +418,7 @@ export async function assemblyConversionStatements(db,p,definitionTree){
      ) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END
     `).bind(s.id,options.versionId,stockEntityKey,directPressGlue?e.name:'',e.name));
    }
-   if(e.unitApproval||e.identityApproval||e.wasteOnly)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(e.catalog_id,e.catalog_code,e.unit,e.catalog_code));
+   if(e.unitApproval||e.identityApproval||e.wasteOnly||(hasRecipeOverride&&e.kind==='raw'))statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(e.catalog_id,e.catalog_code,e.unit,e.catalog_code));
    statements.push(db.prepare("UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND warehouse_id=? AND current_qty>=? AND item_name=? AND unit=? AND catalog_item_id=? AND lot_number=? AND (?='' OR EXISTS(SELECT 1 FROM assembly_flow_stock_entities link WHERE link.item_id=inventory_items.id AND link.version_id=? AND link.entity_key=?))").bind(used,p.workDate,s.id,s.warehouse_id,used,s.item_name,s.unit,s.catalog_item_id||'',s.lot_number||'',stockEntityKey,options.versionId,stockEntityKey),stockGuard(db),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind('ASMC-'+crypto.randomUUID(),s.warehouse_id,s.id,s.item_name,s.unit,-used,s.lot_number,p.workDate,p.recordId,'مصرف یک‌بارهٔ مسیر مصوب '+route.name+(e.unitApproval?'؛ '+e.unitApproval.source+'؛ کد '+e.catalog_code:'')+(e.identityApproval?'؛ '+e.identityApproval.source+'؛ کد '+e.catalog_code:''),p.userId,p.userName));statements.push(db.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,?,r.production_order_id,r.id,l.id,l.item_name,l.unit,?,?,? FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id WHERE 'CRASM-'||l.id=?`).bind('ASC-'+crypto.randomUUID(),p.recordId,used,p.userId,p.userName,s.id));if(left<=1e-7)break;
   }
  }

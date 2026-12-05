@@ -35,6 +35,19 @@ test('backup snapshot reads every operational table within one transaction and e
   const d1=setup();const snapshot=await engine.createBackupSnapshot(d1,'test');
   assert.equal(batches,1);assert.deepEqual(snapshot.tables,['child','parent']);assert.equal(snapshot.schemaVersion,57);assert.ok(!JSON.stringify(snapshot).includes('test-only-secret'));
 });
+test('logical backup cannot rewrite a published operational recipe or historical module pin',async()=>{
+ const d1=setup(true);
+ database.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','V','1405/07/29','test','U','test');
+ INSERT INTO assembly_flow_recipe_revisions(id,flow_version_id,revision_no,previous_id,recipes_json,reason,actor_id,actor_name) VALUES('R','V',1,'','{}','test','U','test');
+ INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('M','module','{"assemblyRecipeStageKey":"stage","assemblyRecipeRevisionId":"R"}');`);
+ const snapshot=await engine.createBackupSnapshot(d1,'test');
+ const missingRecipe=structuredClone(snapshot);missingRecipe.data.assembly_flow_recipe_revisions=[];
+ await assert.rejects(prepareBackupRestore(d1,missingRecipe,snapshot,snapshot.tables),/تعریف نسخه‌دار مصرف/);
+ const badPin=structuredClone(snapshot);badPin.data.record_operation_details[0].details_json='{}';
+ await assert.rejects(prepareBackupRestore(d1,badPin,snapshot,snapshot.tables),/تعریف نسخه‌دار مصرف/);
+ await d1.batch((await prepareBackupRestore(d1,snapshot,snapshot,snapshot.tables)).statements);
+ assert.equal(database.prepare("SELECT id FROM assembly_flow_recipe_revisions").get().id,'R');
+});
 test('restore protects unknown-Lot receipts and book settlement while replacing ordinary stock rows',async()=>{
  const d1=setup(true);
  database.exec(`INSERT INTO inventory_items(id,warehouse_id,item_name,current_qty) VALUES('RETURN','RAW','ماده',12),('ORDINARY','RAW','ماده',9);

@@ -1,10 +1,124 @@
 import {clipWashBatches,washClipModule} from '../app/lib/assembly-module-wash.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync} from 'node:fs';
-import {importAssemblyFlow,assemblyConversionStatements,assemblyRouteOptions,assemblyReadySources,allocateAssemblyReady} from '../app/lib/assembly-flow.mjs';
+import {importAssemblyFlow,assemblyConversionStatements,assemblyRouteOptions,assemblyReadySources,allocateAssemblyReady,readAssemblyOperationalDefinitionTree} from '../app/lib/assembly-flow.mjs';
+import {readOperationalRecipeEditor,saveOperationalRecipes} from '../app/lib/assembly-operational-recipes.mjs';
 let sql;const owner={id:'usr-milad-zamani',displayName:'مدیر'};
 const db={prepare(q){let a=[];return{bind(...v){a=v;return this},async first(){return sql.prepare(q).get(...a)||null},async all(){return{results:sql.prepare(q).all(...a)}},async run(){return sql.prepare(q).run(...a)}}},async batch(ss){sql.exec('BEGIN IMMEDIATE');try{for(const s of ss)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
 function fixture(){sql?.close();sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('../drizzle/'+f,import.meta.url),'utf8'));sql.exec("INSERT INTO warehouses(id,code,name) VALUES('A','WH-ASSEMBLY','مونتاژ'),('C','WH-CLEAN','کلین‌روم');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('P','PART','قطعه نمونه','عدد');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('OLD','A','قطعه نمونه','عدد','P',17),('CR','C','قطعه نمونه','عدد','P',99);INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES('AFTER','production_consume','A','OLD','قطعه نمونه','عدد',-2,'1405/07/30','usr-yazdan','یزدان');");return {cutoff:'1405/07/29',rows:[{itemKey:'trocar:قطعه نمونه',family:'trocar',name:'قطعه نمونه',quantity:20},{itemKey:'trocar:ماندرن سایز 5',family:'trocar',name:'ماندرن سایز 5',quantity:3},{itemKey:'trocar:بسته بندی سایز 5 سینگل',family:'trocar',name:'بسته بندی سایز 5 سینگل',quantity:0}],recipes:[{family:'trocar',parent:'ماندرن سایز 5',component:'قطعه نمونه',quantity:2,sourceRow:2},{family:'trocar',parent:'بسته بندی سایز 5 سینگل',component:'ماندرن سایز 5',quantity:1,sourceRow:3}],codeMap:{'trocar:قطعه نمونه':'PART'},reason:'آزمون نسخه و مبنای مصوب مدیر'};}
 const params={recordId:'MOD-NEW',productName:'تروکار 5',moduleName:'ماندرن سایز 5',totalCount:2,healthyCount:2,workDate:'1405/07/30',userId:'usr-yazdan',userName:'یزدان',wasteRows:[]};
+
+const trocarKey = name => 'trocar:' + name;
+const cannula = size => 'کانولا سایز ' + size;
+const valvedCannula = size => 'کانولا شیرخورده سایز ' + size;
+const preCannula = size => 'پیش تولید کانولا سایز ' + size;
+
+async function recipeFixture() {
+ const manifest = fixture();
+ const materials = [['شیر','VALVE'],['مغزی','CORE'],...['5','10','12'].map(size=>[cannula(size),'CAN'+size])];
+ for(const [name,code] of materials){
+  sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(code,code,name);
+  manifest.rows.push({family:'trocar',name,quantity:30});
+  manifest.codeMap[trocarKey(name)]=code;
+ }
+ for(const size of ['5','10','12']){
+  for(const name of [valvedCannula(size),preCannula(size)]) manifest.rows.push({family:'trocar',name,quantity:10});
+  for(const [parent,component] of [[valvedCannula(size),'شیر'],[valvedCannula(size),cannula(size)],[preCannula(size),valvedCannula(size)],[preCannula(size),'مغزی']])
+   manifest.recipes.push({family:'trocar',parent,component,quantity:1,sourceRow:20+manifest.recipes.length});
+ }
+ manifest.recipes.push({family:'trocar',parent:'بسته بندی تروکار اپتیکال - ولو یک تکه',component:preCannula('12'),quantity:1,sourceRow:62});
+ return (await importAssemblyFlow(db,manifest,owner)).id;
+}
+
+const routeKeysFor = async product => (await assemblyRouteOptions(db,product)).routes.map(route=>route.entityKey);
+const configuredInputs = (quantity, size='10') => [{componentKey:trocarKey('شیر'),quantity},{componentKey:trocarKey(cannula(size)),quantity:1}];
+const recipePayload = (flowVersionId,baseRevisionId,quantity,size='10') => ({
+ flowVersionId,baseRevisionId,reason:'آزمون تغییر دستور مصرف',
+ changes:[{parentKey:trocarKey(valvedCannula(size)),inputs:configuredInputs(quantity,size)}],
+});
+const cannulaParams = {...params,productName:'تروکار 10 دوقلو',moduleName:valvedCannula('10'),totalCount:1,healthyCount:1,workOrder:'',operationalRecipe:true};
+const makeModuleDetails = recordId => sql.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module','{}')").run(recordId);
+const moduleDetails = recordId => JSON.parse(sql.prepare("SELECT details_json FROM record_operation_details WHERE record_id=?").get(recordId).details_json);
+const valveQty = () => sql.prepare("SELECT SUM(current_qty) qty FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='VALVE'").get().qty;
+async function cannulaPreview(record={}) {
+ const preview={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...cannulaParams,...record,preview});
+ return preview;
+}
+
+test('ordinary cannula editing uses six exact installed identities, including the shared optical size 12 predecessor',async()=>{
+ const version=await recipeFixture();
+ for(const size of ['5','10','12']){
+  const keys=await routeKeysFor('تروکار '+size);
+  const editor=await readOperationalRecipeEditor(db,version,keys);
+  assert.deepEqual(editor.editableStageKeys,[valvedCannula(size),preCannula(size)].map(trocarKey));
+  if(size==='5') assert.ok(editor.lockedStageReasons[trocarKey('ماندرن سایز 5')]);
+ }
+ const keys=await routeKeysFor('تروکار اپتیکال سایز 12 ولو یک تکه');
+ const optical=await readOperationalRecipeEditor(db,version,keys);
+ assert.deepEqual(optical.editableStageKeys,[trocarKey(preCannula('12'))]);
+ const keys12=await routeKeysFor('تروکار 12');
+ const payload={...recipePayload(version,'',2,'12'),changes:[{parentKey:trocarKey(preCannula('12')),inputs:[
+  {componentKey:trocarKey(valvedCannula('12')),quantity:1},{componentKey:trocarKey('مغزی'),quantity:2},
+ ]}]};
+ await saveOperationalRecipes(db,owner,payload,version,keys12);
+ const preview=await cannulaPreview({productName:'تروکار اپتیکال سایز 12 ولو یک تکه',moduleName:preCannula('12')});
+ assert.equal(preview.inputs.find(input=>input.name==='مغزی').requiredQty,2);
+ const common=await cannulaPreview({productName:'تروکار 12 و اپتیکال',moduleName:preCannula('12')});
+ assert.equal(common.inputs.find(input=>input.name==='مغزی').requiredQty,2);
+ const updated=await readOperationalRecipeEditor(db,version,keys);
+ assert.deepEqual(updated.overrides[trocarKey(preCannula('12'))],payload.changes[0].inputs);
+});
+
+test('an operational recipe revision affects new previews and stock while base, legacy, historical, and work-order records stay pinned',async()=>{
+ const version=await recipeFixture(),keys=await routeKeysFor(cannulaParams.productName);
+ assert.equal(valveQty(),30);
+ makeModuleDetails('BEFORE');
+ await db.batch(await assemblyConversionStatements(db,{...cannulaParams,recordId:'BEFORE'}));
+ assert.equal(moduleDetails('BEFORE').assemblyRecipeRevisionId,'');
+ assert.equal(valveQty(),29);
+ const first=await saveOperationalRecipes(db,owner,recipePayload(version,'',2),version,keys);
+ const live=await cannulaPreview();
+ assert.equal(live.operationalRecipeRevisionId,first.revisionId);
+ assert.equal(live.inputs.find(input=>input.name==='شیر').requiredQty,2);
+ const tree=await readAssemblyOperationalDefinitionTree(db,cannulaParams.productName);
+ const stage=tree.stages.find(row=>row.id===trocarKey(valvedCannula('10')));
+ assert.equal(stage.inputs.find(input=>input.name==='شیر').quantity,2);
+ assert.equal(stage.inputs.find(input=>input.name===cannula('10')).quantity,1);
+ assert.equal(valveQty(),29);
+ makeModuleDetails('AFTER');
+ await db.batch(await assemblyConversionStatements(db,{...cannulaParams,recordId:'AFTER',expectedOperationalRecipeRevisionId:first.revisionId}));
+ assert.equal(moduleDetails('AFTER').assemblyRecipeRevisionId,first.revisionId);
+ assert.equal(valveQty(),27);
+ assert.equal(sql.prepare("SELECT SUM(quantity) qty FROM inventory_movements WHERE reference_no='AFTER' AND item_name='شیر'").get().qty,-2);
+ const second=await saveOperationalRecipes(db,owner,recipePayload(version,first.revisionId,3),version,keys);
+ assert.notEqual(first.revisionId,second.revisionId);
+ for(const [record,quantity] of [[{recordId:'BEFORE',restored:new Map()},1],[{recordId:'PRE-MIGRATION',restored:new Map()},1],
+  [{recordId:'AFTER',restored:new Map()},2],[{workOrder:'ISSUED'},1],[{},3]]){
+  assert.equal((await cannulaPreview(record)).inputs.find(input=>input.name==='شیر').requiredQty,quantity);
+ }
+ const statistics=await assemblyConversionStatements(db,{...cannulaParams,captureInputs:true});
+ assert.equal(statistics.allocations.find(row=>row.catalogItemId==='VALVE').quantity,1);
+ assert.equal(sql.prepare("SELECT quantity FROM assembly_flow_inputs WHERE version_id=? AND parent_key=? AND component_key=?").get(version,trocarKey(valvedCannula('10')),trocarKey('شیر')).quantity,1);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='publish_operational_recipe'").get().n,2);
+});
+
+test('operational recipe commits and module stock fail atomically for invalid graph, stale preview, or concurrent revision',async()=>{
+ const version=await recipeFixture(),keys=await routeKeysFor(cannulaParams.productName);
+ const payload=recipePayload(version,'',2);
+ const cycle={...payload,changes:[{parentKey:trocarKey(valvedCannula('10')),inputs:[{componentKey:trocarKey(preCannula('10')),quantity:1}]}]};
+ await assert.rejects(saveOperationalRecipes(db,owner,cycle,version,keys),/چرخه/);
+ await assert.rejects(saveOperationalRecipes(db,owner,{...payload,changes:[...payload.changes,{...payload.changes[0],parentKey:trocarKey('ماندرن سایز 5')}]},version,keys),/مجاز/);
+ makeModuleDetails('STALE');
+ const planned=await assemblyConversionStatements(db,{...cannulaParams,recordId:'STALE',expectedOperationalRecipeRevisionId:''});
+ await saveOperationalRecipes(db,owner,payload,version,keys);
+ await assert.rejects(saveOperationalRecipes(db,owner,payload,version,keys),{status:409});
+ await assert.rejects(assemblyConversionStatements(db,{...cannulaParams,expectedOperationalRecipeRevisionId:''}),{status:409});
+ await assert.rejects(db.batch(planned));
+ assert.deepEqual(moduleDetails('STALE'),{});
+ assert.equal(valveQty(),30);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE reference_no='STALE'").get().n,0);
+ assert.throws(()=>sql.exec("DELETE FROM assembly_flow_recipe_revisions"),/ASSEMBLY_RECIPE_IMMUTABLE/);
+});
 
 test('trocar 5 reports the exact blade code and consumes only the approved blade and prior stage once',async()=>{
  const manifest=fixture();

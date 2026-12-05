@@ -2,9 +2,56 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assemblyRuntimeFixture} from './fixtures/assembly-module-runtime-api.mjs';
 import {STAPLER_STAGES} from '../app/lib/stapler-pilot.mjs';
+import {importAssemblyFlow} from '../app/lib/assembly-flow.mjs';
 
 const setup=t=>{const fixture=assemblyRuntimeFixture();t.after(()=>fixture.close());return fixture;};
 const success=async(response,status=201)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
+
+test('operational recipe setting permission, stale user preview and real module create use the same published version',async t=>{
+ const f=setup(t),productName='تروکار 12',moduleName='کانولا شیرخورده سایز 12',valve='شیر',cannula='کانولا سایز 12';
+ f.sql.exec("UPDATE role_permissions SET can_edit=1 WHERE id='TEST-usr-milad-zamanimaster-definitions'");
+ for(const [code,name] of [['VALVE',valve],['CAN12',cannula]])
+  f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(code,code,name);
+ const {id:flowVersionId}=await importAssemblyFlow(f.db,{
+  cutoff:'1405/07/29',reason:'آزمون مبنای نصب شده',
+  rows:[{family:'trocar',name:valve,quantity:8},{family:'trocar',name:cannula,quantity:6},{family:'trocar',name:moduleName,quantity:0}],
+  recipes:[{family:'trocar',parent:moduleName,component:valve,quantity:1,sourceRow:1},{family:'trocar',parent:moduleName,component:cannula,quantity:1,sourceRow:2}],
+  codeMap:{'trocar:شیر':'VALVE','trocar:کانولا سایز 12':'CAN12'},
+ },{id:'usr-milad-zamani',displayName:'آزمون محلی'});
+ const owner=await success(await f.operationalRecipes(productName),200);
+ assert.deepEqual(owner.editableStageKeys,['trocar:'+moduleName]);
+ assert.equal(owner.canEdit,true);
+ const operator=await success(await f.operationalRecipes(productName,'usr-yazdan'),200);
+ assert.equal(operator.canEdit,false);
+ const payload={productName,flowVersionId,baseRevisionId:'',reason:'تصحیح دستور امروز',changes:[{parentKey:'trocar:'+moduleName,
+  inputs:[{componentKey:'trocar:'+valve,quantity:2},{componentKey:'trocar:'+cannula,quantity:1}]}]};
+ assert.equal((await f.saveOperationalRecipes(payload,'usr-yazdan')).status,403);
+ const {preview}=await success(await f.post({action:'preview-inventory',productName,moduleName,totalCount:1,healthyCount:1}),200);
+ assert.equal(preview.operationalRecipeRevisionId,'');
+ const published=await success(await f.saveOperationalRecipes(payload),200);
+ const body=await f.payload({recordMode:'operational',definitionRevisionId:undefined,productName,moduleName,totalCount:1,healthyCount:1,operationalRecipeRevisionId:''});
+ const stale=await f.post(body);
+ assert.equal(stale.status,409,await stale.clone().text());
+ assert.equal(stale.headers.get('Idempotency-Status'),'rejected');
+ assert.equal(f.qty(valve),8);
+ const {preview:previewAfter}=await success(await f.post({action:'preview-inventory',productName,moduleName,totalCount:1,healthyCount:1}),200);
+ assert.equal(previewAfter.operationalRecipeRevisionId,published.revisionId);
+ assert.equal(previewAfter.inputs.find(input=>input.name===valve).requiredQty,2);
+ const key=crypto.randomUUID(),current={...body,operationalRecipeRevisionId:previewAfter.operationalRecipeRevisionId};
+ const {record}=await success(await f.post(current,{key}));
+ const {replayed}=await success(await f.post(current,{key}),200);
+ assert.equal(replayed,true);
+ assert.equal(f.qty(valve),6);
+ assert.equal(f.qty(cannula),5);
+ assert.equal(f.sql.prepare("SELECT json_extract(details_json,'$.assemblyRecipeRevisionId') revision FROM record_operation_details WHERE record_id=?").get(record.id).revision,published.revisionId);
+ await success(await f.saveOperationalRecipes({...payload,baseRevisionId:published.revisionId,changes:[
+  {...payload.changes[0],inputs:[{componentKey:'trocar:'+valve,quantity:3},payload.changes[0].inputs[1]]},
+ ]}),200);
+ await success(await f.post({...current,action:'update',id:record.id,expectedRevision:0,totalCount:2,healthyCount:2,reason:'اصلاح شمارش ردیف قبلی'}),200);
+ assert.equal(f.qty(valve),4);
+ assert.equal(f.qty(cannula),4);
+ assert.equal(f.sql.prepare("SELECT json_extract(details_json,'$.assemblyRecipeRevisionId') revision FROM record_operation_details WHERE record_id=?").get(record.id).revision,published.revisionId);
+});
 test('authorized correction reclassifies a pristine direct receipt without erasing stock history',async t=>{
  const f=setup(t);f.pushers();
  const original=await f.payload(),{record}=await success(await f.post(original));

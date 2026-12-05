@@ -1608,6 +1608,14 @@ export const accessOperationGrants = sqliteTable('access_operation_grants', {
   scope:text('scope').notNull(),action:text('action').notNull(),allowed:integer('allowed').notNull().default(0),
 }, table=>[primaryKey({columns:[table.subjectType,table.subjectId,table.scope,table.action]})]);
 
+const assemblyFlowVersionKeyAnchor=sqliteTable('assembly_flow_versions',{id:text('id').primaryKey()});
+export const assemblyFlowRecipeRevisions=sqliteTable('assembly_flow_recipe_revisions',{
+ id:text('id').primaryKey().notNull(),flowVersionId:text('flow_version_id').notNull().references(()=>assemblyFlowVersionKeyAnchor.id),revisionNo:integer('revision_no').notNull(),
+ previousId:text('previous_id').notNull(),recipesJson:text('recipes_json').notNull(),reason:text('reason').notNull(),
+ actorId:text('actor_id').notNull(),actorName:text('actor_name').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[unique().on(table.flowVersionId,table.revisionNo),check('assembly_flow_recipe_revision_positive',sql`${table.revisionNo}>0`),
+ check('assembly_flow_recipes_shape',sql`json_valid(${table.recipesJson}) AND json_type(${table.recipesJson})='object'`)]);
+
 export const assemblyModuleRevisions=sqliteTable('assembly_module_revisions',{
  id:text('id').primaryKey(),parentRevisionId:text('parent_revision_id').notNull(),definitionsJson:text('definitions_json').notNull(),reason:text('reason').notNull(),createdByUserId:text('created_by_user_id').notNull(),createdByName:text('created_by_name').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });

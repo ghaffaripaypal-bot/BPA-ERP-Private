@@ -98,11 +98,11 @@ function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinute
 
 const normalizeFa = (value: string) => value.trim().replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s\u200c]+/g, " ").toLowerCase();
 
-type InventoryPreview = { inputs: Array<{ name: string; unit?: string; catalogCode?:string; sourceStage?:string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
+type InventoryPreview = { inputs: Array<{ name: string; unit?: string; catalogCode?:string; sourceStage?:string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[]; operationalRecipeRevisionId?: string };
 
 async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
-  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean; operationalHolderItemId?: string;
+  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean; operationalHolderItemId?: string; workOrder?: string; operationalRecipe?: boolean; expectedOperationalRecipeRevisionId?: unknown;
 }) {
   const flow=await assemblyConversionStatements(d1,params);
   if(flow!==null){
@@ -319,14 +319,14 @@ async function replayHistoricalModuleStatistics(request:Request,userId:string,pa
   return replay(prior);
  },replay);
 }
-async function operationalModuleOptions(d1:D1Database,productName:string,withReferences=false){
+async function operationalModuleOptions(d1:D1Database,productName:string,withReferences=false,operationalRecipe=true){
  const products=(await d1.prepare('SELECT id,code,name,is_active AS isActive FROM products WHERE is_active=1').all<{id:string;code:string;name:string;isActive:number}>()).results;
  const exact=products.filter(product=>product.name===productName);
  const ready=exact.length===1?readyPackagingStatisticsContext(exact[0],RECORD_MODE_STATISTICS):null;
  if(ready)return {...ready,routes:ready.routes.map(route=>({...route,operationalInformationOnly:true,observationOnly:true}))};
  if(!activityProducts(products,{recordMode:'operational'}).some(product=>product.name===productName))return {active:false,routes:[]};
  if(!assemblyModuleFamily(productName))return {active:exact.length===1,routes:exact.length===1?[{...productLabelObservation,operationalInformationOnly:true}]:[]};
- const flow=await assemblyRouteOptions(d1,productName);
+ const {recipeState,...flow}=await assemblyRouteOptions(d1,productName,{operationalRecipe});
  if(commonTrocarAssembly(productName)){
   const routes:ModuleOption[]=flow.routes.map((route:ModuleOption)=>({...route,operationalInformationOnly:false}));
   return {...flow,routes};
@@ -349,7 +349,7 @@ async function operationalModuleOptions(d1:D1Database,productName:string,withRef
   routes.push({label:'QC قفل',title:'QC قفل',group:'main',parts:[],operationalInformationOnly:true,observationOnly:true});
   return {...flow,routes,...(withReferences?{fireQcSources:await fireQcSources(d1,productName),...(finalRoute?{reusableSources:await reusableModuleSources(d1)}:{})}:{})};
  }
- return {...flow,routes};
+ return {...flow,routes,operationalRecipeRevisionId:recipeState?.revisionId};
 }
 
 async function moduleProductNames(d1:D1Database,productName:string){
@@ -371,8 +371,11 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  const lines=(await d1.prepare(`SELECT section,item_name AS itemName FROM bom_lines WHERE bom_revision_id IN(SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?)) AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>()).results;
  const recordMode=isStatisticsRecord(before)?RECORD_MODE_STATISTICS:'operational';
  const readyContext=await readyModuleStatisticsContext(d1,productName);
+ const recipeMarker=recordMode==='operational'?await d1.prepare(`SELECT json_extract(details_json,'$.assemblyRecipeStageKey') AS stageKey,
+   json_extract(details_json,'$.assemblyRecipeRevisionId') AS revisionId FROM record_operation_details WHERE record_id=? AND json_valid(details_json)`)
+   .bind(before.id).first<{stageKey:string|null;revisionId:string|null}>():null;
  const strictReceipt=await readModuleReceipt(d1,before.id);
- const flow=strictReceipt&&!identityChanged?{active:true,strictModules:true,routes:[{label:before.module_name,title:before.module_name,parts:strictReceipt.definition.inputs.map(i=>i.name),group:'main'}]}:await moduleFlowOptions(d1,productName,recordMode,{includeRetired:!identityChanged&&!isAssemblyStatisticsObservation(productName,moduleName)});
+ const flow=strictReceipt&&!identityChanged?{active:true,strictModules:true,routes:[{label:before.module_name,title:before.module_name,parts:strictReceipt.definition.inputs.map(i=>i.name),group:'main'}]}:await moduleFlowOptions(d1,productName,recordMode,{includeRetired:!identityChanged&&!isAssemblyStatisticsObservation(productName,moduleName),operationalRecipe:Boolean(recipeMarker?.stageKey),pinnedRecipeRevisionId:recipeMarker?.revisionId??undefined});
  const modules=readyContext?.routes??await approvedModuleContext(d1,productName,flow,lines,recordMode);
  const selected=modules.find((m:ModuleOption)=>m.label===moduleName);
  if(activityType==='production'&&identityChanged&&!selected)throw new ProductionRevisionError('ماژول باید متعلق به محصول انتخاب‌شده باشد.');
@@ -380,6 +383,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  if(operatorId!==before.operator_user_id){const p=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(operatorId).first<{id:string;name:string}>();if(!p)throw new ProductionRevisionError('اپراتور جدید را از فهرست پرسنل فعال انتخاب کنید.');operatorId=p.id;operatorName=p.name;}
  const shift=next('shift','shift');if(shift!==before.shift&&!await d1.prepare('SELECT code FROM work_shifts WHERE is_active=1 AND code=?').bind(shift).first())throw new ProductionRevisionError('شیفت معتبر را انتخاب کنید.');
  const workOrder=activityType==='support'?'':next('workOrder','work_order');
+ if(recipeMarker?.stageKey&&(identityChanged||workOrder!==before.work_order))throw new ProductionRevisionError('محصول، مرحله و دستور یک ثبت با نسخهٔ مصرف ثابت قابل تغییر نیست.',409);
  if(commonTrocarAssembly(productName)&&workOrder)throw new ProductionRevisionError('ثبت مشترک ماژول به دستور یک محصول متصل نمی‌شود.');
  if(isStatisticsRecord(before)){
   if(workOrder)throw new ProductionRevisionError('آمار مستقل به دستور مصرف متصل نمی‌شود.');
@@ -606,7 +610,7 @@ export async function POST(request: Request) {
     if(isSharedTrocarLabelAttachment(String(payload.productName??''),String(payload.moduleName??'')))return Response.json({error:'برای ثبت چسباندن لیبل، محصول بسته‌بندی را انتخاب کنید.'},{status:422});
     if(!statistics&&
       (String(payload.activityType??'').trim()||'production')==='production'&&(payload.productName||payload.moduleName)){
-        const productName=String(payload.productName??'').trim(),options=await operationalModuleOptions(getRuntimeD1(),productName);
+        const productName=String(payload.productName??'').trim(),options=await operationalModuleOptions(getRuntimeD1(),productName,false,!String(payload.workOrder??'').trim());
         const name=String(payload.moduleName??'').trim(),route=options.routes.find(item=>normalizeFa(item.label)===normalizeFa(name));
         if(!route)return Response.json({error:'برای این محصول و ماژول مسیر عملیاتی مصوب وجود ندارد؛ ثبت انجام نشد.',code:'MODULE_OPERATIONAL_ROUTE_REQUIRED'},{status:422});
         if(route.operationalInformationOnly&&(route.label==='چاپ قطعات'||route.observationOnly)){
@@ -644,7 +648,7 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(inputNumber(payload.totalCount)) || inputNumber(payload.totalCount) <= 0 || !Number.isSafeInteger(inputNumber(payload.healthyCount)) || inputNumber(payload.healthyCount) < 0 || inputNumber(payload.healthyCount) > inputNumber(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
       try {
         // Prepare the exact save plan without executing any statement/schema write.
-        await staplerInventoryStatements(getD1(), { recordId: "PREVIEW", productName: String(payload.productName), moduleName: String(payload.moduleName), totalCount: inputNumber(payload.totalCount), healthyCount: inputNumber(payload.healthyCount), workDate: "", userId: user.id, userName: user.displayName, operationalHolderItemId:String(payload.operationalHolderItemId||''), wasteRows: (payload.wasteRows ?? []) as Array<{ part: string; count: number }>, preview });
+        await staplerInventoryStatements(getD1(), { recordId: "PREVIEW", productName: String(payload.productName), moduleName: String(payload.moduleName), totalCount: inputNumber(payload.totalCount), healthyCount: inputNumber(payload.healthyCount), workDate: "", userId: user.id, userName: user.displayName, operationalHolderItemId:String(payload.operationalHolderItemId||''), wasteRows: (payload.wasteRows ?? []) as Array<{ part: string; count: number }>, preview, operationalRecipe:!statistics,workOrder:String(payload.workOrder??'').trim() });
       } catch (error) { preview.issues.push(error instanceof Error ? error.message : "محاسبه موجودی انجام نشد."); }
       return Response.json({ preview, ready: preview.issues.length === 0 });
     }
@@ -780,7 +784,7 @@ export async function POST(request: Request) {
       const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id IN (
         SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?))
         AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>();
-      const flow=await moduleFlowOptions(d1,text('productName'),statistics?RECORD_MODE_STATISTICS:'operational');
+      const flow=await moduleFlowOptions(d1,text('productName'),statistics?RECORD_MODE_STATISTICS:'operational',{operationalRecipe:!statistics&&!text('workOrder')});
       const modules = operationalObservation?[operationalObservation]:
         await approvedModuleContext(d1,text('productName'),flow,lines.results,statistics?RECORD_MODE_STATISTICS:'operational');
       const ownParts = moduleWasteParts(text('productName'),text('moduleName'),modules);
@@ -840,11 +844,13 @@ export async function POST(request: Request) {
     let inventoryStatements: D1PreparedStatement[];
     try { inventoryStatements = isSupportActivity || statistics || operationalObservation ? [] : await staplerInventoryStatements(d1, {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
-      workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, operationalHolderItemId:text('operationalHolderItemId'),wasteRows,
+      workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, operationalHolderItemId:text('operationalHolderItemId'),wasteRows,operationalRecipe:true,workOrder:text('workOrder'),expectedOperationalRecipeRevisionId:payload.operationalRecipeRevisionId,
     }); } catch (error) {
       // The plan has not run. A known shortage is safe to correct; unexpected
       // errors and failures during commit keep the operation's uncertain state.
       if (error instanceof ModuleInventoryShortageError) return Response.json({ error: error.message }, { status: 400 });
+      if (error instanceof Error && (error as {code?:string}).code==='ASSEMBLY_RECIPE_PREVIEW_STALE')
+        return Response.json({error:error.message,code:'MODULE_CONFLICT'},{status:409});
       throw error;
     }
     if(operationalObservation?.label==='QC قفل'){
@@ -867,7 +873,7 @@ export async function POST(request: Request) {
     }, async result => {const record=await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first();return Response.json({record:record?{...record,consumption:await readConsumption(d1,result.id)}:record,replayed:true});});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof AssemblyModuleError)return Response.json({error:error.message,code:error.code,...error.details},{status:error.status});
-    if(error instanceof Error&&/ASSEMBLY_DEFINITION_CONFLICT|ASSEMBLY_EXECUTION_CONFLICT|ASSEMBLY_TRACE_CONFLICT/.test(error.message))return Response.json({error:'تعریف، موجودی یا هویت قطعه همزمان تغییر کرد؛ پیش‌نویس را نگه دارید و فهرست را تازه کنید.',code:'MODULE_CONFLICT'},{status:409});
+    if(error instanceof Error&&/ASSEMBLY_DEFINITION_CONFLICT|ASSEMBLY_EXECUTION_CONFLICT|ASSEMBLY_TRACE_CONFLICT|ASSEMBLY_RECIPE_CONFLICT/.test(error.message))return Response.json({error:'تعریف، موجودی یا هویت قطعه همزمان تغییر کرد؛ پیش‌نویس را نگه دارید و فهرست را تازه کنید.',code:'MODULE_CONFLICT'},{status:409});
     if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT/.test(error.message))return Response.json({error:"سابقه یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد."},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;

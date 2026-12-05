@@ -28,8 +28,8 @@ export function assemblyRuntimeFixture(){
  sql.exec("INSERT INTO warehouses(id,code,name) VALUES('TEST-AM','WH-ASSEMBLY','مونتاژ آزمون')");
  sql.exec("INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES('TEST-PERSON','TEST-PERSON','اپراتور آزمون',1); INSERT OR IGNORE INTO work_shifts(id,code,name,start_time,end_time,is_active) VALUES('TEST-SHIFT','1','شیفت آزمون','08:00','16:00',1)");
  for(const[id,name,family]of[['TEST-STP','استپلر 60P','استپلر'],['TEST-TRO','تروکار 12','تروکار'],['TEST-CLIPS','کلیپس L','کلیپس']])sql.prepare('INSERT INTO products(id,code,name,family,is_active) VALUES(?,?,?,?,1)').run(id,id,name,family);
- const routes={records:load(new URL('app/api/module-records/route.ts',root)),definitions:load(new URL('app/api/module-definitions/route.ts',root))};
- const request=(kind,body,actor='usr-yazdan',key=crypto.randomUUID())=>new Request('http://local/api/'+(kind==='records'?'module-records':'module-definitions'),{method:body===undefined?'GET':'POST',headers:{cookie:'bpa_session=test-session-'+actor,'Content-Type':'application/json','Idempotency-Key':key},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const routes={records:load(new URL('app/api/module-records/route.ts',root)),definitions:load(new URL('app/api/module-definitions/route.ts',root)),recipes:load(new URL('app/api/assembly-operational-recipes/route.ts',root))};
+ const request=(kind,body,actor='usr-yazdan',key=crypto.randomUUID(),query='')=>new Request('http://local/api/'+({records:'module-records',definitions:'module-definitions',recipes:'assembly-operational-recipes'}[kind])+query,{method:body===undefined?'GET':'POST',headers:{cookie:'bpa_session=test-session-'+actor,'Content-Type':'application/json','Idempotency-Key':key},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const post=(body,options={})=>routes.records.POST(request('records',body,options.actor,options.key));
  const definitions=()=>routes.definitions.GET(request('definitions'));
  const options=(product,mode='statistics_only')=>routes.records.GET(new Request('http://local/api/module-records?recordMode='+mode+'&optionsFor='+ encodeURIComponent(product),{headers:{cookie:'bpa_session=test-session-usr-yazdan'}}));
@@ -52,5 +52,7 @@ export function assemblyRuntimeFixture(){
   return {moduleName,productName,partName,definitionRevisionId:(await response.json()).revisionId};
  }
  const recordList=(actor,query='')=>routes.records.GET(new Request('http://local/api/module-records'+query,{headers:{cookie:'bpa_session=test-session-'+actor}}));
- return{sql,db,post,recordList,definitions,options,saveDefinitions,stock,qty,snapshot,payload,pushers,correctionTarget,raceNextWrite:(hook,predicate)=>{mutationHook=hook;mutationPredicate=predicate;},deleteModules:()=>routes.records.DELETE(new Request('http://local/api/module-records',{method:'DELETE',headers:{'x-bpa-reset-key':'LOCAL-RESET-KEY'}})),close:()=>sql.close()};
+ const operationalRecipes=(product,actor='usr-milad-zamani')=>routes.recipes.GET(request('recipes',undefined,actor,undefined,'?productName='+encodeURIComponent(product)));
+ const saveOperationalRecipes=(body,actor='usr-milad-zamani')=>routes.recipes.POST(request('recipes',body,actor));
+ return{sql,db,post,recordList,definitions,options,saveDefinitions,operationalRecipes,saveOperationalRecipes,stock,qty,snapshot,payload,pushers,correctionTarget,raceNextWrite:(hook,predicate)=>{mutationHook=hook;mutationPredicate=predicate;},deleteModules:()=>routes.records.DELETE(new Request('http://local/api/module-records',{method:'DELETE',headers:{'x-bpa-reset-key':'LOCAL-RESET-KEY'}})),close:()=>sql.close()};
 }

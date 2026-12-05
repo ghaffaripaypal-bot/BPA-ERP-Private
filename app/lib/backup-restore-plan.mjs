@@ -53,6 +53,38 @@ const receiptTables=['purchase_receipts','purchase_receipt_lines'];
 const physicalTables=['inventory_items','inventory_movements'];
 const sameRecords=(a,b)=>sameRows(a,b,[...new Set([...a,...b].flatMap(row=>Object.keys(row)))].sort());
 const returnOriginTable='injection_return_stock_origins';
+const operationalRecipesTable='assembly_flow_recipe_revisions';
+
+function prepareOperationalRecipeBackup(target,current,allowed){
+  if(!allowed.includes(operationalRecipesTable))return target;
+  const reject=()=>invalid(`بازیابی نباید تعریف نسخه‌دار مصرف یا نسخهٔ متصل به ثبت ماژول را بازنویسی کند. ${hostArchiveRestore}`);
+  const live=current?.data?.[operationalRecipesTable];
+  if(!Array.isArray(live))reject();
+  if(target?.data&&!Object.hasOwn(target.data,operationalRecipesTable)&&Array.isArray(target.tables)&&live.length===0)
+    target={...target,tables:[...target.tables,operationalRecipesTable],data:{...target.data,[operationalRecipesTable]:[]}};
+  const saved=target?.data?.[operationalRecipesTable];
+  if(!Array.isArray(saved)||!sameRecords(live,saved))reject();
+  if(live.length){
+    for(const name of ['assembly_flow_versions','assembly_flow_entities','assembly_flow_inputs']){
+      if(allowed.includes(name)&&(!Array.isArray(target.data[name])||!Array.isArray(current.data[name])||
+        !sameRecords(target.data[name],current.data[name])))reject();
+    }
+  }
+  if(allowed.includes('record_operation_details')){
+    const pins=rows=>{
+      if(!Array.isArray(rows))reject();
+      return rows.flatMap(row=>{
+        let details;
+        try{details=JSON.parse(row.details_json);}catch{return [];}
+        return details && Object.hasOwn(details,'assemblyRecipeStageKey')
+          ? [{id:row.record_id,stage:details.assemblyRecipeStageKey,revision:details.assemblyRecipeRevisionId}]:[];
+      });
+    };
+    if(!sameRecords(pins(target.data.record_operation_details),pins(current.data.record_operation_details)))reject();
+  }
+  return target;
+}
+
 async function prepareReturnOrigins(d1,target,current,allowed){
   const retainedItems=new Set(), live=current?.data?.[returnOriginTable];
   if(!allowed.includes(returnOriginTable))return {target,retainedItems};
@@ -137,6 +169,7 @@ function validateReceiptSnapshot(data,lotExemptions){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  target=prepareOperationalRecipeBackup(target,current,allowed);
   for (const table of ['payroll_overtime_sources','warehouse_catalog_assignments','injection_softener_deliveries',
     'personnel_supervision_overrides','goods_requests','goods_request_purchases','goods_request_deliveries']) {
     if (allowed.includes(table) && Array.isArray(target?.tables) && target.data &&

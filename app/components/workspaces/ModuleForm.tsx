@@ -165,7 +165,7 @@ export function ModuleForm({
     setDraftAvailable(Boolean(localStorage.getItem(moduleDraftKey)));
     setPreviousManualDraft(operationalOnly&&Boolean(localStorage.getItem(previousModuleDraftKey)));
   } catch { /* best-effort: failure is intentionally ignored */ } }, [moduleDraftKey,operationalOnly,previousModuleDraftKey]);
-  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; catalogCode?:string; sourceStage?:string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
+  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; catalogCode?:string; sourceStage?:string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[]; operationalRecipeRevisionId?: string } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const holderPreviewRevision=useRef(0);
   const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
@@ -502,6 +502,7 @@ export function ModuleForm({
           ...(capturePrintedPart?{printedPart:{code:printedPartCode}}:{}),
           ...(operationalObservation&&module==='QC قفل'?{fireQcRecordId:form.get('fireQcRecordId')}:{}),
           definitionRevisionId:productFlowOptions?.definitionRevisionId,
+          ...(!statisticsOnly&&inventoryPreview?.key===previewKey&&inventoryPreview.operationalRecipeRevisionId!==undefined?{operationalRecipeRevisionId:inventoryPreview.operationalRecipeRevisionId}:{}),
           ...(selectedRoute?.requiresOperationalHolder?{operationalHolderItemId:form.get('operationalHolderItemId')}:{}),
           reusableHolderItemId:form.get('reusableHolderItemId'),
           tracePairIds:form.getAll('tracePairIds'),traceRepairPairIds:form.getAll('traceRepairPairIds'),
