@@ -72,6 +72,14 @@ export function BomView({
   const [query, setQuery] = useState("");
   const [selectedProductId, setSelectedProductId] = useDraftState('bom-context','productId',"");
   const [selectedRevisionId, setSelectedRevisionId] = useDraftState(`bom-context:${selectedProductId}`,'revisionId',"");
+  const deepLinkApplied=useRef(false);
+  useEffect(()=>{
+    if(deepLinkApplied.current)return;
+    const linkedId=new URLSearchParams(window.location.search).get('productId');
+    if(!linkedId||!products.some(product=>product.id===linkedId&&product.isActive))return;
+    deepLinkApplied.current=true;
+    setSelectedProductId(linkedId);
+  },[products,setSelectedProductId]);
   const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [productPickerQuery, setProductPickerQuery] = useState("");
   const [notice, setNotice] = useState("");

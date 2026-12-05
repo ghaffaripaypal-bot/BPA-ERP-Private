@@ -67,3 +67,50 @@ test('authenticated raw payload cannot forge component selection or duplicate mo
   body=>{body.modules[0].code='OWNER-1';body.modules[1].code='owner-1'},
  ]){const body=payload(data);change(body);const before=snapshot(),response=await post('manager',body);assert.equal(response.status,422,await response.clone().text());assert.equal(snapshot(),before);}
 });
+
+test('product tree reads the installed 10D assembly chain and active BOM without changing production data',async()=>{
+ fixture();
+ const apiFile=new URL('app/api/product-definition-tree/route.ts',root),treeApi=load(apiFile);
+ sql.exec(`CREATE TABLE products(id TEXT PRIMARY KEY,code TEXT,name TEXT,family TEXT,variant TEXT,is_active INTEGER);
+ INSERT INTO products VALUES('ten','BPD-10','تروکار دوقلو ۱۰','تروکار','دوقلو',1),('old','OLD','محصول بایگانی','تروکار','',0);
+ CREATE TABLE bom_revisions(id TEXT PRIMARY KEY, product_id TEXT,bom_name TEXT,revision_no INTEGER,status TEXT);
+ CREATE TABLE bom_lines(id TEXT PRIMARY KEY,bom_revision_id TEXT,section TEXT,item_name TEXT,item_code TEXT,catalog_item_id TEXT,quantity TEXT,unit TEXT);
+ INSERT INTO bom_revisions VALUES('B1','ten','فرمول فعلی',7,'active'),('B0','ten','قبلی',6,'archived');
+ INSERT INTO bom_lines VALUES('line','B1','بسته‌بندی','قطعه اصلی آزمون','TEST-PART','test-part','۲','عدد');
+ INSERT INTO inventory_catalog VALUES('tyvek','ET057','تایوک چاپدار تروکار سایز 10','عدد',1);
+ INSERT INTO bom_lines VALUES('tyvek-line','B1','بسته‌بندی','تایوک چاپدار','ET057','tyvek','1','عدد');
+ INSERT INTO role_permissions VALUES('bom-manager','manager','bom',1,1,1,0);
+ CREATE TABLE warehouses(id TEXT,code TEXT,is_active INTEGER);
+ INSERT INTO warehouses VALUES('assembly','WH-ASSEMBLY',1);
+ CREATE TABLE assembly_flow_versions(id TEXT PRIMARY KEY,manifest_hash TEXT,cutoff TEXT);
+ INSERT INTO assembly_flow_versions VALUES('installed','fixture','');
+ CREATE TABLE assembly_flow_entities(version_id TEXT,entity_key TEXT,kind TEXT,family TEXT,name TEXT,catalog_id TEXT,catalog_code TEXT,unit TEXT,stock_status TEXT);
+ CREATE TABLE assembly_flow_inputs(version_id TEXT,parent_key TEXT,component_key TEXT,quantity REAL,source_row INTEGER);`);
+ const prefix='trocar:', pack=prefix+'بسته بندی 10 دوقلو - ولو یک تکه',joined=prefix+'کانولا شیرخورده سایز 10',
+  pre=prefix+'پیش تولید کانولا سایز 10',cap=prefix+'پیش تولید در کانولا',tyvek=prefix+'تایوک 10';
+ for (const [id,kind] of [[pack,'ready'],[pre,'module'],[joined,'module'],[cap,'module'],[prefix+'مغزی شیر','raw'],[prefix+'شیر','raw'],[prefix+'کانولا سایز ۱۰','raw'],[prefix+'فنر در','raw']]) sql.prepare('INSERT INTO assembly_flow_entities VALUES(?,?,?,?,?,?,?,?,?)').run('installed',id,kind,'trocar',id.slice(prefix.length),kind==='raw'?'test-part':'',kind==='raw'?'TEST-PART':'','عدد','linked');
+ sql.prepare('INSERT INTO assembly_flow_entities VALUES(?,?,?,?,?,?,?,?,?)').run('installed',tyvek,'raw','trocar','تایوک 10','','','','unit_or_code_missing');
+ for(const [parent,child,qty,row=1] of [[pack,pre,2],[pack,cap,2],[pack,tyvek,0.04,175],[cap,prefix+'فنر در',4],[pre,joined,1],[pre,prefix+'مغزی شیر',1],[joined,prefix+'شیر',1],[joined,prefix+'کانولا سایز ۱۰',1]])sql.prepare('INSERT INTO assembly_flow_inputs VALUES(?,?,?,?,?)').run('installed',parent,child,qty,row);
+ const getTree=async(actor,query='')=>treeApi.GET(new Request('http://local/api/product-definition-tree'+query,{headers:{cookie:'bpa_session=session-'+actor}}));
+ const before=snapshot();
+ assert.equal((await getTree('missing')).status,401);
+ sql.prepare("UPDATE role_permissions SET can_view=0 WHERE role_title='creator' AND view_id='master-definitions'").run();
+ assert.equal((await getTree('creator')).status,403);
+ const afterPermission=snapshot(), list=await (await getTree('manager')).json();
+ assert.deepEqual(list.products.map(p=>p.id),['ten']);
+ const response=await getTree('manager','?productId=ten');assert.equal(response.status,200,await response.clone().text());
+ const tree=await response.json();
+ assert.deepEqual(tree.operational.roots,[pack]);
+ assert.equal(tree.operational.revisionId,'installed');
+ const packing=tree.operational.stages.find(row=>row.id===pack);
+ assert.deepEqual(packing.inputs.filter(r=>r.childId).map(({childId,quantity,unit})=>[childId,quantity,unit]),[[cap,2,'عدد'],[pre,2,'عدد']]);
+ assert.deepEqual(packing.inputs.find(row=>row.id===tyvek),{id:tyvek,childId:null,name:'تایوک 10',code:'ET057',quantity:1,unit:'عدد',deferred:false,review:false});
+ assert.equal(tree.operational.stages.find(row=>row.id===cap).inputs[0].quantity,4);
+ assert.ok(tree.operational.stages.find(row=>row.id===pre).inputs.some(row=>row.childId===joined));
+ assert.deepEqual(tree.operational.stages.find(row=>row.id===joined).inputs.map(row=>row.quantity),[1,1]);
+ assert.ok(tree.editableModuleIds.includes(joined));
+ assert.equal(tree.bom.revision.id,'B1');assert.equal(tree.bom.lines.find(row=>row.id==='line').quantity,'۲');
+ assert.equal((await(await getTree('reader','?productId=ten')).json()).bom.state,'restricted');
+ assert.equal((await getTree('manager','?productId=old')).status,404);
+ assert.notEqual(before,afterPermission);assert.equal(snapshot(),afterPermission);
+});

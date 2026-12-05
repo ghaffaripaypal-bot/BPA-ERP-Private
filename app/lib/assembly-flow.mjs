@@ -142,12 +142,70 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false}
  return {active:Boolean(family),versionId:version.id,clipPress,routes:routes.map(row=>({...row,title:moduleOperationTitle(row.label)}))};
 }
 export class AssemblyInputAuthorityError extends Error {}
-export async function assemblyConversionStatements(db,p){
+
+const assemblyInputRows = `SELECT e.*,i.quantity,i.source_row FROM assembly_flow_inputs i
+ JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key
+ WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key`;
+
+/** Project the same approved inputs as a new assembly form, before any stock reads. */
+export async function readAssemblyOperationalDefinitionTree(db, productName) {
+ const flow=await assemblyRouteOptions(db,productName);
+ if(!flow.routes.length)return {revisionId:null,roots:[],stages:[]};
+ const [entities,edges,catalog,assembly,nail]=await Promise.all([
+  db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=?').bind(flow.versionId).all(),
+  db.prepare(`SELECT e.*,i.parent_key,i.quantity,i.source_row FROM assembly_flow_inputs i
+    JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key
+    WHERE i.version_id=? ORDER BY i.parent_key,i.component_key`).bind(flow.versionId).all(),
+  db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog').all(),
+  db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first(),
+  /تروکار/.test(productName)&&/(?:^|\D)(10|12)(?:\D|$)/.test(normalizeModuleText(productName))&&!/اپتیک/.test(productName)
+   ?readNailExtension(db,flow.versionId):null,
+ ]);
+ const entityById=new Map(entities.results.map(row=>[row.entity_key,row]));
+ const inputByStage=new Map();
+ for(const row of edges.results){
+  if(!inputByStage.has(row.parent_key))inputByStage.set(row.parent_key,[]);
+  inputByStage.get(row.parent_key).push(row);
+ }
+ const context={flow,entityById,inputByStage,catalog:catalog.results,assembly,nail};
+ const stages=await Promise.all(flow.routes.map(async route=>{
+  const stage={id:route.entityKey,name:route.title||route.label,
+   kind:route.group==='packaging'?'ready':'module'};
+  try{
+   const definition=await assemblyConversionStatements(db,{productName,moduleName:route.label,totalCount:1,healthyCount:1},context);
+   return {...stage,...definition,issue:''};
+  }catch(cause){
+   // Keep the installed source visible even when an operational identity is blocked.
+   return {...stage,inputs:(inputByStage.get(stage.id)||[]).map(row=>definitionTreeInput(row)),
+    issue:cause?.status===422||cause?.status===409||cause instanceof AssemblyInputAuthorityError?cause.message:
+     'اعتبارسنجی مصرف این مرحله کامل نشد؛ ردیف‌های مرجع نصب‌شده نمایش داده می‌شوند.'};
+  }
+ }));
+ const ids=new Set(stages.map(stage=>stage.id));
+ const nested=new Set();
+ for(const stage of stages)for(const input of stage.inputs){
+  if(input.childId&&!ids.has(input.childId)){
+   input.childId=null;
+   input.review=true;
+  }
+  if(input.childId&&stage.id!==input.childId)nested.add(input.childId);
+ }
+ const roots=stages.filter(stage=>stage.kind==='ready').map(stage=>stage.id);
+ return {revisionId:flow.versionId,roots:roots.length?roots:stages.filter(stage=>!nested.has(stage.id)).map(stage=>stage.id),stages};
+}
+
+function definitionTreeInput(input,deferred=false){
+ return {id:input.entity_key,childId:input.kind==='raw'?null:input.entity_key,name:input.name,code:input.catalog_code||'',
+  quantity:input.quantity*(input.unitApproval?.factor||1),unit:input.unit||'',deferred,
+  review:input.stock_status!=='linked'||(input.kind==='raw'&&!input.catalog_id)};
+}
+
+export async function assemblyConversionStatements(db,p,definitionTree){
  const error=message=>{throw p.captureInputs?new AssemblyInputAuthorityError(message):Error(message);};
  const captured=[];
  if(!Number.isSafeInteger(p.totalCount)||p.totalCount<=0||!Number.isSafeInteger(p.healthyCount)||p.healthyCount<0||p.healthyCount>p.totalCount)error('تعداد کل و سالم معتبر نیست.');
  if(!Array.isArray(p.wasteRows||[])||(p.wasteRows||[]).some(w=>!Number.isSafeInteger(w.count)||w.count<=0||typeof w.part!=='string'))error('تعداد یا قطعهٔ ضایعات معتبر نیست.');
- const options=await assemblyRouteOptions(db,p.productName,{includeRetired:Boolean(p.restored)});if(!options.active)return null;
+ const options=definitionTree?.flow||await assemblyRouteOptions(db,p.productName,{includeRetired:Boolean(p.restored)});if(!options.active)return null;
  const moduleName=normalizeModuleText(p.moduleName),selected=options.routes.find(r=>r.label===moduleName);
  const clips=familyOf(p.productName)==='clips';
  if(clips&&moduleName==='چاپ قطعات')error('چاپ قطعات برای کلیپس تعریف نشده است.');
@@ -155,7 +213,7 @@ export async function assemblyConversionStatements(db,p){
  if(!selected&&!recordOnly)error('ماژول را از مسیر مصوب فایل مرجع انتخاب کنید؛ آمار بدون مصرف برای این ماژول ثبت نمی‌شود.');
  if(recordOnly&&!clips)return [];
  if(recordOnly&&!p.wasteRows?.length)return p.preview?[]:[db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.assemblyFlowWasteVersion',?) WHERE record_id=?").bind(options.versionId,p.recordId)];
- const nailContext=/تروکار/.test(p.productName)&&/(?:^|\D)(10|12)(?:\D|$)/.test(normalizeModuleText(p.productName))&&!/اپتیک/.test(p.productName)?await readNailExtension(db,options.versionId):null;
+ const nailContext=definitionTree?definitionTree.nail:/تروکار/.test(p.productName)&&/(?:^|\D)(10|12)(?:\D|$)/.test(normalizeModuleText(p.productName))&&!/اپتیک/.test(p.productName)?await readNailExtension(db,options.versionId):null;
  const prior=p.restored?await db.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(p.recordId).first():null;
  let priorDetails={};try{priorDetails=JSON.parse(prior?.details_json||'{}');}catch{ /* best-effort: failure is intentionally ignored */ }
  const useNail=Boolean(nailContext&&(!p.restored||(priorDetails.assemblyNailExtension?.rule===nailContext.rule&&priorDetails.assemblyNailExtension?.versionId===options.versionId))&&selected&&(selected.entityKey===nailContext.entity.entity_key||nailContext.parentKeys.includes(selected.entityKey)));
@@ -163,10 +221,12 @@ export async function assemblyConversionStatements(db,p){
  const useClipGlue=Boolean(clipPress&&selected?.entityKey===clipPress.glue.entity_key&&(!p.restored||priorDetails.clipGluePressVersion===options.versionId));
  // Freeze each historical glue record to the source policy under which it was issued.
  const directPressGlue=useClipGlue&&(!p.restored||priorDetails.clipGlueInput==='pressed-stock');
- const route=isClipPress?clipPress.press:selected?(await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first()||(useNail&&selected.entityKey===nailContext.entity.entity_key?nailContext.entity:null)):{name:moduleName,kind:'qc'};
+ const sourceEntity=selected&&!isClipPress&&(definitionTree?definitionTree.entityById.get(selected.entityKey):
+  await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first());
+ const route=isClipPress?clipPress.press:selected?(sourceEntity||(useNail&&selected.entityKey===nailContext.entity.entity_key?nailContext.entity:null)):{name:moduleName,kind:'qc'};
  if(!route)error('مسیر مصرف ماژول در نسخهٔ مرجع یافت نشد.');
- const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
- const catalog=(await db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog').all()).results;
+ const assembly=definitionTree?definitionTree.assembly:await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
+ const catalog=definitionTree?.catalog||(await db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog').all()).results;
  const priorIndicator=priorDetails.staplerIndicatorApproval;
  const indicatorProduct=route.family==='stapler'&&route.kind==='ready'&&route.entity_key===staplerIndicatorInput.parentKey&&(!p.restored||priorIndicator)
    ?await staplerIndicatorProduct(db,p.productName):null;
@@ -185,7 +245,8 @@ export async function assemblyConversionStatements(db,p){
    ||priorSilicone.code!==silicone.code||priorSilicone.unit!==silicone.base_unit))
    throw Object.assign(Error(trocarSiliconeTwelve.conflictMessage),{status:409});
  const useSilicone=silicone&&(!p.restored||priorSilicone||(p.captureInputs&&p.priorSpringCatalogIds?.includes(silicone.id)));
- let inputs=selected?(await db.prepare('SELECT e.*,i.quantity,i.source_row FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>{
+ let inputs=selected?(definitionTree?(definitionTree.inputByStage.get(route.entity_key)||[]).map(row=>({...row})):
+  (await db.prepare(assemblyInputRows).bind(options.versionId,route.entity_key).all()).results).map(e=>{
   if(indicator&&e.entity_key===staplerIndicatorInput.componentKey&&e.kind==='raw'&&e.catalog_code===staplerIndicatorInput.legacyCode&&e.quantity===staplerIndicatorInput.quantity)
    return {...e,catalog_id:indicator.id,catalog_code:indicator.code,unit:staplerIndicatorInput.unit,stock_status:'linked',ownerStaplerIndicator:true,identityApproval:staplerIndicatorInput};
   if(tyvek&&e.entity_key===tyvekPolicy.componentKey&&e.kind==='raw'&&e.source_row===tyvekPolicy.sourceRow&&
@@ -222,6 +283,7 @@ export async function assemblyConversionStatements(db,p){
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
  const deferred=labelHandoff?moduleDeferredInputs(inputs):null;
+ if(definitionTree)return {inputs:inputs.map(row=>definitionTreeInput(row,Boolean(deferred?.deferred.includes(row))))};
  if(deferred)inputs=deferred.kept;
  // Only revisions of previously approved records retain the packing source.
  // New registrations consume every input from the assembly warehouse.
