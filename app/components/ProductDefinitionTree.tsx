@@ -101,11 +101,13 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
   const stage=stageIndex.get(id);
   if(!stage||path.includes(id))return <li key={id}>پیوند مرحله نیازمند بازبینی است.</li>;
   const next=[...path,id];
+  const lockedReason=currentRecipe?.lockedStageReasons?.[id];
   return <li key={id}><details open={path.length<2}>
    <summary><span>{stage.name}</span>{incoming&&<bdi>{amount(incoming.quantity,incoming.unit)}</bdi>}</summary>
    {stage.issue&&<p className="product-tree-issue" role="note">{stage.issue}</p>}
    {currentRecipe?.canEdit&&currentRecipe.schemaReady&&currentRecipe.editableStageKeys.includes(id)&&
     <button type="button" className="ghost" onClick={()=>setOperationalStage(id)}>ویرایش ورودی‌های عملیاتی این مرحله</button>}
+   {lockedReason&&!stage.issue&&<details className="product-tree-issue"><summary>محدودهٔ تغییر این مرحله</summary><p>{lockedReason}</p></details>}
    {eligible.has(id)&&<button type="button" className="ghost" onClick={()=>showStage(id)}>باز کردن تعریف نسخه‌دار این مرحله</button>}
    <ul>{stage.inputs.map(line=>line.childId?renderOperational(line.childId,next,line):
     <li key={line.id} className="product-tree-line"><span>{line.name} {line.code&&<bdi>{line.code}</bdi>}

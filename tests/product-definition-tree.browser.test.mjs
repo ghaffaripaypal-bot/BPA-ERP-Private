@@ -26,7 +26,8 @@ test('current product tree loads its actual recipe, supports keyboard and drag m
  t.after(async()=>{await browser.close();await server.close()});
  for(const width of[1440,390])await t.test('approved current defaults and operational workflow at '+width,async()=>{
   const page=await browser.newPage({viewport:{width,height:900}}),post=[];
-  let recipe={flowVersionId:'installed',revisionId:'',schemaReady:true,canEdit:true,editableStageKeys:[pre,joined],overrides:{}};
+  let recipe={flowVersionId:'installed',revisionId:'',schemaReady:true,canEdit:true,editableStageKeys:[pre,joined],overrides:{},
+   lockedStageReasons:{[pack]:'این مسیر بسته‌بندی منبع مصوب مستقل دارد.'}};
   await page.route('**/api/module-definitions',async route=>route.fulfill({json:definitions}));
   await page.route('**/api/product-definition-tree*',async route=>{
    if(!route.request().url().includes('productId='))return route.fulfill({json:{products:[product]}});
@@ -43,8 +44,11 @@ test('current product tree loads its actual recipe, supports keyboard and drag m
   await page.getByText(name(pack),{exact:true}).waitFor();
   assert.equal(await page.getByLabel('محصول فعال').inputValue(),product.id);
   assert.equal(await page.getByLabel('نوع تعریف').inputValue(),'operational');
+  await page.getByText('محدودهٔ تغییر این مرحله',{exact:true}).click();
+  await page.getByText('این مسیر بسته‌بندی منبع مصوب مستقل دارد.',{exact:true}).waitFor();
   await page.getByRole('button',{name:'ویرایش ورودی‌های عملیاتی این مرحله'}).first().click();
   const editor=page.getByRole('form',{name:'ویرایش ورودی‌های مسیر عملیاتی'});
+  await editor.getByText('اگر مرحله بین چند محصول',{exact:false}).waitFor();
   const handle=editor.getByRole('button',{name:'جابه‌جایی عملیاتی '+name(center)});
   if(width===1440){
    await handle.dragTo(editor.locator('summary').filter({hasText:name(joined)}));
@@ -56,6 +60,10 @@ test('current product tree loads its actual recipe, supports keyboard and drag m
   await editor.getByLabel('دلیل اصلاح مسیر عملیاتی').fill('اصلاح تعریف مرحله آزمون');
   await editor.getByRole('button',{name:'بازبینی مسیر عملیاتی'}).click();
   assert.equal(post.length,0);
+  const review=editor.getByRole('status').filter({hasText:'تغییرهای پیش‌نویس'});
+  await review.getByText('مغزی شیر',{exact:true}).first().waitFor();
+  assert.ok((await review.innerText()).includes('فعلی ۱ عدد'));
+  assert.ok((await review.innerText()).includes('پیش‌نویس ۲ عدد'));
   await editor.getByRole('button',{name:'فعال‌سازی نسخهٔ عملیاتی'}).click();
   await editor.getByText('نسخهٔ جدید مسیر عملیاتی ذخیره شد.').waitFor();
   assert.equal(post.length,1);

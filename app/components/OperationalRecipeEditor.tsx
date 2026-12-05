@@ -4,7 +4,7 @@ import {useEffect,useMemo,useState,type DragEvent,type FormEvent} from 'react';
 import {parseIntegerInput} from '../lib/integer-input.mjs';
 
 export type OperationalRecipeState={flowVersionId:string;revisionId:string;schemaReady:boolean;canEdit:boolean;
- editableStageKeys:string[];overrides:Record<string,{componentKey:string;quantity:number}[]>};
+ editableStageKeys:string[];overrides:Record<string,{componentKey:string;quantity:number}[]>;lockedStageReasons?:Record<string,string>};
 type Component={componentKey:string;quantity:number|string};
 type Stage={id:string;name:string;inputs:{id:string;name:string;code:string;quantity:number;unit:string}[]};
 type Draft={flowVersionId:string;baseRevisionId:string;stages:Record<string,Component[]>;reason:string};
@@ -107,7 +107,7 @@ export function OperationalRecipeEditor({productName,userId,recipe,stages,select
  const selected=editing&&rows[editing.parentKey]?.[editing.index];
  return <form className="product-tree-move" onSubmit={save} aria-label="ویرایش ورودی‌های مسیر عملیاتی">
   <h4>پیش‌نویس ورودی‌های مسیر عملیاتی</h4>
-  <p className="muted">این نسخه برای ثبت‌های عملیاتی جدید بدون دستور کار اعمال می‌شود. اسناد قبلی و دستورهای ابلاغ‌شده نسخهٔ خودشان را دارند.</p>
+  <p className="muted">این نسخه برای ثبت‌های عملیاتی جدید بدون دستور کار اعمال می‌شود. اگر مرحله بین چند محصول یا گونه مشترک است، تغییر در همهٔ مسیرهای استفاده‌کننده اعمال می‌شود. اسناد قبلی و دستورهای ابلاغ‌شده نسخهٔ خودشان را دارند.</p>
   {error&&<p role="alert" className="form-error">{error}</p>}
   {storageIssue&&<p role="alert">{storageIssue}</p>}
   {message&&<p role="status">{message}</p>}
@@ -136,7 +136,24 @@ export function OperationalRecipeEditor({productName,userId,recipe,stages,select
    </ul>
   </details></li>)}</ul>
   <label>دلیل اصلاح مسیر عملیاتی<textarea value={reason} disabled={busy||Boolean(draft&&!current)} maxLength={1000} onChange={event=>change(rows,event.target.value)}/></label>
-  {review&&<div role="status"><p>مرحله‌های تغییرکرده</p><ul>{changes.map(stage=><li key={stage.id}>{stage.name} · {amount.format(rows[stage.id].length)} جزء</li>)}</ul></div>}
+  {review&&<div role="status">
+   <p>تغییرهای پیش‌نویس</p>
+   <ul>{changes.map(stage=>{
+    const previous=new Map(baseline[stage.id].map(line=>[line.componentKey,line.quantity]));
+    const next=new Map(rows[stage.id].map(line=>[line.componentKey,parseIntegerInput(line.quantity,1).value]));
+    const changed=[...new Set([...previous.keys(),...next.keys()])].filter(key=>previous.get(key)!==next.get(key));
+    const quantity=(value:number|null|undefined,unit:string)=>value==null?'—':`${amount.format(value)} ${unit}`;
+    return <li key={stage.id}><span>{stage.name}</span>
+     {!changed.length?<small>ترتیب نمایش جزءها جابه‌جا شده است.</small>:<ul>{changed.map(key=>{
+      const input=metadata.get(key),unit=input?.unit||'عدد';
+      return <li key={key} className="product-tree-line"><span>{input?.name||key}</span>
+       <small>فعلی <bdi>{quantity(previous.get(key),unit)}</bdi></small>
+       <small>پیش‌نویس <bdi>{quantity(next.get(key),unit)}</bdi></small>
+      </li>;
+     })}</ul>}
+    </li>;
+   })}</ul>
+  </div>}
   <div className="form-actions">
    <button className="primary" disabled={busy||!changes.length||Boolean(draft&&!current)}>{busy?'در حال ذخیره…':review?'فعال‌سازی نسخهٔ عملیاتی':'بازبینی مسیر عملیاتی'}</button>
    {(draft||storageIssue)&&<button type="button" className="secondary" disabled={busy} onClick={discard}>کنارگذاشتن پیش‌نویس عملیاتی</button>}
