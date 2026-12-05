@@ -506,9 +506,9 @@ test('authorized workspace, operational and sensitive citations survive history 
     await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
   };
   await submitWithSource('پروژه‌های مجازم را بگو','پروژه مجاز نمونه','پروژه‌های مجاز','/?view=tasks');
-  await submitWithSource('اطلاعات ساختار محصول BROWSER-ERP-10 را بگو','محصول مجاز نمونه','محصولات','/?view=bom');
+  await submitWithSource('مشخصات ثبت‌شدهٔ محصول BROWSER-ERP-10 را بگو','محصول مجاز نمونه','محصولات','/?view=bom');
   await submitWithSource('پیام‌های گفت‌وگوی سازمانی نمونه را بگو','گفت‌وگوی سازمانی','گفت‌وگوی سازمانی','/?view=chat');
-  await submitWithSource('ساختار محصول با کد ناشناخته را بخوان','ردیف منطبقی','محصولات','/?view=bom');
+  await submitWithSource('مشخصات محصول با کد ناشناخته را بخوان','ردیف منطبقی','محصولات','/?view=bom');
   await page.reload();
   ({panel,question}=await open(launcher,page));
   await openSources(panel);
@@ -563,7 +563,7 @@ test('a phone downloads the packaged PDF and Excel of the same finished warehous
     VALUES('other','warehouse:inventory-output',1,0,0,0,'test');
     INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES
     ('user','other','warehouse:inventory-output','export',1),('user','other','warehouse:inventory-output','print',1);`);
-  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{withHistory:true,withGlobalRead:true,withBundledPdf:true,seed},'dark');
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{withHistory:true,withGlobalRead:true,withBundledExport:true,seed},'dark');
   await page.goto(server.origin+'/?demo=stock&mode=chat');
   const {panel,question}=await open(launcher,page);
   await submit(panel,question,'Mojoodie anbare mahsool nahai');
@@ -620,4 +620,40 @@ test('on a phone the cannula stage answer and its subsequent file open from the 
   assert.equal(row['مرحله'],'پیش‌تولید');
   assert.equal(row['سایزهای مستند مرحله'],'10، 12');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+});
+
+test('a named stock answer shows the selected warehouse source before and after reload', {timeout:30000}, async t=>{
+  const {server,page,launcher}=await browserFixture(t,{width:390,height:844},{
+    withHistory:true,withGlobalRead:true,
+    provider:{respond(){throw Error('Named stock should not require planner selection');}},
+  });
+  await page.goto(server.origin+'/?demo=stock&mode=chat');
+  let {panel,question}=await open(launcher,page);
+  await submit(panel,question,'موجودی PA-BF-23 در انبار WH-FP چقدر است؟');
+
+  async function checkSource() {
+    const answer=panel.locator('.erp-assistant-chat-text').filter({hasText:'۱۰ عدد'});
+    await answer.waitFor({timeout:5000});
+    await panel.getByRole('button',{name:'توقف پاسخ',exact:true}).waitFor({state:'hidden'});
+    assert.equal(await panel.locator('.erp-assistant-sources > summary').count(),1);
+    await openSources(panel);
+    const source=panel.getByRole('link',{name:'ماندهٔ فیزیکی انبارهای مجاز',exact:true});
+    assert.equal(await source.getAttribute('href'),'/?view=warehouse&section=stock&stockWarehouse=FIN');
+  }
+
+  await checkSource();
+  await page.route('**/api/erp-assistant/history', async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    const [turn]=data.turns;
+    const [source]=turn.sources;
+    for (const suffix of ['&stockWarehouse=PACK','&extra=PACK','&stockQuery=%2BPA-BF-23']) {
+      turn.sources.push({...source,label:'پیوند نامعتبر',href:source.href+suffix});
+    }
+    await route.fulfill({response,json:data});
+  });
+  await page.reload();
+  ({panel}=await open(launcher,page));
+  await checkSource();
+  assert.equal(await panel.getByRole('link',{name:'پیوند نامعتبر',exact:true}).count(),0);
 });

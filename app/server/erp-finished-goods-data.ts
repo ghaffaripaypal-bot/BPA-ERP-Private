@@ -3,6 +3,7 @@ import {actualDateError, productionDateKey, traceableLot} from '../lib/factory-i
 import {isValidJalaliDate, latinDigits, normalizeTextSql} from '../lib/production-period.mjs';
 import {isFactoryManager, isProductionManager} from '../lib/system-access.mjs';
 import {warehouseStockViewScope} from '../lib/warehouse-settings.mjs';
+import type { AssistantSource } from '../lib/erp-assistant-protocol';
 
 export const maximumStockRows = 500;
 export const maximumFinishedWarehouses = 100;
@@ -11,7 +12,8 @@ const maximumDistinctDates = 4;
 const maximumLookupCandidates = 8;
 
 export class FinishedGoodsError extends Error {
-  constructor(readonly code: string, readonly status: number, readonly choices: readonly FinishedProduct[] = []) {
+  constructor(readonly code: string, readonly status: number, readonly choices: readonly FinishedProduct[] = [],
+    readonly source?: AssistantSource) {
     super(code);
   }
 }

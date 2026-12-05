@@ -130,7 +130,7 @@ async function forwardAssistant(req, res, reqUrl, handlers) {
   else res.end();
 }
 
-export async function startErpAssistantPreview({ provider, withHistory = false, withFinishedGoods = false, withGlobalRead = false, withBundledPdf = false, seed } = {}) {
+export async function startErpAssistantPreview({ provider, withHistory = false, withFinishedGoods = false, withGlobalRead = false, withBundledExport = false, seed } = {}) {
   const files = await bundlePreview();
   const temp = resolve(tmpdir());
   const folder = withHistory ? await mkdtemp(join(temp, 'bpa-assistant-preview-')) : null;
@@ -178,8 +178,7 @@ export async function startErpAssistantPreview({ provider, withHistory = false, 
       };
       routes.set(chatPath + '/history', fixture.load(new URL('../../app/api/erp-assistant/history/route.ts', import.meta.url)));
       routes.set(chatPath + '/image', fixture.load(new URL('../../app/api/erp-assistant/image/route.ts', import.meta.url)));
-      const sourceExport = fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url));
-      if (withBundledPdf) {
+      if (withBundledExport) {
         const output = resolve(root, 'output');
         await mkdir(output, { recursive: true });
         exportStage = await mkdtemp(join(output, 'bpa-assistant-export-'));
@@ -189,14 +188,9 @@ export async function startErpAssistantPreview({ provider, withHistory = false, 
         const { env } = await import(pathToFileURL(environmentFile).href);
         Object.assign(env, environment, { DB: fixture.db });
         const { routes: bundledRoutes } = await import(pathToFileURL(join(exportStage, 'routes.mjs')).href);
-        const packaged = bundledRoutes[chatPath + '/export'];
-        const getExport = (request, method) => {
-          const route = new URL(request.url).searchParams.get('format') === 'pdf' ? packaged : sourceExport;
-          return route[method](request);
-        };
-        routes.set(chatPath + '/export', { HEAD: request => getExport(request, 'HEAD'), GET: request => getExport(request, 'GET') });
+        routes.set(chatPath + '/export', bundledRoutes[chatPath + '/export']);
       } else {
-        routes.set(chatPath + '/export', sourceExport);
+        routes.set(chatPath + '/export', fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url)));
       }
       routes.set(chatPath + '/aliases', fixture.load(new URL('../../app/api/erp-assistant/aliases/route.ts', import.meta.url)));
     }

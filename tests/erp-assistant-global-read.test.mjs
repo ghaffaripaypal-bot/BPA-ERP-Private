@@ -130,13 +130,119 @@ test('discovery resolves transliterated aliases, reports ambiguous family and sc
 
 async function ask(api, question, respond, mode = 'auto') {
   const origin='https://erp.example.test';
-  const handler=api.createErpAssistantRoutes({respond},{reserve:async()=>{}});
+  const handler=api.createErpAssistantRoutes(typeof respond==='function'?{respond}:respond,{reserve:async()=>{}});
   const response=await handler.POST(new Request(origin+'/api/erp-assistant',{
     method:'POST',headers:{origin,cookie:'bpa_session=a','content-type':'application/json'},body:JSON.stringify({question,mode}),
   }));
   assert.equal(response.status,200);
   return (await response.text()).trim().split('\n').map(JSON.parse);
 }
+
+test('named stock binds the exact product and warehouse without a planner', async t => {
+  const {api,change}=fixture(t);
+  const unused = () => { throw new Error('Named stock should not require planner selection'); };
+  for (const question of [
+    'موجودی فورسپس سایز ۲۳ در انبار محصول نهایی چقدر است؟',
+    'مانده PA-BF-23 در انبار WH-FIN چقدره؟',
+    'موجودی PA-BF-23 در انبار WH-FIN امروز چقدر است؟',
+  ]) {
+    const frames=await ask(api,question,unused);
+    assert.deepEqual(frames.map(frame=>frame.type),['source','delta','done']);
+    assert.equal(frames[0].source.href,'/?view=warehouse&section=stock&stockWarehouse=F');
+    assert.match(frames[1].text,/انبار محصول نهایی · فورسپس سایز ۲۳ · ۱۰ عدد/);
+    assert.doesNotMatch(frames[1].text,/۱۶ عدد|۶۹ عدد|۲۰۰ عدد|محرمانه/);
+  }
+  for (const question of [
+    'موجودی PA-BF-23 در انبار WH-FIN در هفتهٔ گذشته چقدر است؟',
+    'موجودی PA-BF-23 در انبار WH-FIN در تاریخ ۱۴۰۵/۰۹/۰۱ چقدر بود؟',
+  ]) {
+    const past=await ask(api,question,unused);
+    assert.deepEqual(past.map(frame=>frame.type),['delta','done']);
+    assert.match(past[0].text,/ماندهٔ تاریخی/);
+    assert.doesNotMatch(past[0].text,/۱۰ عدد/);
+  }
+  const hidden=await ask(api,'موجودی PA-BF-23 در انبار WH-HIDDEN چقدر است؟',unused);
+  assert.deepEqual(hidden.map(frame=>frame.type),['delta','done']);
+  assert.doesNotMatch(hidden[0].text,/محرمانه|۲۰۰ عدد/);
+
+  change(`INSERT INTO erp_assistant_aliases(owner_user_id,alias_key,alias,alias_id,target_kind,target_id)
+    VALUES('A','قطعه تست','قطعه تست','9e55c1bf-ad54-471f-8895-10d6059826b4','inventory-catalog','CAT-FD96CD1D-2');`);
+  const byAlias=await ask(api,'موجودی قطعه تست در انبار محصول نهایی چقدر است؟',unused);
+  assert.equal(byAlias[0].type,'source');
+  assert.match(byAlias[1].text,/انبار محصول نهایی · فورسپس سایز ۲۳ · ۱۰ عدد/);
+
+  change(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
+    VALUES ('LEGACY-1','F','','قطعه بدون شناسنامه','عدد',17,'DEMO-LEGACY');`);
+  const legacy=await ask(api,'موجودی قطعه بدون شناسنامه در انبار محصول نهایی چقدر است؟',unused);
+  assert.match(legacy[1].text,/۱۷ عدد/);
+  assert.equal(legacy[0].type,'source');
+
+  change(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES ('DUP','DEMO-DUP','فورسپس سايز ۲۳','عدد');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
+      VALUES ('AMBIGUOUS','F','DUP','فورسپس سایز ۲۳','عدد',99,'DEMO-DUP-LOT');`);
+  const ambiguous=await ask(api,'موجودی فورسپس سایز ۲۳ در انبار محصول نهایی چقدر است؟',unused);
+  assert.deepEqual(ambiguous.map(frame=>frame.type),['delta','done']);
+  assert.match(ambiguous[0].text,/کد دقیق کالا/);
+  assert.doesNotMatch(ambiguous[0].text,/۱۰ عدد|۹۹ عدد/);
+});
+
+test('named stock rechecks the selected warehouse after emitting the source', async t=>{
+  const {api,change}=fixture(t);
+  const gateway=api.createErpAssistantRoutes({
+    respond(){throw new Error('Named stock should not require planner selection');},
+  },{reserve:async()=>{}});
+  const origin='https://erp.example.test';
+  const response=await gateway.POST(new Request(origin+'/api/erp-assistant',{
+    method:'POST',headers:{origin,cookie:'bpa_session=a','content-type':'application/json'},
+    body:JSON.stringify({question:'موجودی PA-BF-23 در انبار WH-FIN چقدر است؟',mode:'auto'}),
+  }));
+  const stream=response.body.getReader(),decoder=new TextDecoder();
+  assert.equal(JSON.parse(decoder.decode((await stream.read()).value)).type,'source');
+  change("UPDATE warehouses SET keeper_user_id='B' WHERE id='F'");
+  const denied=JSON.parse(decoder.decode((await stream.read()).value));
+  assert.equal(denied.error?.code,'ACCESS_DENIED');
+  await stream.cancel();
+});
+
+test('a report cannot substitute an unrelated authorized report or a discovery result', async t => {
+  const {api,change}=fixture(t);
+  change("INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES('chart-view','نقش موجودی','org-chart',1)");
+  const frames=await ask(api,'خلاصه مرخصی پرسنل خودی را بررسی کن',async function* ({tools}) {
+    assert.ok(tools.find(tool=>tool.name==='workspace_report')?.parameters.properties.resource.enum.includes('org-chart'));
+    yield {type:'tool',name:'workspace_report',args:{resource:'org-chart',filters:{}}};
+    yield {type:'tool',name:'erp_search',args:{query:'قالب دیسک',kinds:['master-definitions']}};
+    yield {type:'delta',text:'مرخصی: ۹۹۹ ساعت.'};
+  });
+  assert.deepEqual(frames.map(frame=>frame.type),['delta','done']);
+  assert.match(frames[0].text,/مرخصی/);
+  assert.doesNotMatch(frames[0].text,/چارت|قالب دیسک|۹۹۹|ردیف منطبقی/);
+});
+
+test('a tool-free planner reply cannot promote a leave fact to general conversation', async t => {
+  const {api}=fixture(t);
+  const frames=await ask(api,'خلاصه مرخصی پرسنل خودی را بررسی کن',{
+    conversational:true,
+    async converse(_question,_controls,purpose) {
+      return purpose==='intent' ? 'conversation' : 'مانده مرخصی ۹۹۹ ساعت است.';
+    },
+    async *respond() { yield {type:'delta',text:'مانده مرخصی ۹۹۹ ساعت است.'}; },
+  });
+  assert.deepEqual(frames.map(frame=>frame.type),['delta','done']);
+  assert.match(frames[0].text,/مرخصی/);
+  assert.doesNotMatch(frames[0].text,/۹۹۹/);
+});
+
+test('a packaging warehouse qualifies a stock report without admitting packaging records', async t => {
+  const {api,change}=fixture(t);
+  change("INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES('packing','نقش موجودی','packaging:batches',1)");
+  const frames=await ask(api,'موجودی فورسپس سایز ۲۳ در انبار محصول نهایی و انبار بسته‌بندی را مقایسه کن',async function* () {
+    const wrong=yield {type:'tool',name:'operational_report',args:{resource:'packaging-batches'}};
+    assert.equal(wrong.data.status,'REPORT_TOPIC_MISMATCH');
+    yield {type:'tool',name:'warehouse_stock_summary',args:{kind:'products',code:'PA-BF-23'}};
+  });
+  assert.deepEqual(frames.map(frame=>frame.type),['source','delta','done']);
+  assert.match(frames[1].text,/۱۰ عدد[\s\S]*۱۶ عدد/);
+});
 
 test('an available discovery round can recover a wrong report choice for unseen stock phrasing', async t => {
   const {api}=fixture(t);

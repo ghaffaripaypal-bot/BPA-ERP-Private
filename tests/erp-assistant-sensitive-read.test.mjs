@@ -19,7 +19,9 @@ const bounds = {from,to};
 const permits = (row,code) => row instanceof Error && row.code===code;
 
 const buildResult = await build({
-  entryPoints:[fileURLToPath(route)],bundle:true,write:false,platform:'node',format:'cjs',target:'node24',
+  stdin:{contents:"export * from './erp-assistant-sensitive-read'; export { resolveAssistantLeaveQuery } from './erp-assistant-leave-query';",
+    resolveDir:dirname(fileURLToPath(route)),loader:'ts'},
+  bundle:true,write:false,platform:'node',format:'cjs',target:'node24',
   plugins:[{name:'synthetic-d1',setup(bundle){
     bundle.onResolve({filter:/^cloudflare:workers$/},()=>({path:'cloudflare:workers',external:true}));
   }}],
@@ -140,6 +142,70 @@ test('real payroll grants, masked attendance and leave row membership stay separ
   assert.equal(leave.preview.rows[0].minutes,60);
   assert.doesNotMatch(JSON.stringify(leave),/PRIVATE-LEAVE/);
   await assert.rejects(api.readAssistantSensitiveDataset(request('a'),{dataset:'leave_window',personnelId:'P-B',...bounds}),error=>permits(error,'ACCESS_DENIED'));
+});
+
+test('my leave window resolves the authenticated personnel link and rechecks it on readback',async t=>{
+  const {api,change}=fixture(t);
+  const query={dataset:'leave_window',personnelId:'self',...bounds};
+  const result=await api.readAssistantSensitiveDataset(request('a'),query);
+  assert.equal(result.preview.rows[0].minutes,60);
+  assert.equal(result.source.href,'/?view=leave');
+  assert.equal(await api.recheckSensitiveSpec(request('b'),result.spec),false);
+  change("DELETE FROM daily_report_penalty_links WHERE user_id='A'");
+  await assert.rejects(api.readAssistantSensitiveDataset(request('a'),query),error=>permits(error,'ACCESS_DENIED'));
+  assert.equal(await api.recheckSensitiveSpec(request('a'),result.spec),false);
+  change("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-milad-zamani','synthetic-owner','مالک آزمایشی','نقش آزمون الف'); INSERT INTO app_sessions(id,user_id,expires_at) VALUES('owner','usr-milad-zamani','2099-01-01');");
+  await assert.rejects(api.readAssistantSensitiveDataset(request('owner'),query),error=>permits(error,'ACCESS_DENIED'));
+  change("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('usr-milad-zamani','P-A','fixture')");
+  assert.equal((await api.readAssistantSensitiveDataset(request('owner'),query)).preview.rows[0].minutes,60);
+});
+
+test('leave balance uses approved entitlement, reports unknown basis, and keeps person scope',async t=>{
+  const {api,change}=fixture(t);
+  change(`INSERT INTO personnel_leave_entitlements(personnel_id,effective_from,opening_minutes,annual_minutes,carry_minutes,revision,updated_by_user_id,updated_by_name)
+      VALUES('P-A','1405/08/01',120,480,0,1,'A','آزمایشی');
+    INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_category,leave_date,minutes,status,created_by_user_id,created_by_name)
+      VALUES('PENDING-A','P-A','پرسنل نخست','hourly','annual','1405/08/18',30,'pending_manager','A','آزمایشی');`);
+  const query={dataset:'leave_balance',personnelId:'self'};
+  const result=await api.readAssistantSensitiveDataset(request('a'),query);
+  assert.equal(result.preview.rows[0].availableMinutes,540);
+  assert.equal(result.preview.rows[0].dayMinutes,540);
+  assert.equal(result.source.href,'/?view=leave');
+  assert.equal((await api.readAssistantSensitiveDataset(request('a'),{...query,personnelId:'P-A'})).preview.rows[0].availableMinutes,540);
+  await assert.rejects(api.readAssistantSensitiveDataset(request('b'),{...query,personnelId:'P-A'}),error=>permits(error,'ACCESS_DENIED'));
+  const unknown=await api.readAssistantSensitiveDataset(request('b'),query);
+  assert.equal(unknown.preview.rows[0].availableMinutes,null);
+  assert.match(unknown.preview.rows[0].status,/نامشخص/);
+  change("UPDATE personnel_leaves SET status='registered' WHERE id='PENDING-A'");
+  assert.equal(await api.recheckSensitiveSpec(request('a'),result.spec),false);
+  assert.equal((await api.readAssistantSensitiveDataset(request('a'),query)).preview.rows[0].availableMinutes,510);
+});
+
+test('ordinary leave questions select only a unique visible personnel identity and bounded Jalali dates',async t=>{
+  const {api,change}=fixture(t);
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('a'),'مرخصی‌های من در آذر ۱۴۰۵ را نشان بده'),{
+    state:'read',args:{dataset:'leave_window',personnelId:'self',from:'1405/09/01',to:'1405/09/30'},
+  });
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('a'),'مرخصی‌هام از ۱۴۰۵/۰۹/۰۱ تا ۱۴۰۵/۰۹/۱۵ رو نشون بده'),{
+    state:'read',args:{dataset:'leave_window',personnelId:'self',from:'1405/09/01',to:'1405/09/15'},
+  });
+  assert.equal(await api.resolveAssistantLeaveQuery(request('a'),'مرخصی‌های من در آذر ۱۴۰۵ و آبان ۱۴۰۵'),null);
+  assert.equal(await api.resolveAssistantLeaveQuery(request('a'),'مرخصی من در ۱۴۰۵/۰۹/۳۱'),null);
+  assert.equal(await api.resolveAssistantLeaveQuery(request('a'),'مانده مرخصی TEST-A و TEST-B چقدر است؟'),null);
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('a'),'ماندهٔ مرخصی پرسنل نخست چقدر است؟'),{
+    state:'read',args:{dataset:'leave_balance',personnelId:'P-A'},
+  });
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('a'),'مانده مرخصی شماره پرسنلی TEST-A چقدره؟'),{
+    state:'read',args:{dataset:'leave_balance',personnelId:'P-A'},
+  });
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('a'),'مانده مرخصی P-A چقدره؟'),{
+    state:'read',args:{dataset:'leave_balance',personnelId:'P-A'},
+  });
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('b'),'مانده مرخصی TEST-A'),{state:'missing'});
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('a'),'مانده مرخصی نخست'),{state:'ambiguous'});
+  change("UPDATE personnel SET full_name='پرسنل نخست' WHERE id='P-B'");
+  change("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-milad-zamani','synthetic-owner','مالک آزمایشی','نقش آزمون الف'); INSERT INTO app_sessions(id,user_id,expires_at) VALUES('owner','usr-milad-zamani','2099-01-01');");
+  assert.deepEqual(await api.resolveAssistantLeaveQuery(request('owner'),'مانده مرخصی پرسنل نخست چقدر است؟'),{state:'ambiguous'});
 });
 
 test('chat is participant-only on SQL rows with no presence change, attachment, deletion or file grant',async t=>{

@@ -238,7 +238,7 @@ export async function readFinishedGoodsStock(request: Request, args: unknown, qu
       const found = await discoverFinishedStockSelection(db, user, warehouseIds, question, value);
       if (found?.product) product = found.product;
       else if (found?.family) products = await resolveFinishedFamily(db, found.family);
-      else if (found?.choices.length) throw new FinishedGoodsError(error.code, error.status, found.choices);
+      else if (found?.choices.length) throw new FinishedGoodsError(error.code, error.status, found.choices, source);
       else throw error;
     }
   }

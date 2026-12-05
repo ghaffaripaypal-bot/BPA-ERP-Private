@@ -54,10 +54,10 @@ function sourceLink(source: AssistantSource) {
   if (view === 'finance') return only('view', 'finance') && ['ledger', 'tehran'].includes(search.get('finance') ?? '');
   if (view !== 'warehouse') return false;
   const section = search.get('section') ?? '';
-  return (only('view', 'section') && ['stock','catalog','history'].includes(section))
-    || (section === 'stock' && only('view','section','stockWarehouse','stockQuery')
-      && /^[\p{L}\p{N}_.:-]{1,120}$/u.test(search.get('stockWarehouse') ?? '')
-      && /^[a-z0-9][a-z0-9_.-]{0,63}$/i.test(search.get('stockQuery') ?? ''));
+  if (only('view', 'section')) return ['stock','catalog','history'].includes(section);
+  if (section !== 'stock' || !/^[\p{L}\p{N}_.:-]{1,120}$/u.test(search.get('stockWarehouse') ?? '')) return false;
+  return only('view','section','stockWarehouse')
+    || (only('view','section','stockWarehouse','stockQuery') && /^[a-z0-9][a-z0-9_.-]{0,63}$/i.test(search.get('stockQuery') ?? ''));
 }
 
 function attachmentLink(file: AssistantImageRef, endpoint: string) {

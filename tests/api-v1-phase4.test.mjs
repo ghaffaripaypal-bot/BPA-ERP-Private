@@ -310,7 +310,7 @@ test("OpenAPI covers every v1 resource and detail, source scopes and required qu
   assert.equal(/bpa_live_[a-f0-9]{48}/.test(JSON.stringify(doc)), false);
 });
 
-test("the profile renders the actual panel for the owner and leaves other profile forms intact", () => {
+test("the profile keeps assistant settings hidden by default and shows them only to the owner when enabled", () => {
   const f = fixture(); const text = readFileSync(resolve(root, "app/components/workspaces/ProfileView.tsx"), "utf8");
   const source = ts.createSourceFile("page.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const node = source.statements.find((item) => ts.isFunctionDeclaration(item) && item.name?.text === "ProfileView"); assert.ok(node);
@@ -325,14 +325,19 @@ test("the profile renders the actual panel for the owner and leaves other profil
   const loaded = { exports: {} };
   vm.runInNewContext(code, { ownerAccountId:ownerId, ErpAssistantSettings, module: loaded, exports: loaded.exports, require: (name) => require(name), ...React, ...load('app/components/FormDraft.tsx',f.overrides), ...load('app/lib/form-draft-events.mjs',f.overrides), NewPasswordConditions: () => null, AppearanceSettings: () => null, PersonalSoundPreference, NativePushPreferences, PushPreferences: () => null, ActiveSessions: () => null, LoginMethods: () => null, SecondFactorSettings: () => null, isQaOwner: () => false, ApiKeyPanel: f.view.ApiKeyPanel, useActionDialog: () => ({ openDialog: async () => true, dialogNode: null }), console });
   const props = { currentUser: { id: ownerId, username: "milad", displayName: "Milad", email: "", mobile: "", avatarKey: "", mustChangePin: 0 }, onChanged() {} };
-  const owner = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, props));
+  const render = overrides => renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, { ...props, ...overrides }));
+  const owner = render({});
   assert.ok(owner.includes("فهرست کلیدها")); assert.ok(owner.includes("رمز ورود جدید"));
   assert.ok(owner.includes("صدای اعلان شخصی"));
-  assert.ok(owner.includes("تنظیمات دستیار ERP"));
-  const other = renderToStaticMarkup(React.createElement(loaded.exports.ProfileView, { ...props, currentUser: { ...props.currentUser, id: "other" } }));
+  assert.equal(owner.includes("تنظیمات دستیار ERP"), false);
+  assert.ok(render({ showErpAssistant: true }).includes("تنظیمات دستیار ERP"));
+  const other = render({ showErpAssistant: true, currentUser: { ...props.currentUser, id: "other" } });
   assert.equal(other.includes("فهرست کلیدها"), false);
   assert.equal(other.includes("تنظیمات دستیار ERP"), false);
   assert.ok(other.includes("صدای اعلان شخصی"));
+  const page = readFileSync(resolve(root, "app/page.tsx"), "utf8");
+  assert.match(page, /^const SHOW_ERP_ASSISTANT = false;$/m);
+  assert.match(page, /showErpAssistant=\{SHOW_ERP_ASSISTANT\}/);
 });
 
 test("the actual local D1 batch commits matching audit events and rolls back a failed audit", async () => {

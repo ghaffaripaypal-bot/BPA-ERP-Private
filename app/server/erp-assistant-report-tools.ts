@@ -60,6 +60,8 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
   if (datasets.length) definitions.push({
     name:sensitiveReportTool,
     description:'گزارش مجاز دفتر مالی، پرداخت از تهران، حقوق، حضور و غیاب، مرخصی یا متن گفت‌وگوی سازمانی عضو. ' +
+      'سوابق مرخصی: leave_window با بازهٔ شمسی. ماندهٔ فعلی مرخصی: leave_balance بدون تاریخ. ' +
+      'برای مرخصی خودم از self استفاده کن. نام یا کد شخص دیگر را در فهرست leave-people پیدا کن و شناسهٔ دقیق را بفرست. ' +
       'شناسه، نام دستهٔ مالی یا گفت‌وگو را از جست‌وجوی مجاز بگیر و تاریخ یا دوره را از پرسش تعیین کن. شناسه را حدس نزن.',
     parameters:{type:'object',properties:{
       dataset:{type:'string',enum:datasets.map(({dataset})=>dataset)},accountId:{type:'string'},personnelId:{type:'string'},conversationId:{type:'string'},
@@ -72,6 +74,17 @@ export async function additionalReportDefinitions(user: AuthUser): Promise<Addit
 }
 
 const productionStages = [['production','تولید کلین‌روم'],['injection','تزریق'],['qc','کنترل کیفیت']] as const;
+
+function leaveBalanceSummary(report:AssistantReport) {
+  const {availableMinutes,dayMinutes}=report.rows[0];
+  if (typeof availableMinutes!=='number' || typeof dayMinutes!=='number') return report.title+'\nمبنای مانده ثبت نشده است.';
+  const absolute=Math.abs(availableMinutes);
+  const fa=new Intl.NumberFormat('fa-IR');
+  const time=[Math.floor(absolute/60),absolute%60].flatMap((value,index)=>value?[fa.format(value)+(index===0?' ساعت':' دقیقه')]:[]);
+  const signed=availableMinutes<0?'−':'';
+  const days=absolute>0 && absolute%dayMinutes===0 ? ' ('+signed+fa.format(absolute/dayMinutes)+' روز)' : '';
+  return report.title+'\nماندهٔ قابل استفاده: '+signed+(time.join(' و ')||'۰ دقیقه')+days;
+}
 
 function metricSummary(report:AssistantReport, presentation:ReportPresentation, production:boolean) {
   const render = (data:AssistantReport) => assistantEvidenceText([{tool:operationalReportTool, data, presentation}]);
@@ -117,5 +130,6 @@ export async function readAdditionalReportTool(request: Request, name: Additiona
     formats:formats.filter(format=>format==='xlsx'?result.canExport:result.canPrint),
   });
   if (!report) throw new AssistantSensitiveReadError('DATA_CHANGED',409);
-  return { output:{tool:name,data:{...result.preview,more:Boolean(result.nextCursor)}},source:result.source,report };
+  return { output:{tool:name,data:{...result.preview,more:Boolean(result.nextCursor)}},source:result.source,report,
+    ...(query.dataset==='leave_balance' && {summary:leaveBalanceSummary(result.preview)}) };
 }

@@ -396,13 +396,15 @@ export async function readAssistantPreviousReport(owner: string, conversationId:
   const {results} = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status<>'pending'
     ORDER BY t.turn_no DESC LIMIT 2`).bind(owner, conversationId).all<TurnRow>();
   const [last, before] = results;
-  // Before colloquial format suffixes were recognized, a file-only request could
-  // be stored as an empty no-data answer. Allow one adjacent retry of that turn.
-  const legacyMiss = last?.status === 'complete' && last.mode === 'erp' && !last.imageId
-    && last.answer === 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.'
-    && last.sources === '[]' && requiredTasks(last, fingerprint)?.length === 0
+  // A format-only retry refers to the same report when its preceding request
+  // failed temporarily. A different question or denied scope remains a fence.
+  const formatRetry = last?.mode === 'erp' && !last.imageId && requiredTasks(last, fingerprint)?.length === 0
     && assistantRequestsPreviousReport(last.question) && assistantRequestedFormats(last.question).length > 0;
-  const row = legacyMiss ? before : last;
+  const failure = last && failureMarker(last);
+  const temporary = failure && ['ASSISTANT_UNAVAILABLE','ERP_UNAVAILABLE','HISTORY_UNAVAILABLE','TIMEOUT'].includes(failure.code);
+  const legacyMiss = last?.status === 'complete' && last.sources === '[]'
+    && last.answer === 'در گزارش‌های قابل مشاهدهٔ شما اطلاعاتی برای این پرسش پیدا نشد.';
+  const row = formatRetry && (temporary || legacyMiss) ? before : last;
   if (!row || row.status !== 'complete' || row.mode !== 'erp') return { status: 'missing' };
   const requiredTaskIds = requiredTasks(row, fingerprint);
   const [visible] = await readableScopes(owner, [requiredTaskIds]);

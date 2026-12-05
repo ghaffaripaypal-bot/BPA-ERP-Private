@@ -227,13 +227,14 @@ async function findRows(db: D1Database, scope: Cohort, value: string, kind: Enti
   const compact = terms.join('');
   // Bound matches in SQL. Names and codes remain data, including '%' and '_'.
   const name = normalizedSql('name'), code = normalizedSql('code'), detail = normalizedSql('detail'), variant = normalizedSql('variant');
+  const id = normalizedSql('id');
   const words = terms.map(() => `instr(haystack,?)>0`).join(' AND ');
   const {results} = await db.prepare(`WITH candidates AS (${scope.sql}), search AS (
-    SELECT *,${name} AS nameKey,${code} AS codeKey,${detail} AS detailKey,
+    SELECT *,${name} AS nameKey,${code} AS codeKey,${detail} AS detailKey,${id} AS idKey,
       ${name}||' '||${code}||' '||${detail}||' '||${variant} AS haystack FROM candidates)
-    SELECT id,code,name,detail,variant,CASE WHEN codeKey=? OR nameKey=? THEN 0 WHEN detailKey=? THEN 1 ELSE 2 END AS rank
-    FROM search WHERE ${words} ORDER BY rank,code,id LIMIT ?`)
-    .bind(...scope.args,compact,compact,compact,...terms,maxMatches+1).all<EntityRow>();
+    SELECT id,code,name,detail,variant,CASE WHEN idKey=? OR codeKey=? OR nameKey=? THEN 0 WHEN detailKey=? THEN 1 ELSE 2 END AS rank
+    FROM search WHERE idKey=? OR (${words}) ORDER BY rank,code,id LIMIT ?`)
+    .bind(...scope.args,compact,compact,compact,compact,compact,...terms,maxMatches+1).all<EntityRow>();
   return results.map(({rank,detail,variant,id,code,name}) => ({
     rank, item: {kind,id,code,name,...(detail && {detail}),...
       (variant && kind === 'products' && {variant}), ...(variant && kind === 'stock-items' && {catalogCode:variant}),
@@ -314,6 +315,64 @@ type Warehouse = {id:string;code:string;name:string;type:string};
 type PhysicalRow = {id:string;warehouseId:string;catalogId:string;catalogCode:string;name:string;unit:string;
   quantity:number;bulk:number;finished:number};
 const finishedWarehouse = (warehouse: Warehouse) => warehouse.type === 'finished' || ['WH-FIN','WH-FP'].includes(warehouse.code);
+
+type NamedStockSelection =
+  | {state:'read'; warehouseId:string; args:{kind:StockKind; code:string; warehouseCode:string}}
+  | {state:'warehouse-missing'|'warehouse-ambiguous'|'item-missing'|'item-ambiguous'};
+
+export async function resolveAssistantNamedStock(request: Request, selection:{item:string;warehouse:string}): Promise<NamedStockSelection> {
+  const user = await requireSessionUser(request);
+  const access = await capabilities(user);
+  if (!access.warehouseStock) throw denied();
+  const db = getRuntimeD1();
+  const scope = stockScope(user);
+  const value = (name:string) => normalize(name).replaceAll(' ','');
+  const findWarehouses = async (name:string) => {
+    const key=value(name);
+    const {results}=await db.prepare(`SELECT w.id,w.code FROM warehouses w WHERE w.is_active=1 AND ${scope.sql}
+      AND (${normalizedSql('w.id')}=? OR ${normalizedSql('w.code')}=? OR ${normalizedSql('w.name')} IN (?,?)
+        OR (?=1 AND (w.warehouse_type='finished' OR w.code IN ('WH-FIN','WH-FP'))))
+      ORDER BY w.id LIMIT 2`).bind(...scope.args,key,key,key,value('انبار '+name),Number(['محصولنهایی','محصولاتنهایی'].includes(key)))
+      .all<Pick<Warehouse,'id'|'code'>>();
+    return results;
+  };
+  let warehouses=await findWarehouses(selection.warehouse);
+  const currentWarehouse=selection.warehouse.replace(/\s+(?:امروز|الان|همین حالا)$/u,'');
+  if (!warehouses.length && currentWarehouse!==selection.warehouse) warehouses=await findWarehouses(currentWarehouse);
+  if (warehouses.length !== 1) return {state:warehouses.length ? 'warehouse-ambiguous' : 'warehouse-missing'};
+  const warehouse=warehouses[0];
+  const findItem = async (item:string) => {
+    const key=value(item);
+    const {results} = await db.prepare(`WITH candidates AS (
+      SELECT i.id,c.id AS catalogId,${normalizedSql('i.id')} AS rowKey,${normalizedSql('c.id')} AS catalogKey,
+        ${normalizedSql('c.code')} AS codeKey,${normalizedSql('c.name')} AS nameKey,${normalizedSql('i.item_name')} AS stockNameKey
+      FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id
+      LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+      WHERE w.is_active=1 AND ${scope.sql} AND w.id=?), matches AS (
+      SELECT id,catalogId,CASE WHEN rowKey=? THEN 0 WHEN catalogKey=? OR codeKey=? THEN 1 WHEN catalogId IS NOT NULL THEN 2 ELSE 3 END AS rank FROM candidates
+      WHERE rowKey=? OR stockNameKey=? OR catalogId IS NOT NULL AND (catalogKey=? OR codeKey=? OR nameKey=?))
+      SELECT MIN(id) AS id, MIN(rank) AS rank FROM matches GROUP BY catalogId,CASE WHEN catalogId IS NULL THEN id END
+      ORDER BY rank,id LIMIT 2`).bind(...scope.args,warehouse.id,key,key,key,key,key,key,key,key)
+      .all<{id:string;rank:number}>();
+    return results;
+  };
+  let items=await findItem(selection.item);
+  const unqualifiedItem=selection.item.replace(/^(?:کالا|کالای)\s+/,'');
+  if (!items.length && unqualifiedItem!==selection.item) items=await findItem(unqualifiedItem);
+  if (!items.length) {
+    const kinds=allowedKinds(access).filter(kind=>kind==='products' || kind==='inventory-catalog');
+    if (!kinds.length) return {state:'item-missing'};
+    const {data}=await discover(db,user,{query:selection.item,kinds},new Date().toISOString());
+    const aliasKeys=[value(selection.item),value(unqualifiedItem)];
+    const aliases=data.matches.filter(match=>match.match==='alias' && match.alias && aliasKeys.includes(value(match.alias)));
+    if (aliases.length>1) return {state:'item-ambiguous'};
+    const match=aliases[0];
+    if (!match || (match.kind!=='products' && match.kind!=='inventory-catalog')) return {state:'item-missing'};
+    return {state:'read',warehouseId:warehouse.id,args:{kind:match.kind,code:match.code,warehouseCode:warehouse.code}};
+  }
+  if (items[1]?.rank===items[0].rank) return {state:'item-ambiguous'};
+  return {state:'read',warehouseId:warehouse.id,args:{kind:'stock-items',code:items[0].id,warehouseCode:warehouse.code}};
+}
 
 async function readyStockIds(db: D1Database, productCode: string, catalogCode: string) {
   const ready = readyProducts.find(row => productCode ? row.code===productCode.toUpperCase() :

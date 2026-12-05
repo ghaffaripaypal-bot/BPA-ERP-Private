@@ -1,4 +1,5 @@
 import type { AssistantFileFormat } from '../lib/erp-assistant-protocol';
+import { jalaliMonths, latinDigits } from '../lib/production-period.mjs';
 
 const reportVocabulary = [
   /موجودی|کاردکس|انبار|کسری|حواله|گردش\s*کالا|شمارش|رهگیری|سری\s*ساخت|لات|بچ|استریل/,
@@ -32,16 +33,17 @@ export function assistantRequestedFormats(question: string): AssistantFileFormat
 export function assistantRequestsPreviousReport(question: string) {
   const text = normalizedQuestion(question)
     .replace(new RegExp(excelFormat,'gi'), ' xlsx ').replace(new RegExp(pdfFormat,'gi'), ' pdf ')
-    .replace(/(?:لطفاً?|lotfan|please)|[؟?!.]/gi,' ').replace(/\s+/g,' ').trim();
+    .replace(/(?:لطفاً?|lotfan|please)|[؟?!.]/gi,' ').replace(/\s+/g,' ').trim()
+    .replace(/^(?:دوباره|مجدد(?:اً)?|dobare|again)\s+/i,'');
   if (/^(?:فایل(?:ش|شو|ش رو|ش را)|فایل همین گزارش|(?:file|fayl)(?:e?sh[o]?)?)\s*(?:رو |را )?(?:بده|بفرست|بذار|bede|befrest)$/i.test(text)) return true;
   if (!assistantRequestedFormats(text).length || reportReference.test(text)) return false;
   const format = '(?:xlsx|pdf)';
   const formats = format + '(?:\\s*(?:و|and|va|o|,|،)?\\s*' + format + ')?';
-  const make = '(?:کن(?:\\s*بده)?|بده|بساز|بفرست|می\\s*خوام|kon(?:\\s+bede)?|bede|besaz|befrest)';
-  const same = '(?:همین|همان|همون|این|اون)\\s*(?:گزارش|نتیجه|فایل)?\\s*(?:رو|را|و)?';
+  const make = '(?:(?:تبدیل\\s+)?کن(?:\\s*بده)?|بده|بساز|بفرست|می\\s*خوام|kon(?:\\s+bede)?|bede|besaz|befrest)';
+  const same = '(?:همین|همان|همون|این|اون)\\s*(?:گزارش|نتیجه|فایل|خروجی)?\\s*(?:رو|را|و)?';
   const sameLatin = '(?:hamin|hamoon|hamun|in|oon|un)(?:o|\\s+(?:gozaresh|natije|file)(?:o|ro)?(?:\\s+ro)?)?';
-  return new RegExp('^(?:' + same + '|' + sameLatin + ')\\s*(?:(?:به|be)\\s*)?' + formats + '(?:\\s*' + make + ')?$', 'i').test(text)
-    || new RegExp('^' + formats + '(?:\\s*(?:(?:اش|ش)(?:و|رو|م)?|و|رو|را|ro))?(?:\\s*' + make + ')?$', 'i').test(text)
+  return new RegExp('^(?:' + same + '|' + sameLatin + ')\\s*(?:(?:به|be)\\s*)?(?:فایل\\s+)?' + formats + '(?:\\s*' + make + ')?$', 'i').test(text)
+    || new RegExp('^(?:خروجی\\s+)?' + formats + '(?:\\s*(?:(?:اش|ش)(?:و|رو|م)?|و|رو|را|ro))?(?:\\s*' + make + ')?$', 'i').test(text)
     || new RegExp('^' + formats + '\\s+' + make + '\\s+(?:ino?|hamino|همینو|اینو|این را)$','i').test(text)
     || new RegExp('^(?:export\\s+)?(?:the\\s+)?(?:same|this|that|hamin)\\s+(?:report|file|gozaresh)\\s+(?:(?:as|in)\\s+)?' + formats + '$', 'i').test(text);
 }
@@ -52,11 +54,21 @@ export function assistantChoosesBothFormats(question: string) {
   return /^(?:هر\s*(?:دو|۲|2)(?:\s*(?:تا|تاش|شون|ش))?|هردوش|جفت(?:ش|شو|شون)?|both(?: of them)?|har\s*(?:do|2)(?:ta|tash)?|joftesh)(?:\s+(?:رو|را))?(?:\s+(?:بده|بفرست|bede))?[؟?!.]*$/i.test(normalizedQuestion(question).trim());
 }
 
-// A date, date range or record code needs a fresh scoped read. A chooser for
-// the previous file is still available for any phrasing that doesn't specify one.
+const namedMonth = new RegExp(
+  `(?:^|[\\s،؛])(?:(?:برای|در|طی|از|تا)\\s+(?:\\d{1,2}\\s+)?(?:${jalaliMonths.join('|')})(?=[\\s،؛؟?!]|$)|(?:${jalaliMonths.join('|')})\\s+1[2-6]\\d{2}(?=[\\s،؛؟?!]|$))`,
+  'u',
+);
+const namedReportScope = /(?:^|[\s،؛])(?:انبار|پرسنل|کارمند|کالای?|محصول|قطعه|دوره|بازه|لات|سری ساخت|warehouse|anbar(?:e)?|personnel|employee|karmand|person|product|item|period)\s+([\p{L}\p{N}_.-]+)/giu;
+const sameReportScope = /^(?:قبلی|پیشین|همان|همون|همین|را|رو|به|از|در|برای|فقط|و|هم|ش|اش|گزارش|فایل|خروجی|چاپی|قابل|نسخه|بده|بفرست|بذار|کن|same|previous|it|as|in|ro|bede|befrest|kon|please)$/iu;
+
+// Reusing the previous file is safe only when the request keeps its scope.
+// A named selection must be resolved by a new read rather than the file tool.
 export function assistantSpecifiesNewSelection(question:string) {
-  return reportReference.test(normalizedQuestion(question)) ||
-    /(?:ماه|هفته|سال)\s*(?:قبل|گذشته|بعد|بعدی)|(?:from|since|between)\s+\d|\b(?:yesterday|tomorrow|today|last (?:week|month|year)|dirooz|emrooz|farda)\b/i.test(normalizedQuestion(question));
+  const text = latinDigits(normalizedQuestion(question)).replace(/[\u064B-\u065F]/gu,'');
+  if (reportReference.test(text) || namedMonth.test(text) || /\bWH-[a-z0-9]+(?:-[a-z0-9]+)*\b/i.test(text) ||
+    /(?:ماه|هفته|سال)\s*(?:قبل|گذشته|بعد|بعدی)|(?:from|since|between)\s+\d|\b(?:yesterday|tomorrow|today|last (?:week|month|year)|dirooz|emrooz|farda)\b/i.test(text)) return true;
+  const withoutFormat = text.replace(new RegExp(excelFormat+'|'+pdfFormat,'gi'), ' ');
+  return [...withoutFormat.matchAll(namedReportScope)].some(([,selection]) => !sameReportScope.test(selection));
 }
 
 // Match only a complete warehouse inventory request. A product, amount, date,
@@ -72,6 +84,19 @@ export function assistantWarehouseInventory(question: string): {code: string} | 
   return null;
 }
 
+// A plain stock request has one item and one warehouse. A historic snapshot
+// must never be replaced with current stock.
+export function assistantNamedWarehouseStock(question: string) {
+  const text = latinDigits(normalizedQuestion(question)).replace(/[\u064B-\u065F]/gu,'').trim().replace(/\s+/g,' ');
+  const match = /^(?:لطفا\s+)?(?:موجودی|مانده)\s+(.{2,120}?)\s+(?:در|توی|از)\s+انبار\s+(.{2,120}?)(?:\s+(?:چقدر(?: است| هست| موجود است|ه)?|چند(?: عدد)?(?: است|ه)?|را (?:بگو|نشان بده)|رو (?:بگو|نشون بده)|بگو|نشان بده))?[؟?!.]*$/u.exec(text);
+  if (!match || /(?:\sلات(?=\s|[؟?!]|$)|سری ساخت|تاریخ تولید|\blot\b)/i.test(text)) return null;
+  if (/(?:\b(?:1[2-6]\d{2}|20\d{2})[/-]\d{1,2}|\s(?:دیروز|پریروز|پارسا[ل]|(?:روز|هفته|ماه|سال)(?: ی)? (?:قبل|گذشته|پیش))(?=\s|[؟?!]|$))/u.test(text)) {
+    return {historical:true as const};
+  }
+  if (/(?:مقایسه|[،؛]|\s(?:و|یا)\s)/u.test(text) || assistantRequestedFormats(question).length) return null;
+  return {item:match[1].trim(),warehouse:match[2].trim()};
+}
+
 export function assistantRequestedProductionDates(question: string) {
   return /تاریخ\s*تولید|\b(?:production\s*dates?|tarikh(?:e)?\s*tolid\w*)\b/i.test(normalizedQuestion(question));
 }
@@ -81,6 +106,17 @@ export function assistantConceptQuestion(question:string) {
   const educational=/(?:چیست|یعنی\s*چ[یه]|چی(?:ه|ست)\s*[؟?]?$|چطور(?:ی)? کار می|چه فرقی|تفاوت|فرق.{1,55}چیه|توضیح (?:بده|بدید)|\b(?:what (?:is|are)|how (?:to|does)|explain|difference between|chie|yani chi|che farghi|fargh.{1,45}chie|tozih bede|tafavot\w*)\b)/i;
   const operational=/(?:من(?:$|\s)|کارمند|پرسنل|وضعیت|مبلغ|سامانه|سایت|کارخانه|شرکت|حسابم|دیروز|امروز|پارسا[ل]|این ماه|گزارش قبلی|\b(?:my|our|today|yesterday|emrooz|dirooz|sherkat|hesabam)\b|[0-9۰-۹٠-٩])/i;
   return educational.test(text) && !operational.test(text) && !reportReference.test(text) && !assistantRequestedFormats(text).length;
+}
+
+// A model's guess that a data question is a translation is insufficient.
+// The user must give the text to transform, e.g. a quotation or a colon.
+export function assistantSuppliesTextToTransform(question:string) {
+  const text=normalizedQuestion(question);
+  const action=/ترجمه|بازنویسی|(?:رو|را)\s+به\s+(?:انگلیسی|فارسی|عربی|ترکی)\s+(?:بگو|بنویس)|\b(?:translate|rewrite|rephrase|tarjomeh?)\b/i;
+  const quote=/«[^»]+»|“[^”]+”|"[^"]+"/;
+  if(quote.test(text))return action.test(text.replace(quote,''));
+  const separator=text.indexOf(':');
+  return separator>0 && text.slice(separator+1).trim().length>0 && action.test(text.slice(0,separator));
 }
 
 export function assistantNeedsExactReport(question: string) {

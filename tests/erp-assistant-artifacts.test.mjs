@@ -158,10 +158,11 @@ test('multi-warehouse report exports to XLSX and PDF after two discovery reads a
     assert.deepEqual(stock.data.totals.map(({quantity})=>quantity),[10,16]);
     yield {type:'delta',text:'۱۰ عدد محصول نهایی و ۱۶ عدد فله.'};
   },seedAssistantGlobalRead);
-  const files=(await frames(await f.post(crypto.randomUUID(),'موجودی فورسپس ۲۳ همه انبارها رو excell va pdf بده')))
-    .filter(frame=>frame.type==='artifact').map(frame=>frame.artifact);
+  const reportFrames=await frames(await f.post(crypto.randomUUID(),'موجودی فورسپس ۲۳ همه انبارها رو excell va pdf بده'));
+  const files=reportFrames.filter(frame=>frame.type==='artifact').map(frame=>frame.artifact);
+  assert.deepEqual(reportFrames.filter(frame=>frame.type==='source').map(frame=>frame.source.href),['/?view=warehouse&section=stock']);
   assert.deepEqual(files.map(file=>file.format),['xlsx','pdf']);
-  assert.ok(files.every(file=>new URL(file.href,origin).searchParams.get('report')==='2'));
+  assert.ok(files.every(file=>new URL(file.href,origin).searchParams.get('report')==='0'));
   const {GET}=f.load('app/api/erp-assistant/export/route.ts');
   const sheet=await GET(f.request(files[0].href));
   assert.equal(sheet.status,200);
@@ -173,7 +174,7 @@ test('multi-warehouse report exports to XLSX and PDF after two discovery reads a
   const pdf=await GET(f.request(files[1].href));
   assert.equal(pdf.status,200);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
-  assert.equal((await GET(f.request(files[0].href.replace('report=2','report=5')))).status,400);
+  assert.equal((await GET(f.request(files[0].href.replace('report=0','report=5')))).status,400);
   const followup=await frames(await f.post(crypto.randomUUID(),'hamin gozaresho excell kon bede'));
   assert.deepEqual(followup.filter(frame=>frame.type==='artifact').map(frame=>frame.artifact.format),['xlsx']);
   assert.equal(f.providerCalls(),1);
@@ -199,7 +200,7 @@ test('operational history rechecks identical selections against each turn digest
   f.sql.prepare('INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1)').run('OP-ROLE',role,'bom');
   f.sql.prepare("INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed) VALUES('role',?,'bom','export',1)").run(role);
   f.sql.exec("INSERT INTO products(id,code,name) VALUES('secretId','ERP-TEST-10','محصول گزارش اول')");
-  const question='ساختار محصول ERP-TEST-10 را اکسل بده';
+  const question='مشخصات ثبت‌شدهٔ محصول ERP-TEST-10 را اکسل بده';
   const workbooks=[];
   for (const title of ['محصول گزارش اول','محصول گزارش دوم']) {
     f.sql.prepare("UPDATE products SET name=? WHERE code='ERP-TEST-10'").run(title);
@@ -276,6 +277,93 @@ test('a failed intervening question cannot turn a previous successful report int
   assert.ok(!next.some(frame=>frame.type==='artifact'));
   assert.doesNotMatch(JSON.stringify(next),/BPD-10|تروکار/);
 });
+
+test('a brief per-conversation overlap waits for the previous report and immediately downloads its XLSX', async t => {
+  let markStarted, releaseReport;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const release = new Promise(resolve => { releaseReport = resolve; });
+  t.after(() => releaseReport());
+  const f = fixture(t, async function* () {
+    markStarted();
+    await release;
+    yield {type:'tool',name:'finished_goods_stock_snapshot',args:{product:'BPD-10'}};
+  });
+  const options = {conversationId:crypto.randomUUID()};
+  const first = frames(await f.post(crypto.randomUUID(),'موجودی ۱۰ دوقلو چقدر است؟',options));
+  await started;
+  const followup = f.post(crypto.randomUUID(),'این را اکسل کن',options);
+  const releaseTimer = setTimeout(releaseReport, 150);
+  t.after(() => clearTimeout(releaseTimer));
+  const response = await followup;
+  assert.equal(response.status,200);
+  const reader = response.body.getReader();
+  t.after(() => reader.cancel());
+  let file;
+  while (!file) {
+    const chunk = await reader.read();
+    assert.equal(chunk.done,false);
+    const line = new TextDecoder().decode(chunk.value).trim();
+    if (!line) continue;
+    const frame = JSON.parse(line);
+    assert.notEqual(frame.type,'error');
+    if (frame.type === 'artifact') file = frame.artifact;
+  }
+  const {GET} = f.load('app/api/erp-assistant/export/route.ts');
+  const result = await GET(f.request(file.href));
+  assert.equal(result.status,200);
+  const workbook = XLSX.read(await result.arrayBuffer(),{type:'array'});
+  const [inventory] = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+  assert.equal(inventory['موجودی فیزیکی'],9);
+  assert.ok((await first).some(frame => frame.type === 'source'));
+  assert.equal(f.providerCalls(),1);
+});
+
+test('a transient failed format-only turn can be retried with the immediately preceding scoped report', async t => {
+  const f = fixture(t);
+  const options = {conversationId:crypto.randomUUID()};
+  assert.ok((await frames(await f.post(crypto.randomUUID(),prompt,options))).some(frame => frame.type === 'source'));
+  const failedId = crypto.randomUUID();
+  await frames(await f.post(failedId,'این را اکسل کن',options));
+  f.sql.prepare(`UPDATE erp_assistant_turns SET status='failed',answer=NULL,
+    sources='[{"kind":"failed-turn","code":"HISTORY_UNAVAILABLE","repeat":false}]', required_task_ids='[]'
+    WHERE request_id=?`).run(failedId);
+  const retry = await frames(await f.post(crypto.randomUUID(),'دوباره اکسلش رو بده',options));
+  assert.deepEqual(retry.filter(frame => frame.type === 'artifact').map(frame => frame.artifact.format),['xlsx']);
+  assert.equal(f.providerCalls(),1);
+});
+
+test('a follow-up that changes a named selector cannot export the previous report', async t => {
+  const f = fixture(t, async function* () {
+    yield {type:'tool',name:'export_previous_report',args:{outputFormats:['xlsx']}};
+  },seedAssistantGlobalRead);
+  const prior='موجودی PA-BF-23 در انبار WH-FP چقدر است؟';
+  const ask=(question,options)=>f.post(crypto.randomUUID(),question,options).then(frames);
+  for (const question of [
+    'برای انبار WH-PACK همین گزارش را اکسل کن',
+    'Hamino excell baraye anbare mosaale bede',
+    'همین گزارش را برای پرسنل نمونه اکسل کن',
+    'همین گزارش را برای کالای مته بزرگ اکسل کن',
+    'برای آذر ۱۴۰۵ همین گزارش را اکسل کن',
+  ]) {
+    const options={conversationId:crypto.randomUUID()};
+    assert.ok((await ask(prior,options)).some(frame=>frame.type==='source'));
+    const answer=await ask(question,options);
+    assert.deepEqual(answer.map(frame=>frame.type),['delta','done'],question);
+    assert.match(answer[0].text,/دوباره خوانده شود/,question);
+  }
+  const options={conversationId:crypto.randomUUID()};
+  await ask(prior,options);
+  for (const question of ['این را اکسل کن','میشه همین انبار رو به شکل صفحه‌گسترده برام بذاری؟']) {
+    const answer=await ask(question,options);
+    const file=answer.find(frame=>frame.type==='artifact')?.artifact;
+    assert.equal(file?.format,'xlsx',question);
+    const output=await f.load('app/api/erp-assistant/export/route.ts').GET(f.request(file.href));
+    assert.equal(output.status,200);
+    const book=XLSX.read(await output.arrayBuffer(),{type:'array'});
+    assert.equal(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]])[0]['انبار'],'انبار محصول نهایی نمونه');
+  }
+});
+
 test('whole-warehouse request, bilingual follow-up and typed direct export download the entire authorized inventory',async t=>{
   const f=fixture(t,async function*(){yield {type:'tool',name:'no_erp_evidence',args:{}};},seedAssistantGlobalRead);
   const add=f.sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty) VALUES(?,'FIN',?,'عدد',?,?)");
@@ -442,12 +530,14 @@ test('format names retain colloquial endings without mistaking a new selection f
   for(const [text,formats] of [
     ['Excello pdfesho bede',['xlsx','pdf']], ['اکسل و پی‌دی‌افش رو بده',['xlsx','pdf']],
     ['لطفاً اکسلش رو بفرست',['xlsx']], ['اکسلو پی دی افشو بده',['xlsx','pdf']], ['pdfesho bede',['pdf']], ['xlsx',['xlsx']], ['نسخهٔ قابل چاپش رو بده',['pdf']], ['صفحه‌گسترده‌اش رو بده',['xlsx']],
-    ['PDF و Excel',['xlsx','pdf']], ['hamino pdf o excell bede',['xlsx','pdf']],
+    ['PDF و Excel',['xlsx','pdf']], ['hamino pdf o excell bede',['xlsx','pdf']], ['دوباره اکسلش رو بده',['xlsx']],
+    ['این خروجی را به فایل اکسل تبدیل کن',['xlsx']], ['این را اکسل کن',['xlsx']], ['خروجی اکسلش رو بده',['xlsx']],
   ]){
     assert.deepEqual(assistantRequestedFormats(text),formats,text);
     assert.equal(assistantRequestsPreviousReport(text),true,text);
   }
-  for(const q of ['اکسل حقوق دیروز رو بده','Hamino PDF baraye anbare PACK bede','excelled yesterday','pdfeditor export','فرق اکسل و PDF چیه؟']){
+  for(const q of ['اکسل حقوق دیروز رو بده','Hamino PDF baraye anbare PACK bede','excelled yesterday','pdfeditor export',
+    'فرق اکسل و PDF چیه؟','دوباره اکسل گزارش انبار قبلی با تاریخ دیروز رو بده']){
     assert.equal(assistantRequestsPreviousReport(q),false,q);
   }
 });

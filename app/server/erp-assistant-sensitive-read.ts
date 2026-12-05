@@ -3,6 +3,8 @@ import { getRuntimeD1 } from '../../db/runtime-schema';
 import { pettyCashLedgerExportScope, tehranPaymentsExportScope } from '../lib/access-operations.mjs';
 import { canAccessLeavePerson, readLeaveAccess, scopeLeaveAttendance } from '../lib/leave-access.mjs';
 import { canReviewLeave, readLeaveReviewContext } from '../lib/leave-approval.mjs';
+import { leaveEntitlementSummary } from '../lib/leave-entitlement.mjs';
+import { personnelAccountLinksSql } from '../lib/personnel-account-links.mjs';
 import { validSummaryDate } from '../lib/personnel-summary.mjs';
 import { reportInstantIso } from '../lib/report-time.mjs';
 import type { AssistantReport } from '../lib/erp-assistant-report';
@@ -14,11 +16,14 @@ const identifier = /^[A-Za-z0-9_.:-]{1,120}$/;
 const fingerprintPattern = /^[a-f0-9]{64}$/;
 
 type DateWindow = { from: string; to: string; cursor?: string };
+type LeaveQuery = { dataset: 'leave_balance'; personnelId: string }
+  | ({ dataset: 'leave_window'; personnelId: string } & DateWindow);
 export type SensitiveQuery =
   | ({ dataset: 'finance_ledger'; accountId: string; category?: string } & DateWindow)
   | ({ dataset: 'tehran_payments' } & DateWindow)
   | { dataset: 'payroll_period'; personnelId: string; period: string }
-  | ({ dataset: 'attendance_window' | 'leave_window'; personnelId: string } & DateWindow)
+  | ({ dataset: 'attendance_window'; personnelId: string } & DateWindow)
+  | LeaveQuery
   | ({ dataset: 'organization_chat'; conversationId: string } & DateWindow);
 
 export type SensitiveSpec = {
@@ -72,6 +77,9 @@ export function parseAssistantSensitiveQuery(value: unknown): SensitiveQuery | n
     return only(row,['dataset','personnelId','period']) && isId(personnelId)
       && typeof period === 'string' && datePeriod.test(period) ? {dataset,personnelId,period} : null;
   }
+  if (dataset === 'leave_balance') {
+    return only(row,['dataset','personnelId']) && isId(personnelId) ? {dataset,personnelId} : null;
+  }
   if (typeof from !== 'string' || typeof to !== 'string' || from.length > 30 || to.length > 30 ||
     (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 230 || !readCursor(cursor)))) return null;
   const base = ['dataset','from','to','cursor'];
@@ -108,6 +116,7 @@ export function parseSensitiveSpec(value: unknown): SensitiveSpec | null {
 
 type Scope = {
   title: string; canExport: boolean; canPrint: boolean; stamp: string; sourceHref?: string;
+  personnelId?: string;
   leaveAccess?: Awaited<ReturnType<typeof readLeaveAccess>>;
   includeAllLeave?: boolean; managerLeave?: boolean; supervisorLeave?: boolean; skipSelfCreated?: boolean;
 };
@@ -144,6 +153,11 @@ const description = {
     columns:[dateColumn,column('endDate','پایان','date'),column('type','نوع'),column('category','دسته'),
       column('minutes','مدت (دقیقه)','number'),column('status','وضعیت')],
   },
+  leave_balance: {
+    label:'ماندهٔ مرخصی',href:'/?view=leave',
+    columns:[column('date','تاریخ مبنا','date'),column('availableMinutes','ماندهٔ قابل استفاده (دقیقه)','number'),
+      column('dayMinutes','هر روز (دقیقه)','number'),column('status','وضعیت')],
+  },
   organization_chat: {
     label:'گفت‌وگوی سازمانی',href:'/?view=chat',
     columns:[column('date','زمان ثبت'),column('sender','فرستنده'),column('body','متن پیام'),column('shortened','نمایش متن')],
@@ -160,7 +174,7 @@ export async function sensitiveReportCapabilities(user: AuthUser) {
   if (finance) datasets.push('finance_ledger');
   if (tehran) datasets.push('tehran_payments');
   if (payroll) datasets.push('payroll_period','attendance_window');
-  if (payroll || leave || payrollRecord) datasets.push('leave_window');
+  if (payroll || leave || payrollRecord) datasets.push('leave_window','leave_balance');
   if (chat) datasets.push('organization_chat');
   return datasets.map(dataset => ({dataset,label:description[dataset].label}));
 }
@@ -178,6 +192,37 @@ async function outputAccess(user: AuthUser, scope: string) {
   ]);
   return {canExport,canPrint};
 }
+async function authorizeLeave(db:D1Database,user:AuthUser,query:LeaveQuery,payroll:boolean):Promise<Scope> {
+  if (!payroll && !await hasRolePermission(user,'leave','view') && !await hasRolePermission(user,'payroll','record')) throw denied();
+  const access = await readLeaveAccess(db,user,'managed-leave');
+  let personnelId = query.personnelId;
+  if (personnelId==='self') {
+    // Broad HR access can omit its subject, so resolve the signed-in account using
+    // the same unique account-to-person links as the personnel profile.
+    personnelId = access.personnelId || (access.all
+      ? (await db.prepare(`SELECT id FROM (${personnelAccountLinksSql}) WHERE accountId=?`).bind(user.id).first<{id:string}>())?.id || ''
+      : '');
+    if (!personnelId) throw denied();
+  }
+  const person = await db.prepare('SELECT full_name AS name FROM personnel WHERE id=?')
+    .bind(personnelId).first<{name:string}>();
+  if (!person) throw denied();
+  const includeAllLeave = canAccessLeavePerson(access,personnelId);
+  const output = await outputAccess(user,'leave');
+  if (query.dataset==='leave_balance') {
+    if (!includeAllLeave) throw denied();
+    return {title:person.name,personnelId,stamp:JSON.stringify([personnelId,person.name]),...output};
+  }
+  const review = await readLeaveReviewContext(db,user);
+  const managerLeave = canReviewLeave(review,user.id,{personnelId,status:'pending_manager'});
+  const supervisorLeave = canReviewLeave(review,user.id,{personnelId,status:'pending_supervisor'});
+  const skipSelfCreated = !review.subjectIds.size;
+  if (!includeAllLeave && !managerLeave && !supervisorLeave) throw denied();
+  return {title:person.name,personnelId,stamp:JSON.stringify([person.name,includeAllLeave,managerLeave,supervisorLeave,skipSelfCreated,
+    ...(query.personnelId==='self'?[personnelId]:[])]),
+    includeAllLeave,managerLeave,supervisorLeave,skipSelfCreated,...output};
+}
+
 async function authorize(db: D1Database,user: AuthUser,query: SensitiveQuery): Promise<Scope> {
   if (query.dataset === 'organization_chat') {
     if (!await hasRolePermission(user,'chat','view')) throw denied();
@@ -205,28 +250,15 @@ async function authorize(db: D1Database,user: AuthUser,query: SensitiveQuery): P
   }
 
   const payroll = await hasRolePermission(user,'payroll','view');
-  const leaveRead = query.dataset==='leave_window' && (payroll || await hasRolePermission(user,'leave','view')
-    || await hasRolePermission(user,'payroll','record'));
-  if (!payroll && !leaveRead) throw denied();
+  if (query.dataset==='leave_window' || query.dataset==='leave_balance') return authorizeLeave(db,user,query,payroll);
+  if (!payroll) throw denied();
   const person = await db.prepare('SELECT full_name AS name FROM personnel WHERE id=?')
     .bind(query.personnelId).first<{name:string}>();
   if (!person) throw denied();
-  const output = await outputAccess(user,query.dataset==='leave_window'?'leave':'payroll');
+  const output = await outputAccess(user,'payroll');
   if (query.dataset === 'payroll_period') return {title:person.name,stamp:person.name,...output};
-  if (query.dataset === 'attendance_window') {
-    const leaveAccess=await readLeaveAccess(db,user);
-    return {title:person.name,stamp:JSON.stringify([person.name,canAccessLeavePerson(leaveAccess,query.personnelId)]),leaveAccess,...output};
-  }
-
-  const access = await readLeaveAccess(db,user,'managed-leave');
-  const includeAllLeave = canAccessLeavePerson(access,query.personnelId);
-  const review = await readLeaveReviewContext(db,user);
-  const managerLeave = canReviewLeave(review,user.id,{personnelId:query.personnelId,status:'pending_manager'});
-  const supervisorLeave = canReviewLeave(review,user.id,{personnelId:query.personnelId,status:'pending_supervisor'});
-  const skipSelfCreated = !review.subjectIds.size;
-  if (!includeAllLeave && !managerLeave && !supervisorLeave) throw denied();
-  return {title:person.name,stamp:JSON.stringify([person.name,includeAllLeave,managerLeave,supervisorLeave,skipSelfCreated]),
-    includeAllLeave,managerLeave,supervisorLeave,skipSelfCreated,...output};
+  const leaveAccess=await readLeaveAccess(db,user);
+  return {title:person.name,stamp:JSON.stringify([person.name,canAccessLeavePerson(leaveAccess,query.personnelId)]),leaveAccess,...output};
 }
 
 function keyset(query: DateWindow, day: string, time: string, id: string) {
@@ -283,6 +315,12 @@ async function readRows(db: D1Database,user: AuthUser,query: SensitiveQuery,scop
     const visible=scopeLeaveAttendance(result.results,scope.leaveAccess);
     return selectRows(visible.map(({personnelId:_person,...row}:OrderedRow & {personnelId:string})=>row));
   }
+  if (!scope.personnelId) throw denied();
+  if (query.dataset==='leave_balance') {
+    const balance=await leaveEntitlementSummary(db,scope.personnelId);
+    return selectRows([{dayKey:balance.effectiveFrom ?? '',timeKey:'',rowKey:scope.personnelId,date:balance.effectiveFrom,
+      availableMinutes:balance.availableMinutes,dayMinutes:balance.dayMinutes,status:balance.known?'مبنای مانده ثبت شده':'مبنای مانده نامشخص است'}]);
+  }
   const cursor=keyset(query,'l.leave_date','l.created_at','l.id');
   const result=await db.prepare(`SELECT l.leave_date AS dayKey,l.created_at AS timeKey,l.id AS rowKey,
     l.leave_date AS date,COALESCE(NULLIF(l.leave_end_date,''),l.leave_date) AS endDate,
@@ -291,7 +329,7 @@ async function readRows(db: D1Database,user: AuthUser,query: SensitiveQuery,scop
       AND (l.leave_date>=? OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(l.covered_dates) THEN l.covered_dates ELSE '[]' END) d WHERE d.value BETWEEN ? AND ?))
       AND (?=1 OR (?=1 AND l.status='pending_manager') OR (?=1 AND l.status='pending_supervisor' AND (?=0 OR l.created_by_user_id<>?)))
       ${cursor.sql} ORDER BY l.leave_date DESC,l.created_at DESC,l.id DESC LIMIT ?`)
-    .bind(query.personnelId,query.to,query.from,query.from,query.to,Number(scope.includeAllLeave),
+    .bind(scope.personnelId,query.to,query.from,query.from,query.to,Number(scope.includeAllLeave),
       Number(scope.managerLeave),Number(scope.supervisorLeave),Number(scope.skipSelfCreated),user.id,...cursor.values,cap)
     .all<OrderedRow>();
   return selectRows(result.results);

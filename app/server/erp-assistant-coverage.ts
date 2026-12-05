@@ -38,6 +38,12 @@ const topics = [
 
 type Reader = {name:string;parameters:unknown};
 
+function reportKey(tool:string,args:unknown) {
+  const selection=args && typeof args==='object' ? args as Record<string,unknown> : {};
+  const resource=selection.dataset??selection.resource;
+  return typeof resource==='string'?tool+'/'+resource:tool;
+}
+
 // These reports have no dedicated scoped reader yet, even for the owner.
 const unsupportedReports = [
   {label:'اضافه‌کاری',words:/اضافه ?کار|\b(?:overtime|ezafe ?kar\w*)\b/i},
@@ -72,7 +78,9 @@ function requestedTopics(clean:string) {
   // Keep the department itself when it is the subject or explicitly coordinated.
   const unqualified=clean.replace(/(?:واحد|بخش|تیم|گروه|دپارتمان)\s+(?:مالی|خرید|کنترل کیفیت|تولید|انبار|حقوق|بسته بندی)/g,
     (match:string,index:number)=>/(?:^|\s)(?:و|همچنین|همراه)\s+(?:(?:گزارش|اطلاعات|آمار)\s+)?$/.test(clean.slice(0,index))?match:' ');
-  const primary=topics.filter(topic=>topic.words.test(unqualified));
+  const stockRequest=topics[0].words.test(clean);
+  const subject=stockRequest ? unqualified.replace(/انبار\s+(?:بسته بندی|کنترل کیفیت|تولید|استریل)(?=$|\s|[؟?!،,])/g,'انبار') : unqualified;
+  const primary=topics.filter(topic=>topic.words.test(subject));
   return primary.length?primary:topics.filter(topic=>topic.words.test(clean));
 }
 
@@ -90,6 +98,7 @@ export function reportCoverage(question:string,readers:Reader[]) {
   const expected=requestedTopics(clean);
   const keys=availableReportKeys(readers);
   const conceptual=assistantConceptQuestion(clean);
+  const identityOnly=/^(?:نام|کد|شناسه|شماره)\s+.+?\s+(?:(?:را|رو)\s+)?(?:پیدا کن|بگو|چیه|چیست|نشان بده)[؟?!.]*$/u.test(clean.trim());
   const unsupported=conceptual?[]:unsupportedReports.filter(report=>report.words.test(clean)).map(report=>report.label);
   const denied=conceptual?[]:expected.filter(topic=>!keys.some(key=>topic.read.test(key)));
   const permitted=expected.filter(topic=>!denied.includes(topic));
@@ -103,17 +112,21 @@ export function reportCoverage(question:string,readers:Reader[]) {
   return {
     denied:denied.map(topic=>topic.label),
     unsupported,
+    requiresReport:!conceptual && !identityOnly && expected.length>0,
+    accepts(tool:string,args:unknown){
+      return conceptual || !expected.length || permitted.some(topic=>topic.read.test(reportKey(tool,args)));
+    },
     onlyUnavailable:permitted.length===0&&(denied.length+unsupported.length)>0&&(!compound||denied.length+unsupported.length>1),
     next(){latestSuccessful=false;},
     include(tool:string,args:unknown){
       if(tool==='erp_search')return;
       const selection=args && typeof args==='object' ? args as Record<string,unknown> : {};
-      const resource=selection.dataset??selection.resource;
-      read.add(typeof resource==='string'?tool+'/'+resource:tool);
+      read.add(reportKey(tool,args));
       selections.add(JSON.stringify([tool,selection]));
       latestSuccessful=true;
     },
     missing(){
+      if(identityOnly)return [];
       return permitted.filter(topic=>![...read].some(key=>topic.read.test(key))).map(topic=>topic.label);
     },
     needsScopeNote(){
