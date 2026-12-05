@@ -517,6 +517,8 @@ export type TransferPermissions = {
   canQc: boolean;
   canRequestRawParts?: boolean;
   canDeliverRawParts?: boolean;
+  rawPartsSources?: {code: string; name: string}[];
+  rawPartsDeliveryWarehouseIds?: string[];
 };
 
 export type WarehousePermissions = {

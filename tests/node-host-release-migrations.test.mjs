@@ -93,19 +93,28 @@ test('assistant preferences migrate an existing database once and detect drift o
   await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'ERP_ASSISTANT_PREFERENCES_SCHEMA_MISMATCH'});
  }finally{db.close();}
 });
-test('raw part transfer catalog identity adds a nullable reference and preserves legacy documents on replay',async()=>{
+test('raw part transfer catalog identity can follow installed recipe revisions and preserves legacy documents on replay',async()=>{
  const {releaseMigrations,applyPublisherReleaseMigrations}=await runner();
  const migration=releaseMigrations.find(row=>row.id==='0166-raw-parts-transfer-catalog');
+ const recipes=releaseMigrations.find(row=>row.id==='0167-assembly-flow-recipe-revisions');
  assert.equal(migration?.mode,'additive');
  assert.deepEqual(readFileSync(new URL('deployment/node-host/release-migrations/'+migration.file,root)),
    readFileSync(new URL('drizzle/'+migration.file,root)));
  const db=fixture();
  try {
+  db.exec(readFileSync(new URL('drizzle/0090_assembly_flow.sql',root),'utf8'));
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,{...maintenance,migrations:[recipes]}),{applied:[recipes.id]});
+  db.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+    VALUES('fixture-flow','test','1405/08/01','آزمون','test','آزمون');
+    INSERT INTO assembly_flow_recipe_revisions(id,flow_version_id,revision_no,previous_id,recipes_json,reason,actor_id,actor_name)
+    VALUES('recipe','fixture-flow',1,'','{}','آزمون','test','آزمون')`);
+  const recipeBefore=db.prepare('SELECT * FROM assembly_flow_recipe_revisions').all();
   db.exec(`INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,
    requested_by_user_id,requested_by_name) VALUES('old','HVL-OLD','RAW','CLEAN','OLD-STOCK','قطعه','عدد',6,'usr-vahedi','آزمایشی')`);
-  const options={...maintenance,migrations:[migration]};
+  const options={...maintenance,migrations:[migration,recipes]};
   assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[migration.id]});
   assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[]});
+  assert.deepEqual(db.prepare('SELECT * FROM assembly_flow_recipe_revisions').all(),recipeBefore);
   const old=db.prepare("SELECT transfer_no,quantity,raw_parts_catalog_id FROM warehouse_transfers WHERE id='old'").get();
   assert.deepEqual(Object.values(old),['HVL-OLD',6,null]);
   db.exec('ALTER TABLE warehouse_transfers DROP COLUMN raw_parts_catalog_id');

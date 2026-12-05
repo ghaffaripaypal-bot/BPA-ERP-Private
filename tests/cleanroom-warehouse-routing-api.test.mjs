@@ -464,3 +464,103 @@ test('raw parts reservation check ignores stock with the same name and a differe
   assert.equal(rawBalance(),18);
   assert.equal(countMovements(),2);
 });
+
+function addReworkWarehouse(){
+  db.exec(`INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id)
+    VALUES('rework','WH-REWORK','دمونتاژی','general','usr-ghavamzadeh');`);
+}
+
+const reworkOptions=()=>transfers.GET(new Request('http://localhost/api/warehouse-transfers?rawParts=1&sourceCode=WH-REWORK'));
+
+test('ordinary external rework receipt feeds a counted Vahedi request and one atomic keeper delivery',async()=>{
+  rawPartsFixture();
+  const requester=actor;
+  addReworkWarehouse();
+  actor=rawDeliverer;
+  const receipt={action:'record-movement',movementType:'in',warehouseId:'rework',catalogItemId:'molded',
+    quantity:11,lotNumber:'EXTERNAL-LOT',supplier:'تأمین‌کنندهٔ آزمایشی',movementDate:'1405/08/01'};
+  denied='warehouse:in:record';
+  assert.equal((await post(api,receipt)).status,403);
+  denied='';
+  const received=await post(api,receipt);
+  assert.equal(received.status,201,await received.clone().text());
+  const source=db.prepare("SELECT id, current_qty AS qty FROM inventory_items WHERE warehouse_id='rework'").get();
+  assert.equal(source.qty,11);
+  actor=requester;
+  const capabilities=(await (await get(transfers)).json()).permissions;
+  assert.deepEqual(capabilities.rawPartsSources.map(x=>x.code),['WH-RAW','WH-REWORK']);
+  const options=await reworkOptions();
+  assert.equal(options.status,200);
+  assert.deepEqual((await options.json()).items,[{id:source.id,itemName:'قطعهٔ قالبی',lotNumber:'EXTERNAL-LOT',itemCode:'EC004'}]);
+  assert.deepEqual((await (await rawOptions()).json()).items.map(x=>x.id),['pin-lot']);
+  assert.equal((await rawPost({...rawRequest,sourceCode:'WH-RAW',itemId:source.id})).status,400);
+  assert.equal((await rawPost({...rawRequest,sourceCode:'WH-REWORK',itemId:'pin-lot'})).status,400);
+  const saved=await rawPost({...rawRequest,sourceCode:'WH-REWORK',itemId:source.id});
+  assert.equal(saved.status,200,await saved.clone().text());
+  const {documentId:id}=await saved.json();
+  assert.equal(countMovements(),1);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id=?").get(source.id).current_qty,11);
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,403);
+  assert.equal((await rawPost({action:'receive',id})).status,409);
+  actor=rawDeliverer;
+  assert.equal((await rawPost({action:'dispatch',id})).status,409);
+  const key=crypto.randomUUID();
+  const delivered=await rawPost({action:'deliver-raw-parts',id},key);
+  assert.equal(delivered.status,200,await delivered.clone().text());
+  assert.equal((await rawPost({action:'deliver-raw-parts',id},key)).headers.get('Idempotency-Status'),'replayed');
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,409);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id=?").get(source.id).current_qty,5);
+  assert.deepEqual(Object.values(db.prepare(`SELECT catalog_item_id,current_qty,unit,lot_number,supplier
+    FROM inventory_items WHERE warehouse_id='clean' AND catalog_item_id='molded'`).get()),
+    ['molded',6,'عدد','EXTERNAL-LOT','تأمین‌کنندهٔ آزمایشی']);
+  assert.deepEqual(db.prepare(`SELECT movement_type,warehouse_id,quantity,unit,lot_number,deliverer_user_id,keeper_user_id
+    FROM inventory_movements ORDER BY rowid`).all().slice(1).map(row=>Object.values(row)),
+    [['out','rework',6,'عدد','EXTERNAL-LOT','usr-ghavamzadeh','usr-ghavamzadeh'],
+     ['in','clean',6,'عدد','EXTERNAL-LOT','usr-ghavamzadeh','usr-vahedi']]);
+  assert.equal(countMovements(),3);
+});
+
+test('counted rework excludes protected stock and fails closed if source custody changes',async()=>{
+  rawPartsFixture();
+  const requester=actor;
+  addReworkWarehouse();
+  db.exec(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES
+    ('ordinary-rework','rework','molded','قطعهٔ قالبی','عدد',12,'LOT-REWORK'),
+    ('return-rework','rework','molded','قطعهٔ قالبی','عدد',12,''),
+    ('output-rework','rework','molded','قطعهٔ قالبی','عدد',12,'LOT-PROTECTED'),
+    ('weighed-rework','rework','raw-weight','مواد وزنی','گرم',100,'LOT-WEIGHT');
+    INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,created_by_user_id,created_by_name)
+      VALUES('protected-wf','injection','','','','1405/08/01','قطعهٔ قالبی','usr-arefnia','عارف‌نیا');
+    INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name)
+      VALUES('protected-wf','rework','molded','output-rework',12,'usr-arefnia','عارف‌نیا');`);
+  markUnknownStock('return-rework');
+  assert.deepEqual((await (await reworkOptions()).json()).items.map(x=>x.id),['ordinary-rework']);
+  for(const itemId of ['return-rework','output-rework','weighed-rework'])
+    assert.equal((await rawPost({...rawRequest,sourceCode:'WH-REWORK',itemId})).status,400);
+  assert.equal((await rawPost({...rawRequest,sourceCode:'WH-PACK',itemId:'ordinary-rework'})).status,400);
+  const saved=await rawPost({...rawRequest,sourceCode:'WH-REWORK',itemId:'ordinary-rework'});
+  assert.equal(saved.status,200,await saved.clone().text());
+  const {documentId:id}=await saved.json();
+  db.exec("UPDATE warehouses SET keeper_user_id='usr-vahedi' WHERE code='WH-REWORK'");
+  actor=rawDeliverer;
+  assert.equal((await rawPost({action:'deliver-raw-parts',id})).status,403);
+  actor=requester;
+  assert.equal((await reworkOptions()).status,403);
+  assert.equal(countMovements(),0);
+  assert.equal(db.prepare('SELECT status FROM warehouse_transfers WHERE id=?').get(id).status,'requested');
+});
+
+test('existing conventional reverse transfer from cleanroom to rework retains dispatch and receive steps',async()=>{
+  rawPartsFixture();
+  addReworkWarehouse();
+  db.exec(`INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,
+    quantity,lot_number,requested_by_user_id,requested_by_name,requested_at)
+    VALUES('legacy-reverse','HVL-LEGACY','clean','rework','stock','قطعه','عدد',7,'L1','usr-vahedi','واحدی','1405/08/01');`);
+  assert.equal((await rawPost({action:'dispatch',id:'legacy-reverse',movementDate:'1405/08/01'})).status,200);
+  assert.equal(countMovements(),1);
+  actor=rawDeliverer;
+  assert.equal((await rawPost({action:'deliver-raw-parts',id:'legacy-reverse'})).status,404);
+  assert.equal((await rawPost({action:'receive',id:'legacy-reverse',movementDate:'1405/08/01'})).status,200);
+  assert.equal(countMovements(),2);
+  assert.equal(db.prepare("SELECT status FROM warehouse_transfers WHERE id='legacy-reverse'").get().status,'received');
+});

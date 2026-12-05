@@ -2,7 +2,7 @@ import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInj
 import {warehouseGuardSql, withWarehouseDiagnostic} from '../../lib/warehouse-diagnostics.mjs';
 import {canonicalNumericText,latinDigits} from '../../lib/locale-format.mjs';
 import {isValidJalaliDate} from '../../lib/production-period.mjs';
-import {activeRawPartsRoute,rawPartChoices,rawPartsTransferPrefix,RawPartsTransferError,requestRawPartsStatements,deliverRawPartsStatements} from '../../lib/raw-parts-cleanroom.mjs';
+import {activeRawPartsRoutes,rawPartChoices,rawPartsSourceCodes,rawPartsTransferPrefix,RawPartsTransferError,requestRawPartsStatements,deliverRawPartsStatements} from '../../lib/raw-parts-cleanroom.mjs';
 import {goodsKeeperId} from '../../lib/jk4-access-names.mjs';
 import {exactTransferAvailability,exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import {requiredOutboundStock} from '../../lib/outbound-stock-quantity.mjs';
@@ -91,10 +91,17 @@ const warehouseCapabilities=async(d1:D1Database,user:AuthUser)=>{
   const result=await transferCapabilities(d1,user);
   if(!result.recordWarehouseIds.includes(assemblyId)&&await hasRolePermission(user,'transfer','record')&&await historicalAssemblyActionAllowed(d1,user,assemblyId,'record'))result.recordWarehouseIds.push(assemblyId);
   if(!result.approveWarehouseIds.includes(assemblyId)&&await hasRolePermission(user,'transfer','approve')&&await historicalAssemblyActionAllowed(d1,user,assemblyId,'approve'))result.approveWarehouseIds.push(assemblyId);
-  const route = [goodsKeeperId,"usr-vahedi"].includes(user.id) ? await activeRawPartsRoute(d1) : null;
+  const routes = [goodsKeeperId,"usr-vahedi"].includes(user.id) ? await activeRawPartsRoutes(d1) : [];
+  const requestRoutes = routes.filter(route => route.cleanroom.keeperUserId === user.id);
+  const deliveryRoutes = routes.filter(route => route.source.keeperUserId === user.id);
+  const rawPartsSources = requestRoutes.length && await hasRolePermission(user,"transfer","approve")
+    ? requestRoutes.map(({source}) => ({code:source.code,name:source.name})) : [];
+  const rawPartsDeliveryWarehouseIds = deliveryRoutes.length && await hasRolePermission(user,"transfer","record")
+    ? deliveryRoutes.map(({source}) => source.id) : [];
   return { ...result,
-    canRequestRawParts: Boolean(route?.cleanroom.keeperUserId === user.id && await hasRolePermission(user,"transfer","approve")),
-    canDeliverRawParts: Boolean(route?.raw.keeperUserId === user.id && await hasRolePermission(user,"transfer","record")),
+    canRequestRawParts: rawPartsSources.length > 0,
+    canDeliverRawParts: rawPartsDeliveryWarehouseIds.length > 0,
+    rawPartsSources, rawPartsDeliveryWarehouseIds,
   };
 };
 
@@ -132,10 +139,13 @@ export async function GET(request: Request) {
     if (!await hasRolePermission(user, "transfer", "view")) return Response.json({ error: "مجوز مشاهده انتقال انبار برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
     if (url.searchParams.get("rawParts") === "1") {
-      const d1 = getD1(), route = await activeRawPartsRoute(d1);
+      const sourceCode = url.searchParams.get("sourceCode") ?? rawPartsSourceCodes[0];
+      if (!rawPartsSourceCodes.includes(sourceCode)) return Response.json({error:"انبار مبدأ درخواست قطعه معتبر نیست."},{status:400});
+      const d1 = getD1(), routes = await activeRawPartsRoutes(d1);
+      const route = routes.find(({source}) => source.code === sourceCode);
       if (route?.cleanroom.keeperUserId !== user.id || !await hasRolePermission(user,"transfer","approve"))
-        return Response.json({error:"مجوز درخواست قطعه از مواد اولیه فعال نیست."},{status:403});
-      return Response.json({items:await rawPartChoices(d1,route.raw.id)},{headers:{"Cache-Control":"private, no-store"}});
+        return Response.json({error:"مجوز درخواست قطعه از این انبار فعال نیست."},{status:403});
+      return Response.json({items:await rawPartChoices(d1,route.source)},{headers:{"Cache-Control":"private, no-store"}});
     }
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string,string] | null = null;
@@ -288,10 +298,21 @@ async function handleRawParts(request:Request,user:AuthUser,action:"request-raw-
   const requesting = action === "request-raw-parts";
   await requireRolePermission(user,"transfer","view");
   await requireRolePermission(user,"transfer",requesting?"approve":"record");
-  const d1 = getD1(), route = await activeRawPartsRoute(d1);
-  if (!route || (requesting ? route.cleanroom.keeperUserId : route.raw.keeperUserId) !== user.id)
+  const d1 = getD1(), routes = (await activeRawPartsRoutes(d1)).filter(route =>
+    (requesting ? route.cleanroom.keeperUserId : route.source.keeperUserId) === user.id);
+  if (!routes.length)
     return Response.json({error:"این عملیات فقط برای مسئول انبار همین مسیر مجاز است."},{status:403});
   const id = requesting ? `TR-${crypto.randomUUID()}` : text(payload,"id");
+  const sourceCode = text(payload,"sourceCode") || rawPartsSourceCodes[0];
+  if (requesting && !rawPartsSourceCodes.includes(sourceCode))
+    return Response.json({error:"انبار مبدأ درخواست قطعه معتبر نیست."},{status:400});
+  const transfer = requesting ? null : await d1.prepare(`SELECT ${transferProjection}, t.requested_by_user_id AS requestedById ${transferFrom}
+    WHERE t.id=? AND t.transfer_no LIKE ?`).bind(id,`${rawPartsTransferPrefix}%`)
+    .first<{sourceWarehouseId:string;targetWarehouseId:string}>();
+  if (!requesting && !transfer) return Response.json({error:"درخواست قطعه برای این مسیر پیدا نشد."},{status:404});
+  const route = routes.find(({source,cleanroom}) => requesting ? source.code === sourceCode
+    : transfer?.sourceWarehouseId === source.id && transfer.targetWarehouseId === cleanroom.id);
+  if (!route) return Response.json({error:"مجوز درخواست یا تحویل قطعه از این انبار فعال نیست."},{status:403});
   const date = latinDigits(text(payload,"movementDate")).replaceAll("-","/");
   const movementDate = date || (requesting ? "" : latinDigits(new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     timeZone:"Asia/Tehran", year:"numeric", month:"2-digit", day:"2-digit",
@@ -313,11 +334,7 @@ async function handleRawParts(request:Request,user:AuthUser,action:"request-raw-
         const transferNo = `${rawPartsTransferPrefix}${id.slice(-12).toUpperCase()}`;
         const statements = await requestRawPartsStatements(d1,route,user,{id,transferNo,itemId,quantity,movementDate,notes});
         await operation.commit(statements,{id});
-      } else {
-        const transfer = await d1.prepare(`SELECT ${transferProjection}, t.requested_by_user_id AS requestedById ${transferFrom}
-          WHERE t.id=? AND t.source_warehouse_id=? AND t.target_warehouse_id=? AND t.transfer_no LIKE ?`)
-          .bind(id,route.raw.id,route.cleanroom.id,`${rawPartsTransferPrefix}%`).first();
-        if (!transfer) return Response.json({error:"درخواست قطعه برای این مسیر پیدا نشد."},{status:404});
+      } else if (transfer) {
         const statements = await deliverRawPartsStatements(d1,route,user,transfer,movementDate);
         await operation.commit(statements,{id});
       }

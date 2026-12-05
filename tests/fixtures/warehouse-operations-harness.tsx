@@ -8,13 +8,17 @@ import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const params=new URLSearchParams(location.search),scenario=params.get('scenario')||'transfer';
 const modelKey='warehouse-operations-fixture';let mode='lost-after',posts=0;
-const rawRequest=scenario==='raw-request',rawDelivery=scenario==='raw-delivery';
+const rawRequest=scenario==='raw-request',rawDelivery=scenario==='raw-delivery'||scenario==='rework-delivery';
+const reworkDelivery=scenario==='rework-delivery';
 if(rawRequest||rawDelivery)mode='success';
 window.fetch=async(input,options={})=>{
  const target=String(input),model=JSON.parse(sessionStorage.getItem(modelKey)||'{}');
- if(target==='/api/warehouse-transfers?rawParts=1')return Response.json({items:[{
-  id:'RAW-PIN-LOT',itemName:'پین آزمایشی',itemCode:'PIN-TEST',lotNumber:'LOT-TEST-9',
- }]});
+ if(target.startsWith('/api/warehouse-transfers?')){
+  const query=new URL(target,location.origin).searchParams;
+  if(query.get('rawParts')==='1')return Response.json({items:query.get('sourceCode')==='WH-REWORK'
+    ? [{id:'REWORK-PIN-LOT',itemName:'قطعه دمونتاژی آزمایشی',itemCode:'REWORK-TEST',lotNumber:'EXTERNAL-LOT'}]
+    : [{id:'RAW-PIN-LOT',itemName:'پین آزمایشی',itemCode:'PIN-TEST',lotNumber:'LOT-TEST-9'}]});
+ }
  if(target==='/api/purchase-cleanroom-custody')return Response.json({rows:[]});
  if(target.startsWith('/api/operation-requests')){
   const identity=options.method==='POST'?JSON.parse(String(options.body)):Object.fromEntries(new URL(target,location.origin).searchParams);
@@ -37,6 +41,8 @@ const transfer={id:'TR-LOCAL',transferNo:'HVL-LOCAL',status:'requested',sourceWa
 const rawTransfer={...transfer,id:'TR-RAW-TEST',transferNo:'HVL-CR-TEST',isRawPartsRequest:true,sourceWarehouseId:'RAW',
  sourceWarehouseName:'انبار مواد اولیه',targetWarehouseId:'CLEAN',targetWarehouseName:'انبار کلین‌روم',
  itemId:'RAW-PIN-LOT',itemName:'پین آزمایشی',lotNumber:'LOT-TEST-9',notes:'توضیح آزمایشی واحدی'};
+const reworkTransfer={...rawTransfer,id:'TR-REWORK-TEST',sourceWarehouseId:'REWORK',sourceWarehouseName:'دمونتاژی',
+ itemId:'REWORK-PIN-LOT',itemName:'قطعه دمونتاژی آزمایشی',lotNumber:'EXTERNAL-LOT'};
 const request={id:'CRQ-LOCAL',requestNo:'CR-LOCAL',productName:'درخواست عمومی',orderCode:'',neededDate:'1405/06/21',productionOrderId:'',bomRevisionId:'',bomRevisionNo:0,cleanroomWarehouseId:'SRC',requestedByUserId:'LOCAL-CREATE',createdAt:'',requestedByName:'درخواست‌کننده آزمایشی',completedByName:'',completedAt:'',notes:'داده محلی',status:'requested',lines:[{id:'LINE',requestId:'CRQ-LOCAL',bomLineId:'ITEM',section:'موجودی کلین‌روم',itemName:item.itemName,itemCode:'',unit:'عدد',perProductQty:0,requestedQty:0,deliveredQty:0,consumedQty:0,inventoryItemId:'',lotNumber:'',updatedAt:''}]};
 function Harness(){
  const [network,setNetwork]=useState(mode),[refreshes,setRefreshes]=useState(0);
@@ -46,9 +52,11 @@ function Harness(){
  <label>وضعیت شبکه<select aria-label="وضعیت شبکه" value={network} onChange={e=>{mode=e.target.value;setNetwork(mode);}}><option value="lost-after">قطع پاسخ پس از ثبت</option><option value="lost-before">قطع پیش از ثبت</option><option value="success">پاسخ موفق</option></select></label>
  <p>تعداد ارسال: <b id="fixture-posts">{posts}</b> · تازه‌شدن فهرست: {refreshes}</p>
  {scenario==='transfer'||rawRequest||rawDelivery?<TransfersView {...({currentUser:user,warehouses,items:[item],
-  transfers:rawDelivery?[{...rawTransfer,status:refreshes?'received':'requested'}]:rawRequest?[]:[transfer],releases:[],
+  transfers:rawDelivery?[{...(reworkDelivery?reworkTransfer:rawTransfer),status:refreshes?'received':'requested'}]:rawRequest?[]:[transfer],releases:[],
   permissions:{recordWarehouseIds:rawDelivery?['RAW']:rawRequest?[]:['SRC'],approveWarehouseIds:['DST'],canQc:false,
-   canRequestRawParts:rawRequest,canDeliverRawParts:rawDelivery},
+   canRequestRawParts:rawRequest,canDeliverRawParts:rawDelivery,
+   rawPartsSources:rawRequest?[{code:'WH-RAW',name:'انبار مواد اولیه'},{code:'WH-REWORK',name:'دمونتاژی'}]:[],
+   rawPartsDeliveryWarehouseIds:rawDelivery?[reworkDelivery?'REWORK':'RAW']:[]},
   onChanged:async()=>setRefreshes(n=>n+1)} as Parameters<typeof TransfersView>[0])}/>:<CleanroomRequestsView {...({canDeliver:true,currentUser:user,products:[],revisions:[],bomLines:[],orders:[],cleanroomStock:[item],requests:[request],history:[],onChanged:async()=>setRefreshes(n=>n+1)} as Parameters<typeof CleanroomRequestsView>[0])}/>}
  <details><summary>داده درخواست آزمایشی</summary><pre dir="ltr" id="fixture-payload" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}/></details></main>;
 }

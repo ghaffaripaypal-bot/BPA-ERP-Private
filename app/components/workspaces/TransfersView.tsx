@@ -116,9 +116,14 @@ function ReleaseReceiptDraft({id,onDate,countable,children}:{id:string;onDate:(i
 type RawPartOption = {id:string;itemName:string;itemCode:string;lotNumber:string};
 const rawPartsDraftId="warehouse:transfer:raw-parts";
 
-function RawPartsRequestForm({userId,onSaved}:{userId:string;onSaved:()=>Promise<void>}) {
+function RawPartsRequestForm({userId,sources,onSaved}:{userId:string;sources:NonNullable<TransferPermissions['rawPartsSources']>;onSaved:(source:string)=>Promise<void>}) {
   const [open,setOpen]=useState(false);
-  const [items,setItems]=useState<RawPartOption[]>([]);
+  const [selectedSource,setSelectedSource]=useDraftState(rawPartsDraftId,"sourceCode","");
+  const [itemId,setItemId]=useDraftState(rawPartsDraftId,"itemId","");
+  const source=sources.find(row=>row.code===selectedSource)??sources[0];
+  const sourceCode=source?.code??"";
+  const [catalog,setCatalog]=useState<{code:string;items:RawPartOption[]}|null>(null);
+  const items=catalog?.code===sourceCode?catalog.items:[];
   const [loading,setLoading]=useState(false);
   const [loadError,setLoadError]=useState("");
   const [attempt,setAttempt]=useState(0);
@@ -126,16 +131,17 @@ function RawPartsRequestForm({userId,onSaved}:{userId:string;onSaved:()=>Promise
   const [error,setError]=useState("");
   const busy=useRef(false);
   useEffect(()=>{
-    if(!open)return;
+    if(!open||!sourceCode)return;
     const controller=new AbortController();
     setLoading(true);
     setLoadError("");
     async function load() {
       try {
-        const response=await fetch("/api/warehouse-transfers?rawParts=1",{cache:"no-store",signal:controller.signal});
+        const query = new URLSearchParams({rawParts:"1",sourceCode});
+        const response=await fetch(`/api/warehouse-transfers?${query}`,{cache:"no-store",signal:controller.signal});
         const data=await response.json() as {items?:RawPartOption[];error?:string};
-        if(!response.ok)throw Error(data.error||"دریافت قطعات مواد اولیه انجام نشد.");
-        if(!controller.signal.aborted)setItems(data.items??[]);
+        if(!response.ok)throw Error(data.error||"دریافت قطعات انبار مبدأ انجام نشد.");
+        if(!controller.signal.aborted)setCatalog({code:sourceCode,items:data.items??[]});
       } catch(error) {
         if(!controller.signal.aborted)setLoadError(readableError(error));
       } finally {
@@ -144,11 +150,11 @@ function RawPartsRequestForm({userId,onSaved}:{userId:string;onSaved:()=>Promise
     }
     void load();
     return ()=>controller.abort();
-  },[open,attempt,userId]);
+  },[open,attempt,userId,sourceCode]);
 
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(busy.current)return;
+    if(busy.current||!source||!items.some(item=>item.id===itemId))return;
     busy.current=true;
     setSaving(true);
     setError("");
@@ -156,7 +162,7 @@ function RawPartsRequestForm({userId,onSaved}:{userId:string;onSaved:()=>Promise
     try {
       const response=await operationFetch("/api/warehouse-transfers",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({action:"request-raw-parts",itemId:values.get("itemId"),quantity:values.get("quantity"),
+        body:JSON.stringify({action:"request-raw-parts",sourceCode,itemId,quantity:values.get("quantity"),
           movementDate:values.get("movementDate"),notes:values.get("notes")}),
       },userId);
       const data=await response.json() as {error?:string};
@@ -165,7 +171,7 @@ function RawPartsRequestForm({userId,onSaved}:{userId:string;onSaved:()=>Promise
       form.reset();
       markFormSaved(form);
       setOpen(false);
-      await onSaved();
+      await onSaved(source.name);
     } catch(error) {
       setError(readableError(error));
     } finally {
@@ -175,19 +181,25 @@ function RawPartsRequestForm({userId,onSaved}:{userId:string;onSaved:()=>Promise
   }
   return <article className="panel transfer-form">
     <button type="button" className="secondary" aria-expanded={open} aria-controls="raw-parts-request" disabled={saving}
-      onClick={()=>setOpen(!open)}>درخواست قطعه از مواد اولیه</button>
+      onClick={()=>setOpen(!open)}>درخواست قطعه برای کلین‌روم</button>
     <div id="raw-parts-request" hidden={!open}>
       {open&&<>
-        <p>مبدأ انبار مواد اولیه · مقصد انبار کلین‌روم</p>
         {loading&&<p role="status">در حال دریافت قطعات و سری ساخت…</p>}
         {loadError&&<div role="alert" className="form-error">{loadError} <button type="button" onClick={()=>setAttempt(value=>value+1)}>تلاش دوباره</button></div>}
-        {!loading&&!loadError&&items.length===0&&<p role="status">قطعهٔ شمارشی در انبار مواد اولیه پیدا نشد.</p>}
+        {!loading&&!loadError&&catalog?.code===sourceCode&&items.length===0&&<p role="status">قطعهٔ شمارشی در انبار انتخاب‌شده پیدا نشد.</p>}
         {error&&<div role="alert" className="form-error">{error}</div>}
         <DraftForm draftId={rawPartsDraftId} onSubmit={submit}>
+          <label>انبار مبدأ
+            <select name="sourceCode" data-no-draft data-form-context="true" value={sourceCode} disabled={saving}
+              onChange={event=>void changeFormSelect(event,sourceCode,value=>{setSelectedSource(value);setItemId("");setCatalog(null);setError("");setLoadError("");})}>
+              {sources.map(row=><option key={row.code} value={row.code}>{row.name}</option>)}
+            </select>
+          </label>
           <fieldset className="warehouse-field-lock" disabled={saving||loading||Boolean(loadError)||!items.length}>
             <div className="fields two">
               <label>قطعه و سری ساخت
-                <select name="itemId" required data-searchable-select="true">
+                <select name="itemId" data-no-draft required data-searchable-select="true"
+                  value={items.some(item=>item.id===itemId)?itemId:""} onChange={event=>setItemId(event.currentTarget.value)}>
                   <option value="">انتخاب قطعه</option>
                   {items.map(item=><option key={item.id} value={item.id}>{item.itemName} · {item.itemCode} · {item.lotNumber.trim()||"سری ساخت ثبت نشده"}</option>)}
                 </select>
@@ -452,8 +464,8 @@ export function TransfersView({
         }
         const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />)}
-      {permissions.canRequestRawParts&&<RawPartsRequestForm key={`${currentUser.id}:${rawFormRevision}`} userId={currentUser.id} onSaved={async()=>{
-        setMessage("درخواست قطعه برای مسئول انبار مواد اولیه ثبت شد.");
+      {permissions.canRequestRawParts&&Boolean(permissions.rawPartsSources?.length)&&<RawPartsRequestForm key={`${currentUser.id}:${rawFormRevision}`} userId={currentUser.id} sources={permissions.rawPartsSources??[]} onSaved={async source=>{
+        setMessage(`درخواست قطعه برای مسئول ${source} ثبت شد.`);
         const warning=await refreshCommittedRecord(onChanged);
         if(warning)setMessage(previous=>`${previous} ${warning}`);
       }}/>}
@@ -780,7 +792,7 @@ export function TransfersView({
                       <td>
                         <div className="row-actions">
                           {transfer.isPurchaseCleanroom&&<small>دریافت شمارش‌شده از بخش «تحویل خرید به کلین‌روم» بالای صفحه</small>}
-                          {transfer.isRawPartsRequest&&transfer.status==="requested"&&permissions.canDeliverRawParts&&(
+                          {transfer.isRawPartsRequest&&transfer.status==="requested"&&permissions.rawPartsDeliveryWarehouseIds?.includes(transfer.sourceWarehouseId)&&(
                             <button type="button" className="row-edit" disabled={saving} onClick={()=>void act(transfer,"deliver-raw-parts")}>ثبت تحویل به کلین‌روم</button>
                           )}
                           {transfer.status === "requested" && canDispatch && !transfer.isPurchaseCleanroom && !transfer.isRawPartsRequest && (
