@@ -3,6 +3,7 @@ import {MaterialNeedsWorkspace} from '../../app/page';
 import {InjectionMaterialRequestsPanel} from '../../app/components/workspaces/InjectionMaterialRequestsPanel';
 import {FormDraftProvider} from '../../app/components/FormDraft';
 import {WarehouseView} from '../../app/components/workspaces/WarehouseView';
+import '../../app/theme-tokens.css';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
@@ -56,4 +57,4 @@ window.fetch=async(input,init)=>{const url=String(input),method=init?.method||'G
  return Response.json({error:'مسیر خارج از دامنهٔ آزمون: '+url},{status:403});
 };
 const operator={...user,id:'injection-operator-fixture',roleTitle:'اپراتور تزریق',permissions:[...user.permissions,{viewId:'forms',canView:1,canRecord:1,canEdit:0,canApprove:0}]};
-createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content">{mode==='request'?<FormDraftProvider userId={operator.id}><InjectionMaterialRequestsPanel {...{currentUser:operator} as any}/></FormDraftProvider>:['injection','return'].includes(mode)?<InjectionMaterialRequestsPanel {...{currentUser:user} as any}/>:mode==='mrp'?<MaterialNeedsWorkspace canCreatePurchase={false} onOpenPurchase={()=>{}}/>:<WarehouseView {...{currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canMove:true,recordWarehouseIds:['raw']},initialMovementType:'out',activeSection:'out',onChanged:()=>{}} as any}/>}</main>);
+createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content">{mode==='request'?<FormDraftProvider userId={operator.id}><InjectionMaterialRequestsPanel {...{currentUser:operator} as any}/></FormDraftProvider>:mode==='return'?<FormDraftProvider userId={user.id}><InjectionMaterialRequestsPanel {...{currentUser:user} as any}/></FormDraftProvider>:mode==='injection'?<InjectionMaterialRequestsPanel {...{currentUser:user} as any}/>:mode==='mrp'?<MaterialNeedsWorkspace canCreatePurchase={false} onOpenPurchase={()=>{}}/>:<WarehouseView {...{currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canMove:true,recordWarehouseIds:['raw']},initialMovementType:'out',activeSection:'out',onChanged:()=>{}} as any}/>}</main>);

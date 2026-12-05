@@ -58,6 +58,7 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
   saving:boolean;
   onSubmit:(event:FormEvent<HTMLFormElement>,row:InjectionReturnDeclaration)=>void;
 }){
+  const headingId=useId();
   const weightId=useId();
   const [actualKg,setActualKg]=useState(row.kg);
   const [chooseUnknownLot,setChooseUnknownLot]=useState(false);
@@ -73,29 +74,39 @@ function InjectionReturnForm({row,requests,saving,onSubmit}:{
     return remainingKg>=actualKg?[{source,remainingKg}]:[];
   }):[];
   const canVerify=validWeight&&(unknownLot?Boolean(row.catalogItemId):candidates.length>0);
-  return <DraftForm draftId={`injection:material-return:${row.id}`} className="warehouse-form" onSubmit={event=>onSubmit(event,row)}>
-    <p>{row.materialName} · گزارش {normalizeJalaliDate(row.workDate)} · {row.reportedBy}</p>
-    <p>وزن اعلام‌شده: {formatLocalNumber(row.kg)} کیلوگرم</p>
-    <fieldset disabled={saving}>
-      <label htmlFor={weightId}>وزن واقعی برگشت (کیلوگرم)
-        <NumericInput id={weightId} name="returnedKg" defaultValue={row.kg} required step="any" min={0} max={1e9}
-          onChange={event=>{setActualKg(inputNumber(event.currentTarget.value));setVerified(false);}}/>
-      </label>
+  return <DraftForm draftId={`injection:material-return:${row.id}`} className="injection-return-card" aria-labelledby={headingId} onSubmit={event=>onSubmit(event,row)}>
+    <header className="injection-return-identity">
+      <h5 id={headingId}><bdi>{row.materialName}</bdi></h5>
+      <p>گزارش <bdi>{normalizeJalaliDate(row.workDate)}</bdi> · <bdi>{row.reportedBy}</bdi></p>
+    </header>
+    <fieldset className="injection-return-fields" disabled={saving}>
+      <div className="injection-return-weights">
+        <p>وزن اعلام‌شده: <strong>{formatLocalNumber(row.kg)} کیلوگرم</strong></p>
+        <label className="injection-return-field" htmlFor={weightId}>وزن واقعی برگشت (کیلوگرم)
+          <NumericInput id={weightId} name="returnedKg" defaultValue={row.kg} required step="any" min={0} max={1e9}
+            onChange={event=>{setActualKg(inputNumber(event.currentTarget.value));setVerified(false);}}/>
+        </label>
+      </div>
       {row.requiresUnknownLot?<p className="form-hint">تحویل این گزارش از برگشتی بدون Lot بوده است.</p>:
-        <label><input type="checkbox" name="unknownLot" checked={unknownLot} onChange={event=>{setChooseUnknownLot(event.currentTarget.checked);setVerified(false);}}/> برگشت تجمیعی با Lot نامشخص</label>}
+        <label className="injection-return-check">
+          <input type="checkbox" name="unknownLot" checked={unknownLot} onChange={event=>{setChooseUnknownLot(event.currentTarget.checked);setVerified(false);}}/>
+          <span>برگشت تجمیعی با Lot نامشخص</span>
+        </label>}
       {unknownLot&&<p className="form-hint">مواد با Lot نامشخص به موجودی مواد اولیه اضافه می‌شوند. کسر از تحویل‌های پیشین صرفاً تسویهٔ دفتری است.</p>}
-      {correction&&<label>علت اختلاف وزن<textarea name="correctionReason" required maxLength={1000}/></label>}
+      {correction&&<label className="injection-return-field">علت اختلاف وزن<textarea name="correctionReason" required maxLength={1000}/></label>}
       {candidates.length>0&&
-        <label>اصل سند تحویل و Lot<select name="materialRequestId" required defaultValue="" onChange={()=>setVerified(false)}>
+        <label className="injection-return-field">اصل سند تحویل و Lot<select name="materialRequestId" required defaultValue="" onChange={()=>setVerified(false)}>
           <option value="">سند و Lot واقعی را انتخاب کنید</option>
           {candidates.map(({source,remainingKg})=><option key={source.id} value={source.id}>{source.requestNo} · {source.materialLot||'Lot ثبت نشده'} · مانده {formatLocalNumber(remainingKg)} کیلوگرم</option>)}
         </select></label>}
-      {canVerify&&<>
-        <label><input type="checkbox" name="verified" data-no-draft required checked={verified} onChange={event=>setVerified(event.currentTarget.checked)}/> {unknownLot?'وزن و مادهٔ برگشتی را بررسی کردم؛ Lot نامشخص است.':'وزن برگشتی و سند تحویل را بررسی کردم.'}</label>
+      {canVerify&&<div className="injection-return-confirmation">
+        <label className="injection-return-check">
+          <input type="checkbox" name="verified" data-no-draft required checked={verified} onChange={event=>setVerified(event.currentTarget.checked)}/>
+          <span>{unknownLot?'وزن و مادهٔ برگشتی را بررسی کردم؛ Lot نامشخص است.':'وزن برگشتی و سند تحویل را بررسی کردم.'}</span>
+        </label>
         <button className="primary" type="submit">تأیید برگشت به مواد اولیه</button>
-      </>}
-      {!validWeight&&<p className="form-hint">وزن واقعی مثبت وارد کنید.</p>}
-      {validWeight&&!canVerify&&<p className="form-hint">{unknownLot?'شناسنامهٔ فعال ماده برای برگشت پیدا نشد.':'سند تحویل دارای مانده و هویت معتبر برای این وزن پیدا نشد.'}</p>}
+      </div>}
+      {!canVerify&&<p className="form-hint injection-return-warning" role="status">{!validWeight?'وزن واقعی مثبت وارد کنید.':unknownLot?'شناسنامهٔ فعال ماده برای برگشت پیدا نشد.':'سند تحویل دارای مانده و هویت معتبر برای این وزن پیدا نشد.'}</p>}
     </fieldset>
   </DraftForm>;
 }
@@ -505,7 +516,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
         title="نتیجهٔ تأیید قبلی برگشت مواد" onResolved={async result=>{if(result.status==='committed')setReturnNotice('برگشت قبلی ثبت شده است.');await load();}}/>}
       {returnNotice&&<p role="status" className="notice">{returnNotice}</p>}
       {correctionNotice&&<p role="status" className="notice">{correctionNotice}</p>}
-      {canWarehouse&&returnDeclarations.length>0&&<section className="panel" aria-label="اعلام‌های برگشت مواد">
+      {canWarehouse&&returnDeclarations.length>0&&<section className="panel injection-return-queue" aria-label="اعلام‌های برگشت مواد">
         <h4>اعلام‌های برگشت مواد منتظر تأیید انباردار</h4>
         {returnDeclarations.map(row=><InjectionReturnForm key={row.id} row={row} requests={requests} saving={saving} onSubmit={confirmReturn}/>)}
       </section>}

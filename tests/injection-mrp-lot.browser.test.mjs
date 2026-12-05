@@ -208,6 +208,60 @@ for (const width of [1440, 390]) test('injection request restores kg drafts in g
   } finally { await browser.close(); }
 });
 
+for (const width of [1440,390]) test('return queue keeps its fields and confirmation usable in RTL at '+width,async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width,height:900}});
+  await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=return&low-stock');
+  const queue=page.getByRole('region',{name:'اعلام‌های برگشت مواد'});
+  const weight=queue.getByRole('spinbutton',{name:'وزن واقعی برگشت (کیلوگرم)'});
+  const unknown=queue.getByRole('checkbox',{name:'برگشت تجمیعی با Lot نامشخص'});
+  await queue.getByText(/سند تحویل دارای مانده/).waitFor();
+  await queue.getByText('برگشت تجمیعی با Lot نامشخص',{exact:true}).click();
+  assert.equal(await unknown.isChecked(),true,'clicking the label switches the checkbox');
+  const verify=queue.getByRole('checkbox',{name:/وزن و مادهٔ برگشتی را بررسی کردم/});
+  const submit=queue.getByRole('button',{name:'تأیید برگشت به مواد اولیه'});
+  await verify.waitFor();
+  const evidence=process.env.BPA_INJECTION_RETURN_EVIDENCE;
+  if(evidence)await queue.screenshot({path:`${evidence}/return-${width}.png`,animations:'disabled'});
+  for (const checkbox of [unknown,verify]) {
+   const geometry=await checkbox.evaluate(input=>{
+    const box=input.getBoundingClientRect();
+    const label=input.labels[0];
+    const labelBox=label.getBoundingClientRect();
+    const textRange=document.createRange();
+    textRange.selectNodeContents(label);
+    const rectangles=[...textRange.getClientRects()];
+    const textEdge=Math.max(...rectangles.filter(rectangle=>rectangle.right<=box.left+1).map(rectangle=>rectangle.right));
+    return {width:box.width,height:box.height,labelHeight:labelBox.height,gap:box.left-textEdge};
+   });
+   assert.ok(geometry.width>=18&&geometry.width<=26&&geometry.height>=18&&geometry.height<=26,'checkbox has a compact native box');
+   assert.ok(geometry.labelHeight>=44,'label provides a 44px touch target');
+   assert.ok(geometry.gap>=0&&geometry.gap<=16,'the checkbox sits immediately to the right of its text');
+  }
+  const weightBox=await weight.boundingBox();
+  assert.ok(weightBox.width>140&&weightBox.width<=340,'weight input remains compact');
+  const verificationBox=await verify.locator('xpath=..').boundingBox();
+  const submitBox=await submit.boundingBox();
+  const rowsSeparated=verificationBox.y+verificationBox.height<=submitBox.y;
+  const columnsSeparated=submitBox.x+submitBox.width+8<=verificationBox.x;
+  assert.ok(rowsSeparated||columnsSeparated,'the confirmation button has space apart from the checkbox label');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const notice=queue.locator('[data-draft-notice]');
+  await notice.getByRole('button',{name:'پاک کردن پیش‌نویس'}).waitFor();
+  assert.equal(await notice.evaluate(element=>element.scrollWidth<=element.clientWidth),true);
+  await submit.click();
+  assert.equal((await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'))).length,0,'native validation stops an unchecked confirmation');
+  await verify.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await verify.isChecked(),true,'focused confirmation responds to Space');
+  await weight.fill('۰٫۲۰');
+  assert.equal(await verify.isChecked(),false,'editing weight requires another verification');
+  await queue.getByLabel('علت اختلاف وزن').waitFor();
+  assert.equal((await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'))).length,0);
+ }finally{await browser.close();}
+});
+
 test('warehouse approval-only UI selects the exact return delivery and confirms independently',async()=>{
  const browser=await chromium.launch({headless:true,channel:'msedge'});
  try{
