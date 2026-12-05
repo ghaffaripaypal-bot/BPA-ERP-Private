@@ -41,6 +41,9 @@ async function fixture(id='employee'){
   ('usr-azizi','azizi','عزیزی','کمک‌سرپرست تولید',1),
   ('usr-yazdan','yazdan','یزدان','آزمون',1)`);
  await backfillHrOrgDefaults(adapter);
+ // Real sessions read their role from the stored account.
+ actor.roleTitle=db.prepare('SELECT role_title AS roleTitle FROM factory_users WHERE id=? AND is_active=1')
+  .get(id)?.roleTitle??actor.roleTitle;
 }
 const snapshot=()=>JSON.stringify(['personnel_leaves','personnel_leave_allocations','audit_events','user_notifications'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
 
@@ -129,6 +132,33 @@ test('FIN17 Azizi and Yazdan create edit and cancel only active assembly injecti
    {...leave(outside.personnelId),action:'update-leave',id:inside.id,expectedRevision:inside.revision}
   ])assert.equal((await post(payload)).status,403);assert.equal(snapshot(),before);}
   assert.equal((await post(leave('SELF'))).status,200);
+ }
+});
+
+test('FIN17 workforce recorders edit their own pending request with a current account role',async()=>{
+ for(const id of ['usr-azizi','usr-yazdan']){
+  await fixture(id);
+  const created=await post(leave('WORKFORCE'));
+  assert.equal(created.status,200,await created.clone().text());
+  const row=(await created.json()).leaves.find(item=>item.personnelId==='WORKFORCE');
+  assert.equal(row.canEditRequest,true);
+  const data=await(await get()).json();
+  assert.equal(data.leaves.find(item=>item.id===row.id).revision,row.revision);
+  const edit={action:'edit-leave-request',id:row.id,expectedRevision:row.revision,
+   leaveType:row.leaveType,leaveDate:row.leaveDate,leaveEndDate:row.leaveEndDate,notes:'ویرایش آزمایشی'};
+  const before=snapshot();
+  const roleTitle=db.prepare('SELECT role_title AS roleTitle FROM factory_users WHERE id=?').get(id).roleTitle;
+  beforeWrite=()=>db.prepare('UPDATE factory_users SET role_title=? WHERE id=?').run('نقش تغییریافته',id);
+  assert.equal((await post(edit)).status,409);
+  assert.equal(snapshot(),before);
+  db.prepare('UPDATE factory_users SET role_title=? WHERE id=?').run(roleTitle,id);
+  const saved=await post(edit);
+  assert.equal(saved.status,200,await saved.clone().text());
+  const updated=(await saved.json()).leaves.find(item=>item.id===row.id);
+  assert.equal(updated.notes,edit.notes);
+  assert.equal(updated.status,row.status);
+  assert.equal(updated.personnelId,row.personnelId);
+  assert.equal(db.prepare("SELECT created_by_user_id AS creator FROM audit_events WHERE action='edit_leave_request' AND entity_id=?").get(row.id).creator,id);
  }
 });
 
