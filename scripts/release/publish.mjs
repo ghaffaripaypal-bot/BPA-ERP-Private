@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- the remote guard is serialized and run inside the live host, where require is the available loader */
 import fs from 'node:fs/promises';
+import {constants} from 'node:fs';
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import {exactReadyMetadata} from './lib/metadata-guard.mjs';
 import {publicProof} from './lib/asset-proof.mjs';
 import {readJson, writeExclusive, assert, same, safeProvider, remoteCall} from './lib/io.mjs';
 import {planDeepSeekActivation, verifyDeepSeekActivation} from './lib/deepseek-activation.mjs';
+import {failedBuildProviderBaseline, inspectOrParkFailedBuildLock, parkOriginalPublicationLock, publicationBaseline} from './lib/failed-build-recovery.mjs';
 
 const localLockName = 'output/production-publication.lock';
 const remoteLock = '/app/data/maintenance/code-only-publication.lock';
@@ -26,6 +28,10 @@ async function publisherHashes(repo) {
     path.join(repo, 'scripts/release/publish.mjs'),
     path.join(repo, 'scripts/release/lib/deepseek-activation.mjs'),
     path.join(repo, 'scripts/release/lib/context.mjs'),
+    ...await fs.access(path.join(repo,'scripts/release/lib/failed-build-recovery.mjs')).then(
+      ()=>[path.join(repo,'scripts/release/lib/failed-build-recovery.mjs')],
+      error=>{ if(error.code==='ENOENT') return []; throw error; },
+    ),
     path.join(repo, 'scripts/lib/liara-release-exec.mjs'),
     path.join(repo, 'scripts/lib/liara-publication-safety.mjs'),
     uploadPath,
@@ -84,9 +90,10 @@ async function preparedBackup(candidate, initial, proof) {
   return hasNewMigrations(proof) ? independentlyRestored(candidate, initial) : encryptedBackedUp(candidate, initial);
 }
 
-function exactBaseline(context, initial, candidate) {
+async function exactBaseline(context, initial, candidate) {
   const baseline = initial.baseline;
-  assert(context.provider.currentRelease === baseline.release && context.provider.latest.id === baseline.release && context.provider.latest.tag === baseline.tag && context.provider.latest.state === 'READY' && context.provider.latest.message === baseline.message && context.provider.allRecentTerminal, 'EXACT_BASELINE_REQUIRED');
+  const {latest,recovery}=await publicationBaseline(context,candidate,initial.failedBuildRecovery??null);
+  assert(same(recovery,initial.failedBuildRecovery??null) && latest.id === baseline.release && latest.tag === baseline.tag && latest.state === 'READY' && latest.message === baseline.message, 'EXACT_BASELINE_REQUIRED');
   assert(context.provider.quota.safe === true && context.provider.quota.available >= 2 && context.provider.germanyBuilderIncluded === true, 'ROLLBACK_CAPACITY_REQUIRED');
   assert(!context.history.releases.some(row => row.message === candidate.message), 'EXACT_RELEASE_ALREADY_IN_HISTORY');
   assert(context.provider.configFingerprint === initial.configFingerprint && context.provider.envFingerprint === initial.envFingerprint && context.provider.config.zeroDowntime === false, 'CONFIG_OR_ENV_DRIFT');
@@ -151,12 +158,13 @@ export async function prepare(repo, {deepSeekKey} = {}) {
   const candidate = await loadCandidate(repo);
   const [seal, tools, context] = await Promise.all([frozen(repo, candidate), publisherHashes(repo), createContext(repo)]);
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
-  exactBaseline(context, initial, candidate);
+  await exactBaseline(context, initial, candidate);
   const [backup, before] = await Promise.all([preparedBackup(candidate, initial, seal.proof), readOnlyRuntime(context, initial), noLocks(repo, context), stillProtected(context, initial)]);
   const rehearsal = hasNewMigrations(seal.proof)
     ? await reviewedRehearsal(candidate, seal.id, backup, {...initial, manifestSha256: seal.proof.manifestSha256})
     : {skipped: true, reason: 'NO_NEW_MIGRATIONS', startupMigrationIds: []};
   const intent = {protocol: 'bpa-erp-guarded-additive', at: new Date().toISOString(), version: candidate.version, commit: candidate.commit, sealId: seal.id, archiveSha256: seal.proof.archiveSha256, manifestSha256: seal.proof.manifestSha256, publisherHashes: tools, previous: initial.baseline, provider: safeProvider(context), backup, before, rehearsal};
+  if(initial.failedBuildRecovery) intent.failedBuildRecovery=initial.failedBuildRecovery;
   if (deepSeekKey !== undefined) intent.deepSeekActivation = planDeepSeekActivation(context, deepSeekKey).proof;
   const id = hash(JSON.stringify(intent));
   await writeExclusive(path.join(candidate.out, 'prepared-deployment-intent.json'), {id, intent});
@@ -226,18 +234,100 @@ export async function abandonBeforeUpload(repo,id){
   return abandonLocalDispatch(repo,candidate,id,intent,async()=>{
     assertDispatcherExited();
     const context=await createContext(repo);
-    exactBaseline(context,initial,candidate);
+    await exactBaseline(context,initial,candidate);
     const absent=await remoteGuard(context,'absent');
     assertDispatcherExited();
     return {absent:absent.ok===true,provider:safeProvider(context),baseline:initial.baseline.release};
   });
 }
 
+async function assertNoLinuxPublisher() {
+  assert(process.platform==='linux','DISPATCH_PROCESS_CHECK_UNAVAILABLE');
+  for(const entry of await fs.readdir('/proc')) {
+    if(!/^\d+$/.test(entry) || Number(entry)===process.pid) continue;
+    let args;
+    try { args=(await fs.readFile('/proc/'+entry+'/cmdline','utf8')).split('\0'); }
+    catch(error) {
+      if(['ENOENT','ESRCH'].includes(error.code)) continue;
+      throw error;
+    }
+    assert(!args.some(arg=>/(^|\/)release\/cli\.mjs$/.test(arg))
+      && !(args.includes('run') && args.includes('deploy:production')),'ANOTHER_PUBLICATION_PROCESS_MAY_BE_ACTIVE');
+  }
+}
+
+export async function retireFailedBuild(repo,id) {
+  const candidate=await loadCandidate(repo);
+  const {intent,proof}=await getIntent(repo,candidate,id);
+  const initial=await readJson(path.join(candidate.out,'initial-readonly-preflight.json'));
+  const result=await readJson(path.join(candidate.out,'dispatch-result.json'));
+  const started=await readJson(path.join(candidate.out,'dispatch-started.json'));
+  const uploaded=await readJson(path.join(candidate.out,'source-upload.json'));
+  const attempt=await readJson(path.join(candidate.out,'dispatch-attempt.json'));
+  const before=await readJson(path.join(candidate.out,'immediate-pre-dispatch.json'));
+  const lockRow={id,version:candidate.version,commit:candidate.commit,at:started.at};
+  assert(!intent.deepSeekActivation && !initial.failedBuildRecovery && same(started,{...lockRow,retry:false})
+    && Date.parse(started.at)>=Date.parse(intent.at) && Date.parse(started.at)<=Date.now()
+    && [uploaded,attempt,result].every(row=>row.id===id && row.commit===candidate.commit && row.version===candidate.version && row.sourceID===result.sourceID)
+    && /^[a-zA-Z0-9-]+\.tar\.gz$/.test(result.sourceID) && uploaded.archiveSha256===proof.archiveSha256
+    && attempt.state==='DISPATCH_UNCERTAIN' && result.retry===false && before.id===id
+    && before.runtime?.verified===true && initial.baselineRuntime?.schemaSha256===before.runtime.schemaSha256
+    && same(initial.baseline,intent.previous),'FAILED_BUILD_DISPATCH_LINEAGE_INVALID');
+  const directory=path.join(candidate.out,'terminal-failed-build');
+  const verification=path.join(directory,'verified-before-retirement.json'), terminal=path.join(directory,'terminal.json');
+  const parked=path.join(directory,'original-publication.lock');
+  const expectedLock={intentId:id,sha256:hash(JSON.stringify(lockRow))};
+  const context=await createContext(repo);
+  const failed={releaseId:result.releaseId,tag:context.provider.latest.tag,version:candidate.version,commit:candidate.commit};
+  const unchanged=async()=>{
+    assert(context.provider.configFingerprint===initial.configFingerprint
+      && context.provider.envFingerprint===initial.envFingerprint && context.provider.config.zeroDowntime===false,'CONFIG_OR_ENV_DRIFT');
+    await failedBuildProviderBaseline(context,failed,initial.baseline);
+    const [runtime,response]=await Promise.all([readOnlyRuntime(context,initial),
+      fetch(candidate.origin+'/healthz',{cache:'no-store',signal:AbortSignal.timeout(15000)})]);
+    assert(response.status===200 && (await response.json()).ok===true && runtime.schemaSha256===before.runtime.schemaSha256
+      && same(runtime.migrations,before.runtime.migrations) && same(runtime.fingerprints,before.runtime.fingerprints),'FAILED_BUILD_LIVE_BASELINE_CHANGED');
+  };
+  await assertNoLinuxPublisher();
+  await unchanged();
+  const checkBackup=await preparedBackup(candidate,initial,proof);
+  assert(same(checkBackup,intent.backup),'PREPARED_BACKUP_CHANGED');
+  const record=await readJson(verification).catch(error=>{ if(error.code==='ENOENT')return null; throw error; });
+  let identities=record?.identities;
+  if(record) {
+    assert(record.intentId===id && same(record.failed,failed) && same(record.baseline,initial.baseline)
+      && identities?.local?.sha256===expectedLock.sha256 && identities?.remote?.sha256===expectedLock.sha256,'FAILED_BUILD_RETIREMENT_PROOF_CHANGED');
+  } else {
+    const local=await localLockState(repo,lockRow,candidate);
+    assert(local.sha256===expectedLock.sha256,'LOCAL_LOCK_LINEAGE_CHANGED');
+    await stillProtected(context,initial,lockRow);
+    const remote=await inspectOrParkFailedBuildLock(context,'probe',expectedLock);
+    identities={local:{dev:local.dev,ino:local.ino,uid:process.getuid(),sha256:local.sha256},remote};
+    await fs.mkdir(directory,{mode:0o700});
+    await writeExclusive(verification,{intentId:id,failed,baseline:initial.baseline,identities,at:new Date().toISOString()});
+  }
+  const privateDirectory=await fs.lstat(directory);
+  assert(privateDirectory.isDirectory() && !privateDirectory.isSymbolicLink() && privateDirectory.uid===process.getuid()
+    && (privateDirectory.mode&0o077)===0 && await fs.realpath(directory)===directory,'FAILED_BUILD_ARCHIVE_NOT_PRIVATE');
+  await assertNoLinuxPublisher();
+  const latest=await createContext(repo);
+  assert(latest.provider.configFingerprint===initial.configFingerprint && latest.provider.envFingerprint===initial.envFingerprint,'CONFIG_OR_ENV_DRIFT');
+  await failedBuildProviderBaseline(latest,failed,initial.baseline);
+  await inspectOrParkFailedBuildLock(latest,'park',expectedLock,identities.remote);
+  await parkOriginalPublicationLock({source:path.join(repo,localLockName),destination:parked,identity:identities.local},fs,constants,hash);
+  const completed={state:'FAILED_BUILD_RETIRED',app:candidate.app,failed,baseline:initial.baseline,
+    providerConfig:initial.configFingerprint,providerEnvironment:initial.envFingerprint,
+    lock:{...expectedLock,remote:identities.remote},at:new Date().toISOString()};
+  await writeExclusive(terminal,completed);
+  return {state:completed.state,releaseId:failed.releaseId,terminal};
+}
+
 export async function dispatch(repo, id, {deepSeekKey} = {}) {
   const candidate = await loadCandidate(repo);
   const [{intent, proof}, context] = await Promise.all([getIntent(repo, candidate, id), createContext(repo)]);
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
-  exactBaseline(context, initial, candidate);
+  assert(same(initial.failedBuildRecovery??null,intent.failedBuildRecovery??null),'FAILED_BUILD_RECOVERY_INTENT_CHANGED');
+  await exactBaseline(context, initial, candidate);
   assert(Boolean(intent.deepSeekActivation) === (deepSeekKey !== undefined), 'ACTIVATION_INTENT_MISMATCH');
   if (intent.deepSeekActivation) {
     assert(same(planDeepSeekActivation(context, deepSeekKey).proof, intent.deepSeekActivation), 'ACTIVATION_INTENT_MISMATCH');
@@ -262,7 +352,7 @@ export async function dispatch(repo, id, {deepSeekKey} = {}) {
   await writeExclusive(path.join(candidate.out, 'source-upload.json'), {...lock, sourceID: uploaded.sourceID, archiveSha256: intent.archiveSha256});
   const [, latest, verifiedBackup] = await Promise.all([getIntent(repo, candidate, id), createContext(repo), preparedBackup(candidate, initial, proof), localLockState(repo, lock, candidate)]);
   assert(same(verifiedBackup, intent.backup), 'PREPARED_BACKUP_CHANGED');
-  exactBaseline(latest, initial, candidate);
+  await exactBaseline(latest, initial, candidate);
   const [before, lockRead] = await Promise.all([readOnlyRuntime(latest, initial), remoteGuard(latest, 'read', lock), stillProtected(latest, initial, lock)]);
   assert(lockRead.ok === true && lockRead.id === id, 'REMOTE_LOCK_CHANGED');
   assert(before.schemaSha256 === intent.before.schemaSha256 && same(before.migrations, intent.before.migrations), 'DATABASE_SCHEMA_OR_MIGRATION_DRIFT');
@@ -270,7 +360,7 @@ export async function dispatch(repo, id, {deepSeekKey} = {}) {
   if (intent.deepSeekActivation) {
     // Re-read after the slower runtime and backup checks, immediately before the single provider POST.
     const now = await createContext(repo);
-    exactBaseline(now, initial, candidate);
+    await exactBaseline(now, initial, candidate);
     const activation = planDeepSeekActivation(now, deepSeekKey);
     assert(same(activation.proof, intent.deepSeekActivation), 'ACTIVATION_INTENT_MISMATCH');
     releaseEnvs = activation.envs;

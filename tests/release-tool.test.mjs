@@ -15,6 +15,120 @@ import {classifyPackageAssets, checkAssetObservation, emptySha256} from '../scri
 import {safeProvider} from '../scripts/release/lib/io.mjs';
 import {main, parseArgs} from '../scripts/release/cli.mjs';
 import {captureOnlineSnapshot} from '../scripts/release/lib/online-snapshot.mjs';
+import * as recovery from '../scripts/release/lib/failed-build-recovery.mjs';
+import {constants} from 'node:fs';
+import {createHash} from 'node:crypto';
+
+const failedCommit='a'.repeat(40),failedId='b'.repeat(24),liveId='c'.repeat(24);
+const ready={_id:liveId,tag:'v493',state:'READY',message:releaseMessage('0.90.17','d'.repeat(40))};
+const failed={_id:failedId,tag:'v494',type:'DEPLOY',state:'FAILED',createdAt:'2026-12-05T20:44:20.309Z',finishedAt:null,message:releaseMessage('0.90.18',failedCommit)};
+const approvedFailed={releaseId:failedId,tag:failed.tag,commit:failedCommit,version:'0.90.18'};
+const approvedBaseline={release:liveId,tag:ready.tag,message:ready.message,version:'0.90.17',commit:'d'.repeat(40)};
+const recoveryHistory=(rows=[failed,ready],current=liveId)=>({
+  history:{releases:rows,currentRelease:current},
+  provider:{currentRelease:current,allRecentTerminal:rows.every(row=>['READY','FAILED','CANCELED','CANCELLED'].includes(row.state)),
+    latest:{id:rows[0]._id,tag:rows[0].tag,state:rows[0].state,message:rows[0].message}},
+});
+
+test('one exact unfinished terminal build is recoverable while the same prior release serves live',()=>{
+  assert.deepEqual(recovery.exactFailedBuild(recoveryHistory(),{...failed},approvedFailed,approvedBaseline),ready);
+  for(const [context,direct] of [
+    [recoveryHistory([failed,ready],failedId),failed],
+    [recoveryHistory([{...failed,state:'READY'},ready]),{...failed,state:'READY'}],
+    [recoveryHistory([{...failed,finishedAt:'2026-12-05T20:45:00Z'},ready]),failed],
+    [recoveryHistory([failed,{...failed,_id:'e'.repeat(24)},ready]),failed],
+    [recoveryHistory([failed,{...ready,tag:'v492'}]),failed],
+    [recoveryHistory(),{...failed,_id:'e'.repeat(24)}],
+    [recoveryHistory(),{...failed,state:'BUILDING'}],
+  ]) assert.throws(()=>recovery.exactFailedBuild(context,direct,approvedFailed,approvedBaseline),/EXACT_FAILED_BUILD_REQUIRED/);
+});
+
+test('ordinary guards do not permit the failed newest release as a baseline',()=>{
+  assert.equal(recovery.normalPublicationBaseline(recoveryHistory([ready])).id,liveId);
+  assert.throws(()=>recovery.normalPublicationBaseline(recoveryHistory()),/BASELINE_RELEASE_CHANGED/);
+});
+
+test('frozen recovery presence cannot be changed after preflight',async t=>{
+  const restore=process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT;
+  t.after(()=>{
+    if(restore===undefined) delete process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT;
+    else process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT=restore;
+  });
+  delete process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT;
+  await assert.rejects(recovery.publicationBaseline(recoveryHistory(),{},{sha256:'f'.repeat(64)}),/FAILED_BUILD_RECEIPT_REQUIRED/);
+  process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT='/simulated-terminal-receipt.json';
+  await assert.rejects(recovery.publicationBaseline(recoveryHistory([ready]),{},null),/FAILED_BUILD_RECOVERY_NOT_FROZEN/);
+});
+
+test('a fresh candidate requires the same clean receipt, parked locks and reviewed tool-only source changes',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-recovered-candidate-test-'));
+  const prior=process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT;
+  t.after(async()=>{
+    if(prior===undefined) delete process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT;
+    else process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT=prior;
+    await fs.rm(dir,{recursive:true,force:true});
+  });
+  const git=(...args)=>execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.com',...args],{cwd:dir,encoding:'utf8'}).trim();
+  git('init','-q');
+  git('commit','--allow-empty','-qm','failed candidate');
+  const original=git('rev-parse','HEAD');
+  await fs.mkdir(path.join(dir,'docs'));
+  await fs.writeFile(path.join(dir,'docs','review.md'),'synthetic approval');
+  git('add','docs/review.md');
+  git('commit','-qm','reviewed recovery');
+  const candidate={repo:dir,version:'0.90.18',commit:git('rev-parse','HEAD'),app:'synthetic'};
+  const lock=Buffer.from('synthetic failed-intent lock');
+  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const lockIdentity={sha256:digest(lock),dev:1,ino:2,uid:1000};
+  const file=path.join(dir,'terminal.json'),localArchive=path.join(dir,'original-publication.lock');
+  process.env.BPA_RELEASE_FAILED_BUILD_RECEIPT=file;
+  await fs.writeFile(localArchive,lock,{mode:0o600});
+  const row={...failed,message:releaseMessage(candidate.version,original)};
+  const evidence={state:'FAILED_BUILD_RETIRED',app:candidate.app,failed:{...approvedFailed,commit:original},
+    baseline:approvedBaseline,providerConfig:'config',providerEnvironment:'environment',
+    lock:{intentId:'a'.repeat(64),sha256:digest(lock),remote:lockIdentity}};
+  await fs.writeFile(file,JSON.stringify(evidence),{mode:0o600});
+  const context=recoveryHistory([row,ready]);
+  Object.assign(context.provider,{configFingerprint:'config',envFingerprint:'environment'});
+  context.api=async()=>({release:row});
+  context.remote=async()=>({ok:true,identity:lockIdentity});
+  const preflight=await recovery.publicationBaseline(context,candidate);
+  assert.equal(preflight.latest.id,liveId);
+  assert.deepEqual(await recovery.publicationBaseline(context,candidate,preflight.recovery),preflight);
+  await assert.rejects(recovery.publicationBaseline(context,{...candidate,commit:original}),/FAILED_BUILD_RETIREMENT_RECEIPT_INVALID/);
+  await fs.appendFile(file,'\n');
+  await assert.rejects(recovery.publicationBaseline(context,candidate,preflight.recovery),/FAILED_BUILD_RETIREMENT_RECEIPT_INVALID/);
+  await fs.writeFile(path.join(dir,'unreviewed.mjs'),'synthetic runtime change');
+  git('add','unreviewed.mjs');
+  git('commit','-qm','unrelated source');
+  await assert.rejects(recovery.publicationBaseline(context,{...candidate,commit:git('rev-parse','HEAD')}),/FAILED_BUILD_RECOVERY_SOURCE_CHANGED/);
+  await fs.writeFile(localArchive,'changed lock');
+  await assert.rejects(recovery.publicationBaseline(context,candidate),/FAILED_BUILD_LOCAL_LOCK_ARCHIVE_CHANGED/);
+});
+
+test('failed-build retirement parks only the exact private ordinary lock and supports an interrupted handoff',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-retired-build-test-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const source=path.join(dir,'publication.lock'),archive=path.join(dir,'archive');
+  await fs.mkdir(archive,{mode:0o700});
+  const destination=path.join(archive,'original-publication.lock');
+  const original=Buffer.from('exact synthetic lock');
+  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+  await fs.writeFile(source,original,{mode:0o600});
+  const stat=await fs.lstat(source);
+  const identity={sha256:digest(original),dev:stat.dev,ino:stat.ino,uid:stat.uid};
+  const park=(extra={})=>recovery.parkOriginalPublicationLock({source,destination,identity,...extra},fs,constants,digest);
+  await assert.rejects(park({identity:{...identity,ino:stat.ino+1}}),/PUBLICATION_LOCK_IDENTITY_CHANGED/);
+  assert.deepEqual(await fs.readFile(source),original);
+  await fs.link(source,destination);
+  assert.equal((await park()).ino,stat.ino);
+  await assert.rejects(fs.lstat(source),{code:'ENOENT'});
+  assert.deepEqual(await fs.readFile(destination),original);
+  assert.equal((await park()).ino,stat.ino);
+  await fs.writeFile(source,'replacement',{mode:0o600});
+  await assert.rejects(park(),/PUBLICATION_LOCK_IDENTITY_CHANGED/);
+  assert.equal(await fs.readFile(source,'utf8'),'replacement');
+});
 
 test('changed push adapter requires the exact source fingerprint in the release', () => {
   const delta = {files: []};

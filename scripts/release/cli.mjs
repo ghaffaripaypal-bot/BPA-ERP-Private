@@ -6,7 +6,7 @@ import {buildCandidate} from './build.mjs';
 import {sealCandidate} from './seal.mjs';
 import {encryptedBackup, scratchRestore} from './scratch-restore.mjs';
 import {rehearseMigrations} from './rehearse.mjs';
-import {abandonBeforeUpload, prepare, dispatch, status, verify} from './publish.mjs';
+import {abandonBeforeUpload, retireFailedBuild, prepare, dispatch, status, verify} from './publish.mjs';
 import {readActivationKey} from './lib/deepseek-activation.mjs';
 
 const help = `BPA ERP production release tool (scripts/release)
@@ -29,6 +29,7 @@ Commands:
   status <id>       Read-only status of a dispatched release
   verify <id>       Confirm the live release, then release the publication locks
   abandon-before-upload <id>  Permanently retire a stopped local-only intent; no upload or dispatch
+  retire-failed-build <id>   Park this terminal failed build's exact locks; no deploy or provider write
   all               Same as deploy --stop-after-prepare (preflight through prepare; does not dispatch)
 
 Flags:
@@ -49,7 +50,7 @@ Safety:
   Tokens and backup keys are never written to receipts.
 `;
 
-const PHASE_COMMANDS = new Set(['help', '--help', '-h', 'deploy', 'preflight', 'build', 'seal', 'backup', 'scratch-restore', 'rehearse', 'prepare', 'dispatch', 'abandon-before-upload', 'status', 'verify', 'all']);
+const PHASE_COMMANDS = new Set(['help', '--help', '-h', 'deploy', 'preflight', 'build', 'seal', 'backup', 'scratch-restore', 'rehearse', 'prepare', 'dispatch', 'abandon-before-upload', 'retire-failed-build', 'status', 'verify', 'all']);
 
 export function parseArgs(argv) {
   const flags = new Set();
@@ -135,7 +136,7 @@ export async function runProductionRelease(repo, {
 
 export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), stdout = console.log, steps, privateInput = process.stdin} = {}) {
   const {command, id, extra, flags} = parseArgs(argv);
-  const needsId = ['dispatch', 'abandon-before-upload', 'status', 'verify'].includes(command);
+  const needsId = ['dispatch', 'abandon-before-upload', 'retire-failed-build', 'status', 'verify'].includes(command);
   if (extra.length || (id && !needsId) || (needsId && !/^[a-f0-9]{64}$/.test(id || ''))) throw Error('EXACT_ARGUMENTS_REQUIRED');
   const activating = flags.has('activate-deepseek');
   if (activating && !['all', 'deploy', 'prepare', 'dispatch'].includes(command)) throw Error('ACTIVATION_PHASE_REQUIRED');
@@ -157,6 +158,7 @@ export async function main(argv = process.argv.slice(2), {cwd = process.cwd(), s
   if (command === 'rehearse') return rehearseMigrations(repo);
   if (command === 'prepare') return prepare(repo, {deepSeekKey});
   if (command === 'abandon-before-upload') return abandonBeforeUpload(repo,id);
+  if (command === 'retire-failed-build') return retireFailedBuild(repo,id);
   if (command === 'dispatch' && /^[a-f0-9]{64}$/.test(id || '')) return dispatch(repo, id, {deepSeekKey});
   if (command === 'status' && /^[a-f0-9]{64}$/.test(id || '')) return status(repo, id);
   if (command === 'verify' && /^[a-f0-9]{64}$/.test(id || '')) return verify(repo, id);

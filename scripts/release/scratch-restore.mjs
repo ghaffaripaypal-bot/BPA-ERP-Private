@@ -8,6 +8,7 @@ import {createContext} from './lib/context.mjs';
 import {privateDirectory, verifyLinuxPrivateFile, verifyPrivate} from './lib/private-backup.mjs';
 import {captureOnlineSnapshot} from './lib/online-snapshot.mjs';
 import {readJson, writeExclusive, assert, remoteCall} from './lib/io.mjs';
+import {publicationBaseline} from './lib/failed-build-recovery.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -69,13 +70,14 @@ async function assertBackupHost(repo) {
   const candidate = await loadCandidate(repo);
   const initial = await readJson(path.join(candidate.out, 'initial-readonly-preflight.json'));
   const context = await createContext(repo, {publicationCapacity: false});
-  const live = parseReleaseMessage(context.provider.latest.message);
+  const {latest} = await publicationBaseline(context,candidate,initial.failedBuildRecovery??null);
+  const live = parseReleaseMessage(latest.message);
   assert(
     initial.baseline.release === context.provider.currentRelease
     && initial.baseline.commit === live.commit
-    && context.provider.latest.id === initial.baseline.release
-    && context.provider.latest.state === 'READY'
-    && context.provider.latest.message === initial.baseline.message
+    && latest.id === initial.baseline.release
+    && latest.state === 'READY'
+    && latest.message === initial.baseline.message
     && context.provider.allRecentTerminal
     && context.provider.config.zeroDowntime === false
     && context.provider.configFingerprint === initial.configFingerprint

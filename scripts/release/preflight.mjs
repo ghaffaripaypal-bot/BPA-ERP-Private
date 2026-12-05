@@ -6,6 +6,7 @@ import {createContext} from './lib/context.mjs';
 import {runtimeChunked} from './lib/runtime-chunked.mjs';
 import {archiveCheckCommand} from './lib/archive-check.mjs';
 import {writeExclusive, remoteCall} from './lib/io.mjs';
+import {publicationBaseline} from './lib/failed-build-recovery.mjs';
 
 const liveConfigFn = async () => {
   const fs = require('node:fs/promises');
@@ -45,8 +46,7 @@ export async function findBaselineStage(repo, baselineCommit) {
 export async function preflight(repo) {
   const candidate = await loadCandidate(repo);
   const context = await createContext(repo);
-  const latest = context.provider.latest;
-  if (latest.state !== 'READY' || !context.provider.allRecentTerminal) throw Error('BASELINE_RELEASE_CHANGED');
+  const {latest,recovery} = await publicationBaseline(context,candidate);
   const live = parseReleaseMessage(latest.message);
   if (live.commit === candidate.commit) throw Error('EXACT_RELEASE_ALREADY_IN_HISTORY');
   if (releaseCode(candidate.version) === live.code) throw Error('RELEASE_VERSION_NOT_BUMPED');
@@ -73,6 +73,7 @@ export async function preflight(repo) {
     at: new Date().toISOString(),
     candidate: {version: candidate.version, commit: candidate.commit, message: candidate.message},
     baseline: {version: liveConfig.version, commit: live.commit, release: latest.id, tag: latest.tag, message: latest.message, stage: baselineStage},
+    ...(recovery ? {failedBuildRecovery:recovery} : {}),
     configFingerprint: context.provider.configFingerprint,
     envFingerprint: context.provider.envFingerprint,
     quota: context.provider.quota,
