@@ -85,6 +85,7 @@ import {planningEntry, planningScopeFromUrl, planningViews, withPlanningScope, t
 import {injectionWorkflowUiCapabilities} from './lib/injection-workflow-policy.mjs';
 import {canReadScopedKpis} from './lib/report-plan-scope-client.mjs';
 import type {View,ModuleRecord,FactoryUser,ChatMode,Warehouse,InventoryItem,PackagingStockItem,CleanroomStockItem,InventoryCatalogItem,InventoryMovement,TransferPermissions,WarehousePermissions,WarehouseAccess,CatalogProduct,BomRevision,BomLine,PurchaseRequest,PurchaseHistory,WarehouseTransfer,QualityRelease,ProductionCriteriaTemplate,UserNotification,InjectionWeeklyPlan,ProductionPlanRecord,ProductionOrder,CleanroomMaterialRequest,CleanroomRequestHistory,PackagingSource,PackagingBatch,SterileDispatch,WorkflowRecord,ProductionPersonnel,NavGroup,PayrollTab,DailyFormTab,InjectionTab,ActionAlert,ManagementReportTab} from './components/workspaces/WorkspaceTypes';
+import type {BomTab} from './components/workspaces/BomView';
 import type {WarehouseFirstReceipt} from './components/workspaces/WorkspaceTypes';
 import {ProductionSupplyPanel,loadXlsx,writeRtlWorkbook,useActionDialog,DataFeedback,readApiJson,navItems,userVisibleViews,userCan,formatNumber,UserAvatar,allowedWorkflowTypes,normalizeJalaliDate,JalaliDatePicker,auditWarehouseTabs,auditFinanceTabs,auditPayrollTabs,auditDailyFormTabs,auditInjectionTabs,AuditRouteDirectory} from "./components/workspaces/WorkspaceShared";
 export {JalaliDatePicker,AuditRouteDirectory} from './components/workspaces/WorkspaceShared';
@@ -1447,6 +1448,13 @@ function LegacyBomView({
 
 /* eslint-enable @typescript-eslint/no-unused-vars */
 export const BomView = lazy(() => import('./components/workspaces/BomView').then(module => ({default: module.BomView})));
+const BomWorkspace = lazy(() => import('./components/workspaces/BomView').then(result => ({default:result.BomWorkspace})));
+const bomHref=(tab:BomTab,productId:string)=>{
+  const params=new URLSearchParams({view:'bom'});
+  if(tab==='tree')params.set('tab','tree');
+  if(productId)params.set('productId',productId);
+  return '/?'+params;
+};
 
 function BomQuantityValue({line}: {line: BomLine}) {
   const formatted = formatBomQuantity(line.quantity, line.unit);
@@ -1781,6 +1789,7 @@ export default function Home() {
   const [sessionError, setSessionError] = useState("");
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [view, setView] = useState<View>("dashboard");
+  const [bomLocation,setBomLocation]=useState<{tab:BomTab;productId:string}>({tab:'bom',productId:''});
   const [planningScope, setPlanningScope] = useState<PlanningScope>({product:"",month:""});
   const [planningInjectionSuggestion, setPlanningInjectionSuggestion] = useState(false);
   const [workbenchFocus,setWorkbenchFocus]=useState<{view:string;id:string;token:number;digestDate?:string}>({view:"",id:"",token:0});
@@ -1954,6 +1963,7 @@ export default function Home() {
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("view") as View | null;
       setManagerReport(params.get("overview")==="production"||params.get("overview")==="obstacles");
+      if(requested==='bom')setBomLocation({tab:params.get('tab')==='tree'?'tree':'bom',productId:params.get('productId')||''});
       setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",digestDate:requested==='daily-reports'?params.get('dailyReportDate')||undefined:undefined,token:previous.token+1}));
       if(requested==='tasks')setTaskFocus(previous=>({taskId:params.get('taskId')||'',reportId:params.get('reportId')||undefined,token:previous.token+1}));
       if(requested==='chat')setChatNotificationFocus(previous=>({id:params.get('conversationId')||'',messageId:params.get('messageId')||undefined,token:previous.token+1}));
@@ -2791,7 +2801,7 @@ export default function Home() {
           "forms",
           "bom",
           "cleanroom-requests",
-        ].includes(view)
+        ].includes(view) && (view!=='bom'||userVisibleViews(currentUser).has('bom'))
       ) {
         void Promise.all([
           refreshProductionOrders(),
@@ -2869,7 +2879,7 @@ export default function Home() {
         await refreshCleanroomRequests(true);
       } else if (view === "qc-inspections") {
         await refreshCatalog(true);
-      } else if (view === "bom") {
+      } else if (view === "bom" && userVisibleViews(currentUser).has('bom')) {
         await Promise.allSettled([refreshCatalog(true), refreshWarehouses(true)]);
       } else if (
         [
@@ -3021,6 +3031,10 @@ export default function Home() {
   const canUseForms =
     allowedForms.length > 0 && userCan(currentUser, "forms", "record");
   const allowedViews = userVisibleViews(currentUser);
+  const canViewBom=allowedViews.has('bom');
+  const canViewProductTree=allowedViews.has('master-definitions');
+  const activeBomTab=canViewProductTree&&(bomLocation.tab==='tree'||!canViewBom)?'tree':'bom';
+  const hasView=(target:View)=>allowedViews.has(target)||(target==='bom'&&canViewProductTree);
   const roleFormLabel =
     isQaOwner(currentUser)
       ? dailyFormSection === "injection" ? "ثبت تزریق روزانه" : "ثبت تولید روزانه"
@@ -3032,7 +3046,7 @@ export default function Home() {
   const permittedNavItems = navItems
     .filter(
       (item) =>
-        allowedViews.has(item.id) &&
+        hasView(item.id) &&
         (item.id !== "forms" || canUseForms) &&
         (item.id !== "performance" || canReviewPerformance),
     )
@@ -3083,7 +3097,7 @@ export default function Home() {
       );
     });
   const canOpenView = (target: View) =>
-    allowedViews.has(target) &&
+    hasView(target) &&
     (target !== "forms" || canUseForms) &&
     (target !== "performance" || canReviewPerformance);
   historyPermission.current=canOpenView;
@@ -3125,6 +3139,7 @@ export default function Home() {
     setNativeNotice('');
     replaceAppLocation({}, "", "/");
     setView("dashboard");
+    setBomLocation({tab:'bom',productId:''});
     setPlanningScope({product:"",month:""});
     setPlanningInjectionSuggestion(false);
     setWarehouseSection("stock");
@@ -3166,13 +3181,18 @@ export default function Home() {
       : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection
       : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection
       : target === "injection-plan" ? auditSection(target, requestedSection) !== injectionSection
-      : target === "material-needs" ? openingInjectionSuggestion !== activeInjectionSuggestion : false;
+      : target === "material-needs" ? openingInjectionSuggestion !== activeInjectionSuggestion
+      : target === "bom" ? activeBomTab==='tree'&&canViewBom : false;
     if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
     let nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
+    const bomTarget=canViewBom?'bom':'tree';
+    const bomProduct=target===view?bomLocation.productId:'';
+    if(target==='bom')nextQuery=target===view&&!sectionChanged?window.location.search:bomHref(bomTarget,bomProduct).slice(1);
     if (planningViews.some(section=>section===target)) nextQuery=withPlanningScope(nextQuery, planningScope);
     if (openingInjectionSuggestion) nextQuery+='&planning=suggestion';
     if (firstReceipt) nextQuery += "&" + new URLSearchParams({receiptWarehouse:firstReceipt.warehouseId, receiptCatalog:firstReceipt.catalogItemId}).toString();
     if (window.location.search !== nextQuery && !pushAppLocation({}, "", `/${nextQuery}`))return false;
+    if(target==='bom')setBomLocation({tab:bomTarget,productId:bomProduct});
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
     setWarehouseFirstReceipt(firstReceipt ?? null);
@@ -3197,6 +3217,19 @@ export default function Home() {
       2600,
     );
     return true;
+  };
+  const selectBomTab=async(tab:BomTab,productId=bomLocation.productId)=>{
+    if((tab==='bom'&&!canViewBom)||(tab==='tree'&&!canViewProductTree))return false;
+    if(tab===activeBomTab&&productId===bomLocation.productId)return true;
+    const previousLocation=window.location.href;
+    if(!(await confirmDiscardUnsavedChanges())||previousLocation!==window.location.href)return false;
+    if(!pushAppLocation({},'',bomHref(tab,productId)))return false;
+    setBomLocation({tab,productId});
+    return true;
+  };
+  const selectBomProduct=(productId:string)=>{
+    if(productId===bomLocation.productId)return;
+    if(replaceAppLocation({},'',bomHref(activeBomTab,productId)))setBomLocation({tab:activeBomTab,productId});
   };
   const selectPlanningScope = async (next: PlanningScope) => {
     if (next.product === planningScope.product && next.month === planningScope.month) return;
@@ -3509,7 +3542,14 @@ export default function Home() {
       />
     ),
     bom: (
-      <BomView
+      <BomWorkspace
+        key={currentUser.id}
+        tab={activeBomTab}
+        productId={bomLocation.productId}
+        canViewBom={canViewBom}
+        canViewTree={canViewProductTree}
+        onTabChange={selectBomTab}
+        onProductSelection={selectBomProduct}
         currentUser={currentUser}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -4022,7 +4062,7 @@ export default function Home() {
             </button>
           </div>
         </header>
-        <div className="content" data-access-scope-root={activeView==='warehouse'?'warehouse:'+warehouseSection:activeView}>
+        <div className="content" data-access-scope-root={activeView==='warehouse'?'warehouse:'+warehouseSection:activeView==='bom'&&activeBomTab==='tree'?'master-definitions':activeView}>
           {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
           <NativeClientUpdate version={APP_VERSION} />
           <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>

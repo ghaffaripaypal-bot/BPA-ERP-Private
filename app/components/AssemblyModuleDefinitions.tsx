@@ -2,6 +2,7 @@
 
 import {useEffect, useRef, useState, type FormEvent} from "react";
 import type {AssemblyModuleDefinition} from "../lib/assembly-module-definitions.mjs";
+import {markFormCommitted} from '../lib/form-draft-events.mjs';
 import {parseIntegerInput} from "../lib/integer-input.mjs";
 import {moveModuleTreeInput,type DraftAssemblyModule} from "../lib/product-definition-tree.mjs";
 import {ProductDefinitionTree} from "./ProductDefinitionTree";
@@ -34,11 +35,13 @@ function requireResponse(data: ResponseData): ResponseData {
   return data;
 }
 
-export function AssemblyModuleDefinitions({userId,productTree=false}: {userId: string;productTree?:boolean}) {
-  return <ModuleDefinitionsEditor key={userId} userId={userId} productTree={productTree}/>;
+type EditorProps = {userId:string;productTree?:boolean;initialProductId?:string;onProductSelection?:(id:string)=>void;onOpenBom?:(id:string)=>void};
+
+export function AssemblyModuleDefinitions(props:EditorProps) {
+  return <ModuleDefinitionsEditor key={props.userId} {...props}/>;
 }
 
-function ModuleDefinitionsEditor({userId,productTree}: {userId: string;productTree:boolean}) {
+function ModuleDefinitionsEditor({userId,productTree=false,initialProductId,onProductSelection,onOpenBom}:EditorProps) {
   const storageKey = `bpa-module-definitions-draft:${userId}`;
   const [server, setServer] = useState<ResponseData | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -154,10 +157,10 @@ function ModuleDefinitionsEditor({userId,productTree}: {userId: string;productTr
     setAdding(false);
     setEditorOpen(true);
   }
-  function moveTreeInput(from:{stageId:string;index:number},to:string,before?:number) {
+  function moveTreeInput(from:{stageId:string;index:number},to:string) {
     if(!draft||!canEditModule(from.stageId)||!canEditModule(to))return false;
     try {
-      const modules=moveModuleTreeInput(draft.modules,from.stageId,from.index,to,before);
+      const modules=moveModuleTreeInput(draft.modules,from.stageId,from.index,to);
       setCurrent({...draft,modules,selectedId:to},true);
       setEditorOpen(true);
       setError("");
@@ -185,8 +188,9 @@ function ModuleDefinitionsEditor({userId,productTree}: {userId: string;productTr
     setNewName("");
     setError("");
   }
-  async function save(event: FormEvent) {
+  async function save(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form=event.currentTarget;
     if (!draft || !server?.schemaReady || (productTree&&!definitionCurrent) || saving || loading || (!server.permissions.canManage && !server.permissions.canCreate)) return;
     setError("");
     setMessage("");
@@ -221,14 +225,15 @@ function ModuleDefinitionsEditor({userId,productTree}: {userId: string;productTr
       setCurrent({...fromServer(data), selectedId: draft.selectedId, family: draft.family}, false);
       setRestored(false);
       try {localStorage.removeItem(storageKey);} catch {setStorageWarning("ذخیره سرور موفق بود؛ پاک کردن پیش‌نویس مرورگر انجام نشد.");}
+      markFormCommitted(form);
       setMessage("نسخه جدید تعریف‌ها ذخیره شد.");
     } catch {setError("ارتباط با سرور قطع شد؛ پیش‌نویس حفظ شد. پیش از تلاش دوباره اطلاعات سرور را بررسی کنید.");}
     finally {setSaving(false);setReviewing(false);}
   }
 
   return <section dir="rtl" data-module-definitions className="panel" style={{minWidth: 0, overflowWrap: "anywhere"}}>
-    <div className="panel-head"><div><h2>{productTree?"درخت محصول و ماژول‌ها":"تعریف ماژول و اجزای آن"}</h2><p className="muted">برای هر واحد خروجی، فقط ورودی‌های مستقیم همین مرحله مصرف می‌شوند. ضریب صفر مصرف ندارد.</p></div>
-      <button type="button" className="secondary" disabled={loading || saving} onClick={() => void refresh()}>رفرش دستی</button></div>
+    <div className="panel-head"><div><h2>{productTree?"درخت محصول":"تعریف ماژول و اجزای آن"}</h2><p className="muted">برای هر واحد خروجی، فقط ورودی‌های مستقیم همین مرحله مصرف می‌شوند. ضریب صفر مصرف ندارد.</p></div>
+      <button type="button" className="secondary" disabled={loading || saving} onClick={() => void refresh()}>{productTree?'تازه‌سازی تعریف‌ها':'رفرش دستی'}</button></div>
     {error && <p role="alert" className="form-error">{error}</p>}
     {storageWarning && <p role="alert" className="form-error">{storageWarning}</p>}
     {message && <p role="status" className="profile-success">{message}</p>}
@@ -237,12 +242,15 @@ function ModuleDefinitionsEditor({userId,productTree}: {userId: string;productTr
     {server && draft && draft.baseRevisionId !== server.revisionId && <p role="alert">نسخه سرور تغییر کرده است؛ پیش‌نویس و نسخهٔ مبنای آن حفظ شد. برای شروع از نسخهٔ تازه، پیش‌نویس را صریحاً پاک کنید.</p>}
     {loading && <p role="status">در حال دریافت تعریف‌ها…</p>}
     {draft && server && <div className={productTree?"product-tree-workspace":undefined}>
-      {productTree&&<ProductDefinitionTree userId={userId} modules={draft.modules} revisionId={server.revisionId} selectedId={draft.selectedId}
+      {productTree&&<ProductDefinitionTree userId={userId} initialProductId={initialProductId} onProductSelection={onProductSelection} onOpenBom={onOpenBom}
+        modules={draft.modules} revisionId={server.revisionId} selectedId={draft.selectedId}
         canEdit={canEditModule} onSelect={chooseTreeStage} onProductChange={()=>{setEditorOpen(false);setReviewing(false);}} onMove={moveTreeInput}/>}
-      {productTree&&!editorOpen?<div>
+      <div className={productTree?'product-tree-editor-panel':undefined}>
+      {productTree&&<h3>تعریف نسخه‌دار ماژول</h3>}
+      {productTree&&!editorOpen?<>
         <p className="muted">برای تغییر ضریب مصرف در ثبت مستقل، تعریف نسخه‌دار همان مرحله را باز کنید.</p>
         <button type="button" className="secondary" onClick={()=>setEditorOpen(true)}>مدیریت تعریف ماژول‌ها</button>
-      </div>:<div>
+      </>:<>
       <div className="fields two">
         <label>خانواده محصول<select value={draft.family} disabled={saving} onChange={event => {const family = event.target.value; setCurrent({...draft, family, selectedId: draft.modules.find(row => row.family === family)?.id || ""}, dirtyRef.current); setAdding(false);}}>{families.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label>ماژول<select aria-label="ماژول" value={draft.selectedId} disabled={saving} onChange={event => setCurrent({...draft, selectedId: event.target.value}, dirtyRef.current)}>{!draft.modules.some(row => row.family === draft.family) && <option value="">ماژولی تعریف نشده</option>}{draft.modules.filter(row => row.family === draft.family).map(row => <option key={row.id} value={row.id}>{row.code ? `${row.code} · ` : ""}{row.displayName || row.name}</option>)}</select></label>
@@ -291,6 +299,6 @@ function ModuleDefinitionsEditor({userId,productTree}: {userId: string;productTr
           {productTree&&reviewing&&<button type="button" className="secondary" onClick={()=>setReviewing(false)}>بازگشت به پیش‌نویس</button>}
         </div>
       </form>
-    </div>}</div>}
+    </>}</div></div>}
   </section>;
 }

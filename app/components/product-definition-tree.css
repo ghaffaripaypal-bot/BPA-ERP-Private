@@ -1,7 +1,10 @@
 .product-tree-workspace { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); align-items:start; gap:1rem; }
 .product-tree-workspace > * { min-inline-size:0; }
 .product-definition-tree { border:1px solid var(--line); border-radius:12px; background:var(--surface-soft); padding:1rem; }
-.product-definition-tree h3 { margin-block:0 .75rem; font-weight:400; }
+.product-tree-editor-panel { border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:1rem; }
+.product-definition-tree h3,.product-tree-editor-panel > h3 { margin-block:0 .75rem; }
+.product-tree-editor-panel > p { margin-block:0 .75rem; }
+.product-tree-selectors { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.65rem; }
 .product-definition-tree label { display:grid; gap:.3rem; margin-block-end:.65rem; }
 .product-definition-tree select { min-inline-size:0; max-inline-size:100%; min-block-size:44px; }
 .product-tree-branches,.product-definition-tree ul { list-style:none; padding:0; margin:.45rem 0; }
@@ -19,7 +22,7 @@
 .product-tree-issue,.product-tree-move { border-inline-start:2px solid var(--accent); margin:.35rem; padding:.45rem .65rem; }
 .product-definition-tree :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media (max-width:950px) { .product-tree-workspace { grid-template-columns:minmax(0,1fr); } }
-@media (max-width:480px) { .product-definition-tree { padding:.65rem; } .product-definition-tree li ul { margin-inline-start:.25rem; padding-inline-start:.25rem; } }
+@media (max-width:480px) { .product-definition-tree,.product-tree-editor-panel { padding:.65rem; } .product-definition-tree li ul { margin-inline-start:.25rem; padding-inline-start:.25rem; } }
 .product-tree-quantity { width:5.5rem; margin-block-end:0 !important; }
 .product-tree-quantity input { min-inline-size:0; width:100%; min-block-size:44px; }
 .product-tree-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }

@@ -1,14 +1,15 @@
 "use client";
 
-import {useEffect,useMemo,useState,type DragEvent,type FormEvent} from 'react';
+import {useEffect,useMemo,useState,type FormEvent} from 'react';
 import {parseIntegerInput} from '../lib/integer-input.mjs';
+import {markFormCommitted} from '../lib/form-draft-events.mjs';
 
 export type OperationalRecipeState={flowVersionId:string;revisionId:string;schemaReady:boolean;canEdit:boolean;
  editableStageKeys:string[];overrides:Record<string,{componentKey:string;quantity:number}[]>;lockedStageReasons?:Record<string,string>};
 type Component={componentKey:string;quantity:number|string};
 type Stage={id:string;name:string;inputs:{id:string;name:string;code:string;quantity:number;unit:string}[]};
 type Draft={flowVersionId:string;baseRevisionId:string;stages:Record<string,Component[]>;reason:string};
-type Drag={parentKey:string;index:number};
+type SelectedInput={parentKey:string;index:number};
 type Props={productName:string;userId:string;recipe:OperationalRecipeState;stages:Stage[];selectedParent:string;
  onSelect:(id:string)=>void;onSaved:(latest:OperationalRecipeState)=>void};
 
@@ -21,9 +22,8 @@ export function OperationalRecipeEditor({productName,userId,recipe,stages,select
  const baseline=useMemo(()=>Object.fromEntries(editableStages.map(stage=>[stage.id,recipe.overrides[stage.id]||stage.inputs.map(input=>({componentKey:input.id,quantity:input.quantity}))])),[editableStages,recipe.overrides]);
  const metadata=new Map(stages.flatMap(stage=>stage.inputs.map(input=>[input.id,input] as const)));
  const [draft,setDraft]=useState<Draft|null>(null);
- const [editing,setEditing]=useState<Drag|null>(null);
+ const [editing,setEditing]=useState<SelectedInput|null>(null);
  const [destination,setDestination]=useState('');
- const [drag,setDrag]=useState<Drag|null>(null);
  const [review,setReview]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -60,25 +60,18 @@ export function OperationalRecipeEditor({productName,userId,recipe,stages,select
   catch{setStorageIssue('پاک‌کردن پیش‌نویس مرورگر انجام نشد.');return;}
   setDraft(null);setReview(false);setEditing(null);setError('');
  }
- function move(from:Drag,to:string,before?:number){
-  setDrag(null);setError('');
-  if(!writable||busy||(draft&&!current)||!rows[from.parentKey]||!rows[to])return;
+ function move(from:SelectedInput,to:string){
+  setError('');
+  if(!writable||busy||(draft&&!current)||from.parentKey===to||!rows[from.parentKey]||!rows[to])return;
   const line=rows[from.parentKey][from.index];if(!line)return;
-  const same=from.parentKey===to;
   const rest=rows[from.parentKey].filter((_,index)=>index!==from.index);
-  if(!same&&!rest.length){setError('هر مرحله باید دست‌کم یک ورودی مستقیم داشته باشد.');return;}
-  if(!same&&rows[to].some(row=>row.componentKey===line.componentKey)){setError('این قطعه از قبل در مرحلهٔ مقصد وجود دارد.');return;}
-  const target=[...(same?rest:rows[to])];
-  const position=before===undefined?target.length:Math.max(0,before-(same&&before>from.index?1:0));
-  target.splice(position,0,line);
-  change({...rows,[from.parentKey]:rest,[to]:target});setEditing(null);onSelect(to);
+  if(!rest.length){setError('هر مرحله باید دست‌کم یک ورودی مستقیم داشته باشد.');return;}
+  if(rows[to].some(row=>row.componentKey===line.componentKey)){setError('این قطعه از قبل در مرحلهٔ مقصد وجود دارد.');return;}
+  change({...rows,[from.parentKey]:rest,[to]:[...rows[to],line]});setEditing(null);onSelect(to);
  }
- function drop(event:DragEvent,to:string,before?:number){
-  if(!drag)return;
-  event.preventDefault();event.stopPropagation();move(drag,to,before);
- }
- async function save(event:FormEvent){
+ async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault();setError('');
+  const form=event.currentTarget;
   if(!writable||busy||!changes.length||(draft&&!current))return;
   if(reason.trim().length<5){setError('دلیل تغییر را با دست‌کم ۵ نویسه بنویسید.');return;}
   const payload=[];
@@ -99,7 +92,7 @@ export function OperationalRecipeEditor({productName,userId,recipe,stages,select
    const data=await response.json();
    if(!response.ok)throw Error(data.error||'ذخیرهٔ مسیر عملیاتی انجام نشد.');
    if(typeof data.revisionId!=='string'||data.flowVersionId!==recipe.flowVersionId)throw Error('پاسخ ذخیره معتبر نیست. پیش‌نویس حفظ شد.');
-   discard();onSaved(data as OperationalRecipeState);setMessage('نسخهٔ جدید مسیر عملیاتی ذخیره شد.');
+   discard();markFormCommitted(form);onSaved(data as OperationalRecipeState);setMessage('نسخهٔ جدید مسیر عملیاتی ذخیره شد.');
   }catch(cause){setError(cause instanceof Error?cause.message:'ذخیره انجام نشد.');}
   finally{setBusy(false);}
  }
@@ -119,18 +112,17 @@ export function OperationalRecipeEditor({productName,userId,recipe,stages,select
    <button type="button" className="ghost" onClick={()=>setEditing(null)}>انصراف از جابه‌جایی</button>
   </div>}
   <ul className="product-tree-branches">{editableStages.map(stage=><li key={stage.id}><details open={stage.id===selectedParent}>
-   <summary onDragOver={event=>{if(drag)event.preventDefault();}} onDrop={event=>drop(event,stage.id)}><span>{stage.name}</span></summary>
-   <ul onDragOver={event=>{if(drag)event.preventDefault();}} onDrop={event=>drop(event,stage.id)}>
+   <summary><span>{stage.name}</span></summary>
+   <ul>
     {rows[stage.id]?.map((row,index)=>{
      const input=metadata.get(row.componentKey),from={parentKey:stage.id,index};
      const disabled=busy||Boolean(draft&&!current);
-     return <li className="product-tree-line" key={row.componentKey} onDrop={event=>drop(event,stage.id,index)}>
+     return <li className="product-tree-line" key={row.componentKey}>
       <span>{input?.name||row.componentKey} {input?.code&&<bdi>{input.code}</bdi>}</span>
       <label className="product-tree-quantity"><span className="product-tree-sr-only">مقدار {input?.name||row.componentKey} در {stage.name}</span>
        <input inputMode="numeric" disabled={disabled} value={row.quantity} onChange={event=>change({...rows,[stage.id]:rows[stage.id].map((line,i)=>i===index?{...line,quantity:event.target.value}:line)})}/></label>
-      <bdi>{input?.unit||'عدد'}</bdi><button type="button" className="ghost" disabled={disabled} draggable={!disabled}
-       onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',row.componentKey);setDrag(from);}}
-       onDragEnd={()=>setDrag(null)} onClick={()=>{setEditing(from);setDestination('');}} aria-label={'جابه‌جایی عملیاتی '+(input?.name||row.componentKey)}>جابه‌جایی</button>
+      <bdi>{input?.unit||'عدد'}</bdi><button type="button" className="ghost" disabled={disabled}
+       onClick={()=>{setEditing(from);setDestination('');}} aria-label={'انتخاب مقصد برای '+(input?.name||row.componentKey)}>انتخاب مقصد</button>
      </li>;
     })}
    </ul>

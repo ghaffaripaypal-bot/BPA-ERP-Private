@@ -1,5 +1,6 @@
 "use client";
 import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
+import {WorkspaceSubnav} from '../Workspace';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
 import "../../injection-workspace.css";
 import "../../design-system.css";
@@ -13,6 +14,8 @@ import {BOM_OWNER_ID} from '../../lib/bom-revision-policy.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import {
   FormEvent,
+  lazy,
+  Suspense,
   useEffect,
   useId,
   useMemo,
@@ -44,6 +47,46 @@ function bomQuantityIssue(quantity: string, unit: string, item?: InventoryCatalo
     ? "" : `مقدار مصرف باید عدد یا کسر معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason}`;
 }
 
+type BomViewProps = {
+  currentUser: FactoryUser;
+  products: CatalogProduct[];
+  revisions: BomRevision[];
+  lines: BomLine[];
+  catalogItems: InventoryCatalogItem[];
+  onChanged: () => Promise<void>;
+  loading: boolean;
+  loadError: string;
+  onRetry: () => void;
+  linkedProductId?: string;
+  onProductSelection?: (productId:string) => void;
+};
+
+export type BomTab = 'bom' | 'tree';
+const bomTabs=[{id:'bom',label:'نسخه‌های BOM'},{id:'tree',label:'درخت محصول'}];
+const AssemblyModuleDefinitions=lazy(()=>import('../AssemblyModuleDefinitions').then(result=>({default:result.AssemblyModuleDefinitions})));
+
+export function BomWorkspace({tab,productId,canViewBom,canViewTree,onTabChange,onProductSelection,...bom}:Omit<BomViewProps,'linkedProductId'|'onProductSelection'>&{
+  tab:BomTab;
+  productId:string;
+  canViewBom:boolean;
+  canViewTree:boolean;
+  onTabChange:(tab:BomTab,productId?:string)=>Promise<boolean>;
+  onProductSelection:(productId:string)=>void;
+}) {
+  if(!canViewBom&&!canViewTree)return null;
+  const active=canViewTree&&(tab==='tree'||!canViewBom)?'tree':'bom';
+  const tabs=bomTabs.filter(item=>item.id==='tree'?canViewTree:canViewBom);
+  return <section>
+    <WorkspaceSubnav label="محصولات و BOM" items={tabs} active={active} onChange={next=>{if(next!==active)void onTabChange(next as BomTab);}}/>
+    <div role="tabpanel" aria-label={tabs.find(item=>item.id===active)?.label}>
+      {active==='tree'?<Suspense fallback={<p role="status">در حال دریافت درخت محصول…</p>}>
+        <AssemblyModuleDefinitions userId={bom.currentUser.id} productTree initialProductId={productId}
+          onProductSelection={onProductSelection} onOpenBom={canViewBom?id=>void onTabChange('bom',id):undefined}/>
+      </Suspense>:<BomView {...bom} linkedProductId={productId} onProductSelection={onProductSelection}/>}
+    </div>
+  </section>;
+}
+
 export function BomView({
   currentUser,
   products,
@@ -54,17 +97,9 @@ export function BomView({
   loading,
   loadError,
   onRetry,
-}: {
-  currentUser: FactoryUser;
-  products: CatalogProduct[];
-  revisions: BomRevision[];
-  lines: BomLine[];
-  catalogItems: InventoryCatalogItem[];
-  onChanged: () => Promise<void>;
-  loading: boolean;
-  loadError: string;
-  onRetry: () => void;
-}) {
+  linkedProductId,
+  onProductSelection,
+}: BomViewProps) {
   const { active: activeDefinitions } = useMasterDefinitions();
   const { openDialog, dialogNode } = useActionDialog();
   const unitDefinitions = activeDefinitions("unit");
@@ -72,14 +107,14 @@ export function BomView({
   const [query, setQuery] = useState("");
   const [selectedProductId, setSelectedProductId] = useDraftState('bom-context','productId',"");
   const [selectedRevisionId, setSelectedRevisionId] = useDraftState(`bom-context:${selectedProductId}`,'revisionId',"");
-  const deepLinkApplied=useRef(false);
+  const deepLinkApplied=useRef('');
   useEffect(()=>{
-    if(deepLinkApplied.current)return;
-    const linkedId=new URLSearchParams(window.location.search).get('productId');
+    const linkedId=linkedProductId??new URLSearchParams(window.location.search).get('productId');
+    if(deepLinkApplied.current===linkedId)return;
     if(!linkedId||!products.some(product=>product.id===linkedId&&product.isActive))return;
-    deepLinkApplied.current=true;
+    deepLinkApplied.current=linkedId;
     setSelectedProductId(linkedId);
-  },[products,setSelectedProductId]);
+  },[products,linkedProductId,setSelectedProductId]);
   const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [productPickerQuery, setProductPickerQuery] = useState("");
   const [notice, setNotice] = useState("");
@@ -150,6 +185,7 @@ export function BomView({
 
   const selectBomProduct = (productId: string) => {
     setSelectedProductId(productId);
+    onProductSelection?.(productId);
     setProductPickerOpen(false);
     setProductPickerQuery("");
   };

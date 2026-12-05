@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useMemo,useState,type DragEvent} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import {findModuleTreeChild,type DraftAssemblyModule} from '../lib/product-definition-tree.mjs';
 import {OperationalRecipeEditor,type OperationalRecipeState} from './OperationalRecipeEditor';
 import './product-definition-tree.css';
@@ -13,7 +13,8 @@ type ProductData={product:Product;operational:{revisionId:string|null;roots:stri
 type Move={stageId:string;index:number};
 type Mode='operational'|'editable'|'bom';
 type Props={userId:string;modules:DraftAssemblyModule[];revisionId:string;selectedId:string;canEdit:(id:string)=>boolean;
- onSelect:(id:string)=>void;onProductChange:()=>void;onMove:(from:Move,to:string,before?:number)=>boolean};
+ initialProductId?:string;onProductSelection?:(id:string)=>void;onOpenBom?:(id:string)=>void;
+ onSelect:(id:string)=>void;onProductChange:()=>void;onMove:(from:Move,to:string)=>boolean};
 
 const views:Record<Mode,string>={operational:'مسیر عملیاتی نصب‌شده',editable:'تعریف نسخه‌دار ماژول',bom:'BOM فعال محصول'};
 const amounts=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:12});
@@ -25,15 +26,14 @@ async function readJson<T>(url:string,signal:AbortSignal):Promise<T>{
  return result;
 }
 
-export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canEdit,onSelect,onProductChange,onMove}:Props){
+export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canEdit,initialProductId,onProductSelection,onOpenBom,onSelect,onProductChange,onMove}:Props){
  const [products,setProducts]=useState<Product[]|null>(null);
- const [productId,setProductId]=useState('');
+ const [productId,setProductId]=useState(initialProductId||'');
  const [data,setData]=useState<ProductData|null>(null);
  const [mode,setMode]=useState<Mode>('operational');
  const [root,setRoot]=useState('');
  const [error,setError]=useState('');
  const [retry,setRetry]=useState(0);
- const [drag,setDrag]=useState<Move|null>(null);
  const [move,setMove]=useState<Move|null>(null);
  const [destination,setDestination]=useState('');
  const [recipe,setRecipe]=useState<OperationalRecipeState|null>(null);
@@ -41,6 +41,7 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
  const [readRefresh,setReadRefresh]=useState(0);
  const active=data?.product.id===productId?data:null;
  const operationalName=active?.operational.revisionId?active.product.name:'';
+ const hasProduct=Boolean(products?.some(product=>product.id===productId));
 
  useEffect(()=>{
   const controller=new AbortController();
@@ -52,7 +53,7 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
   return()=>controller.abort();
  },[retry]);
  useEffect(()=>{
-  if(!productId)return;
+  if(!hasProduct)return;
   const controller=new AbortController();
   void readJson<ProductData>('/api/product-definition-tree?'+new URLSearchParams({productId}),controller.signal).then(result=>{
    if(controller.signal.aborted)return;
@@ -61,7 +62,7 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
    setRoot(current=>result.operational.roots.includes(current)?current:result.operational.roots[0]||'');
   }).catch(cause=>{if(!controller.signal.aborted)setError(String(cause.message));});
   return()=>controller.abort();
- },[productId,retry,revisionId,readRefresh]);
+ },[hasProduct,productId,retry,revisionId,readRefresh]);
  useEffect(()=>{
   if(!operationalName)return;
   const controller=new AbortController();
@@ -86,16 +87,11 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
  const showStage=(id:string)=>{setMode('editable');onSelect(id);};
 
  function changeProduct(id:string){
-  setProductId(id);setData(null);setMode('operational');setRoot('');setError('');setMove(null);setDrag(null);setDestination('');
-  setRecipe(null);setOperationalStage('');onProductChange();
+  setProductId(id);setData(null);setMode('operational');setRoot('');setError('');setMove(null);setDestination('');
+  setRecipe(null);setOperationalStage('');onProductChange();onProductSelection?.(id);
  }
- function finishMove(from:Move,to:string,before?:number){
-  if(writable(from.stageId)&&writable(to)&&onMove(from,to,before)){setMove(null);setDestination('');}
-  setDrag(null);
- }
- function drop(event:DragEvent,to:string,before?:number){
-  if(!drag||!writable(to))return;
-  event.preventDefault();event.stopPropagation();finishMove(drag,to,before);
+ function finishMove(from:Move,to:string){
+  if(writable(from.stageId)&&writable(to)&&onMove(from,to)){setMove(null);setDestination('');}
  }
  function renderOperational(id:string,path:string[],incoming?:TreeInput){
   const stage=stageIndex.get(id);
@@ -116,17 +112,19 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
  }
 
  return <section className="product-definition-tree" aria-label="درخت محصول" data-product-definition-tree>
-  <h3>درخت محصول</h3>
+  <h3>ساختار محصول</h3>
+  <div className="product-tree-selectors">
   <label>محصول فعال<select aria-label="محصول فعال" value={productId} onChange={event=>changeProduct(event.target.value)}>
    {!products?.length&&<option value="">{products?'محصول فعالی وجود ندارد':'در حال دریافت محصولات…'}</option>}
    {products?.map(product=><option key={product.id} value={product.id}>{product.name} · {product.code}</option>)}
   </select></label>
-  {error&&<p role="alert" className="form-error">{error} <button type="button" className="ghost" onClick={()=>{setError('');setRetry(value=>value+1);}}>دریافت دوباره</button></p>}
-  {productId&&!active&&!error&&<p role="status">در حال دریافت ساختار فعلی محصول…</p>}
-  {active&&<>
-   <label>نوع تعریف<select aria-label="نوع تعریف" value={mode} onChange={event=>{setMode(event.target.value as Mode);setMove(null);setDrag(null);}}>
+  {active&&<label>نوع تعریف<select aria-label="نوع تعریف" value={mode} onChange={event=>{setMode(event.target.value as Mode);setMove(null);setDestination('');}}>
     {(Object.keys(views) as Mode[]).map(view=><option key={view} value={view}>{views[view]}</option>)}
-   </select></label>
+   </select></label>}
+  </div>
+  {error&&<p role="alert" className="form-error">{error} <button type="button" className="ghost" onClick={()=>{setError('');setRetry(value=>value+1);}}>دریافت دوباره</button></p>}
+  {hasProduct&&!active&&!error&&<p role="status">در حال دریافت ساختار فعلی محصول…</p>}
+  {active&&<>
    {mode==='operational'&&<>
     <p className="muted">ضرایب هر ردیف برای یک خروجی مرحلهٔ بالادست است. این مسیر عملیاتی از مرجع نصب‌شده خوانده می‌شود.</p>
     {active.operational.roots.length>1&&<label>مسیر بسته‌بندی یا مرحلهٔ خروجی<select value={root} onChange={event=>setRoot(event.target.value)}>{active.operational.roots.map(id=><option key={id} value={id}>{stageIndex.get(id)?.name}</option>)}</select></label>}
@@ -146,18 +144,17 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
      </select></label><div className="form-actions"><button className="primary" disabled={!destination}>انتقال در پیش‌نویس</button><button type="button" className="ghost" onClick={()=>setMove(null)}>انصراف</button></div>
     </form>}
     <ul className="product-tree-branches">{directRoots.map(stage=><li key={stage.id}><details open={stage.id===selectedId}>
-     <summary onDragOver={event=>{if(drag&&writable(stage.id))event.preventDefault();}} onDrop={event=>drop(event,stage.id)}>
+     <summary>
       <span>{stage.displayName||stage.name}</span>{stage.code&&<bdi>{stage.code}</bdi>}
      </summary>
      <button type="button" className="ghost" onClick={()=>onSelect(stage.id)}>{writable(stage.id)?'ویرایش مرحله':'مشاهدهٔ مرحله'}</button>
-     <ul onDragOver={event=>{if(drag&&writable(stage.id))event.preventDefault();}} onDrop={event=>drop(event,stage.id)}>
+     <ul>
       {stage.inputs.map((input,index)=>{
        const child=findModuleTreeChild(moduleIndex,stage,input),from={stageId:stage.id,index};
-       return <li key={index} className="product-tree-line" onDrop={event=>drop(event,stage.id,index)}>
+       return <li key={index} className="product-tree-line">
         <span>{child&&eligible.has(child.id)?<button type="button" className="ghost" onClick={()=>onSelect(child.id)}>{child.displayName||child.name}</button>:input.name||'جزء تازه'}
          {!child&&!input.catalogItemId&&<small>بدون اتصال صریح کاتالوگ</small>}</span><bdi>{amount(input.quantity,input.unit)}</bdi>
-        {writable(stage.id)&&<button type="button" className="ghost product-tree-grip" draggable onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',input.name);setDrag(from);}}
-         onDragEnd={()=>setDrag(null)} onClick={()=>{setMove(from);setDestination('');}} aria-label={'جابه‌جایی '+input.name}>جابه‌جایی</button>}
+        {writable(stage.id)&&<button type="button" className="ghost" onClick={()=>{setMove(from);setDestination('');}} aria-label={'انتخاب مقصد برای '+input.name}>انتخاب مقصد</button>}
        </li>;
       })}
      </ul>
@@ -169,7 +166,10 @@ export function ProductDefinitionTree({userId,modules,revisionId,selectedId,canE
      {active.bom.state==='ambiguous'&&<p role="alert">بیش از یک BOM فعال ثبت شده است. نسخهٔ صحیح را در محصولات و BOM بررسی کنید.</p>}
      {!active.bom.lines.length&&active.bom.state!=='ambiguous'&&<p>ردیف فعالی در BOM این محصول ثبت نشده است.</p>}
      <ul className="product-tree-branches">{active.bom.lines.map(line=><li className="product-tree-line" key={line.id}><span>{line.name} {line.code&&<bdi>{line.code}</bdi>}<small>{[line.section,!line.linked?'بدون اتصال فعال کاتالوگ':''].filter(Boolean).join(' · ')}</small></span><bdi>{amount(line.quantity,line.unit)}</bdi></li>)}</ul>
-     <a className="secondary" href={'/?'+new URLSearchParams({view:'bom',productId:productId})}>باز کردن همین محصول در محصولات و BOM</a>
+     <a className="secondary" href={'/?'+new URLSearchParams({view:'bom',productId})} onClick={event=>{
+      if(!onOpenBom||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();onOpenBom(productId);
+     }}>باز کردن همین محصول در محصولات و BOM</a>
     </>}
    </>}
   </>}
