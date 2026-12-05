@@ -85,6 +85,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0165-erp-assistant-preferences',file:'0165_erp_assistant_preferences.sql',mode:'additive'},
  {id:'0166-raw-parts-transfer-catalog',file:'0166_raw_parts_transfer_catalog.sql',mode:'additive'},
  {id:'0167-assembly-flow-recipe-revisions',file:'0167_assembly_flow_recipe_revisions.sql',mode:'additive'},
+ {id:'0168-hr-request-amendments',file:'0168_hr_request_amendments.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -94,10 +95,10 @@ const schema0420={
 function additiveDefinitions(source,expected,errorCode){
  const definitions=new Map();
  for(const statement of source.split(';').map(value=>value.trim()).filter(Boolean)){
-  const match=/^CREATE\s+(TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+(\w+)\b/i.exec(statement);
-  const name=match?.[2],type=match?.[1].toLowerCase();
+  const match=/^CREATE\s+((?:UNIQUE\s+)?INDEX|TABLE)\s+IF\s+NOT\s+EXISTS\s+(\w+)\b/i.exec(statement);
+  const name=match?.[2],type=match?.[1].toLowerCase().split(/\s+/).at(-1);
   if(!name||!Object.hasOwn(expected,name)||expected[name]!==type||definitions.has(name))throw Error(errorCode);
-  definitions.set(name,{type,ddl:statement.replace(/^CREATE\s+(TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+/i,'CREATE $1 ').replace(/\r\n/g,'\n')});
+  definitions.set(name,{type,ddl:statement.replace(/^CREATE\s+((?:UNIQUE\s+)?INDEX|TABLE)\s+IF\s+NOT\s+EXISTS\s+/i,'CREATE $1 ').replace(/\r\n/g,'\n')});
  }
  if(definitions.size!==Object.keys(expected).length)throw Error(errorCode);
  return definitions;
@@ -201,6 +202,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const preferenceError='ERP_ASSISTANT_PREFERENCES_SCHEMA_MISMATCH';
     const preferenceDefinitions=migration.id==='0165-erp-assistant-preferences'
      ?additiveDefinitions(contents[index],{erp_assistant_preferences:'table'},preferenceError):null;
+    const hrAmendmentError='HR_REQUEST_AMENDMENTS_SCHEMA_MISMATCH';
+    const hrAmendmentDefinitions=migration.id==='0168-hr-request-amendments'?additiveDefinitions(contents[index],{
+     hr_request_amendments:'table',idx_hr_request_amendments_entity:'index',idx_hr_request_amendments_pending:'index',
+    },hrAmendmentError):null;
     const supervisionError='PERSONNEL_SUPERVISION_SCHEMA_MISMATCH';
     const supervisionDefinitions=migration.id==='0162-personnel-supervision-overrides'
      ?additiveDefinitions(contents[index],{personnel_supervision_overrides:'table'},supervisionError):null;
@@ -215,6 +220,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(supervisionDefinitions)verifyAdditiveSchema(database,supervisionDefinitions,supervisionError);
      if(preferenceDefinitions)verifyAdditiveSchema(database,preferenceDefinitions,preferenceError);
      if(rawTransferCatalog)verifyCatalogIdentityColumn(database,...rawTransferCatalog);
+     if(hrAmendmentDefinitions)verifyAdditiveSchema(database,hrAmendmentDefinitions,hrAmendmentError);
      if(migration.id==='0134-injection-weight-standards')verifyInjectionWeightSchema(database,contents[index]);
      if(additive0420)verifyAdditiveSchema(database,additive0420,'RELEASE_0420_SCHEMA_MISMATCH');
      continue;
@@ -338,6 +344,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     if(supervisionDefinitions)verifyAdditiveSchema(database,supervisionDefinitions,supervisionError);
     if(preferenceDefinitions)verifyAdditiveSchema(database,preferenceDefinitions,preferenceError);
+    if(hrAmendmentDefinitions)verifyAdditiveSchema(database,hrAmendmentDefinitions,hrAmendmentError);
     if(migration.id==='0153-org-chart-publications'){
       const code='ORG_CHART_PUBLICATIONS_SCHEMA_MISMATCH';
       verifyAdditiveSchema(database,additiveDefinitions(contents[index],{org_chart_publications:'table'},code),code);

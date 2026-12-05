@@ -32,5 +32,7 @@ export function leaveBalanceLabel(days, minutes) {
   return `${format(balance.days)} روز و ${format(Math.floor(remaining / 60))} ساعت${remaining % 60 ? ` و ${format(remaining % 60)} دقیقه` : ''}`;
 }
 export function leaveRevision(row) {
-  return JSON.stringify(['id', 'personnelId', 'personnelName', 'leaveType', 'leaveCategory', 'leaveDate', 'leaveEndDate', 'durationDays', 'coveredDates', 'startTime', 'endTime', 'minutes', 'notes', 'status'].map(key => row[key]));
+  const values = ['id', 'personnelId', 'personnelName', 'leaveType', 'leaveCategory', 'leaveDate', 'leaveEndDate', 'durationDays', 'coveredDates', 'startTime', 'endTime', 'minutes', 'notes', 'status'].map(key => row[key]);
+  if(row.editCount) values.push(Number(row.editCount));
+  return JSON.stringify(values);
 }

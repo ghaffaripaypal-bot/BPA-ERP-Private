@@ -7,7 +7,7 @@ import {jalaliMonthDays,paddedDateSql} from './production-period.mjs';
 export const approvedOvertimeEvidenceSql = `w.work_type='overtime' AND a.status='registered'
     AND a.final_user_id<>'' AND a.final_reviewed_at<>''
     AND EXISTS(SELECT 1 FROM audit_events e
-      WHERE e.entity_type='personnel_work' AND e.entity_id=w.id AND e.action='approve_work'
+      WHERE e.entity_type='personnel_work' AND e.entity_id=w.id AND e.action IN ('approve_work','approve_overtime_amendment')
         AND e.created_by_user_id=a.final_user_id
         AND json_extract(CASE WHEN json_valid(e.after_data) THEN e.after_data ELSE '{}' END,'$.approvalPolicy')='factory-manager-v1')`;
 

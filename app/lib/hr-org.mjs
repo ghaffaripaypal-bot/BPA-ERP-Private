@@ -363,6 +363,7 @@ export async function savePositionGrants(db,user,grants,holderIds){
 export const workApprovalFields=/* SQL */`
  COALESCE((SELECT status FROM personnel_work_approvals r WHERE r.work_id=personnel_work_records.id),'registered') AS status,
  COALESCE((SELECT supervisor_user_id FROM personnel_work_approvals r WHERE r.work_id=personnel_work_records.id),'') AS supervisorUserId,
+ EXISTS(SELECT 1 FROM personnel_work_approvals r WHERE r.work_id=personnel_work_records.id AND r.supervisor_approved_at<>'') AS supervisorApproved,
  COALESCE((SELECT rejection_reason FROM personnel_work_approvals r WHERE r.work_id=personnel_work_records.id),'') AS rejectionReason,
  ${hasOccupiedSupervisorSql('personnel_work_records.personnel_id')} AS hasSupervisor`;
 

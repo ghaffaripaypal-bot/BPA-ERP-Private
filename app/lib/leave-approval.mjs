@@ -67,8 +67,12 @@ export function canReviewLeave(context,userId,leave){
  if(context.subjectIds.has(leave.personnelId)||(!context.subjectIds.size&&leave.createdByUserId===userId))return false;
  return leave.status==='pending_supervisor'&&context.teamIds.has(leave.personnelId);
 }
+export const leaveEditCountSql="(SELECT COUNT(*) FROM audit_events a WHERE a.entity_type='personnel_leave' AND a.action IN ('edit_leave_request','approve_leave_amendment') AND a.entity_id=personnel_leaves.id)";
+export const finalLeaveReviewerSql="COALESCE((SELECT final_user_id FROM personnel_leave_approvals r WHERE r.leave_id=personnel_leaves.id),'')";
 export const leaveApprovalFields=/* SQL */`
+ ${leaveEditCountSql} AS editCount,${finalLeaveReviewerSql} AS finalUserId,
  COALESCE((SELECT supervisor_user_id FROM personnel_leave_approvals r WHERE r.leave_id=personnel_leaves.id),'') AS supervisorUserId,
+ EXISTS(SELECT 1 FROM personnel_leave_approvals r WHERE r.leave_id=personnel_leaves.id AND r.supervisor_approved_at<>'') AS supervisorApproved,
  COALESCE((SELECT rejection_reason FROM personnel_leave_approvals r WHERE r.leave_id=personnel_leaves.id),'') AS rejectionReason,
  ${hasOccupiedSupervisorSql('personnel_leaves.personnel_id')} AS hasSupervisor`;
 

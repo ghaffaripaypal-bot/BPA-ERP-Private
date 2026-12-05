@@ -238,6 +238,23 @@ export const personnelLeaves = sqliteTable("personnel_leaves", {
   index("idx_personnel_leaves_date_person").on(table.leaveDate, table.personnelId),
 ]);
 
+export const hrRequestAmendments = sqliteTable('hr_request_amendments', {
+  id:text('id').primaryKey().notNull(),kind:text('kind').notNull(),entityId:text('entity_id').notNull(),
+  personnelId:text('personnel_id').notNull(),baseRevision:text('base_revision').notNull(),fieldsJson:text('fields_json').notNull(),
+  reason:text('reason').notNull(),status:text('status').notNull(),revision:integer('revision').notNull().default(1),
+  submittedByUserId:text('submitted_by_user_id').notNull(),supervisorUserId:text('supervisor_user_id').notNull().default(''),
+  finalUserId:text('final_user_id').notNull().default(''),rejectionReason:text('rejection_reason').notNull().default(''),
+  createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[
+  index('idx_hr_request_amendments_entity').on(table.kind,table.entityId),
+  uniqueIndex('idx_hr_request_amendments_pending').on(table.kind,table.entityId)
+    .where(sql`${table.status} IN ('pending_supervisor','pending_manager')`),
+  check('hr_request_amendment_kind',sql`${table.kind} IN ('leave','overtime')`),
+  check('hr_request_amendment_status',sql`${table.status} IN ('pending_supervisor','pending_manager','approved','rejected')`),
+  check('hr_request_amendment_revision',sql`${table.revision}>0`),
+  check('hr_request_amendment_fields',sql`json_valid(${table.fieldsJson}) AND json_type(${table.fieldsJson})='object'`),
+]);
+
 export const personnelLeaveOpenings = sqliteTable("personnel_leave_openings", {
  personnelId:text("personnel_id").primaryKey().references(()=>personnel.id),
  asOfDate:text("as_of_date").notNull(),

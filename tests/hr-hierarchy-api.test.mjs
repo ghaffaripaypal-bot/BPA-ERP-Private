@@ -6,8 +6,10 @@ import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {resolveLeaveAccess,canAccessLeavePerson} from '../app/lib/leave-access.mjs';
 import {saveWorkRecord} from '../app/lib/personnel-work.mjs';
+import {parseReportDate} from '../app/lib/daily-work-report.mjs';
 import {todayInTehran} from '../app/lib/factory-integrity.mjs';
 import {backfillHrOrgDefaults} from '../app/lib/hr-org.mjs';
+import {hrReviewNotificationTarget} from '../app/lib/notification-target.mjs';
 import {personalSoundSnapshot} from '../app/lib/personal-sound-events.mjs';
 
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
@@ -24,7 +26,7 @@ let source=readFileSync(new URL('app/api/payroll/route.ts',root),'utf8')
  .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('app/api/payroll/route.ts',root)).href));
 const api=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 const get=async(scope='work')=>api.GET(new Request('http://localhost/api/payroll?scope='+scope));
-const post=payload=>api.POST(new Request('http://localhost/api/payroll?scope=leaves',{method:'POST',body:JSON.stringify(payload)}));
+const post=(payload,scope='leaves')=>api.POST(new Request('http://localhost/api/payroll'+(scope?'?scope='+scope:''),{method:'POST',body:JSON.stringify(payload)}));
 const work=(personnelId,extra={})=>({action:'save-work',personnelId,workType:'overtime',workDate:'1405/07/20',startTime:'16:00',endTime:'18:30',notes:'شرح واقعی کارکرد',requestKey:crypto.randomUUID(),...extra});
 const leave=personnelId=>({action:'save-leave',personnelId,leaveType:'daily',leaveCategory:'annual',leaveDate:'1405/07/20'});
 const setActor=id=>{actor={id,displayName:'نام جعلی رستمی',roleTitle:'مدیر'};};
@@ -490,6 +492,203 @@ test('Rostami and manager can edit work with revision and reason while creator a
 });
 test('work edits require global actor, explicit reason and current revision',async()=>{
  await fixture();setActor('employee');assert.equal((await post(work('PER-HR-008'))).status,200);const row=(await (await get()).json()).rows[0],payload={...work('PER-HR-008'),action:'update-work',id:row.id,expectedRevision:row.revision,reason:'اصلاح شرح'};const before=snapshot();assert.equal((await post(payload)).status,403);setActor('usr-abdoli');assert.equal((await post(payload)).status,403);setActor(rostami);assert.equal((await post({...payload,reason:''})).status,400);assert.equal((await post({...payload,expectedRevision:''})).status,409);assert.equal((await post({...payload,expectedRevision:'stale'})).status,409);assert.equal(snapshot(),before);
+});
+test('only the creator or the assigned reviewer can edit a pending leave or overtime request without changing its beneficiary',async()=>{
+ await fixture();const reviewer=factoryManager(db);const person='PER-HR-008';
+ setActor('employee');actor.roleTitle='آزمون';
+ db.exec("UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-008'");
+ assert.equal((await post(leave(person))).status,200);
+ assert.equal((await post(work(person))).status,200);
+ for(const [scope,field,action,terms,table] of [
+  ['leaves','leaves','edit-leave-request',{leaveType:'daily',leaveCategory:'annual',leaveDate:'1405/07/21',leaveEndDate:'1405/07/21'},'personnel_leaves'],
+  ['work','rows','edit-overtime-request',{workDate:'1405/07/21',startTime:'16:00',endTime:'19:00'},'personnel_work_records'],
+ ]){
+  setActor('employee');actor.roleTitle='آزمون';
+  const row=(await(await get(scope)).json())[field][0];
+  assert.equal(row.status,'pending_manager');
+  const input={action,id:row.id,expectedRevision:row.revision,reason:'اصلاح ثبت قبلی',notes:'شرح اصلاح‌شده',...terms};
+  setActor('usr-abdoli');actor.roleTitle='آزمون';
+  assert.equal((await post(input)).status,403);
+  actor=reviewer;
+  assert.equal((await(await get(scope)).json())[field].find(item=>item.id===row.id).canEditRequest,true);
+  assert.equal((await post({...input,personnelId:'PER-HR-015'})).status,400);
+  assert.equal((await post(input)).status,200);
+  setActor('employee');actor.roleTitle='آزمون';
+  assert.equal((await post(input)).status,409);
+  const updated=(await(await get(scope)).json())[field].find(item=>item.id===row.id);
+  assert.equal(updated.canEditRequest,true);
+  assert.equal((await post({...input,expectedRevision:updated.revision,reason:'',notes:'شرح اصلاح‌شده توسط ثبت‌کننده'})).status,200);
+  assert.equal(db.prepare(`SELECT personnel_id AS person,created_by_user_id AS creator FROM ${table} WHERE id=?`).get(row.id).person,person);
+  assert.equal(db.prepare(`SELECT created_by_user_id AS creator FROM ${table} WHERE id=?`).get(row.id).creator,'employee');
+  assert.deepEqual(db.prepare(`SELECT created_by_user_id AS id FROM audit_events WHERE entity_id=? AND action=? ORDER BY rowid`).all(row.id,action.replaceAll('-','_')).map(item=>item.id),[reviewer.id,'employee']);
+ }
+ assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);
+});
+test('leave edit keeps the ordinary complete payroll response and never leaks payroll to an approver-only scope',async()=>{
+ await fixture();const reviewer=factoryManager(db);const person='PER-HR-008';
+ db.exec("UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-008'");
+ setActor('employee');actor.roleTitle='آزمون';assert.equal((await post(leave(person))).status,200);
+ const row=(await(await get('leaves')).json()).leaves[0];
+ const input={action:'edit-leave-request',id:row.id,expectedRevision:row.revision,
+   leaveDate:'1405/07/21',leaveType:'daily',leaveCategory:'annual',notes:'شرح اصلاح'};
+ financialGrant=true;
+ const full=await post(input,'');assert.equal(full.status,200,await full.clone().text());
+ const payroll=await full.json();
+ assert.ok(Array.isArray(payroll.payrollEntries));
+ assert.ok(Array.isArray(payroll.advances));
+ assert.equal(payroll.permissions.canManage,true);
+ const edited=payroll.leaves.find(item=>item.id===row.id);
+ assert.equal(edited.canEditRequest,true);
+ assert.equal(edited.leaveDate,'1405/07/21');
+ financialGrant=false;actor=reviewer;
+ const scoped=await post({...input,expectedRevision:edited.revision,notes:'شرح بررسی'},'');
+ assert.equal(scoped.status,200,await scoped.clone().text());
+ assert.equal('payrollEntries' in await scoped.json(),false);
+});
+test('approved leave and overtime amendments preserve the effective original until both reviewers finish',async()=>{
+ await fixture();const reviewer=factoryManager(db);const person='PER-HR-008';
+ db.exec(`UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-002';
+   UPDATE hr_positions SET parent_id='POS-PER-HR-002' WHERE id='POS-PER-HR-008';
+   INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,base_salary,work_days,gross_pay,net_pay,created_by_user_id,created_by_name)
+     VALUES('TEST-PAY','1405/07','PER-HR-008','پرسنل آزمایشی',576000,30,576000,576000,'TEST','آزمون');`);
+ const asCreator=()=>{setActor('employee');actor.roleTitle='آزمون';};
+ const asSupervisor=()=>{setActor('usr-abdoli');actor.roleTitle='آزمون';};
+ for(const scenario of [
+   {kind:'leave',scope:'leaves',field:'leaves',seed:leave(person),beforeDate:'1405/07/20',afterDate:'1405/07/21',
+     fields:{leaveType:'daily',leaveCategory:'annual',leaveDate:'1405/07/21',leaveEndDate:'1405/07/22',notes:'شرح اصلاح'},
+     dateField:'leaveDate',approve:'approve-leave',auditType:'personnel_leave'},
+   {kind:'overtime',scope:'work',field:'rows',seed:work(person),beforeDate:'1405/07/20',afterDate:'1405/07/21',
+     fields:{workDate:'1405/07/21',startTime:'16:00',endTime:'19:00',notes:'شرح اصلاح'},
+     dateField:'workDate',approve:'approve-work',auditType:'personnel_work'},
+ ]){
+   const {kind,scope,field,seed,beforeDate,afterDate,fields,dateField,approve,auditType}=scenario;
+   const lookup=async(id)=>(await (await get(scope)).json())[field].find(row=>!id||id===row.id);
+   asCreator();assert.equal((await post(seed)).status,200);
+   const id=(await lookup()).id;
+   asSupervisor();
+   let row=await lookup(id);
+   assert.equal(row.status,'pending_supervisor');
+   assert.equal((await post({action:approve,id,expectedRevision:row.revision})).status,200);
+   actor=reviewer;
+   row=await lookup(id);
+   assert.equal(row.status,'pending_manager');
+   assert.equal((await post({action:approve,id,expectedRevision:row.revision})).status,200);
+   asCreator();
+   row=await lookup(id);
+   assert.equal(row.status,'registered');
+   assert.equal(row.canEditRequest,true);
+   const auditCount=()=>db.prepare('SELECT count(*) n FROM audit_events WHERE entity_type=? AND entity_id=?').get(auditType,id).n;
+   const effectivePayroll=()=>db.prepare("SELECT overtime_minutes, overtime_amount FROM payroll_entries WHERE id='TEST-PAY'").get();
+   const originalPayroll=effectivePayroll();
+   if(kind==='overtime')assert.deepEqual({...originalPayroll},{overtime_minutes:150,overtime_amount:10500});
+   const originalAudits=auditCount();
+   const input={action:'edit-'+kind+'-request',id,expectedRevision:row.revision,reason:'اصلاح شرح و زمان',...fields};
+   assert.equal((await post({...input,reason:''})).status,400);
+   actor=reviewer;
+   assert.equal((await lookup(id)).canEditRequest,true);
+   asSupervisor();
+   assert.equal((await lookup(id)).canEditRequest,true);
+   let response=await post(input);
+   assert.equal(response.status,200,await response.text());
+   row=await lookup(id);
+   assert.equal(row.amendment.status,'pending_supervisor');
+   assert.equal(row.amendment.canReview,true);
+   assert.equal(row.canEditRequest,false);
+   assert.equal(row.revision,input.expectedRevision);
+   assert.equal(row[dateField],beforeDate);
+   assert.deepEqual(effectivePayroll(),originalPayroll);
+   assert.equal(auditCount(),originalAudits+1);
+   asCreator();
+   assert.equal((await post(input)).status,409);
+   const initial=(await lookup(id)).amendment;
+   const decide={action:'approve-'+kind+'-amendment',id,amendmentId:initial.id,expectedRevision:initial.revision};
+   assert.equal((await post(decide)).status,403);
+   assert.equal((await post({...decide,action:'reject-'+kind+'-amendment',reason:'تلاش نامجاز'})).status,403);
+   const noticeKey='hr-amendment:'+kind+':'+id+':'+initial.id+':usr-abdoli';
+   assert.equal(db.prepare('SELECT user_id FROM user_notifications WHERE dedupe_key=? AND is_read=0')
+     .get(noticeKey).user_id,'usr-abdoli');
+   assert.deepEqual(hrReviewNotificationTarget(noticeKey,'usr-abdoli'),{id,section:scope});
+   assert.equal(hrReviewNotificationTarget(noticeKey,'employee'),null);
+   asSupervisor();assert.equal((await post(decide)).status,200);
+   actor=reviewer;
+   row=await lookup(id);
+   assert.equal(row.amendment.status,'pending_manager');
+   assert.equal(row.amendment.canReview,true);
+   assert.equal(row[dateField],beforeDate);
+   assert.deepEqual(effectivePayroll(),originalPayroll);
+   assert.equal((await post(decide)).status,409);
+   response=await post({...decide,expectedRevision:row.amendment.revision});
+   assert.equal(response.status,200,await response.text());
+   asCreator();
+   row=await lookup(id);
+   assert.equal(row.amendment.status,'approved');
+   assert.equal(row[dateField],afterDate);
+   assert.equal(row.status,'registered');
+   assert.notEqual(row.revision,input.expectedRevision);
+   assert.equal(auditCount(),originalAudits+3);
+   if(kind==='overtime')assert.deepEqual({...effectivePayroll()},{overtime_minutes:180,overtime_amount:12600});
+   else assert.equal(row.durationDays,2);
+ }
+});
+test('approved request edits preserve posted report excusals and payroll components with no calculation basis',async()=>{
+ await fixture();const reviewer=factoryManager(db);const person='PER-HR-008';
+ db.exec("UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-008'");
+ setActor('employee');actor.roleTitle='آزمون';
+ assert.equal((await post(leave(person))).status,200);
+ assert.equal((await post(work(person))).status,200);
+ actor=reviewer;
+ const leaveRow=(await(await get('leaves')).json()).leaves[0],workRow=(await(await get()).json()).rows[0];
+ assert.equal((await post({action:'approve-leave',id:leaveRow.id,expectedRevision:leaveRow.revision})).status,200);
+ assert.equal((await post({action:'approve-work',id:workRow.id,expectedRevision:workRow.revision})).status,200);
+ const effectiveLeave=(await(await get('leaves')).json()).leaves[0],effectiveWork=(await(await get()).json()).rows[0];
+ db.prepare(`INSERT INTO daily_report_penalties(id,user_id,personnel_id,report_date,period_label,ordinal,amount_rial,status,created_at)
+   VALUES('SYNTHETIC-EXCUSED','employee',?,?,'1405/07',1,100,'excused_leave',CURRENT_TIMESTAMP)`).run(person,parseReportDate(effectiveLeave.leaveDate));
+ const invalidLeave=await post({action:'edit-leave-request',id:effectiveLeave.id,expectedRevision:effectiveLeave.revision,reason:'تغییر تاریخ',
+   leaveDate:'1405/07/21',leaveType:'daily',leaveCategory:'annual',notes:''});
+ assert.equal(invalidLeave.status,409);
+ assert.match((await invalidLeave.json()).error,/معافیت/);
+ db.exec(`INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,overtime_minutes,overtime_amount,created_by_user_id,created_by_name)
+   VALUES('SYNTHETIC-HOLD','1405/07','PER-HR-008','فرد آزمایشی',150,99000,'TEST','آزمون');`);
+ const invalidWork=await post({action:'edit-overtime-request',id:effectiveWork.id,expectedRevision:effectiveWork.revision,reason:'تغییر ساعت',
+   workDate:effectiveWork.workDate,startTime:'16:00',endTime:'19:00',notes:effectiveWork.notes});
+ assert.equal(invalidWork.status,409);
+ assert.match((await invalidWork.json()).error,/مبنا/);
+ assert.equal(db.prepare('SELECT count(*) n FROM hr_request_amendments').get().n,0);
+ assert.equal(db.prepare("SELECT overtime_amount FROM payroll_entries WHERE id='SYNTHETIC-HOLD'").get().overtime_amount,99000);
+ assert.equal(db.prepare("SELECT status FROM daily_report_penalties WHERE id='SYNTHETIC-EXCUSED'").get().status,'excused_leave');
+});
+test('rejected amendment and racing changes keep the approved overtime and original approval evidence',async()=>{
+ await fixture();const reviewer=factoryManager(db);const person='PER-HR-008';
+ db.exec("UPDATE hr_positions SET parent_id='POS-FACTORY-MANAGER' WHERE id='POS-PER-HR-008'");
+ setActor('employee');actor.roleTitle='آزمون';assert.equal((await post(work(person))).status,200);
+ let row=(await(await get()).json()).rows[0];
+ actor=reviewer;
+ assert.equal((await post({action:'approve-work',id:row.id,expectedRevision:row.revision})).status,200);
+ row=(await(await get()).json()).rows[0];assert.equal(row.canEditRequest,true);
+ const id=row.id;
+ const input={action:'edit-overtime-request',id,expectedRevision:row.revision,reason:'اصلاح زمان ثبت',workDate:row.workDate,startTime:'16:00',endTime:'19:00',notes:row.notes};
+ const evidence=()=>db.prepare('SELECT * FROM personnel_work_approvals WHERE work_id=?').get(id);
+ const original=evidence();
+ assert.equal((await post(input)).status,200);
+ row=(await(await get()).json()).rows[0];
+ const decide={id,amendmentId:row.amendment.id,expectedRevision:row.amendment.revision};
+ // An organizational change must not let one account approve both stages.
+ const supervisor=db.prepare('UPDATE hr_request_amendments SET supervisor_user_id=? WHERE id=?');
+ supervisor.run(reviewer.id,decide.amendmentId);
+ assert.equal((await post({...decide,action:'approve-overtime-amendment'})).status,409);
+ supervisor.run('',decide.amendmentId);
+ beforeBatch=()=>db.prepare("UPDATE personnel_work_records SET notes='ویرایش هم‌زمان' WHERE id=?").run(id);
+ assert.equal((await post({...decide,action:'approve-overtime-amendment'})).status,409);
+ assert.equal(db.prepare("SELECT status FROM hr_request_amendments WHERE id=?").get(decide.amendmentId).status,'pending_manager');
+ assert.equal((await post({...decide,action:'reject-overtime-amendment',reason:'رد پس از تطبیق'})).status,200);
+ assert.equal((await post({...decide,action:'reject-overtime-amendment',reason:'رد تکراری'})).status,409);
+ row=(await(await get()).json()).rows[0];
+ assert.equal(row.amendment.rejectionReason,'رد پس از تطبیق');
+ assert.equal(row.amendment.status,'rejected');
+ assert.equal(row.minutes,150);
+ assert.equal(row.canEditRequest,true);
+ assert.deepEqual(evidence(),original);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id=? AND action='approve_work'").get(id).n,1);
 });
 test('atomic work edit rejects a racing change and rolls back audit failure without losing original history',async()=>{
  for(const mode of ['race','audit']){await fixture();assert.equal((await post(work('FOREIGN'))).status,200);const row=(await (await get()).json()).rows[0];setActor(rostami);if(mode==='race')beforeBatch=()=>db.exec("UPDATE personnel_work_records SET notes='تغییر همزمان'");else db.exec("CREATE TRIGGER fail_work_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'LOCAL_AUDIT_FAILURE');END");

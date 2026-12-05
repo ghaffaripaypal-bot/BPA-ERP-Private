@@ -66,7 +66,11 @@ export function monthlyPlanRecordIdFromNotificationKey(dedupeKey, userId) {
 }
 
 export function hrReviewNotificationTarget(dedupeKey, userId) {
-  const match = /^(leave|work)-(?:review|final):([^:]+):([^:]+)$/.exec(String(dedupeKey ?? ''));
+  const key = String(dedupeKey ?? '');
+  const amendment = /^hr-amendment:(leave|overtime):([^:]+):[^:]+:([^:]+)$/.exec(key);
+  if(amendment) return userId && amendment[3] === userId
+    ? {id:amendment[2],section:amendment[1] === 'overtime' ? 'work' : 'leaves'} : null;
+  const match = /^(leave|work)-(?:review|final):([^:]+):([^:]+)$/.exec(key);
   if (!userId || !match || match[3] !== userId) return null;
   return { id: match[2], section: match[1] === 'work' ? 'work' : 'leaves' };
 }

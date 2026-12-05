@@ -121,6 +121,32 @@ test('raw part transfer catalog identity can follow installed recipe revisions a
   await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'RAW_PARTS_TRANSFER_CATALOG_SCHEMA_MISMATCH'});
  } finally {db.close();}
 });
+test('HR amendments migrate after assembly revisions, allow just one open change and verify restart shape',async()=>{
+ const {releaseMigrations,applyPublisherReleaseMigrations}=await runner();
+ const migrations=releaseMigrations.filter(row=>['0167-assembly-flow-recipe-revisions','0168-hr-request-amendments'].includes(row.id));
+ assert.deepEqual(migrations.map(row=>row.id),['0167-assembly-flow-recipe-revisions','0168-hr-request-amendments']);
+ const migration=migrations[1];
+ assert.equal(migration.mode,'additive');
+ assert.deepEqual(readFileSync(new URL('deployment/node-host/release-migrations/'+migration.file,root)),
+   readFileSync(new URL('drizzle/'+migration.file,root)));
+ const db=fixture();
+ try{
+  const options={...maintenance,migrations,sqlDirectory};
+  const before=db.prepare('SELECT * FROM factory_users ORDER BY id').all();
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:migrations.map(row=>row.id)});
+  const write=db.prepare(`INSERT INTO hr_request_amendments(id,kind,entity_id,personnel_id,base_revision,fields_json,reason,status,submitted_by_user_id)
+    VALUES(?,'leave','TEST-LEAVE','TEST','revision','{}','اصلاح','pending_manager','TEST')`);
+  write.run('AMEND-1');
+  assert.throws(()=>write.run('AMEND-2'),/UNIQUE constraint/);
+  db.exec("UPDATE hr_request_amendments SET status='rejected' WHERE id='AMEND-1'");
+  write.run('AMEND-2');
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[]});
+  assert.equal(db.prepare('SELECT count(*) n FROM hr_request_amendments').get().n,2);
+  assert.deepEqual(db.prepare('SELECT * FROM factory_users ORDER BY id').all(),before);
+  db.exec('DROP INDEX idx_hr_request_amendments_pending');
+  await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'HR_REQUEST_AMENDMENTS_SCHEMA_MISMATCH'});
+ }finally{db.close();}
+});
 test('weight migration rejects orphan references before or after its marker without touching rows',async()=>{
  const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner();
  for(const marked of [false,true]){const db=fixture();try{
