@@ -52,6 +52,45 @@ test('operational recipe setting permission, stale user preview and real module 
  assert.equal(f.qty(cannula),4);
  assert.equal(f.sql.prepare("SELECT json_extract(details_json,'$.assemblyRecipeRevisionId') revision FROM record_operation_details WHERE record_id=?").get(record.id).revision,published.revisionId);
 });
+test('operational preview and create report both material shortages without consuming stock',async t=>{
+ const f=setup(t),productName='تروکار 12',moduleName='کانولا شیرخورده سایز 12',valve='شیر',cannula='کانولا سایز 12';
+ for(const [code,name] of [['VALVE',valve],['CAN12',cannula]])
+  f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(code,code,name);
+ await importAssemblyFlow(f.db,{
+  cutoff:'1405/07/29',reason:'آزمون تجمیع کسری مواد',
+  rows:[{family:'trocar',name:valve,quantity:8},{family:'trocar',name:cannula,quantity:6},{family:'trocar',name:moduleName,quantity:0}],
+  recipes:[{family:'trocar',parent:moduleName,component:valve,quantity:1,sourceRow:1},{family:'trocar',parent:moduleName,component:cannula,quantity:1,sourceRow:2}],
+  codeMap:{'trocar:شیر':'VALVE','trocar:کانولا سایز 12':'CAN12'},
+ },{id:'usr-milad-zamani',displayName:'آزمون محلی'});
+ const before=f.snapshot();
+ const body=await f.payload({recordMode:'operational',definitionRevisionId:undefined,productName,moduleName,totalCount:10,healthyCount:10});
+ const {preview,ready}=await success(await f.post({...body,action:'preview-inventory'}),200);
+ assert.equal(ready,false);
+ assert.deepEqual(preview.inputs.map(line=>[line.name,line.shortage]).sort(),[[valve,2],[cannula,4]].sort());
+ assert.equal(preview.issues.length,2);
+ const response=await f.post(body);
+ assert.equal(response.status,400,await response.clone().text());
+ assert.equal(response.headers.get('Idempotency-Status'),'rejected');
+ const rejected=await response.json();
+ assert.equal(rejected.issues?.length,2,rejected.error);
+ for(const name of [valve,cannula]){
+  assert.ok(rejected.issues.some(issue=>issue.includes(name)));
+  assert.ok(rejected.error.includes(name));
+ }
+ assert.equal(f.snapshot(),before);
+ f.sql.prepare("UPDATE inventory_items SET unit='متر' WHERE catalog_item_id=? AND warehouse_id='TEST-AM'").run('VALVE');
+ const beforeInvalidUnit=f.snapshot();
+ const independent=await success(await f.post({...body,action:'preview-inventory'}),200);
+ assert.equal(independent.ready,false);
+ assert.equal(independent.preview.issues.length,2);
+ assert.ok(independent.preview.issues.some(issue=>issue.includes('واحد موجودی')&&issue.includes(valve)));
+ assert.deepEqual(independent.preview.inputs.map(line=>[line.name,line.shortage]),[[cannula,4]]);
+ const invalidUnit=await f.post(body);
+ assert.equal(invalidUnit.status,400,await invalidUnit.clone().text());
+ assert.equal((await invalidUnit.json()).issues.length,2);
+ assert.equal(f.snapshot(),beforeInvalidUnit);
+});
+
 test('authorized correction reclassifies a pristine direct receipt without erasing stock history',async t=>{
  const f=setup(t);f.pushers();
  const original=await f.payload(),{record}=await success(await f.post(original));
@@ -136,9 +175,44 @@ test('needle QC is retired for new Stapler module registrations and remains repl
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
 });
 test('legacy operational without either marker still consumes direct parts, stops shortage, and never consumes pusher parts twice',async t=>{const f=setup(t);for(const stage of STAPLER_STAGES.slice(0,2))for(const input of stage.inputs.filter(i=>i.kind!=='wip')){const id='TEST-CAT-'+crypto.randomUUID();f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(id,id,input.name);f.stock(input.name,input.quantity*10);}const body=await f.payload();delete body.definitionRevisionId;delete body.recordMode;await success(await f.post(body));assert.equal(f.qty('ربات پوشر'),10);assert.equal(f.qty('پوشر سه دندانه چپ'),0);const before=f.snapshot();const shortage=await f.post(body);assert.equal(shortage.status,400,await shortage.clone().text());assert.match((await shortage.json()).error,/موجودی قابل مصرف/);assert.equal(f.snapshot(),before);await success(await f.post({...body,moduleName:'ربات سوزن',needleType:'final'}));assert.equal(f.qty('ربات پوشر'),0);assert.equal(f.qty('ربات سوزن'),10);assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE item_name='پوشر سه دندانه چپ' AND movement_type='production_consume'").get().n,1);assert.equal(f.sql.prepare('SELECT count(*) n FROM assembly_module_receipts').get().n,0);});
+test('legacy operational preparation lists known shortages and an independent catalog issue with no write',async t=>{
+ const f=setup(t);
+ const inputs=STAPLER_STAGES[0].inputs;
+ for(const [index,input] of inputs.entries()){
+  if(index!==0)f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run('LEGACY-'+index,'LEGACY-'+index,input.name);
+  f.stock(input.name,index===1?10:1);
+ }
+ const body=await f.payload({recordMode:undefined,definitionRevisionId:undefined});
+ const before=f.snapshot(),{preview,ready}=await success(await f.post({...body,action:'preview-inventory'}),200);
+ assert.equal(ready,false);
+ assert.deepEqual(preview.inputs.map(line=>[line.name,line.shortage]),[[inputs[1].name,0],[inputs[2].name,149]]);
+ assert.equal(preview.issues.length,2);
+ assert.ok(preview.issues.some(issue=>issue.includes(inputs[0].name)));
+ assert.ok(preview.issues.some(issue=>issue.includes(inputs[2].name)));
+ const response=await f.post(body);
+ assert.equal(response.status,400,await response.clone().text());
+ assert.deepEqual((await response.json()).issues,preview.issues);
+ assert.equal(f.snapshot(),before);
+});
 test('actual module-records API consumes pusher recipe once and same-key replay has no new movements',async t=>{const f=setup(t);f.pushers();const body=await f.payload(),key=crypto.randomUUID(),created=await success(await f.post(body,{key}));assert.ok(created.record.id);assert.equal(created.record.consumption?.status,'applied');assert.equal(created.record.consumption?.sourceKind,'assembly_direct');assert.equal(f.qty('کارتریج استپلر'),0);assert.equal(f.qty('پوشر زرد'),0);assert.equal(f.qty('پوشر نارنجی'),0);assert.equal(f.qty('ربات پوشر'),10);assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE movement_type='production_consume'").get().n,3);assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE movement_type='production_output'").get().n,1);const before=f.snapshot();const replay=await success(await f.post(body,{key}),200);assert.equal(replay.replayed,true);assert.equal(replay.record.id,created.record.id);assert.equal(f.snapshot(),before);});
 test('missing revision and record-mode bypasses fail without new operational records',async t=>{const f=setup(t);f.pushers();for(const change of[body=>delete body.definitionRevisionId,body=>delete body.recordMode,body=>body.recordMode='operational',body=>body.productName='تروکار 12']){const body=await f.payload();change(body);const before=f.snapshot(),response=await f.post(body);assert.ok([400,409,422].includes(response.status),await response.text());assert.equal(f.snapshot(),before);}});
 test('yellow pusher shortage422 is exact with optional policy or without any policy and creates no stock',async t=>{const f=setup(t);f.pushers(10,149);for(const extra of[{}, {inventoryPolicy:'if_available'}]){const body=await f.payload(extra),before=f.snapshot(),response=await f.post(body);assert.equal(response.status,422,await response.clone().text());const error=await response.json();assert.equal(error.code,'INSUFFICIENT_STOCK');assert.ok(error.shortages.some(row=>row.available===149&&row.required===150&&row.shortage===1));assert.match(error.error,/پوشر/);assert.equal(f.snapshot(),before);}});
+test('direct module preview and create keep both shortages as distinct issues next to a sufficient input',async t=>{
+ const f=setup(t);f.pushers(10,149);
+ f.sql.prepare("UPDATE inventory_items SET current_qty=148 WHERE item_name=?").run('پوشر نارنجی');
+ const before=f.snapshot(),body=await f.payload();
+ const {preview,ready}=await success(await f.post({...body,action:'preview-inventory'}),200);
+ assert.equal(ready,false);
+ assert.deepEqual(preview.inputs.map(line=>[line.name,line.shortage]).sort(),[['پوشر سه دندانه چپ',1],['پوشر سه دندانه راست',2],['کارتریج استپلر',0]].sort());
+ const response=await f.post(body);
+ assert.equal(response.status,422,await response.clone().text());
+ const result=await response.json();
+ assert.equal(result.code,'INSUFFICIENT_STOCK');
+ assert.equal(result.issues.length,2);
+ assert.deepEqual(result.issues,preview.issues);
+ assert.deepEqual(result.shortages.map(line=>line.shortage).sort(),[1,2]);
+ assert.equal(f.snapshot(),before);
+});
 test('permissions and unknown actions cannot create a module record',async t=>{const f=setup(t);f.pushers();const body=await f.payload(),before=f.snapshot();assert.equal((await f.post(body,{actor:'test-denied'})).status,403);assert.equal((await f.post({...body,action:'arbitrary-operation'})).status,400);assert.equal(f.snapshot(),before);});
 test('preview reports fresh full availability rather than only the allocated quantity',async t=>{const f=setup(t);f.pushers(20);const before=f.snapshot(),response=await success(await f.post(await f.payload({action:'preview-inventory'})),200);assert.ok(response.preview.inputs.some(r=>r.requiredQty===150&&r.availableQty===300));assert.equal(f.snapshot(),before);});
 test('actual API laser uses one stable pair across both markings and tube brand is nonunique without stock',async t=>{const f=setup(t),holder=f.stock('هولدر کارتریج استپلر',1),anvil=f.stock('انویل',1),body=await f.payload({moduleName:'لیزر کارتریج',totalCount:1,healthyCount:1,traceHolderSourceId:holder,traceAnvilSourceId:anvil,tracePairRows:'CODE-1 | CODE-1',traceReason:'ثبت واقعی شماره جفت'});await success(await f.post(body));const pair=f.sql.prepare('SELECT pair_code FROM assembly_module_trace_pairs').get().pair_code;await success(await f.post({...body,moduleName:'لیزر فک فلزی'}));assert.equal(f.sql.prepare('SELECT count(*) n FROM assembly_module_trace_pairs').get().n,1);assert.equal(f.sql.prepare('SELECT count(*) n FROM assembly_module_trace_uses WHERE pair_code=?').get(pair).n,2);for(let n=0;n<2;n++)await success(await f.post(await f.payload({moduleName:'لیزر لوله',totalCount:1,healthyCount:1,traceBrandText:'برند آزمون'})));assert.equal(f.sql.prepare('SELECT count(*) n FROM assembly_module_brand_marks').get().n,2);assert.equal(f.sql.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);});

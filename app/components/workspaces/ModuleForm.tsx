@@ -57,6 +57,20 @@ import {AssemblyOpeningStock,ComponentProcessing,OperationFeedback,useMasterDefi
 
 type ForcepsStockRow = {id:string;itemName:string;lotNumber:string;sourceReference?:string;availableQty:number;unit:string};
 type ForcepsStockLookup = {productName:string;retry:number;sources:ForcepsStockRow[];error:string};
+type ModuleIssuePayload = { error?: string; issues?: string[] };
+type InventoryPreview = {
+  inputs: Array<{ name: string; unit?: string; catalogCode?: string; sourceStage?: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>;
+  output: string;
+  outputQty: number;
+  destination: string;
+  issues: string[];
+  operationalRecipeRevisionId?: string;
+};
+
+function moduleIssues(data: ModuleIssuePayload, fallback: string) {
+  const issues = Array.isArray(data.issues) ? data.issues.filter(issue => typeof issue === 'string' && issue.trim()) : [];
+  return [...new Set((issues.length ? issues : [data.error]).map(issue => readableError(issue, fallback)))];
+}
 
 export function ModuleForm({
   historyLoading = false,
@@ -165,26 +179,15 @@ export function ModuleForm({
     setDraftAvailable(Boolean(localStorage.getItem(moduleDraftKey)));
     setPreviousManualDraft(operationalOnly&&Boolean(localStorage.getItem(previousModuleDraftKey)));
   } catch { /* best-effort: failure is intentionally ignored */ } }, [moduleDraftKey,operationalOnly,previousModuleDraftKey]);
-  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; unit?: string; catalogCode?:string; sourceStage?:string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[]; operationalRecipeRevisionId?: string } | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const holderPreviewRevision=useRef(0);
-  const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
-  const previewInventory = async () => {
-    const revision=holderPreviewRevision.current;
-    setPreviewLoading(true);
-    try {
-      const values=draftForm.current?new FormData(draftForm.current):null;
-      const referenceSources=(selectedDefinition?.references||[]).map(name=>{const option=productFlowOptions?.referenceOptions?.find(r=>r.id===values?.get('moduleReference:'+name));return {name,recordId:option?.recordId,itemId:option?.itemId};});
-      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview-inventory", ...JSON.parse(previewKey),...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS}:{recordMode:'operational'}),definitionRevisionId:productFlowOptions?.definitionRevisionId,referenceSources,...(selectedRoute?.requiresOperationalHolder?{operationalHolderItemId:values?.get('operationalHolderItemId')}:{}),...(operationalObservation&&module==='QC قفل'?{fireQcRecordId:values?.get('fireQcRecordId'),workDate:values?.get('workDate')}:{}),reusableHolderItemId:values?.get('reusableHolderItemId'),tracePairIds:values?.getAll('tracePairIds'),traceRepairPairIds:values?.getAll('traceRepairPairIds') }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "پیش‌نمایش دریافت نشد.");
-      if(revision===holderPreviewRevision.current)setInventoryPreview({ key: previewKey, ...data.preview });
-    } catch (error) { if(revision===holderPreviewRevision.current)setInventoryPreview({ key: previewKey, inputs: [], output: "", outputQty: 0, destination: "", issues: [error instanceof Error ? error.message : "پیش‌نمایش دریافت نشد."] }); }
-    finally { setPreviewLoading(false); }
-  };
+  const [inventoryPreview, setInventoryPreview] = useState<{
+    key: string; requestBody: string; result: InventoryPreview | null; issues: string[]; revisionId?: string;
+  } | null>(null);
+  const [previewRefresh, setPreviewRefresh] = useState(0);
 
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<string[]>([]);
+  const [reviewAttempted, setReviewAttempted] = useState(false);
+  const setError = (message: string) => setErrors(message ? [readableError(message)] : []);
   useEffect(()=>{if(!moduleDraft.hydrating&&module==='تست نشتی'&&!isSupportActivity){const parts=leakTestParts(productName),all=parts.reduce((n,p)=>n+leakTotals[p],0),leaks=parts.reduce((n,p)=>n+leakCounts[p],0);setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts,productName,moduleDraft.hydrating]);
   const forcepsQC=module==='کنترل کیفیت'&&['PA-BF-18','PA-BF-23'].includes(products.find(p=>p.name===productName)?.code||'');
   const accountedTotal = healthy + repairRequired + (forcepsQC?defectiveCount:0);
@@ -256,8 +259,9 @@ export function ModuleForm({
     : forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود.':'این ثبت فقط آمار فعالیت و کارکرد است و گردش انبار ندارد.';
   const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;fireQcSources?:Array<{id:string;healthyCount:number;workDate:string}>;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId?:string;sourceCountId?:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];wasteParts?:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;requiresOperationalHolder?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowRefresh,setFlowRefresh]=useState(0);
+  const [loadedFlowRefresh,setLoadedFlowRefresh]=useState(0);
   const [flowError,setFlowError]=useState('');
-  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions(current=>current.productName===productName&&current.recordMode===selectedRecordMode?current:{productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions({...d,productName,recordMode:selectedRecordMode});}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly,flowRefresh]);
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions(current=>current.productName===productName&&current.recordMode===selectedRecordMode?current:{productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled){setFlowOptions({...d,productName,recordMode:selectedRecordMode});setLoadedFlowRefresh(flowRefresh);}}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly,flowRefresh]);
   // Old-product routes must never drive selection during the new product's render.
   const productFlowOptions=flowOptions.productName===productName&&flowOptions.recordMode===selectedRecordMode?flowOptions:null;
   const selectedRoute=productFlowOptions?.routes.find(r=>r.label===module);
@@ -281,6 +285,55 @@ export function ModuleForm({
     ? availableModules.filter(row=>/بسته.?بندی/.test(row.label)||isLabelAttachmentModule(row.label)||row.label===module)
     : availableModules,[availableModules,packagingProduct,module]);
   const moduleOptions = useMemo(() => selectableModules.map(row => row.label), [selectableModules]);
+  const previewEnabled = canRecord && !!productName && !!module && moduleOptions.includes(module) && !moduleDraft.hydrating && !outdatedStatisticsDraft &&
+    !isSupportActivity && !assemblyObservation && !operationalObservation && (!statisticsOnly || !!selectedDefinition) &&
+    loadedFlowRefresh === flowRefresh && (productFlowOptions?.active || STAPLER_STAGES.some(stage => stage.name === module));
+  const initialPreview = !Number.isSafeInteger(total) || total <= 0;
+  const previewTotal = initialPreview ? 1 : total;
+  const previewHealthy = initialPreview ? 1 : Math.max(0, Math.min(healthy, previewTotal));
+  const previewKey = JSON.stringify([productName,module,selectedRecordMode,productFlowOptions?.definitionRevisionId,previewTotal,previewHealthy,wasteRows,previewRefresh,draftRevision,flowRefresh]);
+  const previewBody = useCallback((values: FormData) => JSON.stringify({
+    action: 'preview-inventory', productName, moduleName: module, totalCount: previewTotal, healthyCount: previewHealthy, wasteRows,
+    recordMode: selectedRecordMode, definitionRevisionId: productFlowOptions?.definitionRevisionId,
+    referenceSources: (selectedDefinition?.references || []).map(name => {
+      const option = productFlowOptions?.referenceOptions?.find(ref => ref.id === values.get('moduleReference:'+name));
+      return {name, recordId: option?.recordId, itemId: option?.itemId};
+    }),
+    ...(selectedRoute?.requiresOperationalHolder ? {operationalHolderItemId: values.get('operationalHolderItemId')} : {}),
+    reusableHolderItemId: values.get('reusableHolderItemId'), tracePairIds: values.getAll('tracePairIds'), traceRepairPairIds: values.getAll('traceRepairPairIds'),
+  }), [productName,module,previewTotal,previewHealthy,wasteRows,selectedRecordMode,productFlowOptions,selectedDefinition,selectedRoute]);
+  useEffect(() => {
+    if (!previewEnabled) return;
+    const request = new AbortController();
+    const timer = window.setTimeout(async () => {
+      if (!draftForm.current) return;
+      const requestBody = previewBody(new FormData(draftForm.current));
+      try {
+        const response = await fetch('/api/module-records', {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: requestBody, signal: request.signal,
+        });
+        const data = await response.json() as ModuleIssuePayload & {preview?: InventoryPreview};
+        if (request.signal.aborted) return;
+        const result = data.preview ?? null;
+        const reportedIssues = result?.issues ?? [];
+        const issues = response.ok && result ? reportedIssues : [...reportedIssues, ...moduleIssues(data, 'پیش‌نمایش دریافت نشد.')];
+        setInventoryPreview({key:previewKey,requestBody,result,issues,revisionId:response.ok ? result?.operationalRecipeRevisionId : undefined});
+      } catch (reason) {
+        if (!request.signal.aborted) setInventoryPreview({key:previewKey,requestBody,result:null,issues:[readableError(reason, 'پیش‌نمایش دریافت نشد.')]});
+      }
+    }, initialPreview ? 0 : 180);
+    return () => { window.clearTimeout(timer); request.abort(); };
+  }, [previewEnabled,previewKey,previewBody,initialPreview]);
+  const currentPreview = previewEnabled && inventoryPreview?.key === previewKey ? inventoryPreview : null;
+  const previewLoading = previewEnabled && !currentPreview;
+  const visiblePreviewIssues = [...new Set(currentPreview?.issues ?? [])].filter(issue => !errors.includes(issue));
+  const refreshPreviewSources = (event: FormEvent<HTMLFormElement>) => {
+    const field = event.target;
+    if (field instanceof HTMLSelectElement && (field.name.startsWith('moduleReference:') || ['operationalHolderItemId','reusableHolderItemId','tracePairIds','traceRepairPairIds'].includes(field.name))) {
+      setErrors([]);
+      setPreviewRefresh(value => value + 1);
+    }
+  };
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const ownParts = moduleWasteParts(productName,module,availableModules);
@@ -484,15 +537,18 @@ export function ModuleForm({
   useEffect(()=>{const form=draftForm.current;if(!form)return;const clearLegacy=()=>{try{localStorage.removeItem(moduleDraftKey);setDraftAvailable(false);}catch{/* The automatic store still reports storage errors. */}};form.addEventListener('bpa:form-draft-cleared',clearLegacy);return()=>form.removeEventListener('bpa:form-draft-cleared',clearLegacy);},[moduleDraftKey,draftRevision]);
   const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
 
-  const clearModuleEntry=()=>{setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setDefectiveCount(0);setDefectiveSourceId("");setDefectiveStock(null);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
+  const clearModuleEntry=()=>{setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setDefectiveCount(0);setDefectiveSourceId("");setDefectiveStock(null);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setReviewAttempted(false);setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
-    if(reviewIssues.length){setError(reviewIssues[0].message);focusReviewTarget(draftForm.current,reviewIssues[0].target);return;}
-    setSaving(true);
     setError("");
+    if(reviewIssues.length){setReviewAttempted(true);focusReviewTarget(draftForm.current,reviewIssues[0].target);return;}
+    setReviewAttempted(false);
+    setSaving(true);
     setSavedId("");setSavedConsumption(undefined);setRefreshWarning("");
     const form = new FormData(event.currentTarget);
+    const operationalRecipeRevisionId = !statisticsOnly && !initialPreview && previewHealthy === healthy &&
+      currentPreview?.requestBody === previewBody(form) ? currentPreview.revisionId : undefined;
     try {
       const response = await operationFetch("/api/module-records", {
         method: "POST",
@@ -502,7 +558,7 @@ export function ModuleForm({
           ...(capturePrintedPart?{printedPart:{code:printedPartCode}}:{}),
           ...(operationalObservation&&module==='QC قفل'?{fireQcRecordId:form.get('fireQcRecordId')}:{}),
           definitionRevisionId:productFlowOptions?.definitionRevisionId,
-          ...(!statisticsOnly&&inventoryPreview?.key===previewKey&&inventoryPreview.operationalRecipeRevisionId!==undefined?{operationalRecipeRevisionId:inventoryPreview.operationalRecipeRevisionId}:{}),
+          ...(operationalRecipeRevisionId !== undefined ? {operationalRecipeRevisionId} : {}),
           ...(selectedRoute?.requiresOperationalHolder?{operationalHolderItemId:form.get('operationalHolderItemId')}:{}),
           reusableHolderItemId:form.get('reusableHolderItemId'),
           tracePairIds:form.getAll('tracePairIds'),traceRepairPairIds:form.getAll('traceRepairPairIds'),
@@ -546,15 +602,18 @@ export function ModuleForm({
           defectRows: module==='تست نشتی'?leakTestParts(productName).map(part=>({reason:part==='canula'?'نشتی کانولا':'نشتی اولتراسونیک',count:leakCounts[part]})).filter(row=>row.count>0):[],
         }),
       }, currentUser.id);
-      const data = (await response.json()) as {
+      const data = (await response.json()) as ModuleIssuePayload & {
         record?: { id?: string;consumption?:ProductionConsumption|null };
-        error?: string;
       };
-      if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
+      if (!response.ok) {
+        setErrors(moduleIssues(data, 'ثبت فرم انجام نشد.'));
+        return;
+      }
       try { localStorage.removeItem(moduleDraftKey); setDraftAvailable(false); } catch { /* best-effort: failure is intentionally ignored */ }
       markFormCommitted(draftForm.current);markFormSaved(draftForm.current);
       setSavedId(data.record?.id || "ثبت جدید");
       setSavedConsumption(data.record?.consumption);
+      setPreviewRefresh(value => value + 1);
       setRefreshWarning(await refreshCommittedRecord(onSaved));
     } catch (submitError) {
       setError(
@@ -642,7 +701,7 @@ export function ModuleForm({
       </div>}
       {operationalOnly&&(previousModuleDraft.hasDraft||previousManualDraft)&&<p className="notice" role="status">پیش‌نویس قبلی روی این دستگاه محفوظ است. برای جلوگیری از مصرف ناخواسته، اطلاعات آن به فرم عملیاتی منتقل نمی‌شود. ثبت تازه را در همین فرم انجام دهید.</p>}
       <div className="module-layout">
-        <DraftForm draftId={moduleDraftId} key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
+        <DraftForm draftId={moduleDraftId} key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit} onChangeCapture={refreshPreviewSources}>
       {currentUser.id==='usr-azizi'&&<OperationRecovery endpoint="/api/module-records" userId={currentUser.id} action="cancel-own-registration" canCancel={canRecord} onResolved={onSaved}/> }
           <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} onResolved={async(result)=>{
             setError("");
@@ -654,8 +713,8 @@ export function ModuleForm({
             else await onSaved();
           }} />
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
-          {error&&!forcepsQC&&<div className="form-error" role="alert">{readableError(error)}</div>}
-          <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
+          {!forcepsQC && errors.length > 0 && <div className="form-error" role="alert"><ul>{errors.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
+          <div role={reviewAttempted && reviewIssues.length > 0 ? 'alert' : undefined}><FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/></div>
           {!statisticsOnly&&<p className="form-hint">{forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود.':isSupportActivity?'فعالیت جانبی و نفرـساعت ثبت می‌شود؛ گردش موجودی ندارد.':operationalObservation?'این فعالیت اطلاعاتی تعداد و کارکرد را ثبت می‌کند و گردش انبار ندارد.':selectedRoute?.operationalInformationOnly?'این عملیات اطلاعاتی خروجی انبار ندارد؛ کارکرد و نتیجه ثبت می‌شود.':'در مسیرهای دارای گردش انبار، مصرف، خروجی سالم و کارکرد ثبت می‌شود. کمبود موجودی ثبت را متوقف می‌کند.'}</p>}
           {statisticsOnly&&<p className="form-hint">{forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود و کمبود موجودی ثبت را متوقف می‌کند.':readyPackagingStatistics?readyStatisticsHint:assemblyObservation?'فقط آمار مرحله ثبت می‌شود و گردش انبار ندارد.':selectedDefinition?selectedDefinition.kind==='qc'?'این آزمون کنترل کیفیت فقط نتیجه و مرجع را ثبت می‌کند و مصرف یا خروجی موجودی ندارد.':'ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود؛ کمبود موجودی ثبت را متوقف می‌کند و مقدار کسری نمایش داده می‌شود.':'اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.'}</p>}
           <fieldset disabled={saving} className="module-fields">
@@ -691,8 +750,8 @@ export function ModuleForm({
             </label>
             {productFlowOptions?.strictModules&&productFlowOptions.definitionRevisionId&&<><button type="button" className="secondary" onClick={()=>{setInventoryPreview(null);setFlowRefresh(n=>n+1);}}>تازه‌سازی تعریف و مراجع ماژول</button><p className="form-hint">ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود. کسری موجودی ثبت را متوقف می‌کند؛ مواد مراحل قبل دوباره مصرف نمی‌شوند.</p></>}
             {operationalObservation&&module==='QC قفل'&&<label>مرجع QC فایر سالم<select name="fireQcRecordId" required defaultValue=""><option value="">انتخاب ثبت فایر</option>{productFlowOptions?.fireQcSources?.map(source=><option key={source.id} value={source.id}>{source.id} · {source.workDate} · سالم {formatNumber(source.healthyCount)}</option>)}</select></label>}
-            {(selectedDefinition?.references||[]).map(name=><label key={name}>مرجع {name}<select name={'moduleReference:'+name} required defaultValue="" onChange={()=>setInventoryPreview(null)}><option value="">انتخاب مرجع واقعی</option>{productFlowOptions?.referenceOptions?.filter(r=>r.name===name).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>)}
-            {(selectedRoute?.requiresOperationalHolder||selectedDefinition?.reusePredecessor)&&<label>هولدر برگشتی · ۱ عدد برای هر واحد<select name={selectedRoute?.requiresOperationalHolder?'operationalHolderItemId':'reusableHolderItemId'} defaultValue="" required onChange={()=>{holderPreviewRevision.current++;setInventoryPreview(null);}}><option value="">انتخاب شمارش مصوب یا رسید دمونتاژ</option>{productFlowOptions?.reusableSources?.filter(r=>r.sourceCountId||r.receiptId&&r.moduleName===(selectedDefinition?.reusePredecessor||'دمونتاژ کارتریج')).map(r=><option key={r.itemId} value={r.itemId}>{r.label}</option>)}</select><small>ضریب هولدر ماده خام در فرمول صفر می‌ماند؛ هولدر برگشتی یک‌بار به این مونتاژ منتقل می‌شود.</small></label>}
+            {(selectedDefinition?.references||[]).map(name=><label key={name}>مرجع {name}<select name={'moduleReference:'+name} required defaultValue=""><option value="">انتخاب مرجع واقعی</option>{productFlowOptions?.referenceOptions?.filter(r=>r.name===name).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>)}
+            {(selectedRoute?.requiresOperationalHolder||selectedDefinition?.reusePredecessor)&&<label>هولدر برگشتی · ۱ عدد برای هر واحد<select name={selectedRoute?.requiresOperationalHolder?'operationalHolderItemId':'reusableHolderItemId'} defaultValue="" required><option value="">انتخاب شمارش مصوب یا رسید دمونتاژ</option>{productFlowOptions?.reusableSources?.filter(r=>r.sourceCountId||r.receiptId&&r.moduleName===(selectedDefinition?.reusePredecessor||'دمونتاژ کارتریج')).map(r=><option key={r.itemId} value={r.itemId}>{r.label}</option>)}</select><small>ضریب هولدر ماده خام در فرمول صفر می‌ماند؛ هولدر برگشتی یک‌بار به این مونتاژ منتقل می‌شود.</small></label>}
             {productFlowOptions?.trace&&module&&!isSupportActivity&&<AssemblyModuleTraceFields moduleName={module} totalCount={total} repairPendingCount={repairRequired} sources={productFlowOptions.trace.sources} pairs={productFlowOptions.trace.pairs} enabled={!saving}/>}
             {isSupportActivity ? (
               <label>
@@ -770,6 +829,30 @@ export function ModuleForm({
                 {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{selectableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
               </select>
             </label>
+            {previewEnabled && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت" aria-busy={previewLoading}>
+              <div className="panel-head">
+                <h3>بررسی مصرف و موجودی</h3>
+                <button type="button" className="secondary" disabled={previewLoading} onClick={() => setPreviewRefresh(value => value + 1)}>بررسی مصرف و موجودی پیش از ثبت</button>
+              </div>
+              <p role="status" className="form-hint">مبنای محاسبه: {formatNumber(previewTotal)} عدد{initialPreview ? ' · پیش‌نمایش اولیه' : ''}{previewLoading ? ' · در حال محاسبه…' : ''}</p>
+              {visiblePreviewIssues.length > 0 && <ul role="alert" className="form-error">{visiblePreviewIssues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+              {currentPreview?.result && <>
+                {currentPreview.result.inputs.length > 0 && <div className="table-wrap"><SortableTable>
+                  <thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف</th><th>کسری</th></tr></thead>
+                  <tbody>{currentPreview.result.inputs.map((row,index) => <tr key={index}>
+                    <td>{row.name}<small className="table-subline">
+                      {row.catalogCode && <><bdi>{row.catalogCode}</bdi> · </>}
+                      {row.sourceStage && <>مرحلهٔ تأمین {row.sourceStage} · </>}
+                      {row.unit || 'عدد'}
+                    </small></td>
+                    <td>{row.reusable && row.requiredQty === 0 ? 'صفر؛ فقط ضایعات' : formatStockQuantity(row.requiredQty)}</td>
+                    <td>{row.reusable && row.requiredQty === 0 ? 'ابزار گردشی' : formatStockQuantity(row.availableQty)}</td>
+                    <td className={row.shortage > 0 ? 'red-text' : undefined}>{formatStockQuantity(row.shortage)}</td>
+                  </tr>)}</tbody>
+                </SortableTable></div>}
+                {currentPreview.result.output && <p>خروجی: {currentPreview.result.output} · {formatNumber(currentPreview.result.outputQty)} عدد · {currentPreview.result.destination}</p>}
+              </>}
+            </section>}
             {capturePrintedPart&&<label>قطعهٔ آمار چاپ<select aria-label="قطعهٔ آمار چاپ" name="printedPartCode" value={printedPartCode} required onChange={event=>setPrintedPartCode(event.target.value)} disabled={!printingParts.length}><option value="">انتخاب قطعهٔ نیازمند چاپ</option>{printingParts.map(part=><option key={part.code} value={part.code}>{part.name} · {part.code}</option>)}</select>{!printingParts.length&&<small>فهرست قطعات مصوب هنوز آماده نیست؛ پس از دریافت آن قطعه را انتخاب کنید.</small>}</label>}
             {["ربات سوزن","QC سوزن"].includes(module) && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
             {["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)&&<label>وضعیت فک فلزی<select name="jawCondition" required defaultValue=""><option value="">انتخاب وضعیت</option><option value="new">نو</option><option value="disassembled">دمونتاژی</option></select></label>}
@@ -800,11 +883,11 @@ export function ModuleForm({
           <div className="fields four numeric-fields">
             <label htmlFor="module-total-count">
               تعداد کل
-              <IntegerInput id="module-total-count" disabled={module==='تست نشتی'} data-review-target="module-counts" value={total} onValueChange={setTotal} />
+              <IntegerInput id="module-total-count" disabled={module==='تست نشتی'} data-review-target="module-counts" value={total} onValueChange={value => {setError('');setTotal(value);}} />
             </label>
             <label className="healthy" htmlFor="module-healthy-count">
               تعداد سالم
-              <IntegerInput id="module-healthy-count" disabled={module==='تست نشتی'} value={healthy} onValueChange={setHealthy} />
+              <IntegerInput id="module-healthy-count" disabled={module==='تست نشتی'} value={healthy} onValueChange={value => {setError('');setHealthy(value);}} />
             </label>
             <label htmlFor="module-repair-count">
               تعداد تعمیری
@@ -1058,15 +1141,6 @@ export function ModuleForm({
             </div>)}
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
           </section>}
-          {(!statisticsOnly||Boolean(selectedDefinition)) && !isSupportActivity && !operationalObservation && (productFlowOptions?.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
-            <button type="button" className="secondary" disabled={previewLoading || total <= 0 || outdatedStatisticsDraft} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
-            <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
-            {inventoryPreview?.key === previewKey && <>
-              {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
-              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}<small className="table-subline">{row.catalogCode&&<><bdi>{row.catalogCode}</bdi> · </>}{row.sourceStage&&<>مرحلهٔ تأمین {row.sourceStage} · </>}{row.unit||'عدد'}</small></td><td>{row.reusable && row.requiredQty===0 ? "صفر؛ فقط ضایعات" : formatStockQuantity(row.requiredQty)}</td><td>{row.reusable && row.requiredQty===0 ? "ابزار گردشی" : formatStockQuantity(row.availableQty)}</td><td>{formatStockQuantity(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
-              <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
-            </>}
-          </section>}
           <label className="full-field note-field">
             دستورالعمل کار / روش انجام
             <textarea
@@ -1086,7 +1160,7 @@ export function ModuleForm({
           </label>
           </fieldset>
           <p className="form-hint">{reviewIssues.length?`${formatNumber(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ تاریخ و شیفت را بازبینی کنید."}</p>
-          {error&&forcepsQC&&<div className="form-error" role="alert">{readableError(error)}</div>}
+          {forcepsQC && errors.length > 0 && <div className="form-error" role="alert"><ul>{errors.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
           <div className="form-actions">
             <button
               type="button"

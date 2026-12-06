@@ -27,7 +27,8 @@ import { activeModuleRecordSql, aziziModuleRegistrations, canMonitorModuleCancel
 import { cancelOwnModuleRegistration } from '../../lib/module-record-cancellation.mjs';
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord,requiresOperationalModuleEntry} from '../../lib/production-record-mode.mjs';
 import { helperMinutes } from "../../lib/module-labor.mjs";
-import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.mjs";
+import { ModuleInventoryPlanError, ModuleInventoryShortageError } from "../../lib/module-inventory-error.mjs";
+import { formatStockQuantity } from "../../lib/stock-quantity.mjs";
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -146,7 +147,14 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   
   const statements: D1PreparedStatement[] = [];
   if(indicator&&!params.preview)statements.push(staplerIndicatorFence(d1,indicatorProduct,assembly.id,indicator));
-  if(stage.id==='side-rivet'&&params.healthyCount>0)requireSideRivetCatalog(catalogResult.results);
+  const inputIssues: string[] = [], shortageIssues: string[] = [];
+  if(stage.id==='side-rivet'&&params.healthyCount>0){
+    try { requireSideRivetCatalog(catalogResult.results); }
+    catch(error) {
+      if(!(error instanceof Error))throw error;
+      inputIssues.push(error.message);
+    }
+  }
   const traceLots: string[] = [];
 
   const inputs = [
@@ -159,7 +167,10 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     const isIndicator=Boolean(indicator&&input.name==='اندیکاتور');
     const isRawPin=input.kind==='raw'&&['پین پرچ کارتریج','پین پرچ بغل'].includes(input.name);
     const matches = isRawPin?catalogResult.results.filter(item=>item.code==='ES018'&&item.base_unit==='عدد'):isIndicator?[]:catalogResult.results.filter(item => acceptedNames.includes(normalizeFa(item.name)));
-    if (!wipCode && matches.length > 1) throw new Error(`نگاشت «${input.name}» چند گزینه دارد؛ نوع واقعی کالا/برچسب باید پیش از مصرف مشخص شود.`);
+    if (!wipCode && matches.length > 1) {
+      inputIssues.push(`نگاشت «${input.name}» چند گزینه دارد؛ نوع واقعی کالا/برچسب باید پیش از مصرف مشخص شود.`);
+      continue;
+    }
     let catalog:{id:string;code:string;name:string}|undefined=isIndicator?indicator:wipCode?byCode.get(wipCode):matches[0];
     if(wipCode===sideRivetCode){
       catalog=byCode.get(sideRivetCode)||{id:'',code:sideRivetCode,name:'پرچ بغل آماده'};
@@ -168,7 +179,10 @@ async function staplerInventoryStatements(d1: D1Database, params: {
       catalog={id:`CAT-${wipCode}`,code:wipCode,name:approved[1]};
       statements.push(d1.prepare("INSERT OR IGNORE INTO inventory_catalog(id,code,name,category,base_unit,description,created_by_user_id,created_by_name) VALUES(?,?,?,'میان‌ساخت استپلر 60P','عدد','مسیر مصوب ماژول',?,?)").bind(catalog.id,catalog.code,catalog.name,params.userId,params.userName));
     }
-    if (!catalog) throw new Error(`نگاشت کالای «${input.name}» در کاتالوگ مرکزی کامل نیست.`);
+    if (!catalog) {
+      inputIssues.push(`نگاشت کالای «${input.name}» در کاتالوگ مرکزی کامل نیست.`);
+      continue;
+    }
     let remaining = Math.round(input.requiredQty * 1000) / 1000;
     const matchingStock=stockResult.results.filter(stock=>wipCode===sideRivetCode
       ?stock.unit==='عدد'&&((catalog.id&&stock.catalogItemId===catalog.id)||stock.legacySide===1)
@@ -176,16 +190,28 @@ async function staplerInventoryStatements(d1: D1Database, params: {
       ?stock.catalogItemId===catalog.id&&stock.unit===staplerIndicatorInput.unit
       :stock.catalogItemId===catalog.id||(!stock.catalogItemId&&acceptedNames.includes(normalizeFa(stock.itemName))));
     const candidates = matchingStock.filter(stock=>stock.warehouseCode==='WH-ASSEMBLY');
+    let unitsChecked = 0;
+    const wrongUnit = candidates.find(stock => {
+      const used = Math.min(remaining - unitsChecked, Number(stock.currentQty));
+      if (used <= 0) return false;
+      unitsChecked = Math.round((unitsChecked + used) * 1000) / 1000;
+      return stock.unit !== "عدد";
+    });
+    if (wrongUnit) {
+      inputIssues.push(`واحد ${wrongUnit.itemName} نیازمند تبدیل تأییدشده است؛ مصرف خودکار انجام نشد.`);
+      continue;
+    }
     const availableQty = candidates.reduce((sum, stock) => sum + Number(stock.currentQty), 0);
     const identity=wipCode?{sourceStage:input.name,catalogCode:wipCode}:catalog.code?{catalogCode:catalog.code}:{};
-    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage: Math.max(0, remaining - availableQty), reusable: false, ...identity });
+    const shortage = Math.max(0, Math.round((remaining - availableQty) * 1000) / 1000);
+    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage, reusable: false, ...identity });
     for (const stock of candidates) {
       if (remaining <= 0) break;
       const used = Math.min(remaining, Number(stock.currentQty));
       if (used <= 0) continue;
-      if (stock.unit !== "عدد") throw new Error(`واحد ${stock.itemName} نیازمند تبدیل تأییدشده است؛ مصرف خودکار انجام نشد.`);
       remaining = Math.round((remaining - used) * 1000) / 1000;
       stock.currentQty -= used;
+      if (params.preview) continue;
       traceLots.push(`${input.name}:${stock.lotNumber || "بدون Lot"}:${used}`);
       if(isRawPin||wipCode===sideRivetCode){
         const stageProof=isRawPin?assemblyRawStockSql:
@@ -210,10 +236,15 @@ async function staplerInventoryStatements(d1: D1Database, params: {
         .bind(`ASC-${crypto.randomUUID()}`, params.recordId, used, params.userId, params.userName, stock.id));
     }
     if (remaining > 0) {
-      const message = `موجودی قابل مصرف «${input.name}»${isIndicator?' (کد EO863)':''} در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.`;
-      if (params.preview) params.preview.issues.push(message); else throw new ModuleInventoryShortageError(message);
+      const message = `موجودی قابل مصرف «${input.name}»${isIndicator?' (کد EO863)':''} در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد، کسری ${formatStockQuantity(remaining)} عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.`;
+      shortageIssues.push(message);
     }
   }
+
+  const issues = [...new Set([...inputIssues, ...shortageIssues])];
+  if (params.preview) { params.preview.issues.push(...issues); return []; }
+  if (inputIssues.length) throw new ModuleInventoryPlanError(issues);
+  if (shortageIssues.length) throw new ModuleInventoryShortageError(issues);
 
   if(indicator&&!params.preview&&!params.restored)statements.push(staplerIndicatorEvidence(d1,params.recordId,assembly.id,indicator));
   if (stage.qualityOnly || params.suppressOutput) return statements;
@@ -642,7 +673,16 @@ export async function POST(request: Request) {
       if(statistics&&assemblyModuleFamily(String(payload.productName||''))){
         try{const plan=await planModuleExecution(getRuntimeD1(),user,{recordId:'PREVIEW',productName:String(payload.productName||''),moduleName:String(payload.moduleName||''),definitionRevisionId:String(payload.definitionRevisionId||''),totalCount:inputNumber(payload.totalCount),healthyCount:inputNumber(payload.healthyCount),workDate:'',wasteRows:(payload.wasteRows||[]) as Array<{part:string;count:number}>,referenceSources:payload.referenceSources,reusableHolderItemId:String(payload.reusableHolderItemId||''),tracePairIds:payload.tracePairIds,traceRepairPairIds:payload.traceRepairPairIds});
           preview.inputs=plan.previewInputs;preview.output=plan.definition.kind==='qc'?'بدون گردش موجودی':plan.definition.name;preview.outputQty=plan.definition.kind==='qc'?0:inputNumber(payload.healthyCount);preview.destination='انبار مونتاژ';return Response.json({preview,ready:true});
-        }catch(error){if(error instanceof AssemblyModuleError&&error.code==='INSUFFICIENT_STOCK'){preview.issues=[error.message];preview.inputs=error.details.previewInputs as InventoryPreview['inputs'];return Response.json({preview,ready:false});}throw error;}
+        }catch(error){
+          if(error instanceof AssemblyModuleError&&Array.isArray(error.details.previewInputs)&&Array.isArray(error.details.issues)){
+            preview.issues=error.details.issues as string[];
+            preview.inputs=error.details.previewInputs as InventoryPreview['inputs'];
+            return error.code==='INSUFFICIENT_STOCK'
+              ? Response.json({preview,ready:false})
+              : Response.json({error:error.message,code:error.code,...error.details,preview,ready:false},{status:error.status});
+          }
+          throw error;
+        }
       }
       if (!(await assemblyRouteOptions(getD1(),String(payload.productName||""))).active && normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });
       if (!Number.isSafeInteger(inputNumber(payload.totalCount)) || inputNumber(payload.totalCount) <= 0 || !Number.isSafeInteger(inputNumber(payload.healthyCount)) || inputNumber(payload.healthyCount) < 0 || inputNumber(payload.healthyCount) > inputNumber(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
@@ -848,7 +888,7 @@ export async function POST(request: Request) {
     }); } catch (error) {
       // The plan has not run. A known shortage is safe to correct; unexpected
       // errors and failures during commit keep the operation's uncertain state.
-      if (error instanceof ModuleInventoryShortageError) return Response.json({ error: error.message }, { status: 400 });
+      if (error instanceof ModuleInventoryPlanError) return Response.json({ error: error.message, issues: error.issues }, { status: error.status });
       if (error instanceof Error && (error as {code?:string}).code==='ASSEMBLY_RECIPE_PREVIEW_STALE')
         return Response.json({error:error.message,code:'MODULE_CONFLICT'},{status:409});
       throw error;
@@ -873,6 +913,7 @@ export async function POST(request: Request) {
     }, async result => {const record=await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first();return Response.json({record:record?{...record,consumption:await readConsumption(d1,result.id)}:record,replayed:true});});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof AssemblyModuleError)return Response.json({error:error.message,code:error.code,...error.details},{status:error.status});
+    if(error instanceof ModuleInventoryPlanError)return Response.json({error:error.message,issues:error.issues},{status:error.status});
     if(error instanceof Error&&/ASSEMBLY_DEFINITION_CONFLICT|ASSEMBLY_EXECUTION_CONFLICT|ASSEMBLY_TRACE_CONFLICT|ASSEMBLY_RECIPE_CONFLICT/.test(error.message))return Response.json({error:'تعریف، موجودی یا هویت قطعه همزمان تغییر کرد؛ پیش‌نویس را نگه دارید و فهرست را تازه کنید.',code:'MODULE_CONFLICT'},{status:409});
     if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT/.test(error.message))return Response.json({error:"سابقه یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد."},{status:409});
