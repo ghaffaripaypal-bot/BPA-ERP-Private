@@ -419,6 +419,7 @@ export type Warehouse = {
 
 export type InventoryItem = {
   outputCardex?: number;
+  assemblyDisplayCatalogItemId?: string;
   rivetStockStage?: 'raw' | 'side' | 'other' | null;
   rivetDisplayCatalogItemId?: string;
   createdAt?: string;
@@ -503,7 +504,8 @@ export type InventoryCardex = {
   reconciliation?:{id:string;itemName:string;lotNumber:string;unit:string;currentQty:number;ledgerBalance:number;difference:number}[];
   balance: number;
   entries: Array<
-    InventoryMovement & {
+    Omit<InventoryMovement,"createdAt"> & {
+      createdAt: string | null;
       incomingQty: number;
       outgoingQty: number;
       runningBalance: number;

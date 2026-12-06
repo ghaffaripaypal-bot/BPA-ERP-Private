@@ -9,6 +9,7 @@ import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
 import {productionConsumptionMovementLabel,readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
 import {flushSync} from "react-dom";
 import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
+import {formatEventTime} from '../../lib/locale-format.mjs';
 import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
@@ -353,7 +354,7 @@ export function WarehouseView({
     count_adjustment_in: "اصلاح افزایشی انبارگردانی",
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
-  const historyMovementLabel = (movement: InventoryMovement) => movement.movementType === 'production_consume'
+  const historyMovementLabel = (movement: Pick<InventoryMovement,'movementType'|'quantity'>) => movement.movementType === 'production_consume'
     ? productionConsumptionMovementLabel(movement.quantity)
     : movementLabels[movement.movementType];
   const [accessWarehouseId, setAccessWarehouseId] = useDraftState("warehouse:access","warehouseId","");
@@ -991,17 +992,15 @@ export function WarehouseView({
       return row;
     });
   const normalizedStockQuery = normalizeSelectSearch(stockQuery);
-  const stockGroupCatalogId = (item: InventoryItem) => item.rivetDisplayCatalogItemId || item.catalogItemId;
+  const stockGroupCatalogId = (item: InventoryItem) => item.rivetDisplayCatalogItemId || item.assemblyDisplayCatalogItemId || item.catalogItemId;
   const stockGroupItemName = (item: InventoryItem) => {
     const catalog = catalogById.get(stockGroupCatalogId(item));
     return catalog?.code === "ES018" || catalog?.code === "WIP-STP-SIDE-RIVET" ? catalog.name : item.itemName;
   };
-  const stockGroupKey = (item: InventoryItem) => JSON.stringify([
-    item.warehouseId,
-    stockGroupCatalogId(item) || null,
-    item.catalogItemId ? '' : item.itemName,
-    item.unit,
-  ]);
+  const stockGroupKey = (item: InventoryItem) => {
+    const catalogId = stockGroupCatalogId(item);
+    return JSON.stringify([item.warehouseId, catalogId || null, catalogId ? '' : item.itemName, item.unit]);
+  };
   const stockDisplayItems = activeSection === "stock" ? [...items,...unreceivedWarehouseItems(catalogItems,items)] : [];
   const scopedStockItems = stockDisplayItems.filter(
     item => stockWarehouseId === "all" || item.warehouseId === stockWarehouseId,
@@ -1029,11 +1028,16 @@ export function WarehouseView({
         const current = groups.get(key) || {
           ...item,
           currentQty: 0,
+          actionItem: item.assemblyDisplayCatalogItemId ? undefined : item,
           stageQty: { raw: 0, side: 0, other: 0 },
           suppliers: new Map<string, number>(),
           lots: new Set<string>(),
         };
         current.currentQty += Number(item.currentQty || 0);
+        if (!current.actionItem && !item.assemblyDisplayCatalogItemId) {
+          current.actionItem = item;
+          current.storageLocation ||= item.storageLocation;
+        }
         current.stageQty[item.rivetStockStage || "other"] += Number(item.currentQty || 0);
         current.minQty = Math.max(
           Number(current.minQty || 0),
@@ -1057,7 +1061,7 @@ export function WarehouseView({
           current.lastMovementAt = item.lastMovementAt;
         groups.set(key, current);
         return groups;
-      }, new Map<string, InventoryItem & { stageQty: Record<"raw" | "side" | "other", number>; suppliers: Map<string, number>; lots: Set<string> }>())
+      }, new Map<string, InventoryItem & { actionItem?: InventoryItem; stageQty: Record<"raw" | "side" | "other", number>; suppliers: Map<string, number>; lots: Set<string> }>())
       .values(),
   );
   const toggleStockSort = (key: typeof stockSort) => {
@@ -1153,6 +1157,7 @@ export function WarehouseView({
       انبار:
         warehouses.find((warehouse) => warehouse.id === item.warehouseId)
           ?.name || "—",
+      "کد کالا": catalogById.get(stockGroupCatalogId(item))?.code || "",
       کالا: stockGroupItemName(item),
       "محل قرارگیری": item.storageLocation || "",
       بارکد: item.barcode,
@@ -1221,6 +1226,7 @@ export function WarehouseView({
       XLSX.utils.json_to_sheet(
         cardex.entries.map((row) => ({
           تاریخ: row.movementDate,
+          "زمان ثبت": formatEventTime(row.createdAt),
           انبار: row.warehouseName,
           نوع: historyMovementLabel(row),
           سند: row.referenceNo,
@@ -2469,6 +2475,7 @@ export function WarehouseView({
                   const catalog = catalogItems.find(
                     (row) => row.id === stockGroupCatalogId(item),
                   );
+                  const actionItem = item.actionItem;
                   const suppliers = Array.from(item.suppliers.entries());
                   const warehouseName = warehouses.find(warehouse => warehouse.id === item.warehouseId)?.name || "—";
                   return (
@@ -2493,11 +2500,11 @@ export function WarehouseView({
                       </td>
                       <td style={{ maxWidth:"12rem", overflowWrap:"anywhere" }}>
                         <bdi>{item.storageLocation || "—"}</bdi>
-                        {item.id && item.catalogItemId && !item.rivetDisplayCatalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
+                        {actionItem?.id && actionItem.catalogItemId && !item.rivetDisplayCatalogItemId && permissions.stockLocationWarehouseIds?.includes(item.warehouseId) &&
                           <small className="table-subline">
                             <button type="button" className="row-edit" style={{ whiteSpace: "nowrap" }}
                               aria-label={`ویرایش محل ${item.itemName} در ${warehouseName}`}
-                              onClick={() => void setStockLocation(item,warehouseName)}>
+                              onClick={() => void setStockLocation(actionItem,warehouseName)}>
                               {item.storageLocation ? "تغییر" : "تعیین"}
                             </button>
                           </small>}
@@ -2553,8 +2560,8 @@ export function WarehouseView({
                           <button
                             type="button"
                             className="row-edit"
-                            disabled={!item.id || Boolean(item.rivetDisplayCatalogItemId) || (!canManageWarehouse(item.warehouseId)&&!permissions.reorderIds?.includes(item.warehouseId))}
-                            onClick={() => void setReorder(item)}
+                            disabled={!actionItem?.id || Boolean(item.rivetDisplayCatalogItemId) || (!canManageWarehouse(item.warehouseId)&&!permissions.reorderIds?.includes(item.warehouseId))}
+                            onClick={() => actionItem && void setReorder({...actionItem,minQty:item.minQty,reorderQty:item.reorderQty})}
                           >
                             تنظیم
                           </button>
@@ -2650,6 +2657,7 @@ export function WarehouseView({
               <thead>
                 <tr>
                   <th>تاریخ / سند</th>
+                  <th>زمان ثبت</th>
                   <th>نوع گردش</th>
                   <th>Lot</th>
                   <th>ورود</th>
@@ -2670,6 +2678,7 @@ export function WarehouseView({
                           {row.referenceNo || "بدون شماره سند"}
                         </small>
                       </td>
+                      <td><time dateTime={row.createdAt || undefined}>{formatEventTime(row.createdAt)}</time></td>
                       <td>{historyMovementLabel(row)}</td>
                       <td>{row.lotNumber || "—"}</td>
                       <td className="green-text">
@@ -2688,12 +2697,12 @@ export function WarehouseView({
                         </small>
                       </td>
                       <td>{row.createdByName}</td>
-                      <td>{row.notes || "—"}{(row.movementParts?.length||0)>1&&<details><summary>جزئیات {formatNumber(row.movementParts!.length)} گردش منبع</summary><ul>{row.movementParts!.map(part=><li key={part.id}><bdi dir="ltr">{part.id}</bdi> · {formatNumber(part.quantity)} {row.unit} · Lot {part.lotNumber||'ثبت نشده'}</li>)}</ul></details>}</td>
+                      <td>{row.notes || "—"}</td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={9} className="empty-cell">
+                    <td colSpan={10} className="empty-cell">
                       برای این کالا در این انبار گردش ثبت نشده است.
                     </td>
                   </tr>

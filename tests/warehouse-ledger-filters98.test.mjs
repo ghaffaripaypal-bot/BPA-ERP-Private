@@ -41,6 +41,62 @@ test('unlinked assembly output cardex requires exact routed stock, warehouse and
  }finally{f.close();}
 });
 
+test('assembly output and cardex share only the unambiguous prior code for the exact routed stage',async()=>{
+ const f=await warehouseLedgerFixture();
+ try{
+  f.db.exec(`DELETE FROM inventory_movements;
+    UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='W1';
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+      ('CANNULA','WIP-CANNULA','کانولا شیرخورده سایز 10','عدد'),('ALT','WIP-ALT','کالای متعارض','عدد');
+    INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','TEST','1405/01/01','آزمون','test','test');
+    INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES
+      ('V','CANNULA-STAGE','trocar','کانولا شیرخورده سایز 10','module','عدد','linked'),
+      ('V','OTHER-STAGE','trocar','مرحلهٔ دیگری','module','عدد','linked');`);
+  const insertModule=f.db.prepare(`INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes,record_mode)
+    VALUES(?,'1405/09/03','آزمون','کانولا شیرخورده سایز 10','تروکار 10','',10,10,'07:00','08:00',60,'operational')`);
+  const stock=f.db.prepare(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty,item_category)
+    VALUES(?,?,?,'کانولا شیرخورده سایز 10','عدد',?,?,'assembly_module')`);
+  const route=f.db.prepare('INSERT INTO assembly_record_routes VALUES(?,\'V\',?)');
+  const stockEntity=f.db.prepare('INSERT INTO assembly_flow_stock_entities VALUES(?,\'V\',?)');
+  const movement=f.db.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name,created_at)
+    VALUES(?,'production_output',?,?,'کانولا شیرخورده سایز 10','عدد',?,?,'1405/09/03',?,'TEST','آزمون',?)`);
+  const add=({record,warehouse='W1',catalog='',stage='CANNULA-STAGE',quantity,lot,date,outputLot=lot})=>{
+   const item='ASMOUT-'+record;
+   insertModule.run(record);stock.run(item,warehouse,catalog,lot,quantity);route.run(record,stage);stockEntity.run(item,stage);
+   movement.run('MOV-'+record,warehouse,item,quantity,outputLot,record,date);
+  };
+  add({record:'OLD',catalog:'CANNULA',quantity:11,lot:'LOT-OLD',date:'2026-12-05 08:00:00'});
+  add({record:'NEW',quantity:8,lot:'LOT-NEW',date:'2026-12-06 08:00:00'});
+  add({record:'WRONG-LOT',quantity:5,lot:'LOT-OTHER',outputLot:'UNRELATED-LOT',date:'2026-12-06 08:00:00'});
+  add({record:'WRONG-STAGE',stage:'OTHER-STAGE',quantity:6,lot:'LOT-STAGE',date:'2026-12-06 08:00:00'});
+  add({record:'WRONG-WAREHOUSE',warehouse:'W2',quantity:7,lot:'LOT-WAREHOUSE',date:'2026-12-06 08:00:00'});
+  add({record:'TOO-EARLY',quantity:9,lot:'LOT-BEFORE',date:'2026-12-04 08:00:00'});
+  const before=f.db.prepare('SELECT * FROM inventory_items ORDER BY id').all();
+  const movementsBefore=f.db.prepare('SELECT * FROM inventory_movements ORDER BY id').all();
+  const readItems=async()=>{
+   const response=await f.raw('section=stock');assert.equal(response.status,200,await response.clone().text());
+   return (await response.json()).items.filter(item=>item.id.startsWith('ASMOUT-'));
+  };
+  const items=await readItems();
+  assert.deepEqual(items.filter(item=>item.assemblyDisplayCatalogItemId).map(item=>[item.id,item.assemblyDisplayCatalogItemId]),[['ASMOUT-NEW','CANNULA']]);
+  assert.deepEqual(items.filter(item=>item.id==='ASMOUT-NEW').map(({catalogItemId,currentQty,lotNumber,outputCardex})=>({catalogItemId,currentQty,lotNumber,outputCardex})),[{catalogItemId:'',currentQty:8,lotNumber:'LOT-NEW',outputCardex:1}]);
+  const cardexQuery='catalogItemId=CANNULA&warehouseId=W1';
+  const response=await f.raw(cardexQuery);assert.equal(response.status,200,await response.clone().text());
+  const {cardex}=await response.json();
+  assert.equal(cardex.balance,19);
+  assert.equal(cardex.reconciliationDifference,0);
+  assert.deepEqual(cardex.entries.map(({id,lotNumber})=>[id,lotNumber]),[['MOV-NEW','LOT-NEW'],['MOV-OLD','LOT-OLD']]);
+  const direct=await(await f.raw('stockItemId=ASMOUT-NEW&warehouseId=W1')).json();
+  assert.equal(direct.cardex.balance,8);
+  assert.deepEqual(direct.cardex.entries.map(row=>row.id),['MOV-NEW']);
+  assert.deepEqual(f.db.prepare('SELECT * FROM inventory_items ORDER BY id').all(),before);
+  assert.deepEqual(f.db.prepare('SELECT * FROM inventory_movements ORDER BY id').all(),movementsBefore);
+  add({record:'CONFLICT',catalog:'ALT',quantity:3,lot:'LOT-CONFLICT',date:'2026-12-05 11:00:00'});
+  assert.equal((await readItems()).find(item=>item.id==='ASMOUT-NEW').assemblyDisplayCatalogItemId,undefined);
+  assert.equal((await(await f.raw(cardexQuery)).json()).cardex.balance,11);
+ }finally{f.close();}
+});
+
 // Removing a predicate must expose extra rows; literals below are hand-counted synthetic cohorts.
 test('ledger combined canonical ID, warehouse, direction, inclusive Jalali dates and text share count and paged rows',async()=>{
  const f=await warehouseLedgerFixture();try{

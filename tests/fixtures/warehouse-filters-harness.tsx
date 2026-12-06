@@ -24,6 +24,12 @@ if(new URLSearchParams(location.search).has('rivetFixture')){
   {...items[0],id:'OLD-RIVET',catalogItemId:'RIVET-RAW',itemName:'پرچ بغل',currentQty:42,lotNumber:'OLD-LOT',rivetStockStage:'side',rivetDisplayCatalogItemId:'RIVET-READY'},
   {...items[0],id:'NEW-RIVET',catalogItemId:'RIVET-READY',itemName:'پرچ بغل آماده',currentQty:5,lotNumber:'NEW-LOT'});
 }
+const assemblyDisplayFixture=new URLSearchParams(location.search).has('assemblyDisplayFixture');
+if(assemblyDisplayFixture){
+ catalogItems.push({...catalogItems[0],id:'CANNULA',code:'TEST-WIP',name:'کانولا آزمایشی'});
+ items.push({...items[0],id:'ASMOUT-NEW',catalogItemId:'',assemblyDisplayCatalogItemId:'CANNULA',outputCardex:1,itemName:'کانولا آزمایشی',currentQty:8,lotNumber:'LOT-NEW'},
+  {...items[0],id:'ASMOUT-OLD',catalogItemId:'CANNULA',itemName:'کانولا آزمایشی',currentQty:11,lotNumber:'LOT-OLD',storageLocation:'A4'});
+}
 window.fetch=async(input,init)=>{
  if(input==='/api/warehouses'&&init?.method==='POST'){
   const payload=JSON.parse(init.body);
@@ -35,6 +41,13 @@ window.fetch=async(input,init)=>{
    return Response.json({error:'Invalid location request'},{status:400});
   item.storageLocation=payload.storageLocation.trim();
   return Response.json({items:[...items]});
+ }
+ if(assemblyDisplayFixture&&String(input)==='/api/warehouses?catalogItemId=CANNULA&warehouseId=A'){
+  const entries=[{quantity:-4,runningBalance:339},{quantity:-560,runningBalance:343},{quantity:-97,runningBalance:903}].map((row,index)=>({
+   ...row,id:'ASMC-TEST-'+index,movementType:'production_consume',incomingQty:0,outgoingQty:-row.quantity,referenceNo:'MOD-TEST',
+   movementDate:'1405/09/10',createdAt:'2026-12-02T07:21:33.000Z',lotNumber:'LOT-NEW',unit:'عدد',warehouseName:warehouses[0].name,notes:'مصرف ثبت‌شده',
+  }));
+  return Response.json({cardex:{catalogItem:catalogItems.find(row=>row.id==='CANNULA'),warehouseId:'A',totalIn:1000,totalOut:661,balance:339,entries}});
  }
  return String(input).startsWith('/api/catalog-identities')?Response.json({catalog:catalogItems,products:[],links:[],canEdit:false}):Response.json({definitions:[],movements:[],total:0});
 };
