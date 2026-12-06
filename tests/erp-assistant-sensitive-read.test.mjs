@@ -152,12 +152,37 @@ test('my leave window resolves the authenticated personnel link and rechecks it 
   assert.equal(result.source.href,'/?view=leave');
   assert.equal(await api.recheckSensitiveSpec(request('b'),result.spec),false);
   change("DELETE FROM daily_report_penalty_links WHERE user_id='A'");
-  await assert.rejects(api.readAssistantSensitiveDataset(request('a'),query),error=>permits(error,'ACCESS_DENIED'));
+  await assert.rejects(api.readAssistantSensitiveDataset(request('a'),query),error=>permits(error,'LEAVE_PERSONNEL_LINK_MISSING'));
   assert.equal(await api.recheckSensitiveSpec(request('a'),result.spec),false);
   change("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-milad-zamani','synthetic-owner','مالک آزمایشی','نقش آزمون الف'); INSERT INTO app_sessions(id,user_id,expires_at) VALUES('owner','usr-milad-zamani','2099-01-01');");
-  await assert.rejects(api.readAssistantSensitiveDataset(request('owner'),query),error=>permits(error,'ACCESS_DENIED'));
+  await assert.rejects(api.readAssistantSensitiveDataset(request('owner'),query),error=>permits(error,'LEAVE_PERSONNEL_LINK_MISSING'));
   change("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('usr-milad-zamani','P-A','fixture')");
   assert.equal((await api.readAssistantSensitiveDataset(request('owner'),query)).preview.rows[0].minutes,60);
+});
+
+test('a missing self link is distinct from denied access or conflicting personnel links',async t=>{
+  const {api,change}=fixture(t);
+  const query={dataset:'leave_balance',personnelId:'self'};
+  change(`INSERT INTO factory_users(id,username,display_name,role_title)
+      VALUES('usr-milad-zamani','synthetic-owner','پرسنل نخست','نقش آزمون الف');
+    INSERT INTO app_sessions(id,user_id,expires_at) VALUES('owner','usr-milad-zamani','2099-01-01');
+    INSERT INTO personnel_leave_entitlements(personnel_id,effective_from,opening_minutes,annual_minutes,carry_minutes,revision,updated_by_user_id,updated_by_name)
+      VALUES('P-A','1405/08/01',120,480,0,1,'A','آزمایشی');`);
+  await assert.rejects(api.readAssistantSensitiveDataset(request('owner'),query),{
+    code:'LEAVE_PERSONNEL_LINK_MISSING',status:404,
+    message:'حساب شما به پروندهٔ پرسنلی وصل نیست، پس ماندهٔ شخصی قابل محاسبه نیست',
+  });
+  const selected=await api.readAssistantSensitiveDataset(request('owner'),{...query,personnelId:'P-A'});
+  assert.equal(selected.preview.rows[0].availableMinutes,540);
+  change(`ALTER TABLE daily_report_penalty_links RENAME TO fixture_original_links;
+    CREATE TABLE daily_report_penalty_links AS SELECT * FROM fixture_original_links;
+    INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES
+      ('usr-milad-zamani','P-A','fixture'),('usr-milad-zamani','P-B','fixture');
+    DELETE FROM daily_report_penalty_links WHERE user_id='B';
+    INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
+      VALUES('B','leave',0,0,0,0,'A');`);
+  await assert.rejects(api.readAssistantSensitiveDataset(request('owner'),query),error=>permits(error,'ACCESS_DENIED'));
+  await assert.rejects(api.readAssistantSensitiveDataset(request('b'),query),error=>permits(error,'ACCESS_DENIED'));
 });
 
 test('leave balance uses approved entitlement, reports unknown basis, and keeps person scope',async t=>{

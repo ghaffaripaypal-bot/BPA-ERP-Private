@@ -37,9 +37,9 @@ export type SensitiveSpec = {
 };
 
 type Purpose = 'view' | 'export' | 'print';
-type Code = 'AUTH_REQUIRED' | 'ACCESS_DENIED' | 'INVALID_ARGUMENTS' | 'DATA_CHANGED' | 'REPORT_TOO_LARGE';
+type Code = 'AUTH_REQUIRED' | 'ACCESS_DENIED' | 'INVALID_ARGUMENTS' | 'DATA_CHANGED' | 'REPORT_TOO_LARGE' | 'LEAVE_PERSONNEL_LINK_MISSING';
 export class AssistantSensitiveReadError extends Error {
-  constructor(readonly code: Code, readonly status: number) { super(code); }
+  constructor(readonly code: Code, readonly status: number, message:string=code) { super(message); }
 }
 const denied = () => new AssistantSensitiveReadError('ACCESS_DENIED', 403);
 const invalid = () => new AssistantSensitiveReadError('INVALID_ARGUMENTS', 400);
@@ -192,7 +192,7 @@ async function outputAccess(user: AuthUser, scope: string) {
   ]);
   return {canExport,canPrint};
 }
-async function authorizeLeave(db:D1Database,user:AuthUser,query:LeaveQuery,payroll:boolean):Promise<Scope> {
+async function authorizeLeave(db:D1Database,user:AuthUser,query:LeaveQuery,payroll:boolean,explainUnlinkedSelf:boolean):Promise<Scope> {
   if (!payroll && !await hasRolePermission(user,'leave','view') && !await hasRolePermission(user,'payroll','record')) throw denied();
   const access = await readLeaveAccess(db,user,'managed-leave');
   let personnelId = query.personnelId;
@@ -202,7 +202,14 @@ async function authorizeLeave(db:D1Database,user:AuthUser,query:LeaveQuery,payro
     personnelId = access.personnelId || (access.all
       ? (await db.prepare(`SELECT id FROM (${personnelAccountLinksSql}) WHERE accountId=?`).bind(user.id).first<{id:string}>())?.id || ''
       : '');
-    if (!personnelId) throw denied();
+    if (!personnelId) {
+      // Existing but invalid links still fail closed, as do saved report rechecks.
+      if (!explainUnlinkedSelf || await db.prepare('SELECT 1 FROM daily_report_penalty_links WHERE user_id=? LIMIT 1').bind(user.id).first()) throw denied();
+      const notice = query.dataset==='leave_balance'
+        ? 'حساب شما به پروندهٔ پرسنلی وصل نیست، پس ماندهٔ شخصی قابل محاسبه نیست'
+        : 'حساب شما به پروندهٔ پرسنلی وصل نیست، پس سوابق مرخصی شخصی قابل نمایش نیست';
+      throw new AssistantSensitiveReadError('LEAVE_PERSONNEL_LINK_MISSING',404,notice);
+    }
   }
   const person = await db.prepare('SELECT full_name AS name FROM personnel WHERE id=?')
     .bind(personnelId).first<{name:string}>();
@@ -223,7 +230,7 @@ async function authorizeLeave(db:D1Database,user:AuthUser,query:LeaveQuery,payro
     includeAllLeave,managerLeave,supervisorLeave,skipSelfCreated,...output};
 }
 
-async function authorize(db: D1Database,user: AuthUser,query: SensitiveQuery): Promise<Scope> {
+async function authorize(db: D1Database,user: AuthUser,query: SensitiveQuery,explainUnlinkedSelf=false): Promise<Scope> {
   if (query.dataset === 'organization_chat') {
     if (!await hasRolePermission(user,'chat','view')) throw denied();
     const member = await db.prepare(`SELECT c.title,cm.role FROM conversation_members cm
@@ -250,7 +257,7 @@ async function authorize(db: D1Database,user: AuthUser,query: SensitiveQuery): P
   }
 
   const payroll = await hasRolePermission(user,'payroll','view');
-  if (query.dataset==='leave_window' || query.dataset==='leave_balance') return authorizeLeave(db,user,query,payroll);
+  if (query.dataset==='leave_window' || query.dataset==='leave_balance') return authorizeLeave(db,user,query,payroll,explainUnlinkedSelf);
   if (!payroll) throw denied();
   const person = await db.prepare('SELECT full_name AS name FROM personnel WHERE id=?')
     .bind(query.personnelId).first<{name:string}>();
@@ -342,7 +349,7 @@ async function load(request: Request,query: SensitiveQuery,purpose: Purpose,owne
   const db=getRuntimeD1();
   const user=await currentUser(request);
   if (owner && user.id!==owner) throw denied();
-  const before=await authorize(db,user,query);
+  const before=await authorize(db,user,query,!owner);
   if (!permits(before,purpose)) throw denied();
   const data=await readRows(db,user,query,before);
   const fresh=await currentUser(request);

@@ -9,6 +9,7 @@ const chatPath='/api/erp-assistant';
 const exportPath=chatPath+'/export';
 const maxStreamBytes=1024*1024;
 const xlsxMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const productionHosts=new Set(['erp.evotecmed.com','bpa-erp-copy-20261015.liara.run']);
 
 const normal=value=>latinDigits(value).replace(/[\u066c,]/g,'').replace(/[\u064B-\u065F]/g,'').replace(/\u200c/g,' ');
 const quantity=value=>new RegExp('(?:^|\\D)'+value+'\\s+عدد');
@@ -34,6 +35,13 @@ const openStock={source:source('warehouse','ACC-OPEN'),text:quantity(321),forbid
 const closedStock={source:source('warehouse','ACC-CLOSED'),text:quantity(219),forbid:[quantity(1120),quantity(321)]};
 const shortage={source:source('plan'),text:/AP-DEMO-09.*کسری/s};
 const mainInventory='موجودی استپلر60P در انبار محصول نهایی چقدر است؟';
+const selfBalance='مانده مرخصی من چقدر است؟';
+const excelFollowup='این را اکسل کن';
+const unsupportedFile={text:/خروجی فایل برای این گزارش .*در دسترس نیست/,forbid:[/نام گزارش|کدام گزارش/]};
+const unlinkedBalance={id:'leave-balance-unlinked-owner',question:selfBalance,expect:{
+  text:/حساب شما به پرونده پرسنلی وصل نیست، پس مانده شخصی قابل محاسبه نیست/,
+  forbid:[...noLeave,/مجوز دسترسی/],
+}};
 
 function cases(role) {
   const {code,person}=acceptanceAccounts[role];
@@ -42,7 +50,7 @@ function cases(role) {
   const historyOwner=role==='owner'?history:hiddenLeave;
   const plan=role==='employee'?{...missing,forbid:[/AP-DEMO-09/]}:shortage;
   return [
-    {id:'leave-balance-self',question:'مانده مرخصی من چقدر است؟',expect:balance},
+    {id:'leave-balance-self',question:selfBalance,expect:balance},
     {id:'leave-balance-code',question:'مانده مرخصی کد پرسنلی '+code+' چقدر است؟',expect:balance},
     {id:'leave-balance-name-owner',question:'ماندهٔ مرخصی مالک نمونه چقدر است؟',expect:namedOwner},
     {id:'leave-balance-name-employee',question:'ماندهٔ مرخصی کارمند نمونه چقدر است؟',expect:balance},
@@ -69,13 +77,15 @@ function cases(role) {
     {id:'stock-missing-item',question:'موجودی ACC-UNKNOWN در انبار WH-ACC-FIN را بگو',expect:missingStock},
     {id:'stock-ambiguous-item',question:'موجودی کالای هم‌نام در انبار WH-ACC-FIN را بگو',expect:role==='employee'?hiddenStock:uncertainStock},
     {id:'stock-ambiguous-warehouse',question:'موجودی استپلر60P در انبار هم‌نام را بگو',expect:role==='employee'?hiddenStock:uncertainStock},
-    {id:'shortage-first',question:'کسری برنامه AP-DEMO-09 را نشان بده',expect:plan,thread:'plan'},
-    {id:'shortage-repeat',question:'کسری برنامه AP-DEMO-09 را بگو',expect:plan,thread:'plan'},
     {id:'export-source',question:role==='employee'?'موجودی استپلر60P در انبار قطعات آزمون چقدر است؟':mainInventory,
-      expect:role==='employee'?openStock:finalStock,thread:'export'},
-    {id:'export-followup',question:'این را اکسل کن',expect:role==='employee'?{text:/مجوز|دسترسی/}
-      :{source:finalStock.source,text:/خروجی اکسل/,download:1120},thread:'export'},
-    {id:'export-without-prior',question:'این را اکسل کن',expect:{text:/کدام|نام گزارش|ابتدا|گزارش قبلی|بفرست/}},
+      expect:role==='employee'?openStock:finalStock,thread:'report-export'},
+    {id:'export-followup',question:excelFollowup,expect:role==='employee'?{text:/مجوز|دسترسی/}
+      :{source:finalStock.source,text:/خروجی اکسل/,download:1120},thread:'report-export'},
+    {id:'shortage-first',question:'کسری برنامه AP-DEMO-09 را نشان بده',expect:plan,thread:'report-export'},
+    {id:'shortage-repeat',question:'کسری برنامه AP-DEMO-09 را بگو',expect:plan,thread:'report-export'},
+    {id:'export-after-shortage',question:excelFollowup,expect:role==='employee'?{text:/مجوز|دسترسی/,forbid:[/AP-DEMO-09/]}
+      :unsupportedFile,thread:'report-export'},
+    {id:'export-without-prior',question:excelFollowup,expect:{text:/کدام|نام گزارش|ابتدا|گزارش قبلی|بفرست/}},
     {id:'leave-repeat-same',question:'مرخصی‌های من در آذر ۱۴۰۵ را نشان بده',expect:history,thread:'leave'},
   ];
 }
@@ -92,8 +102,10 @@ async function downloadFile(origin,cookie,artifact,signal,amount) {
   requireCheck(result.ok && result.headers.get('content-type')?.startsWith(xlsxMime),'artifact-http-'+result.status);
   const book=XLSX.read(await result.arrayBuffer(),{type:'array'});
   const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]);
-  requireCheck(rows.some(row=>row['انبار']==='محصول نهایی' && row['موجودی']===amount) &&
-    rows.every(row=>!row['انبار'] || ['محصول نهایی','جمع'].includes(row['انبار'])),'artifact-content');
+  const [stock,total]=rows;
+  requireCheck(rows.length===2 && stock['انبار']==='محصول نهایی' && stock['کد کالا']==='ACC-SP60' &&
+    stock['کالا']==='استپلر60P' && stock['موجودی']===amount && stock['واحد']==='عدد' &&
+    total['انبار']==='جمع' && total['موجودی']===amount && total['واحد']==='عدد','artifact-content');
 }
 
 async function execute(origin,cookie,conversationId,example) {
@@ -166,49 +178,69 @@ async function execute(origin,cookie,conversationId,example) {
   if(expected.download) requireCheck(artifacts===1,'artifact-missing');
 }
 
+async function syntheticTarget(seed=seedAssistantAcceptance) {
+  const fixture=await startErpAssistantPreview({withHistory:true,provider:acceptanceProvider,seed});
+  return {origin:fixture.origin,close:fixture.close,cookies:Object.fromEntries(roles.map(role=>[role,'bpa_session='+acceptanceAccounts[role].session]))};
+}
+
 async function target() {
-  if (!process.env.BASE_URL) {
-    const fixture=await startErpAssistantPreview({withHistory:true,provider:acceptanceProvider,seed:seedAssistantAcceptance});
-    return {origin:fixture.origin,close:fixture.close,cookies:Object.fromEntries(roles.map(role=>[role,'bpa_session='+acceptanceAccounts[role].session]))};
-  }
+  if (!process.env.BASE_URL) return syntheticTarget();
   const url=new URL(process.env.BASE_URL);
   const hostname=url.hostname.replace(/\.$/,'');
   const loopback=['localhost','127.0.0.1','[::1]'].includes(hostname);
   requireCheck(process.env.ERP_ACCEPTANCE_NONPRODUCTION==='1' && process.env.ERP_ACCEPTANCE_COOKIE_FILE &&
     !url.username && !url.password && url.pathname==='/' && !url.search && !url.hash &&
-    hostname!=='erp.evotecmed.com' && (url.protocol==='https:' || loopback && url.protocol==='http:'),'staging-config');
+    !productionHosts.has(hostname) && (url.protocol==='https:' || loopback && url.protocol==='http:'),'staging-config');
   const cookies=JSON.parse(await readFile(process.env.ERP_ACCEPTANCE_COOKIE_FILE,'utf8'));
   requireCheck(roles.every(role=>typeof cookies?.[role]==='string' && /^bpa_session=[\w.~%+:/=-]{1,2048}$/.test(cookies[role])) &&
     new Set(roles.map(role=>cookies[role])).size===roles.length,'staging-cookies');
   return {origin:url.origin,cookies,close:async()=>{}};
 }
 
+async function checkCases(origin,cookie,label,examples) {
+  const threads=new Map();
+  let passed=0;
+  for (const example of examples) {
+    const conversationId=threads.get(example.thread) ?? crypto.randomUUID();
+    if (example.thread) threads.set(example.thread,conversationId);
+    try {
+      await execute(origin,cookie,conversationId,example);
+      passed++;
+    } catch(error) {
+      const code=/^(?:http-\d{3}|artifact-http-\d{3}|artifact-format|artifact-target|artifact-content|frame-after-done|assistant-error|source-format|source-target|source-domain|unexpected-source|delta-format|source-after-answer|unexpected-artifact|unexpected-frame|stream-limit|incomplete-turn|empty-answer|source-missing|answer-mismatch|unexpected-fact|artifact-missing)$/.test(error?.message)
+        ? error.message : 'request-or-parse';
+      console.error(label,example.id,code);
+    }
+  }
+  console.log(label,passed+'/'+examples.length);
+  return {passed,failed:examples.length-passed};
+}
+
 async function main() {
   const {origin,cookies,close}=await target();
-  let passed=0,failed=0;
+  const results=[];
   try {
     for (const role of roles) {
-      const threads=new Map();
-      let rolePassed=0;
-      for (const example of cases(role)) {
-        const conversationId=threads.get(example.thread) ?? crypto.randomUUID();
-        if (example.thread) threads.set(example.thread,conversationId);
-        try {
-          await execute(origin,cookies[role],conversationId,example);
-          rolePassed++;
-          passed++;
-        } catch(error) {
-          failed++;
-          const code=/^(?:http-\d{3}|artifact-http-\d{3}|artifact-format|artifact-target|artifact-content|frame-after-done|assistant-error|source-format|source-target|source-domain|unexpected-source|delta-format|source-after-answer|unexpected-artifact|unexpected-frame|stream-limit|incomplete-turn|empty-answer|source-missing|answer-mismatch|unexpected-fact|artifact-missing)$/.test(error?.message)
-            ? error.message : 'request-or-parse';
-          console.error(role,example.id,code);
-        }
-      }
-      console.log(role,rolePassed+'/'+cases(role).length);
+      results.push(await checkCases(origin,cookies[role],role,cases(role)));
     }
   } finally {
     await close();
   }
+  // Use a separate fixture for the same owner without a link so the original
+  // positive owner cases retain their real permission and data setup.
+  if (!process.env.BASE_URL) {
+    const unlinked=await syntheticTarget(fixture=>{
+      seedAssistantAcceptance(fixture);
+      fixture.sql.prepare('DELETE FROM daily_report_penalty_links WHERE user_id=?').run(acceptanceAccounts.owner.user);
+    });
+    try {
+      results.push(await checkCases(unlinked.origin,unlinked.cookies.owner,'owner-unlinked',[unlinkedBalance]));
+    } finally {
+      await unlinked.close();
+    }
+  }
+  const passed=results.reduce((total,result)=>total+result.passed,0);
+  const failed=results.reduce((total,result)=>total+result.failed,0);
   console.log('passed='+passed,'failed='+failed);
   if (failed) process.exitCode=1;
 }

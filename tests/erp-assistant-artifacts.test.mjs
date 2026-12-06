@@ -150,6 +150,68 @@ test('same-thread export uses only the latest saved read spec without another mo
   assert.equal(f.providerCalls(),1);
 });
 
+test('this-to-Excel downloads the same inventory and identifies an unsupported preceding shortage report',async t=>{
+  const f=fixture(t,async function* ({question}){
+    assert.match(question,/کسری/);
+    yield {type:'tool',name:'monthly_production_shortages',args:{planCode:'AP-DEMO-09'}};
+  },seedAssistantGlobalRead);
+  const plannerRole='مسئول برنامه‌ریزی';
+  for (const view of ['warehouse','warehouse:stock']) {
+    f.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view)
+      VALUES(?,?,?,1) ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1`).run('FOLLOWUP-'+view,plannerRole,view);
+    f.sql.prepare(`INSERT INTO access_operation_grants(subject_type,subject_id,scope,action,allowed)
+      VALUES('role',?,?,'export',1)`).run(plannerRole,view);
+  }
+  f.sql.exec(`INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view)
+    VALUES('FIN-PLANNER','FIN','usr-abdoli',1)`);
+  const session='SYN-planner',conversationId=crypto.randomUUID();
+  const ask=(question,options={})=>f.post(crypto.randomUUID(),question,{session,conversationId,...options}).then(frames);
+  const excel='این را اکسل کن';
+  const inventory=await ask('موجودی انبار محصول نهایی');
+  const stockSource=inventory.find(frame=>frame.type==='source')?.source;
+  assert.ok(stockSource, JSON.stringify(inventory));
+  const exported=await ask(excel);
+  assert.deepEqual(exported.find(frame=>frame.type==='source')?.source,stockSource,JSON.stringify(exported));
+  const file=exported.find(frame=>frame.type==='artifact')?.artifact;
+  assert.equal(file?.format,'xlsx',JSON.stringify(exported));
+  const download=await f.load('app/api/erp-assistant/export/route.ts').GET(f.request(file.href,session));
+  assert.equal(download.status,200);
+  const book=XLSX.read(await download.arrayBuffer(),{type:'array'});
+  const [header,...rows]=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
+  assert.deepEqual([...new Set(rows.map(row=>row[header.indexOf('انبار')]))],['WH-FP']);
+  assert.ok(rows.some(row=>row.includes('LOT-FIN-DEMO')&&row.includes(10)));
+  assert.equal(f.providerCalls(),0);
+
+  const shortage=await ask('کسری برنامه AP-DEMO-09 را نشان بده');
+  assert.equal(shortage.find(frame=>frame.type==='source')?.source.href,'/?view=plan');
+  assert.match(shortage.find(frame=>frame.type==='delta')?.text,/AP-DEMO-09.*کسری/s);
+  const followup=await ask(excel);
+  assert.deepEqual(followup.map(frame=>frame.type),['delta','done']);
+  assert.equal(followup[0].text,'خروجی فایل برای این گزارش هنوز در دستیار در دسترس نیست.');
+  assert.deepEqual(await ask(excel),followup);
+  assert.deepEqual(await ask('دوباره این را اکسل کن'),followup);
+
+  for (const options of [{conversationId:crypto.randomUUID()},{session:'SYN-owner'}]) {
+    const unrelated=await ask(excel,options);
+    assert.deepEqual(unrelated.map(frame=>frame.type),['delta','done']);
+    assert.match(unrelated[0].text,/نام گزارش/);
+  }
+  const noStock=await ask('موجودی کالای ناموجود در انبار WH-FP چقدر است؟');
+  assert.match(noStock[0].text,/پیدا نشد/);
+  const afterUnrelated=await ask(excel);
+  assert.deepEqual(afterUnrelated.map(frame=>frame.type),['delta','done']);
+  assert.match(afterUnrelated[0].text,/نام گزارش/);
+
+  const restricted={conversationId:crypto.randomUUID()};
+  assert.ok((await ask('کسری برنامه AP-DEMO-09 را نشان بده',restricted)).some(frame=>frame.type==='source'));
+  assert.deepEqual(await ask(excel,restricted),followup);
+  f.sql.prepare(`UPDATE role_permissions SET can_view=0 WHERE role_title=? AND view_id='material-needs'`).run(plannerRole);
+  const denied=await ask(excel,restricted);
+  assert.deepEqual(denied.map(frame=>frame.type),['delta','done']);
+  assert.match(denied[0].text,/مجوز دسترسی/);
+  assert.equal(f.providerCalls(),2);
+});
+
 test('multi-warehouse report exports to XLSX and PDF after two discovery reads and on a Finglish follow-up',async t=>{
   const f=fixture(t,async function* () {
     yield {type:'tool',name:'erp_search',args:{query:'فورسپس',kinds:['products']}};

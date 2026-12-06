@@ -18,6 +18,7 @@ type TurnRow = Omit<AssistantTurn, 'sources' | 'image' | 'redacted' | 'artifacts
 };
 export type AssistantPreviousTurn = { question: string; answer: string; mode: Mode; hadImage: boolean; hasSources: boolean; selector?: string };
 export type AssistantPriorReport = { status: 'ready'; awaitingFormat?:true; report: AssistantSavedReport; evidence?: AssistantSavedReport[]; sources: AssistantSource[]; requiredTaskIds: string[] }
+  | { status: 'unsupported'; evidence: AssistantSavedReport[]; requiredTaskIds: string[] }
   | { status: 'missing' | 'denied' } | {status:'denied_topics';topics:string[]};
 export type AssistantBegin =
   | { status: 'claimed'; history: AssistantPreviousTurn[]; dialogue?: {question:string; answer:string}[]; awaitingFormat?:true; previousReportAvailable?:true; previousHidden?:true; previousDeniedTopics?:string[] }
@@ -56,6 +57,7 @@ function sourceRows(value: unknown): AssistantSource[] {
 const isolatedDialogueEvidence = JSON.stringify([{kind:'isolated-dialogue',version:1}]);
 
 export const incompleteReportNotice = 'بخشی از بررسی باقی ماند و پاسخ کامل این پرسش هنوز از داده‌های ERP تأیید نشده است.';
+export const reportFileUnavailable = 'خروجی فایل برای این گزارش هنوز در دستیار در دسترس نیست.';
 const safePublicReplies = new Set<string>([...Object.values(assistantMessages), assistantChooseExportFormat,
   'کدام گزارش را می‌گویید؟', 'برای تهیهٔ گزارش موجودی، نام یا کد دقیق کالا را بفرستید. اگر انبار یا بازهٔ مشخصی مدنظر است، آن را هم بنویسید.',
   'برای خواندن این گزارش، نام بخش و کد، تاریخ یا بازهٔ موردنظر را مشخص کنید.']);
@@ -393,8 +395,12 @@ export async function readAssistantHistory(owner: string, conversationId: string
 }
 
 export async function readAssistantPreviousReport(owner: string, conversationId: string, fingerprint: string | null): Promise<AssistantPriorReport> {
+  // A format-only unavailable notice introduces no new subject. Skip only
+  // that server reply in this scope, retaining all other turns as fences.
   const {results} = await getRuntimeD1().prepare(`${readTurn} WHERE t.owner_user_id=? AND t.conversation_id=? AND t.status<>'pending'
-    ORDER BY t.turn_no DESC LIMIT 2`).bind(owner, conversationId).all<TurnRow>();
+    AND NOT (t.status='complete' AND t.mode='erp' AND t.access_fingerprint IS ? AND t.answer IS ?
+      AND t.sources='[]' AND t.required_task_ids='[]' AND t.image_id IS NULL AND l.request_id IS NULL)
+    ORDER BY t.turn_no DESC LIMIT 2`).bind(owner, conversationId, fingerprint, reportFileUnavailable).all<TurnRow>();
   const [last, before] = results;
   // A format-only retry refers to the same report when its preceding request
   // failed temporarily. A different question or denied scope remains a fence.
@@ -412,9 +418,15 @@ export async function readAssistantPreviousReport(owner: string, conversationId:
   const evidence = turnEvidence(row);
   const deniedTopics=savedDenialTopics(row,evidence);
   if(deniedTopics.length)return {status:'denied_topics',topics:deniedTopics};
-  const reports = evidence?.reports.filter(report => supportsAssistantReportFile(report.access));
-  const report = assistantPriorDownload(reports??[]);
-  if (!evidence || !report) return { status: 'missing' };
+  if (!evidence) return { status: 'missing' };
+  const downloadable = evidence.reports.filter(report => supportsAssistantReportFile(report.access));
+  // Legacy readers such as production shortages persist a validated selector
+  // on the source but have no file spec. Ambiguous downloads still need a choice.
+  if (!downloadable.length && evidence.sources.length && (evidence.subjects.size || evidence.reports.length)) {
+    return { status: 'unsupported', evidence: evidence.reports, requiredTaskIds };
+  }
+  const report = assistantPriorDownload(downloadable);
+  if (!report) return { status: 'missing' };
   return { status: 'ready', ...(row.answer === assistantChooseExportFormat && {awaitingFormat:true}), report, evidence:evidence.reports.filter(report => !supportsAssistantReportFile(report.access)),
     sources: evidence.sources, requiredTaskIds };
 }

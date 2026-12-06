@@ -29,7 +29,7 @@ import { resolveAssistantLeaveQuery } from './erp-assistant-leave-query';
 import type { ReportMetric } from './erp-production-summary';
 import { operationalReportTool } from './erp-operational-report';
 import { OperationalReportError } from './erp-operational-registry';
-import { assistantReadBudget, incompleteReportNotice, type AssistantPriorReport } from './erp-assistant-history';
+import { assistantReadBudget, incompleteReportNotice, reportFileUnavailable, type AssistantPriorReport } from './erp-assistant-history';
 import { assistantGlobalEvidenceKind, assistantSearchTool, assistantStockSummaryTool, AssistantGlobalReadError, readAssistantGlobalTool, resolveAssistantNamedStock } from './erp-assistant-global-read';
 
 import { assistantReadableSavedTaskIds, monthlyAssistantTool as monthly, resolveAssistantAccess, weeklyAssistantTool as weekly } from './erp-assistant-access';
@@ -567,8 +567,8 @@ async function* answerFrames(
         }
       } catch (error) {
         if (!(error instanceof AssistantSensitiveReadError) || ![403,404].includes(error.status)) throw error;
-        yield {type:'delta',text:error.status===403 ? sectionDenial(['مرخصی'])
-          : 'پروندهٔ پرسنلی در محدودهٔ قابل مشاهدهٔ مرخصی پیدا نشد.'};
+        await recheck(true);
+        yield {type:'delta',text:error.code==='LEAVE_PERSONNEL_LINK_MISSING' ? error.message : sectionDenial(['مرخصی'])};
       }
       yield completed();
       return;
@@ -793,7 +793,7 @@ async function* answerFrames(
           const missing = [...requestedOutput].filter(format => !downloadableReports.some(report => report.formats.includes(format)));
           if (missing.length) yield { type: 'delta', text: '\nمجوز دریافت ' + missing.map(format => format === 'xlsx' ? 'اکسل' : 'PDF').join(' و ') + ' برای این گزارش در این حساب فعال نیست.' };
         } else if (grounded && requestedOutput.size) {
-          yield { type: 'delta', text: '\nخروجی فایل برای این گزارش هنوز در دستیار در دسترس نیست.' };
+          yield { type: 'delta', text: '\n'+reportFileUnavailable };
         }
         yield completed();
         return;
@@ -1043,6 +1043,12 @@ async function* answerFrames(
         } catch (error) {
           if (!(error instanceof WorkspaceReportError) && !(error instanceof AssistantSensitiveReadError)
             && !(error instanceof OperationalReportError)) throw error;
+          if (error.code === 'LEAVE_PERSONNEL_LINK_MISSING') {
+            await recheck(true);
+            yield {type:'delta',text:error.message};
+            yield completed();
+            return;
+          }
           const clarifications: Record<string, string> = {
             REPORT_TOO_LARGE: assistantMessages.REPORT_TOO_LARGE,
             SELECTION_NOT_FOUND: 'ردیفی با کد یا مشخصات واردشده پیدا نشد. کد و بازه را بررسی کنید.',
@@ -1179,6 +1185,14 @@ async function* previousReportFrames(
   try {
     const saved = selectedReport ?? await abortable(claim.store.previousReport?.(access.userId, conversationId, access.fingerprint)
       ?? Promise.resolve({ status: 'missing' } as const), signal);
+    if (saved.status === 'unsupported') {
+      await sameAccess(request, access, signal, true);
+      await sameTaskAccess(access.userId, saved.requiredTaskIds, signal);
+      await sameReportAccess(request, saved.evidence, signal);
+      yield { type: 'delta', text: reportFileUnavailable };
+      yield { type: 'done', mode: 'erp' };
+      return;
+    }
     if (saved.status !== 'ready') {
       const denied=saved.status==='denied_topics' ? sectionDenial(stillDeniedReportTopics(saved.topics,access.tools)) : '';
       yield { type: 'delta', text: saved.status === 'denied' ? assistantMessages.ACCESS_DENIED : denied||clarification };
