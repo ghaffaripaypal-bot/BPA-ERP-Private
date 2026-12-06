@@ -1747,7 +1747,7 @@ export const ProfileView = lazy(() => import('./components/workspaces/ProfileVie
 export const InjectionWeeklyView = lazy(() => import('./components/workspaces/InjectionWeeklyView').then(module => ({default: module.InjectionWeeklyView})));
 const InjectionWeeklySuggestion = lazy(() => import('./components/InjectionWeeklySuggestion').then(module => ({default: module.InjectionWeeklySuggestion})));
 const ErpAssistantEntry = lazy(() => import('./components/ErpAssistantEntry'));
-const SHOW_ERP_ASSISTANT = false;
+const SHOW_ERP_ASSISTANT = true;
 
 export const PpcView = lazy(() => import('./components/workspaces/PpcView').then(module => ({default: module.PpcView})));
 

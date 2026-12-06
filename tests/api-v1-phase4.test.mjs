@@ -336,8 +336,9 @@ test("the profile keeps assistant settings hidden by default and shows them only
   assert.equal(other.includes("تنظیمات دستیار ERP"), false);
   assert.ok(other.includes("صدای اعلان شخصی"));
   const page = readFileSync(resolve(root, "app/page.tsx"), "utf8");
-  assert.match(page, /^const SHOW_ERP_ASSISTANT = false;$/m);
+  assert.equal(page.match(/^const SHOW_ERP_ASSISTANT = (true|false);$/m)?.[1], "true", "the app enables the assistant entry");
   assert.match(page, /showErpAssistant=\{SHOW_ERP_ASSISTANT\}/);
+  assert.match(page, /SHOW_ERP_ASSISTANT && <Suspense fallback=\{null\}><ErpAssistantEntry \/><\/Suspense>/);
 });
 
 test("the actual local D1 batch commits matching audit events and rolls back a failed audit", async () => {
