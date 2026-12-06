@@ -13,7 +13,8 @@ import {sideRivetShortageNote,longBottomSpringParents,resolveApprovedAssemblyIde
 import {staplerIndicatorCatalog,staplerIndicatorEvidence,staplerIndicatorFence,staplerIndicatorInput,staplerIndicatorProduct} from './stapler-indicator-policy.mjs';
 import {planTrocarTyvek,trocarTyvekEvidence,trocarTyvekFence,trocarTyvekRoute} from './trocar-tyvek-policy.mjs';
 import {isTrocarSiliconeTwelveInput,trocarSiliconeTwelve,trocarSiliconeTwelveCatalog} from './trocar-silicone-policy.mjs';
-import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
+import {ModuleInventoryPlanError,ModuleInventoryShortageError} from './module-inventory-error.mjs';
+import {formatStockQuantity} from './stock-quantity.mjs';
 import {isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
 import {commonOpticalCannulaAssembly,commonTrocarAssembly} from './production-activity.mjs';
 import {operationalRecipeStageIsSupported,readOperationalRecipeState,operationalRecipeHeadGuard,overlayOperationalRecipeInputs} from './assembly-operational-recipes.mjs';
@@ -352,15 +353,34 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  if(indicator&&!p.preview&&!p.captureInputs)statements.push(staplerIndicatorFence(db,indicatorProduct,assembly.id,indicator));
  if(tyvekPlan&&!p.preview&&!p.captureInputs)statements.push(trocarTyvekFence(db,tyvekPlan.product,assembly.id,tyvek,tyvekPolicy));
  if(isClipPress&&!p.preview&&!p.captureInputs)statements.push(...installClipPress(db,clipPress.press));
+ const inputIssues=[],shortageIssues=[];
+ let inputStatus=400;
  if(!p.captureInputs&&route.family==='stapler'&&route.name===finalHolderName){
   if(inputs.some(i=>i.catalog_code==='ES009'&&i.quantity>0))error('مرجع محصول نهایی هم‌زمان مصرف هولدر خام دارد؛ مسیر نیازمند بازبینی است.');
-  statements.push(...await planOperationalHolder(db,p,{prior:priorDetails.operationalHolder,stock,warehouseId:assembly.id,versionId:options.versionId}));
+  try{
+   statements.push(...await planOperationalHolder(db,p,{prior:priorDetails.operationalHolder,stock,warehouseId:assembly.id,versionId:options.versionId}));
+  }catch(cause){
+   if(cause?.status!==422&&cause?.status!==409)throw cause;
+   inputStatus=cause.status;
+   inputIssues.push(cause.message);
+  }
  }
  if(packIndicator&&!p.preview&&!p.captureInputs)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='WH-PACK' AND is_active=1) AND (SELECT COUNT(*) FROM warehouses WHERE code='WH-PACK' AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(packing.id));
- for(const w of p.wasteRows||[]){const e=inputs.find(e=>e.name===normalizeModuleText(w.part));if(!e)error('قطعهٔ ضایعات باید از ورودی همین مسیر باشد.');const row=needed.find(r=>r.entity_key===e.entity_key);row.need+=w.count*(e.unitApproval?.factor||1);}
+ for(const w of p.wasteRows||[]){
+  const row=needed.find(e=>e.name===normalizeModuleText(w.part));
+  if(!row){inputIssues.push(`قطعهٔ ضایعات «${w.part}» باید از ورودی همین مسیر باشد.`);continue;}
+  row.need+=w.count*(row.unitApproval?.factor||1);
+ }
  if(p.preview){p.preview.output=route.name;p.preview.outputQty=recordOnly?0:p.healthyCount;p.preview.destination=recordOnly?'ثبت فعالیت بدون تولید موجودی':route.kind==='ready'?'آماده اعلام تولید':'انبار مونتاژ';}
- for(const e of needed){if((e.unit!=='عدد'&&!e.unitApproval&&!(e.ownerTrocarTyvek&&tyvekPolicy.unit===e.unit))||!['linked'].includes(e.stock_status)){error(`نگاشت کد یا واحد «${e.name}»${e.catalog_code?' (کد '+e.catalog_code+')':''} نیازمند تکمیل است؛ تبدیل واحد یا موجودی فرضی اعمال نشد.`);}
-  if(p.captureInputs&&e.kind==='raw'&&(!catalog.some(c=>c.id===e.catalog_id&&c.is_active&&c.code===e.catalog_code&&c.base_unit===e.unit)||catalog.filter(c=>c.is_active&&c.code.toUpperCase()===String(e.catalog_code).toUpperCase()).length!==1))error('کد و واحد فعال و یکتای قطعه در مرجع تأیید نشده است.');
+ for(const e of needed){
+  if((e.unit!=='عدد'&&!e.unitApproval&&!(e.ownerTrocarTyvek&&tyvekPolicy.unit===e.unit))||e.stock_status!=='linked'){
+   inputIssues.push(`نگاشت کد یا واحد «${e.name}»${e.catalog_code?' (کد '+e.catalog_code+')':''} نیازمند تکمیل است؛ تبدیل واحد یا موجودی فرضی اعمال نشد.`);
+   continue;
+  }
+  if(p.captureInputs&&e.kind==='raw'&&(!catalog.some(c=>c.id===e.catalog_id&&c.is_active&&c.code===e.catalog_code&&c.base_unit===e.unit)||catalog.filter(c=>c.is_active&&c.code.toUpperCase()===String(e.catalog_code).toUpperCase()).length!==1)){
+   inputIssues.push(`کد و واحد فعال و یکتای قطعه «${e.name}» در مرجع تأیید نشده است.`);
+   continue;
+  }
   const pressInput=isClipPress&&e.entity_key===clipPress.assembly.entity_key;
   const glueInput=useClipGlue&&e.entity_key===clipPress.press.entity_key;
   const historicalWash=glueInput&&!directPressGlue;
@@ -383,17 +403,27 @@ export async function assemblyConversionStatements(db,p,definitionTree){
    const countedWip=!needsWash&&e.kind==='module'&&s.counted_family===e.family&&s.counted_stage===e.name&&s.unit===e.unit;
    return (sameIdentity||countedWip)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id));
   });
+  let allocated=0;
+  if(candidates.some(s=>{
+   if(e.need-allocated<=1e-7)return false;
+   const used=Math.min(e.need-allocated,s.current_qty);
+   if(used<=0)return false;
+   allocated+=used;
+   return s.unit!==e.unit;
+  })){inputIssues.push(`واحد موجودی ${e.name} تطابق ندارد.`);continue;}
   const available=candidates.reduce((n,s)=>n+s.current_qty,0);let left=e.need;
   const identity=e.kind==='raw'&&e.catalog_code?{catalogCode:e.catalog_code}:e.kind==='module'||e.kind==='ready'?{sourceStage:e.name}:{};
   const displayName=e.ownerTrocarTyvek&&tyvekPolicy.code==='ET054'?tyvekPolicy.catalogName:e.name;
   p.preview?.inputs.push({name:displayName,unit:e.unit,requiredQty:e.need,availableQty:available,shortage:Math.max(0,e.need-available),reusable:false,...identity});
-  if(available+1e-7<e.need){const reference=identity.catalogCode?' (کد '+identity.catalogCode+')':identity.sourceStage?' (مرحلهٔ تأمین «'+identity.sourceStage+'»)':'';
+  const shortage=available+1e-7<e.need;
+  if(shortage){const reference=identity.catalogCode?' (کد '+identity.catalogCode+')':identity.sourceStage?' (مرحلهٔ تأمین «'+identity.sourceStage+'»)':'';
    const stageDetail=sideRivetShortageNote(e.family,identity.sourceStage);
-   if(p.preview){p.preview.issues.push(`موجودی ${displayName}${reference} کافی نیست؛ قابل مصرف ${available} ${e.unit}، نیاز ${e.need} ${e.unit}.${stageDetail}`);continue;}
-   if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');
    const warehouseName=packIndicator&&e.catalog_code==='EO864'?'بسته‌بندی':'مونتاژ';
-   throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${displayName}»${reference} در ${warehouseName} ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.${stageDetail}`);}
-  for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
+   const message=`موجودی قابل مصرف «${displayName}»${reference} در ${warehouseName} ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}، کسری ${formatStockQuantity(e.need-available)} ${e.unit}.${stageDetail}`;
+   shortageIssues.push(needsWash?`${message} شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.`:message);
+  }
+  for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;left-=used;s.current_qty-=used;
+   if(p.preview||shortage){if(left<=1e-7)break;continue;}
    const stockEntityKey=e.kind==='raw'?'':s.entity_key;
    if(p.captureInputs){captured.push({itemId:s.id,warehouseId:s.warehouse_id,itemName:s.item_name,unit:s.unit,quantity:used,lot:s.lot_number,catalogItemId:s.catalog_item_id||'',entityKey:stockEntityKey,rawInput:e.kind==='raw'});if(left<=1e-7)break;continue;}
    if(pressInput)statements.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id=?) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(s.id));
@@ -422,6 +452,12 @@ export async function assemblyConversionStatements(db,p,definitionTree){
    statements.push(db.prepare("UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND warehouse_id=? AND current_qty>=? AND item_name=? AND unit=? AND catalog_item_id=? AND lot_number=? AND (?='' OR EXISTS(SELECT 1 FROM assembly_flow_stock_entities link WHERE link.item_id=inventory_items.id AND link.version_id=? AND link.entity_key=?))").bind(used,p.workDate,s.id,s.warehouse_id,used,s.item_name,s.unit,s.catalog_item_id||'',s.lot_number||'',stockEntityKey,options.versionId,stockEntityKey),stockGuard(db),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind('ASMC-'+crypto.randomUUID(),s.warehouse_id,s.id,s.item_name,s.unit,-used,s.lot_number,p.workDate,p.recordId,'مصرف یک‌بارهٔ مسیر مصوب '+route.name+(e.unitApproval?'؛ '+e.unitApproval.source+'؛ کد '+e.catalog_code:'')+(e.identityApproval?'؛ '+e.identityApproval.source+'؛ کد '+e.catalog_code:''),p.userId,p.userName));statements.push(db.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,?,r.production_order_id,r.id,l.id,l.item_name,l.unit,?,?,? FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id WHERE 'CRASM-'||l.id=?`).bind('ASC-'+crypto.randomUUID(),p.recordId,used,p.userId,p.userName,s.id));if(left<=1e-7)break;
   }
  }
+ const issues=[...new Set([...inputIssues,...shortageIssues])];
+ if(p.preview)p.preview.issues.push(...issues);
+ else if(inputIssues.length){
+  if(p.captureInputs)error(issues.join(' '));
+  throw new ModuleInventoryPlanError(issues,inputStatus);
+ }else if(shortageIssues.length)throw new ModuleInventoryShortageError(issues);
  if(p.captureInputs)return {versionId:options.versionId,entityKey:route.entity_key||'',allocations:captured};
  if(p.preview){
   if(route.entity_key==='stapler:پرچ بغل'&&!recordOnly&&!p.suppressOutput&&p.healthyCount>0&&!p.restored)requireSideRivetCatalog(catalog);

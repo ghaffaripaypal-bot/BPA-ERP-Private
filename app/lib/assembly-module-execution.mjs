@@ -90,9 +90,16 @@ export async function planModuleExecution(db,user,p,internal={}){
    statements.push(db.prepare("SELECT CASE WHEN (SELECT id FROM assembly_module_receipts WHERE record_id=? ORDER BY revision_no DESC LIMIT 1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(ref.recordId,before.id));
   }
  }else{
-  const needed=directModuleRequirements(definition,p.totalCount);
-  if(definition.reusePredecessor){if(!p.reusableHolderItemId)fail('هولدر برگشتی از دمونتاژ را انتخاب کنید؛ ضریب ماده خام همچنان صفر است.');needed.push({name:'هولدر برگشتی از دمونتاژ',quantity:p.totalCount,unit:'عدد',reuseSource:p.reusableHolderItemId});}
-  for(const waste of p.wasteRows||[]){const line=needed.find(r=>r.name===waste.part);if(!line||!Number.isSafeInteger(waste.count)||waste.count<=0||!Number.isSafeInteger(line.quantity+waste.count))fail('ضایعات باید از ورودی مستقیم همین ماژول و صحیح مثبت باشد.');line.quantity+=waste.count;}
+  const needed=directModuleRequirements(definition,p.totalCount),inputErrors=[];
+  if(definition.reusePredecessor){
+   if(p.reusableHolderItemId)needed.push({name:'هولدر برگشتی از دمونتاژ',quantity:p.totalCount,unit:'عدد',reuseSource:p.reusableHolderItemId});
+   else inputErrors.push(new AssemblyModuleError('هولدر برگشتی از دمونتاژ را انتخاب کنید؛ ضریب ماده خام همچنان صفر است.',422,'INVALID_MODULE_EXECUTION'));
+  }
+  for(const waste of p.wasteRows||[]){
+   const line=needed.find(r=>r.name===waste.part);
+   if(line&&Number.isSafeInteger(waste.count)&&waste.count>0&&Number.isSafeInteger(line.quantity+waste.count))line.quantity+=waste.count;
+   else inputErrors.push(new AssemblyModuleError(`ضایعات «${waste.part}» باید از ورودی مستقیم همین ماژول و صحیح مثبت باشد.`,422,'INVALID_MODULE_EXECUTION'));
+  }
   // The old output is about to be reversed. It cannot supply its own replacement.
   const retiringOutputs=new Set((previous?.receipt.outputs||[]).map(output=>output.itemId));
   const glueConversion=needed.some(line=>sourceGlue(definition,line));
@@ -106,10 +113,12 @@ export async function planModuleExecution(db,user,p,internal={}){
   const stocks=(await reservationStock(db,{exactStockCatalogId})).filter(s=>s.warehouse_id===assembly.id&&!retiringOutputs.has(s.id)).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
   const catalog=glueCatalog??await readCatalog(),countIdentities=await countedBaselineIdentities(db),countCustody=definition.family==='stapler'&&definition.reusePredecessor==='دمونتاژ کارتریج'?await countedHolderSources(db,{recordId:p.recordId,restoringMovementIds:internal.restoringMovementIds||[]}):[];
   const flowVersion=!frozen?await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first():null;
-  const shortages=[];
+  const shortages=[],stockUsedByShortages=new Map();
   for(const line of needed){
+   const allocationsBefore=allocations.length,claimsBefore=claims.length;
+   try {
    const names=[line.name,...(state.aliases[line.name]||[])].map(normal),isWip=Boolean(line.moduleId)||!line.catalogItemId&&state.modules.some(m=>m.family===definition.family&&m.name===line.name);
-   if(line.catalogItemId){const master=catalog.find(c=>c.id===line.catalogItemId);if(!master||master.is_active!==1||master.base_unit!==line.unit||master.name!==line.name)fail('قطعه انتخاب‌شده در کاتالوگ تغییر کرده است؛ تعریف ماژول را بازبینی کنید.');statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(master.id,master.name,master.base_unit));}
+   if(line.catalogItemId){const master=catalog.find(c=>c.id===line.catalogItemId);if(!master||master.is_active!==1||master.base_unit!==line.unit||master.name!==line.name)fail(`قطعه انتخاب‌شده «${line.name}» در کاتالوگ تغییر کرده است؛ تعریف ماژول را بازبینی کنید.`);statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(master.id,master.name,master.base_unit));}
    // Resolve raw identity in its exact parent context. The source coefficient
    // stays in pieces and only the approved clip adhesive uses a roll balance.
    let approvedCatalog,unitApproval;
@@ -177,7 +186,7 @@ export async function planModuleExecution(db,user,p,internal={}){
    if(identities.size>1&&!mixedRivet)fail('نام جزء «'+line.name+'» به چند کالای پایه متصل است؛ ابتدا هویت را بررسی کنید.');
    const validStock=unitApproval?value=>Number.isFinite(value)&&value<=Number.MAX_SAFE_INTEGER:Number.isSafeInteger;
    if(candidates.some(s=>s.unit!==line.unit||!validStock(s.current_qty)||s.current_qty<0))fail('مانده یا واحد موجودی «'+line.name+'» معتبر نیست؛ موجودی قبلی تغییر نکرد.');
-   const convertedCurrent=item=>exactQuantitySum([item.current_qty,internal.restored?.get(item.id)||0,...allocations.filter(a=>a.itemId===item.id).map(a=>-a.quantity)]);
+   const convertedCurrent=item=>exactQuantitySum([item.current_qty,internal.restored?.get(item.id)||0,-(stockUsedByShortages.get(item.id)||0),...allocations.filter(a=>a.itemId===item.id).map(a=>-a.quantity)]);
    const freeRolls=item=>positiveQuantityDifference(convertedCurrent(item),item.reservedExact??item.reserved??0);
    const free=unitApproval?item=>Number(freeRolls(item)):item=>item.available;
    const availableRolls=unitApproval?exactQuantitySum(candidates.map(freeRolls)):null;
@@ -186,7 +195,18 @@ export async function planModuleExecution(db,user,p,internal={}){
    const catalogCode=line.catalogItemId?catalog.find(item=>item.id===line.catalogItemId)?.code:approvedCatalog?.code;
    const identity=isWip?{sourceStage:line.name}:catalogCode?{catalogCode}:{};
    previewInputs.push({name:line.name,unit:line.unit,requiredQty:line.quantity,availableQty:available,shortage,reusable:Boolean(line.reuseSource),...identity});
-   if(shortage){shortages.push({name:line.name,required:line.quantity,available,shortage,unit:line.unit,...identity});continue;}
+   if(shortage){
+    shortages.push({name:line.name,required:line.quantity,available,shortage,unit:line.unit,...identity});
+    // Account for stock already assigned to this requirement only in this preview.
+    // Other lines borrowing the same lot must not count that stock a second time.
+    for(const item of candidates){
+     const used=free(item);
+     if(used<=0)continue;
+     stockUsedByShortages.set(item.id,Number(exactQuantitySum([stockUsedByShortages.get(item.id)||0,used])));
+     item.available-=used;
+    }
+    continue;
+   }
    let left=line.quantity;for(const item of candidates){const used=Math.min(left,free(item));if(used<=0)continue;
     const plannedBalance=unitApproval?convertedBalance(db,item,Number(convertedCurrent(item)),-used):null;
     left=unitApproval?Number(exactQuantityDifference(left,used)):left-used;item.available-=used;
@@ -202,8 +222,26 @@ export async function planModuleExecution(db,user,p,internal={}){
     if(item.reuse&&item.reuse.sourceKind!=='count_baseline')statements.push(db.prepare('INSERT INTO assembly_module_reuse_claims(id,item_id,source_receipt_id,record_id,execution_receipt_id,movement_id,quantity) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),item.id,item.reuse.receiptId,p.recordId,receiptId,movementId,used));
     if(!left)break;
    }
+   }catch(error){
+    if(!(error instanceof AssemblyModuleError))throw error;
+    inputErrors.push(error);
+    for(const allocation of allocations.splice(allocationsBefore)){
+     const item=stocks.find(row=>row.id===allocation.itemId);
+     if(item)item.available+=allocation.quantity;
+    }
+    claims.length=claimsBefore;
+   }
   }
-  if(shortages.length)fail(shortages.map(s=>`کسری «${s.name}»${s.catalogCode?' (کد '+s.catalogCode+')':s.sourceStage?' (مرحلهٔ تأمین «'+s.sourceStage+'»)':''}: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.${sideRivetShortageNote(definition.family,s.sourceStage)}`).join(' '),422,'INSUFFICIENT_STOCK',{shortages,previewInputs});
+  if(inputErrors.length||shortages.length){
+   const firstInputError=inputErrors[0];
+   const issues=[...new Set([
+    ...inputErrors.map(error=>error.message),
+    ...shortages.map(s=>`کسری «${s.name}»${s.catalogCode?' (کد '+s.catalogCode+')':s.sourceStage?' (مرحلهٔ تأمین «'+s.sourceStage+'»)':''}: ${s.shortage} ${s.unit}؛ موجود ${s.available}، نیاز ${s.required}.${sideRivetShortageNote(definition.family,s.sourceStage)}`),
+   ])];
+   fail(issues.join(' '),firstInputError?.status??422,firstInputError?.code??'INSUFFICIENT_STOCK',{
+    ...firstInputError?.details,issues,shortages,previewInputs,
+   });
+  }
   const plannedOutputs=definition.kind==='disassembly'?[...definition.outputs]:[{name:definition.name,quantity:1,unit:'عدد',disposition:'wip'}];
   if(p.totalCount>p.healthyCount)plannedOutputs.push({name:definition.name,quantity:1,unit:'عدد',disposition:'repair'});
   for(const out of plannedOutputs){
