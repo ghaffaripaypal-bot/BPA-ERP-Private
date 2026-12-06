@@ -42,6 +42,7 @@ test('ModuleForm preserves requested module and submitted identity across delaye
       await form.locator('button[type=submit]').click();
       await page.waitForFunction(()=>window.__moduleTransition.posts.length===1);
       const payload=await page.evaluate(()=>window.__moduleTransition.posts[0]);
+      assert.equal(payload.action,undefined,'only the actual create request is recorded');
       assert.equal(payload.productName,'تروکار 5');assert.equal(payload.moduleName,'تست نشتی');assert.equal(payload.totalCount,10);assert.equal(payload.healthyCount,8);assert.equal(payload.recordMode,'statistics_only');
       assert.deepEqual(payload.leakTests,[{part:'canula',totalCount:10,leakCount:2}]);
       await page.evaluate(()=>window.__moduleTransition.held.add('استپلر 60P'));

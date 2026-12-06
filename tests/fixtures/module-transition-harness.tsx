@@ -30,7 +30,11 @@ window.fetch=async(input,init)=>{
   if(path==='/api/payroll')return Response.json({personnel,shifts});
   if(path==='/api/master-definitions')return Response.json({definitions:[]});
   if(path==='/api/module-records'&&init?.method==='POST'){
-    const payload=JSON.parse(String(init.body));state.posts.push(payload);
+    const payload=JSON.parse(String(init.body));
+    if(payload.action==='preview-inventory'){
+      return Response.json({preview:{inputs:[],issues:[],output:'',outputQty:0,destination:''}});
+    }
+    state.posts.push(payload);
     const record={...payload,id:'MOD-LOCAL-'+state.posts.length,consumption:{status:'skipped',reason:'canonical_stock_unavailable',message:'فقط آمار ثبت شد'}};
     state.records=[record,...state.records];
     return Response.json({record},{status:201,headers:{'Idempotency-Key':new Headers(init.headers).get('Idempotency-Key')||'','Idempotency-Status':'committed'}});
