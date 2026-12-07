@@ -302,6 +302,12 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   const purchaseTables=['purchase_requests','purchase_request_sources','purchase_shortage_claims'];
   const selectedPurchase=purchaseTables.filter(name=>allowed.includes(name));
   const selectedReceipt=receiptTables.filter(name=>allowed.includes(name));
+  const targetHeaders=target?.data?.purchase_receipts;
+  if(selectedReceipt.includes('purchase_receipts')&&Array.isArray(targetHeaders)&&targetHeaders.length&&targetHeaders.every(row=>row&&!Object.hasOwn(row,'invoice_no'))){
+    const columns=(await d1.prepare('PRAGMA table_info(purchase_receipts)').all()).results;
+    if(columns.some(column=>column.name==='invoice_no'))
+      target={...target,data:{...target.data,purchase_receipts:targetHeaders.map(row=>({...row,invoice_no:''}))}};
+  }
   const targetLines=target?.data?.purchase_receipt_lines;
   if(selectedReceipt.includes('purchase_receipt_lines')&&Array.isArray(targetLines)&&targetLines.length&&targetLines.every(row=>row&&!Object.hasOwn(row,'overage_quantity_text'))){
     const columns=(await d1.prepare('PRAGMA table_info(purchase_receipt_lines)').all()).results;

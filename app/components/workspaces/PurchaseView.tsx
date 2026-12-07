@@ -458,10 +458,10 @@ export function PurchaseView({
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");if(purchasedItems)throw cause;return false;} finally{setSaving(false);}
     } finally {decisionLock.current=false;}
   };
-  const submitReceipt = async (request:PurchaseRequest,receiptLines:PurchaseReceiptInput[],submittedForm:HTMLFormElement,stagingWarehouseId?:string) => {
+  const submitReceipt = async (request:PurchaseRequest,receiptLines:PurchaseReceiptInput[],submittedForm:HTMLFormElement,stagingWarehouseId?:string,invoiceNo?:string) => {
     if(saving||decisionLock.current)return;decisionLock.current=true;setSaving(true);setError("");setMessage("");
     try {
-      const response=await operationFetch("/api/purchase-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"mark-received",id:request.id,receiptLines,...(stagingWarehouseId?{stagingWarehouseId}:{})})},currentUser.id);
+      const response=await operationFetch("/api/purchase-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"mark-received",id:request.id,receiptLines,stagingWarehouseId,invoiceNo})},currentUser.id);
       const data=await response.json() as {error?:string;purchaseRequest?:PurchaseRequest;receiptId?:string};
       if(!response.ok)throw Error(data.error||"ثبت دریافت انجام نشد.");
       if(!data.purchaseRequest?.receiptState||!data.receiptId||!data.purchaseRequest.receiptState.receipts.some(receipt=>receipt.id===data.receiptId))throw Error("پاسخ رسید کامل نیست؛ نتیجهٔ ثبت قبلی را بررسی کنید و دوباره ثبت نکنید.");
@@ -1283,7 +1283,7 @@ export function PurchaseView({
           <PurchaseProgress status={detailRequest.status}/>
           {isWarehouseReceiver&&canRecordPurchase&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&<button type="button" className="primary no-print" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,"mark-received")}>{detailRequest.status==="partially_received"?"دریافت مانده":"تحویل انبار"}</button>}
           {isWarehouseReceiver&&canRecordPurchase&&!!detailRequest.buyerUserId&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&detailRequest.receiptState?.lines.some(line=>line.remainingQuantity>0)&&<button type="button" className="secondary no-print" disabled={saving||uploading>0} onClick={()=>void reportUndelivered(detailRequest)}>اعلام تحویل‌نشدن مانده</button>}
-          {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form,stagingWarehouseId)=>submitReceipt(detailRequest,lines,form,stagingWarehouseId)} onCancel={()=>closeReceiptContext(false)}/>}
+          {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form,stagingWarehouseId,invoiceNo)=>submitReceipt(detailRequest,lines,form,stagingWarehouseId,invoiceNo)} onCancel={()=>closeReceiptContext(false)}/>}
           <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}/>
 
           <div className="report-kpis">

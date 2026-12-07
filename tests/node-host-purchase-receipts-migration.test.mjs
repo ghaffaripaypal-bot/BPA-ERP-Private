@@ -11,6 +11,30 @@ const installed=db=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table'
 const originals=db=>{const row=db.prepare("SELECT * FROM purchase_requests WHERE id='OLD'").get();delete row.receipt_tracking_version;return {row,stock:db.prepare('SELECT * FROM inventory_items').all(),movements:db.prepare('SELECT * FROM inventory_movements').all()}};
 const marker=db=>db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(id).n;
 
+test('the invoice migration upgrades receipt headers on both hosts and is replay-safe on Node',async t=>{
+ const migration=releaseMigrations.find(row=>row.id==='0170-purchase-receipt-invoice-no');
+ assert.equal(migration?.mode,'publisher');
+ const sql=readFileSync(new URL(migration.file,sqlDirectory),'utf8');
+ assert.equal(sql,readFileSync(new URL('../deployment/node-host/release-migrations/'+migration.file,import.meta.url),'utf8'));
+ const db=fixture(169);
+ t.after(()=>db.close());
+ db.exec("INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES('H','OLD','RCV-TEST','K','U','Test','1405/08/01')");
+ const before=db.prepare('SELECT * FROM purchase_receipts').get();
+ assert.equal((await applyAdditiveReleaseMigrations(db,{sqlDirectory:publisherDirectory})).applied.includes(migration.id),false);
+ const publish={...options,migrations:[migration]};
+ assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[migration.id]});
+ assert.deepEqual({...db.prepare('SELECT * FROM purchase_receipts').get()},{...before,invoice_no:''});
+ db.prepare('UPDATE purchase_receipts SET invoice_no=?').run('00022');
+ assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[]});
+ assert.equal(db.prepare('SELECT invoice_no FROM purchase_receipts').get().invoice_no,'00022');
+
+ const drift=fixture(169);
+ t.after(()=>drift.close());
+ drift.exec('ALTER TABLE purchase_receipts ADD COLUMN invoice_no INTEGER');
+ await assert.rejects(()=>applyPublisherReleaseMigrations(drift,publish),/PURCHASE_RECEIPT_INVOICE_SCHEMA_MISMATCH/);
+ assert.equal(drift.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(migration.id).n,0);
+});
+
 test('receipt102 remains publisher-only and verified maintenance gated; originals untouched and replay skips all writes',async()=>{const db=fixture();try{const before=originals(db);assert.equal(releaseMigrations.find(m=>m.id===id)?.mode,'publisher');await applyAdditiveReleaseMigrations(db,{sqlDirectory:publisherDirectory});assert.equal(installed(db),false);assert.equal(marker(db),0);for(const change of [{environment:'liara-copy'},{productionEnabled:'1'},{backupVerified:false}]){await assert.rejects(()=>applyPublisherReleaseMigrations(db,{...options,...change}),/PRODUCTION|MAINTENANCE|BACKUP/);assert.equal(installed(db),false);assert.deepEqual(originals(db),before)}const first=await applyPublisherReleaseMigrations(db,options);assert.ok(first.applied.includes(id));assert.equal(marker(db),1);assert.equal(installed(db),true);assert.deepEqual(originals(db),before);assert.equal(db.prepare('SELECT receipt_tracking_version FROM purchase_requests').get().receipt_tracking_version,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_receipts').get().n,0);const changes=db.prepare('SELECT total_changes() n').get().n;assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);assert.equal(db.prepare('SELECT total_changes() n').get().n,changes)}finally{db.close()}});
 
 test('full Drizzle102 database without host marker skips only the valid existing column and validates all ledger guards',async()=>{const db=fixture(102);try{const before=originals(db);assert.equal(marker(db),0,'The receipt migration has no marker; unrelated owner data is outside this fixture');const result=await applyPublisherReleaseMigrations(db,options);assert.ok(result.applied.includes(id));assert.equal(marker(db),1);assert.deepEqual(originals(db),before);assert.equal(db.prepare('SELECT receipt_tracking_version FROM purchase_requests').get().receipt_tracking_version,0);assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[])}finally{db.close()}});

@@ -15,8 +15,9 @@ const original={id:'LOCAL-P',requestNo:'DRK-LOCAL-PUR05',status:'purchased',subj
 const makeReceipt=(n,key,lines)=>({id:`R${n}`,requestId:original.id,receiptNo:`RCPT-LOCAL-${n}`,operationKey:key,receivedByUserId:user.id,receivedByName:user.displayName,receivedAt:'2026-10-27 08:00:00',movementDate:'1405/08/05',lines:lines.filter(l=>l.quantity>0).map((l,i)=>({id:`RL-${n}-${i}`,requestLineId:l.lineId,catalogItemId:'',itemCode:'',itemName:l.lineId==='LINE-A'?'قطعه الف':'قطعه ب',unit:'عدد',warehouseId:'W',supplierName:'',lotNumber:l.lotNumber,quantity:l.quantity,quantityText:String(l.quantity),inventoryItemId:`PHYS-${n}-${i}`,movementId:`MOV-${n}-${i}`}))});
 const r1=makeReceipt(1,'recovery-key',[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'}]);
 const r2=makeReceipt(2,'later-key',[{lineId:'LINE-A',quantity:.2,lotNumber:'LOT-SECOND'},{lineId:'legacy:1',quantity:2,lotNumber:'LOT-B'}]);
+const fixtureReceipts=mode==='trace'?[{...r1,invoiceNo:'00127-A'},{...r2,invoiceNo:'۰۰۲۳/ب'}]:[r1,r2];
 const state=(receipts)=>({tracking:'tracked',receipts,lines:[{lineId:'LINE-A',orderedQuantity:.3,receivedQuantity:receipts.length===2?.3:receipts.length?.1:0,remainingQuantity:receipts.length===2?0:receipts.length?.2:.3},{lineId:'legacy:1',orderedQuantity:2,receivedQuantity:receipts.length===2?2:0,remainingQuantity:receipts.length===2?0:2}]});
-let latest=['recovery','trace'].includes(mode)?{...original,status:'received',receiptState:state([r1,r2])}:mode==='invalid'?{...original,items:'{}',receiptTrackingVersion:0}:mode==='legacy'?{...original,status:'received',receiptTrackingVersion:0,receiptState:{...state([]),tracking:'legacy_unlinked'}}:{...original,receiptState:state([])};
+let latest=['recovery','trace'].includes(mode)?{...original,status:'received',receiptState:state(fixtureReceipts)}:mode==='invalid'?{...original,items:'{}',receiptTrackingVersion:0}:mode==='legacy'?{...original,status:'received',receiptTrackingVersion:0,receiptState:{...state([]),tracking:'legacy_unlinked'}}:{...original,receiptState:state([])};
 let posts=0;document.body.dataset.posts='0';window.__payloads=[];
 window.fetch=async(input,init={})=>{
  const url=String(input);
@@ -32,7 +33,7 @@ window.fetch=async(input,init={})=>{
   if(!payload.receiptLines)throw Error('Expected exact receiptLines DTO');
   posts++;document.body.dataset.posts=String(posts);window.__payloads.push(payload);
   if(mode==='guard-failure')return Response.json({error:'دریافت آزمایشی رد شد؛ پیش‌نویس محفوظ است.'},{status:400,headers:{'Idempotency-Key':key,'Idempotency-Status':'rejected'}});
-  const receipt=makeReceipt(posts,key,payload.receiptLines),receipts=[...latest.receiptState.receipts,receipt];
+  const receipt={...makeReceipt(posts,key,payload.receiptLines),invoiceNo:payload.invoiceNo},receipts=[...latest.receiptState.receipts,receipt];
   latest={...latest,status:posts===1?'partially_received':'received',receiptState:state(receipts)};
   return Response.json({documentId:original.id,purchaseRequest:latest,receipt,receiptId:receipt.id,smsStatus:'not_requested',relayRequest:null},{headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
  }

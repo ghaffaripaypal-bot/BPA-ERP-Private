@@ -33,7 +33,7 @@ export function purchaseReceiptOriginalLines(value){
   const lineId=String(item.lineId||`legacy:${index}`);if(ids.has(lineId))corrupt();ids.add(lineId);return {...item,lineId};
  });
 }
-const headerDto=row=>({id:row.id,requestId:row.request_id,receiptNo:row.receipt_no,operationKey:row.operation_key,receivedByUserId:row.received_by_user_id,receivedByName:row.received_by_name,receivedAt:row.received_at,movementDate:row.movement_date,lines:[]});
+const headerDto=row=>({id:row.id,requestId:row.request_id,receiptNo:row.receipt_no,operationKey:row.operation_key,receivedByUserId:row.received_by_user_id,receivedByName:row.received_by_name,receivedAt:row.received_at,movementDate:row.movement_date,invoiceNo:row.invoice_no??'',lines:[]});
 const lineDto=row=>({id:row.id,requestLineId:row.request_line_id,catalogItemId:row.catalog_item_id,itemCode:row.item_code,itemName:row.item_name,unit:row.unit,warehouseId:row.warehouse_id,supplierName:row.supplier_name,lotNumber:row.lot_number,quantity:row.quantity,quantityText:row.quantity_text,overageQuantityText:row.overage_quantity_text??'0',inventoryItemId:row.inventory_item_id,movementId:row.movement_id});
 
 export function purchaseReceiptState(request,headers,rows){
@@ -50,7 +50,7 @@ export function purchaseReceiptState(request,headers,rows){
  if(originals.some(item=>Object.hasOwn(item,'actualPurchaseVersion'))&&(!originals.every(item=>item.actualPurchaseVersion===1)||!originals.some(item=>purchasedQuantity(item)>0)||!['purchased','partially_received','received'].includes(request.status)))corrupt();
  const receipts=headers.map(headerDto),byId=new Map(receipts.map(r=>[r.id,r]));if(byId.size!==receipts.length)corrupt();
  const lineIds=new Set(),movements=new Set(),receiptOriginal=new Set(),totals=new Map(originals.map(l=>[l.lineId,[]]));
- for(const header of headers)if(header.request_id!==id)corrupt();
+ for(const header of headers)if(header.request_id!==id||header.invoice_no!==undefined&&typeof header.invoice_no!=='string')corrupt();
  for(const row of rows){
   const receipt=byId.get(row.receipt_id),item=originals.find(l=>l.lineId===row.request_line_id),key=JSON.stringify([row.receipt_id,row.request_line_id]);
   if(!receipt||!item||row.request_id!==id||lineIds.has(row.id)||movements.has(row.movement_id)||receiptOriginal.has(key)||typeof row.quantity!=='number'||!Number.isFinite(row.quantity)||row.quantity<=0||typeof row.quantity_text!=='string'||compareExactQuantity(row.quantity_text,row.quantity)!==0||row.unit!==item.unit||row.catalog_item_id!==(item.catalogItemId||'')||row.item_code!==(item.itemCode||'')||row.item_name!==item.itemName||row.warehouse_id!==(item.warehouseId||request.warehouseId||request.warehouse_id||'')||!row.inventory_item_id||!row.movement_id)corrupt();
@@ -97,6 +97,8 @@ export function pendingPurchaseReceiptDiscrepancies(request,state){
 }
 
 export function purchaseReceiptInput(request,payload,state,{optionalLotWarehouseId=''}={}){
+ if(payload.invoiceNo!==undefined&&typeof payload.invoiceNo!=='string')invalid('شماره فاکتور باید متن باشد.',400);
+ const invoiceNo=payload.invoiceNo?.trim()??'';
  const originals=purchaseReceiptOriginalLines(request.items);let rows=payload.receiptLines;
  if(rows===undefined){const lots=payload.lots&&typeof payload.lots==='object'?payload.lots:{};rows=originals.map((item,index)=>({lineId:item.lineId,quantity:state.lines[index].remainingQuantity,lotNumber:String(lots[index]??'').trim()}))}
  else if(Object.hasOwn(payload,'lots'))invalid('ردیف‌های رسید و لات قدیمی را هم‌زمان ارسال نکنید.',400);
@@ -142,16 +144,16 @@ export function purchaseReceiptInput(request,payload,state,{optionalLotWarehouse
    discrepancyDetails.push(discrepancyLine(item,line,receivedTotal,detail,remaining!=='0'&&receivedNow==='0'?state.receipts:undefined));
   }
  }
- return {planned,completed,discrepancyDetails};
+ return {planned,completed,discrepancyDetails,invoiceNo};
 }
 
 /** Same immutable ledger snapshot must still exist under the transaction lock. */
 export function purchaseReceiptSnapshotGuard(d1,requestId,receipts){
- const headers=receipts.map(r=>({id:r.id,request_id:requestId,receipt_no:r.receiptNo,operation_key:r.operationKey,received_by_user_id:r.receivedByUserId,received_by_name:r.receivedByName,received_at:r.receivedAt,movement_date:r.movementDate}));
+ const headers=receipts.map(r=>({id:r.id,request_id:requestId,receipt_no:r.receiptNo,operation_key:r.operationKey,received_by_user_id:r.receivedByUserId,received_by_name:r.receivedByName,received_at:r.receivedAt,movement_date:r.movementDate,invoice_no:r.invoiceNo}));
  const lines=receipts.flatMap(r=>r.lines.map(l=>({id:l.id,receipt_id:r.id,request_id:requestId,request_line_id:l.requestLineId,catalog_item_id:l.catalogItemId,item_code:l.itemCode,item_name:l.itemName,unit:l.unit,warehouse_id:l.warehouseId,supplier_name:l.supplierName,lot_number:l.lotNumber,quantity:l.quantity,quantity_text:l.quantityText,overage_quantity_text:l.overageQuantityText,inventory_item_id:l.inventoryItemId,movement_id:l.movementId})));
  const args=[],checks=[];
  for(const [table,rows,fields] of [
-  ['purchase_receipts',headers,['id','request_id','receipt_no','operation_key','received_by_user_id','received_by_name','received_at','movement_date']],
+  ['purchase_receipts',headers,['id','request_id','receipt_no','operation_key','received_by_user_id','received_by_name','received_at','movement_date','invoice_no']],
   ['purchase_receipt_lines',lines,['id','receipt_id','request_id','request_line_id','catalog_item_id','item_code','item_name','unit','warehouse_id','supplier_name','lot_number','quantity','quantity_text','overage_quantity_text','inventory_item_id','movement_id']],
  ]){
   const evidence=JSON.stringify(rows);

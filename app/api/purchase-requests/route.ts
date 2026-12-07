@@ -495,10 +495,10 @@ export async function POST(request: Request) {
         const state=current!.receiptState;
         const consumables=await d1.prepare('SELECT id FROM warehouses WHERE code=? AND is_active=1')
           .bind(PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE).first<{id:string}>();
-        const {planned:receiptItems,completed,discrepancyDetails}=purchaseReceiptInput(current,payload,state,{optionalLotWarehouseId:consumables?.id});
+        const {planned:receiptItems,completed,discrepancyDetails,invoiceNo}=purchaseReceiptInput(current,payload,state,{optionalLotWarehouseId:consumables?.id});
         const date=todayJalali(),receiptId=`PRR-${crypto.randomUUID()}`,receiptNo=`RCV-${crypto.randomUUID().toUpperCase()}`;
         statements.push(purchaseReceiptSnapshotGuard(d1,id,state.receipts));
-        statements.push(d1.prepare(`INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES(?,?,?,?,?,?,?)`).bind(receiptId,id,receiptNo,request.headers.get('Idempotency-Key'),user.id,user.displayName,date));
+        statements.push(d1.prepare(`INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date,invoice_no) VALUES(?,?,?,?,?,?,?,?)`).bind(receiptId,id,receiptNo,request.headers.get('Idempotency-Key'),user.id,user.displayName,date,invoiceNo));
         const planned=new Map<string,{id:string;catalogId:string}>();
         const quantities=new Map<string,number>();
         const plannedHolds=new Map(),plannedCatalog=new Map();

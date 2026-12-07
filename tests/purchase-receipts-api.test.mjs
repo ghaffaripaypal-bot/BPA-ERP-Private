@@ -116,6 +116,64 @@ test('two partial receipts and completion keep original quantities and replay th
  const read=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id)),data=await read.json();assert.equal(data.requests[0].receiptState.receipts.length,3);assert.equal(data.requests[0].receiptTrackingVersion,1);
 });
 
+test('invoice numbers stay with their own receipt without changing its stock movement or replay', async () => {
+ const doc = await purchased([{...line, quantity: 3}]);
+ const original = stored(doc.id);
+ const payload = {
+  action: 'mark-received',
+  id: doc.id,
+  receiptLines: [{lineId: original[0].lineId, quantity: 1, lotNumber: 'LOT-A'}],
+  invoiceNo: ' 00127-A ',
+ };
+ const key = crypto.randomUUID();
+
+ denied = 'purchase:record';
+ assert.equal((await post(payload, key)).status, 403);
+ denied = '';
+ assert.equal((await post({...payload, invoiceNo: 127})).status, 400);
+ assert.equal(n('purchase_receipts'), 0);
+
+ let response = await post(payload, key);
+ assert.equal(response.status, 200, await response.clone().text());
+ const first = await response.json();
+ assert.equal(first.receipt.invoiceNo, '00127-A');
+ assert.equal(first.purchaseRequest.receiptState.lines[0].remainingQuantity, 2);
+
+ response = await post({...payload, invoiceNo: '۰۰۲۳/ب', receiptLines: [{...payload.receiptLines[0], lotNumber: 'LOT-B'}]});
+ assert.equal(response.status, 200, await response.clone().text());
+ const second = await response.json();
+ assert.equal(second.purchaseRequest.receiptState.lines[0].remainingQuantity, 1);
+ const third = await (await receive(doc, [1])).json();
+ assert.equal(third.purchaseRequest.status, 'received');
+
+ response = await post(payload, key);
+ assert.equal(response.headers.get('Idempotency-Status'), 'replayed');
+ assert.deepEqual((await response.json()).receipt, first.receipt);
+ assert.equal((await post({...payload, invoiceNo: 'another invoice'}, key)).status, 409);
+
+ actor.id = 'usr-unrelated';
+ denied = 'purchase:view';
+ response = await api.GET(new Request('http://localhost/api/purchase-requests?requestId=' + doc.id));
+ assert.equal(response.status, 403);
+ actor.id = 'usr-ghavamzadeh';
+ denied = '';
+ response = await api.GET(new Request('http://localhost/api/purchase-requests?requestId=' + doc.id));
+ assert.equal(response.status, 200, await response.clone().text());
+ const {requests: [readback]} = await response.json();
+ const byId = new Map(readback.receiptState.receipts.map(receipt => [receipt.id, receipt]));
+ for (const [result, invoiceNo] of [[first, '00127-A'], [second, '۰۰۲۳/ب'], [third, '']]) {
+  const receipt = byId.get(result.receipt.id);
+  assert.equal(receipt.invoiceNo, invoiceNo);
+  assert.equal(receipt.receiptNo, result.receipt.receiptNo);
+  const movement = db.prepare('SELECT movement_type, reference_no, lot_number, quantity, unit FROM inventory_movements WHERE id=?').get(receipt.lines[0].movementId);
+  assert.deepEqual({...movement}, {movement_type: 'in', reference_no: doc.requestNo, lot_number: receipt.lines[0].lotNumber, quantity: 1, unit: line.unit});
+ }
+ assert.equal(n('purchase_receipts'), 3);
+ assert.equal(n('inventory_movements'), 3);
+ assert.equal(db.prepare('SELECT SUM(current_qty) AS qty FROM inventory_items').get().qty, 3);
+ assert.deepEqual(stored(doc.id), original);
+});
+
 test('an authorized receiver can book two against one and the active buyer gets one discrepancy notification',async()=>{
  const doc=await purchased([{...line,quantity:1},{...line,catalogItemId:'D',itemName:'دیگر',quantity:1}]);
  db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','buyer','buyer','buyer')");
@@ -354,7 +412,24 @@ test('PUR04 exact source claims remain active after partial receipt and release 
 test('legacy open original upgrades marker only on successful real receipt without rewriting quantities or line evidence',async()=>{const doc=await purchased([{itemName:'legacy service',unit:'عدد',quantity:2,warehouseId:'W'}]);const items=stored(doc.id).map(({lineId,...item})=>item),serialized=JSON.stringify(items);db.prepare('UPDATE purchase_requests SET items=?,receipt_tracking_version=0 WHERE id=?').run(serialized,doc.id);let r=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:'legacy:0',quantity:.5,lotNumber:'L'}]});assert.equal(r.status,200,await r.clone().text());let data=await r.json();assert.equal(data.purchaseRequest.receiptTrackingVersion,1);assert.equal(data.receipt.lines[0].requestLineId,'legacy:0');assert.equal(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items,serialized);r=await post({action:'mark-received',id:doc.id,receiptLines:[{lineId:'legacy:0',quantity:1.5,lotNumber:'L'}]});assert.equal(r.status,200,await r.clone().text());data=await r.json();assert.equal(data.purchaseRequest.status,'received');assert.equal(db.prepare('SELECT items FROM purchase_requests WHERE id=?').get(doc.id).items,serialized)});
 
 
-test('changed immutable ledger evidence between quantity preflight and commit rejects every new receipt side effect',async()=>{const doc=await purchased([{...line,quantity:.3}]);let r=await receive(doc,[.1]);assert.equal(r.status,200,await r.clone().text());const movements=n('inventory_movements'),operations=n('operation_requests');beforeCommit=()=>db.exec("UPDATE purchase_receipt_lines SET quantity=.2,quantity_text='0.2'");r=await receive(doc,[.2]);assert.equal(r.status,409,await r.clone().text());assert.equal(n('purchase_receipts'),1);assert.equal(n('inventory_movements'),movements);assert.equal(n('operation_requests'),operations);assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,.1)});
+test('changed receipt header or line evidence between preflight and commit prevents new receipt side effects',async()=>{
+ for(const change of [
+  "UPDATE purchase_receipts SET invoice_no='CHANGED'",
+  "UPDATE purchase_receipt_lines SET quantity=.2,quantity_text='0.2'",
+ ]){
+  const doc=await purchased([{...line,quantity:.3}]);
+  let r=await receive(doc,[.1]);
+  assert.equal(r.status,200,await r.clone().text());
+  const operations=n('operation_requests');
+  beforeCommit=()=>db.exec(change);
+  r=await receive(doc,[.2]);
+  assert.equal(r.status,409,await r.clone().text());
+  assert.equal(n('purchase_receipts'),1);
+  assert.equal(n('inventory_movements'),1);
+  assert.equal(n('operation_requests'),operations);
+  assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,.1);
+ }
+});
 
 test('legacy malformed or empty original items remain readable without fabricated receipt lines, but cannot receive stock',async()=>{const doc=await purchased([{...line,quantity:1}]);for(const items of ['[]','malformed']){db.prepare("UPDATE purchase_requests SET items=?,receipt_tracking_version=0 WHERE id=?").run(items,doc.id);const r=await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+doc.id));assert.equal(r.status,200,await r.clone().text());const {requests}=await r.json();assert.equal(requests[0].items,items);assert.deepEqual(requests[0].receiptState,{tracking:'legacy_unlinked',lines:[],receipts:[]});assert.equal((await post({action:'mark-received',id:doc.id,lots:{0:'L'}})).status,409);assert.equal(n('purchase_receipts'),0);assert.equal(n('inventory_movements'),0)}});
 

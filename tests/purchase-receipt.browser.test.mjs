@@ -33,6 +33,7 @@ test('mixed purchase hides Lot only for the consumables line on desktop and mobi
   await editor.getByRole('button',{name:'ثبت این دریافت',exact:true}).click();
   await page.waitForFunction(()=>window.__payloads.length===1);
   const lines=await page.evaluate(()=>window.__payloads[0].receiptLines.map(row=>[row.lineId,row.lotNumber,row.quantity]));
+  assert.equal(await page.evaluate(()=>Object.hasOwn(window.__payloads[0],'invoiceNo')),false);
   assert.deepEqual(lines,[['LINE-A','',0.3],['legacy:1','RAW-LOT',2]]);
   await page.close();
  }
@@ -71,6 +72,10 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
   await navigate('receive');
   await js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='تحویل انبار').click()");
   await wait("document.querySelector('[name=receiptQuantity_0]')!==null",'real quantity editor');console.log('editor mounted',width);await page.evaluate(()=>document.fonts.ready);assert.match(await js("getComputedStyle(document.querySelector('.purchase-receipt-editor')).fontFamily"),/BPA-Vazir/);assert.equal(await js("document.fonts.check('14px BPA-Vazir')"),true);await page.locator('.purchase-receipt-editor').screenshot({path:path.join(out,`editor-${width}.png`)});
+  const invoice = page.getByRole('textbox',{name:'شماره فاکتور',exact:true});
+  assert.equal(await invoice.count(),1);
+  assert.equal(await invoice.getAttribute('required'),null);
+  await invoice.fill('00127-A');
   assert.equal(await js("document.querySelector('[name=receiptQuantity_0]').value"),'0.3');
   assert.equal(await js("document.querySelector('[name=receiptQuantity_1]').value"),'2');
   await set('[name=receiptQuantity_0]','0');await set('[name=receiptQuantity_1]','0');
@@ -79,16 +84,23 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
   await set('[name=receiptLot_0]','LOT-FIRST');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");
   await wait("document.querySelector('.purchase-receipt-trace')?.textContent.includes('MOV-1-0')",'immutable first receipt');console.log('first receipt',width);assert.deepEqual(await js('window.__savedReceipts'),[{dirty:'false'}]);assert.equal(await js("document.querySelector('[data-receipt-id=R1]').textContent.includes('۱۱:۳۰:۰۰')"),true);await page.locator('[data-receipt-id=R1]').screenshot({path:path.join(out,`first-receipt-${width}.png`)});
   assert.deepEqual(await js('window.__payloads[0].receiptLines'),[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'},{lineId:'legacy:1',quantity:0,lotNumber:''}]);
+  assert.equal(await js('window.__payloads[0].invoiceNo'),'00127-A');
+  await page.locator('[data-receipt-id=R1]').getByText('00127-A',{exact:true}).waitFor();
   assert.equal(await js("document.body.innerText.includes('دریافت بخشی')"),true);
   await page.getByRole('button',{name:'اعلام تحویل‌نشدن مانده'}).click();
   await wait("window.__lastReported?.id==='LOCAL-P'",'explicit report without a new receipt');
   assert.equal(await js('document.body.dataset.posts'),'1');
   await js("[...document.querySelectorAll('button')].find(b=>b.textContent==='فهرست قدیمی').click()");assert.equal(await js("document.querySelector('.purchase-receipt-trace').textContent.includes('MOV-1-0')"),true);
   await js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='دریافت مانده').click()");await wait("document.querySelector('[name=receiptQuantity_0]')?.value==='0.2'",'exact remaining prefill');
+  assert.equal(await invoice.inputValue(),'');
+  await invoice.fill('۰۰۲۳/ب');
   await set('[name=receiptQuantity_0]','0.4');await wait("document.querySelector('.purchase-receipt-editor').textContent.includes('مازاد این دریافت: ۰.۲')",'visible exact overage');
   await set('[name=receiptQuantity_0]','-0.2');await set('[name=receiptLot_0]','LOT-SECOND');await set('[name=receiptLot_1]','LOT-B');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");await wait("document.querySelector('.purchase-receipt-editor [role=alert]')!==null",'negative rejection');assert.equal(await js('document.body.dataset.posts'),'1');
   await set('[name=receiptQuantity_0]','0.2');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");await wait("document.querySelector('.purchase-receipt-trace')?.textContent.includes('MOV-2-1')",'full receipt');console.log('full receipt',width);await page.locator('[data-receipt-id=R2]').screenshot({path:path.join(out,`full-receipt-${width}.png`)});
   assert.equal(await js('document.body.dataset.posts'),'2');assert.equal(await js("document.querySelector('.purchase-detail').textContent.includes('تحویل انبار')"),true);assert.equal(await js("document.querySelector('.purchase-receipt-editor')===null"),true);
+  assert.equal(await js('window.__payloads[1].invoiceNo'),'۰۰۲۳/ب');
+  await page.locator('[data-receipt-id=R1]').getByText('00127-A',{exact:true}).waitFor();
+  await page.locator('[data-receipt-id=R2]').getByText('۰۰۲۳/ب',{exact:true}).waitFor();
   assert.equal(await js("document.querySelector('.purchase-receipt-trace').textContent.includes('PHYS-1-0')"),true);
   await page.screenshot({path:path.join(out,`receipt-${width}.png`),fullPage:true});
   assert.equal(await js('document.documentElement.scrollWidth<=innerWidth'),true);
@@ -100,6 +112,8 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
   assert.equal(await js("document.querySelector('.purchase-receipt-trace [data-receipt-id=R2]').dataset.selected"),'false');
   await page.locator('[data-receipt-id=R1]').screenshot({path:path.join(out,`recovered-receipt-${width}.png`)});
   await navigate('trace&purchaseMovementId=MOV-1-0');await wait("document.querySelector('[data-receipt-id=R1][data-selected=true]')!==null",'exact movement deep link');
+  await page.locator('[data-receipt-id=R1]').getByText('00127-A',{exact:true}).waitFor();
+  await page.locator('[data-receipt-id=R2]').getByText('۰۰۲۳/ب',{exact:true}).waitFor();
  }
  }catch(error){console.log('BROWSER ASSERTION',String(error),'ERRORS',errors,'BODY',await page.locator('body').innerText());throw error;}
  assert.deepEqual(errors,[]);

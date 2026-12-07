@@ -818,6 +818,7 @@ export const purchaseReceipts=sqliteTable('purchase_receipts',{
   receiptNo:text('receipt_no').notNull().unique(),operationKey:text('operation_key').notNull(),
   receivedByUserId:text('received_by_user_id').notNull(),receivedByName:text('received_by_name').notNull(),
   receivedAt:text('received_at').notNull().default(sql`CURRENT_TIMESTAMP`),movementDate:text('movement_date').notNull(),
+  invoiceNo:text('invoice_no').notNull().default(''),
 },table=>[uniqueIndex('purchase_receipts_operation').on(table.receivedByUserId,table.operationKey),index('purchase_receipts_request').on(table.requestId,table.receivedAt,table.id)]);
 
 export const purchaseReceiptLines=sqliteTable('purchase_receipt_lines',{

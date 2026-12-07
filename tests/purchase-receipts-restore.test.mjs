@@ -40,6 +40,26 @@ test('full matching purchase physical snapshot restores all effects atomically',
  const {db,d1,snap}=fixture();const current=snap(),target=older(current);target.data.inventory_movements=[];target.data.inventory_items[0].current_qty=5;
  await d1.batch((await prepareBackupRestore(d1,target,current,all)).statements);assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,5);assert.equal(db.prepare('SELECT count(*) n FROM purchase_receipts').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);assert.equal(db.prepare('SELECT status FROM purchase_requests').get().status,'purchased');
 });
+test('pre-invoice and current backups restore the same receipt and its exact invoice text', async t => {
+ const {db,d1,snap}=fixture();
+ t.after(()=>db.close());
+ const legacy=snap();
+ db.exec(readFileSync(new URL('../drizzle/0170_purchase_receipt_invoice_no.sql',import.meta.url),'utf8'));
+ const upgraded=snap();
+ assert.deepEqual({...upgraded.data.purchase_receipts[0]},{...legacy.data.purchase_receipts[0],invoice_no:''});
+
+ db.prepare("UPDATE purchase_receipts SET invoice_no=? WHERE id='H'").run('00034/ب');
+ const withInvoice=snap();
+ await d1.batch((await prepareBackupRestore(d1,legacy,withInvoice,all)).statements);
+ assert.deepEqual(snap(),upgraded);
+ assert.equal(Object.hasOwn(legacy.data.purchase_receipts[0],'invoice_no'),false);
+
+ await d1.batch((await prepareBackupRestore(d1,withInvoice,upgraded,all)).statements);
+ assert.deepEqual(snap(),withInvoice);
+ const invalid=snap();
+ invalid.data.purchase_receipts[0].invoice_no=34;
+ await assert.rejects(()=>prepareBackupRestore(d1,invalid,snap(),all),BackupValidationError);
+});
 test('backup restores a blank-Lot WH-CONS receipt, preserves a prior Lot and rolls back late failure',async()=>{
  const {db,d1,snap}=fixture();
  db.exec(`CREATE TABLE warehouses(id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE); INSERT INTO warehouses VALUES('W','RENAMED-CONS');
