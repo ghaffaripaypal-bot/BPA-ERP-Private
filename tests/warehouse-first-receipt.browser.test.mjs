@@ -131,6 +131,21 @@ test('ordinary inbound uses one optional invoice field for raw and consumable st
       assert.equal(await detail.getByRole('heading').textContent(), 'جزئیات سند ' + documentNumber);
       await detail.getByRole('button', {name: 'بستن جزئیات سند'}).click();
     }
+    // The warehouse history endpoint returns an independent invoice field for
+    // specialized receipts whose reference is already the system document.
+    await page.evaluate(() => {
+      const key = 'fixture-warehouse-inbound-history';
+      const rows = JSON.parse(sessionStorage.getItem(key));
+      rows.push({...rows[0], id:'FIXTURE-FINAL', warehouseName:'محصول نهایی',
+        referenceNo:'QC-TEST-1', invoiceNo:'00051/ب'});
+      sessionStorage.setItem(key,JSON.stringify(rows));
+    });
+    await page.reload();
+    await page.getByRole('button', {name:'جزئیات سند QC-TEST-1', exact:true}).click();
+    const finished = page.getByRole('region', {name:'جزئیات گردش'});
+    assert.equal(await finished.getByRole('heading').textContent(),'جزئیات سند QC-TEST-1');
+    await finished.getByText('شماره فاکتور/قبض',{exact:true}).waitFor();
+    await finished.getByText('00051/ب',{exact:true}).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     await page.close();
   }

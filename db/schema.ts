@@ -781,6 +781,7 @@ export const inventoryMovements = sqliteTable("inventory_movements", {
   createdByUserId: text("created_by_user_id").notNull(),
   createdByName: text("created_by_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  invoiceNo: text("invoice_no").notNull().default(""),
 }, (table) => [
   index("idx_inventory_movements_warehouse_created").on(table.warehouseId, table.createdAt),
 ]);

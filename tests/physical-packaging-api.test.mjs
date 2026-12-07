@@ -66,6 +66,27 @@ test('carton counting and exact replay require current final warehouse custody',
  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='receive_carton'").get().n,1);
 });
 
+test('carton invoice is optional and is recorded only on the final inbound movement',async t=>{
+ for(const invoiceNo of [' 00056/ب ',undefined]){
+  const f=await setup(t),post=physicalApi(f),key=crypto.randomUUID();
+  assert.equal((await post(receive())).status,201);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM inventory_movements WHERE warehouse_id='F'").get().n,0);
+  f.sql.exec("UPDATE warehouses SET keeper_user_id='REASSIGNED' WHERE id='F'");
+  const payload={...complete(),invoiceNo};
+  assert.equal((await post(payload,key)).status,403);
+  f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='F'");
+  assert.equal((await post({...payload,invoiceNo:56})).status,400);
+  const response=await post(payload,key);
+  assert.equal(response.status,201,await response.clone().text());
+  const replay=await post(payload,key);
+  assert.equal((await replay.json()).replayed,true);
+  const movements=f.sql.prepare("SELECT reference_no, invoice_no, movement_type, quantity, unit, lot_number FROM inventory_movements ORDER BY movement_type").all().map(row=>({...row}));
+  assert.equal(movements.length,2);
+  assert.deepEqual(movements[0],{reference_no:'B',invoice_no:invoiceNo?.trim()||'',movement_type:'in',quantity:101,unit:'عدد',lot_number:'FINAL'});
+  assert.equal(movements[1].invoice_no,'');
+ }
+});
+
 test('changing the final warehouse keeper or release destination during count leaves no count or audit',async t=>{
  for(const sql of ["UPDATE warehouses SET keeper_user_id='REASSIGNED' WHERE id='F'","UPDATE quality_releases SET target_warehouse_id='P' WHERE id='Q'"]){
   const f=await setup(t),post=physicalApi(f);

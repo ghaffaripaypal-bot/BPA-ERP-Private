@@ -98,7 +98,7 @@ function InjectionReceiptVariances({reload}:{reload:number}) {
     </>}
   </article>;
 }
-function ReleaseReceiptDraft({id,onDate,countable,children}:{id:string;onDate:(id:string,date:string)=>void;countable:boolean;children:React.ReactNode}){
+function ReleaseReceiptDraft({id,onDate,countable,withInvoice,children}:{id:string;onDate:(id:string,date:string)=>void;countable:boolean;withInvoice:boolean;children:React.ReactNode}){
  const draftId = `warehouse:release-receipt:${id}`;
  const [date,setDate]=useDraftState(draftId,"date",()=>toJalaliString(new Date()));
  const [quantity,setQuantity]=useDraftState(draftId,"countedQuantity","");
@@ -106,6 +106,7 @@ function ReleaseReceiptDraft({id,onDate,countable,children}:{id:string;onDate:(i
  useEffect(()=>{onDate(id,date);},[id,date,onDate]);
  return <DraftForm draftId={draftId} onSubmit={event=>event.preventDefault()}>
    <JalaliDatePicker label="تاریخ خروج / ورود انبار" value={date} onChange={setDate}/>
+   {withInvoice&&<label>شماره فاکتور/قبض<input name="invoiceNo" placeholder="اختیاری" dir="auto" autoComplete="off"/></label>}
    {countable && <>
      <label>تعداد واقعی تحویل به کلین‌روم<input type="text" inputMode="numeric" name="countedQuantity" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
      <label>علت مغایرت تعداد<textarea name="varianceReason" maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></label>
@@ -367,10 +368,12 @@ export function TransfersView({
   const act = async (
     transfer: WarehouseTransfer,
     action: "dispatch" | "receive" | "deliver-raw-parts",
+    submittedForm?: HTMLFormElement,
   ) => {
     if(operationBusy.current)return;operationBusy.current=true;
     setError("");setMessage("");setSaving(true);
     try {
+    const invoiceNo=submittedForm?String(new FormData(submittedForm).get("invoiceNo")??"").trim():"";
     const response = await operationFetch("/api/warehouse-transfers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -378,6 +381,7 @@ export function TransfersView({
         action,
         id: transfer.id,
         movementDate: toJalaliString(new Date()),
+        ...(invoiceNo?{invoiceNo}:{}),
       }),
     }, currentUser.id);
     const data = (await response.json()) as { error?: string };
@@ -385,6 +389,7 @@ export function TransfersView({
       setError(data.error || "عملیات حواله انجام نشد.", response);
       return;
     }
+    if(submittedForm){markFormCommitted(submittedForm);submittedForm.reset();markFormSaved(submittedForm);}
     setMessage(action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"تحویل ثبت شد؛ موجودی مواد اولیه و کلین‌روم به‌روز شد.");
     const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
@@ -397,6 +402,7 @@ export function TransfersView({
     try {
     const form = submittedForm && new FormData(submittedForm);
     const counting = form?.has("countedQuantity");
+    const invoiceNo=String(form?.get("invoiceNo")??"").trim();
     const response = await fetch("/api/quality-releases", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -405,6 +411,7 @@ export function TransfersView({
         receiptDate:receiptDates[release.id]||toJalaliString(new Date()),
         id: release.id,
         ...(counting ? {countedQuantity:form!.get("countedQuantity"),varianceReason:form!.get("varianceReason")} : {}),
+        ...(invoiceNo?{invoiceNo}:{}),
         comment: "دریافت فیزیکی؛ QC صرفاً اطلاعاتی است",
       }),
     });
@@ -675,7 +682,7 @@ export function TransfersView({
                         <div className="row-actions">
                           {(release.canReceive === undefined ? releaseCanReceive(release.status) : Boolean(release.canReceive)) &&
                             canReceiveRelease && (
-                              <ReleaseReceiptDraft id={release.id} onDate={onReceiptDate} countable={Boolean(release.countableInjection && currentUser.id==="usr-vahedi")}><button
+                              <ReleaseReceiptDraft id={release.id} onDate={onReceiptDate} countable={Boolean(release.countableInjection && currentUser.id==="usr-vahedi")} withInvoice={Boolean(release.targetIsFinished&&!release.reinspectionOnly)}><button
                                 type="button"
                                 className="row-edit"
                                 disabled={saving} onClick={event => void receiveRelease(release,event.currentTarget.form)}
@@ -805,6 +812,12 @@ export function TransfersView({
                             </button>
                           )}
                           {transfer.status === "dispatched" && canReceive && !transfer.isPurchaseCleanroom && !transfer.isRawPartsRequest && (
+                            transfer.targetIsFinished ? (
+                              <DraftForm draftId={`warehouse:transfer-receipt:${transfer.id}`} onSubmit={event=>{event.preventDefault();void act(transfer,"receive",event.currentTarget);}}>
+                                <label>شماره فاکتور/قبض<input name="invoiceNo" placeholder="اختیاری" dir="auto" autoComplete="off" disabled={saving}/></label>
+                                <button type="submit" className="row-edit" disabled={saving}>تأیید دریافت</button>
+                              </DraftForm>
+                            ) : (
                             <button
                               type="button"
                               className="row-edit"
@@ -812,6 +825,7 @@ export function TransfersView({
                             >
                               تأیید دریافت
                             </button>
+                            )
                           )}
                         </div>
                       </td>

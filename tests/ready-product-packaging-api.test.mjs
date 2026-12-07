@@ -17,6 +17,10 @@ import * as injectionOutputStock from '../app/lib/injection-output-stock.mjs';
 import * as injectionReturnStockOriginGuards from '../app/lib/injection-return-stock-origin-guards.mjs';
 import * as warehouseSettings from '../app/lib/warehouse-settings.mjs';
 import * as warehouseDiagnostics from '../app/lib/warehouse-diagnostics.mjs';
+import * as inboundInvoice from '../app/lib/inbound-invoice.mjs';
+import * as productionPeriod from '../app/lib/production-period.mjs';
+import * as rawPartsCleanroom from '../app/lib/raw-parts-cleanroom.mjs';
+import * as warehouseAccessNames from '../app/lib/jk4-access-names.mjs';
 import {readyPackingData,recordReadyPacking,receiveReadyTransfer,ensureReadyPackingSchema} from '../app/lib/ready-product-packaging.mjs';
 import {READY_BOM_VERSION,READY_PACKING_VERSION} from '../app/lib/ready-product-packaging-policy.mjs';
 import {createOperationClient} from '../app/lib/operation-request.mjs';
@@ -91,6 +95,10 @@ function api(f,name,actor=user,denied=new Set()){
  mocks['../../lib/injection-return-stock-origin-guards.mjs']=injectionReturnStockOriginGuards;
  mocks['../../lib/warehouse-settings.mjs']=warehouseSettings;
  mocks['../../lib/warehouse-diagnostics.mjs']=warehouseDiagnostics;
+ mocks['../../lib/inbound-invoice.mjs']=inboundInvoice;
+ mocks['../../lib/production-period.mjs']=productionPeriod;
+ mocks['../../lib/raw-parts-cleanroom.mjs']=rawPartsCleanroom;
+ mocks['../../lib/jk4-access-names.mjs']=warehouseAccessNames;
  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/'+name+'/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:mod,exports:mod.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},Request,Response,Date,Intl,crypto,console,Error,URL});return mod.exports;
 }
 test('HTTP ready packing checks exact actor, both grants and origin before writes and returns scoped choices',async t=>{

@@ -89,6 +89,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0168-hr-request-amendments',file:'0168_hr_request_amendments.sql',mode:'additive'},
  {id:'0169-inventory-catalog-consolidations',file:'0169_inventory_catalog_consolidations.sql',mode:'additive'},
  {id:'0170-purchase-receipt-invoice-no',file:'0170_purchase_receipt_invoice_no.sql',mode:'publisher'},
+ {id:'0171-inventory-movement-invoice-no',file:'0171_inventory_movement_invoice_no.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -294,10 +295,12 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       executable=executable.replace(/ALTER TABLE purchase_receipt_lines ADD COLUMN overage_quantity_text[^;]+;/,'');
      }
     }
-    if(migration.id==='0170-purchase-receipt-invoice-no'){
-     const column=database.prepare('PRAGMA table_xinfo(purchase_receipts)').all().find(c=>c.name==='invoice_no');
+    if(['0170-purchase-receipt-invoice-no','0171-inventory-movement-invoice-no'].includes(migration.id)){
+     const table=migration.id==='0170-purchase-receipt-invoice-no'?'purchase_receipts':'inventory_movements';
+     const column=database.prepare(`PRAGMA table_xinfo(${table})`).all().find(c=>c.name==='invoice_no');
      if(column){
-      if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''"||column.pk!==0||column.hidden!==0)throw Error('PURCHASE_RECEIPT_INVOICE_SCHEMA_MISMATCH');
+      if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''"||column.pk!==0||column.hidden!==0)
+       throw Error(table==='purchase_receipts'?'PURCHASE_RECEIPT_INVOICE_SCHEMA_MISMATCH':'INVENTORY_MOVEMENT_INVOICE_SCHEMA_MISMATCH');
       executable='';
      }
     }

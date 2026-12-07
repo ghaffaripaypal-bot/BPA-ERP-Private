@@ -60,6 +60,24 @@ test('pre-invoice and current backups restore the same receipt and its exact inv
  invalid.data.purchase_receipts[0].invoice_no=34;
  await assert.rejects(()=>prepareBackupRestore(d1,invalid,snap(),all),BackupValidationError);
 });
+test('finished inbound invoices round-trip in logical backups with old stock movements intact',async t=>{
+ const {db,d1,snap}=fixture();
+ t.after(()=>db.close());
+ db.exec("INSERT INTO inventory_movements VALUES('FIN','I','part','W','u','S','LOT',3,'in','2026-10-28','QC-TEST')");
+ const legacy=snap();
+ db.exec(readFileSync(new URL('../drizzle/0171_inventory_movement_invoice_no.sql',import.meta.url),'utf8'));
+ const upgraded=snap();
+ assert.deepEqual(upgraded.data.inventory_movements.map(row=>row.invoice_no),['','']);
+ db.prepare("UPDATE inventory_movements SET invoice_no=? WHERE id='FIN'").run('00034/ب');
+ const withInvoice=snap();
+ await d1.batch((await prepareBackupRestore(d1,legacy,withInvoice,all)).statements);
+ assert.deepEqual(snap(),upgraded);
+ await d1.batch((await prepareBackupRestore(d1,withInvoice,upgraded,all)).statements);
+ assert.deepEqual(snap(),withInvoice);
+ const corrupted=structuredClone(withInvoice);
+ corrupted.data.inventory_movements.find(row=>row.id==='FIN').invoice_no=34;
+ await assert.rejects(()=>prepareBackupRestore(d1,corrupted,snap(),all),BackupValidationError);
+});
 test('backup restores a blank-Lot WH-CONS receipt, preserves a prior Lot and rolls back late failure',async()=>{
  const {db,d1,snap}=fixture();
  db.exec(`CREATE TABLE warehouses(id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE); INSERT INTO warehouses VALUES('W','RENAMED-CONS');

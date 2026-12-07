@@ -266,6 +266,13 @@ function validateReceiptSnapshot(data,lotExemptions){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  // Normalize pre-0171 movement rows before any immutable-ledger comparison.
+  const targetMovements=target?.data?.inventory_movements;
+  if(allowed.includes('inventory_movements')&&Array.isArray(targetMovements)&&targetMovements.length&&targetMovements.every(row=>row&&!Object.hasOwn(row,'invoice_no'))){
+    const columns=(await d1.prepare('PRAGMA table_info(inventory_movements)').all()).results;
+    if(columns.some(column=>column.name==='invoice_no'))
+      target={...target,data:{...target.data,inventory_movements:targetMovements.map(row=>({...row,invoice_no:''}))}};
+  }
   target=prepareOperationalRecipeBackup(target,current,allowed);
   for (const table of ['payroll_overtime_sources','warehouse_catalog_assignments','injection_softener_deliveries',
     'personnel_supervision_overrides','goods_requests','goods_request_purchases','goods_request_deliveries']) {
@@ -416,6 +423,8 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       if (!row || typeof row !== 'object' || Array.isArray(row) || !equalNames(Object.keys(row), columns)) invalid(`ستون‌های یک رکورد در ${name} با ساختار فعلی یکسان نیستند؛ بازیابی متوقف شد.`);
       for (const column of info.results) {
         const value = row[column.name];
+        if (name==='inventory_movements'&&column.name==='invoice_no'&&(typeof value!=='string'||value&&row.movement_type!=='in'))
+          invalid('شماره فاکتور/قبض گردش ورودی در پشتیبان معتبر نیست.');
         if (value !== null && !['string','number'].includes(typeof value)) invalid(`نوع مقدار در ${name}.${column.name} معتبر نیست.`);
         if ((typeof value === 'number' && !Number.isFinite(value)) || (value === null && column.notnull)) invalid(`مقدار الزامی یا عدد در ${name}.${column.name} معتبر نیست.`);
       }

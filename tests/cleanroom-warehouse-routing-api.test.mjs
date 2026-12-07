@@ -47,6 +47,46 @@ test('manual cleanroom movement rejects broad managers and accepts Vahedi only w
 test('initial cleanroom import belongs to Vahedi; raw warehouse import remains available to its manager',async()=>{fixture();db.exec("DELETE FROM inventory_items");const payload={action:'import-initial',warehouseId:'clean',movementDate:'1405/08/01',rows:[{itemCode:'P1',itemName:'قطعه نو',quantity:4}]};actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};assert.equal((await post(api,payload)).status,403);const raw=db.prepare("SELECT id FROM warehouses WHERE code='WH-RAW'").get();assert.equal((await post(api,{...payload,warehouseId:raw.id})).status,201);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};assert.equal((await post(api,payload)).status,201);});
 test('warehouse metadata cannot reassign or rename away cleanroom identity; permitted name edit remains',async()=>{fixture();actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};const payload={action:'update-warehouse',id:'clean',code:'WH-CLEAN',name:'نام جدید',warehouseType:'cleanroom',keeperUserId:'usr-ghavamzadeh'};assert.equal((await post(api,payload)).status,409);assert.equal((await post(api,{...payload,code:'OTHER',keeperUserId:'usr-vahedi'})).status,409);assert.equal((await post(api,{...payload,keeperUserId:'usr-vahedi'})).status,200);});
 function transfer(){db.exec(`INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,status,qc_status,lot_number) VALUES('tr','TR-1','assembly','clean','stock','قطعه','عدد',5,'other','دیگر','dispatched','approved','L1')`);}
+test('finished warehouse QC receipts and transfers keep the invoice on the exact inbound movement',async()=>{
+ fixture();
+ db.exec(`INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id)
+   VALUES('final','WH-FP','محصول نهایی آزمایشی','finished','usr-ghavamzadeh');
+   INSERT INTO quality_releases(id,release_no,source_type,source_record_id,item_name,unit,quantity,lot_number,target_warehouse_id,status,created_by_user_id,created_by_name)
+     VALUES('q1','QC-TEST-1','production','source-1','قطعه','عدد',6,'Q-LOT','final','qc_approved','qc','کیفیت'),
+           ('q2','QC-TEST-2','production','source-2','قطعه','عدد',6,'Q-LOT','final','qc_approved','qc','کیفیت');
+   INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,status,qc_status,lot_number)
+     VALUES('t1','HVL-TEST-1','clean','final','stock','قطعه','عدد',5,'other','دیگر','dispatched','approved','L1'),
+           ('t2','HVL-TEST-2','clean','final','stock','قطعه','عدد',5,'other','دیگر','dispatched','approved','L1');`);
+ const payload=(id,invoiceNo)=>({action:'receive',id,invoiceNo});
+ const history=()=>api.GET(new Request('http://localhost/api/warehouses?action=movement-history&pageSize=100'));
+ for (const [route,id,otherId,reference,prefix,lot,qty] of [
+   [quality,'q1','q2',' 0007-Q ','QC-TEST-','Q-LOT',6],
+   [transfers,'t1','t2','۰۰۴۸/ق','HVL-TEST-','L1',5],
+ ]) {
+  const key=crypto.randomUUID();
+  const receive=(value)=>route.POST(new Request('http://localhost/api',{method:'POST',
+    headers:{'Idempotency-Key':key},body:JSON.stringify(value)}));
+  actor={id:'usr-vahedi',roleTitle:'مسئول کلین‌روم',displayName:'واحدی'};
+  assert.equal((await receive(payload(id,reference))).status,403);
+  actor={id:'usr-ghavamzadeh',roleTitle:'سرپرست انبارها',displayName:'قوام'};
+  assert.equal((await receive(payload(id,42))).status,400);
+  let response=await receive(payload(id,reference));
+  assert.equal(response.status,200,await response.clone().text());
+  response=await receive(payload(id,reference));
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await post(route,payload(otherId,undefined))).status,200);
+  const {movements}=await (await history()).json();
+  const rows=movements.filter(row=>row.referenceNo.startsWith(prefix)).sort((a,b)=>a.referenceNo.localeCompare(b.referenceNo));
+  assert.deepEqual(rows.map(row=>[row.referenceNo,row.invoiceNo,row.warehouseId,row.movementType,row.quantity,row.lotNumber,row.unit]),[
+    [prefix+'1',reference.trim(),'final','in',qty,lot,'عدد'], [prefix+'2','','final','in',qty,lot,'عدد'],
+  ]);
+  assert.equal(db.prepare('SELECT current_qty FROM inventory_items WHERE warehouse_id=? AND lot_number=?').get('final',lot).current_qty,qty*2);
+ }
+ actor={id:'unscoped-reader',roleTitle:'کارمند',displayName:'آزمایشی'};
+ const response=await history();
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).movements.some(row=>row.warehouseId==='final'),false);
+});
 test('transfer GET is read-only and active Vahedi alone receives approved cleanroom transfer',async()=>{fixture();transfer();assert.equal((await get(transfers)).status,200);assert.equal(writes,0);actor={id:'usr-ghavamzadeh',roleTitle:'سرپرست انبارها',displayName:'قوام'};assert.equal((await post(transfers,{action:'receive',id:'tr'})).status,403);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};assert.equal((await post(transfers,{action:'receive',id:'tr'})).status,200);assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,105);});
 test('rejected QC transfer remains receivable by authorized Vahedi',async()=>{fixture();transfer();db.exec("UPDATE warehouse_transfers SET qc_status='rejected' WHERE id='tr'");assert.equal((await post(transfers,{action:'receive',id:'tr'})).status,200);assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,105);});
 test('warehouse bootstrap creates a missing cleanroom master only for active Vahedi',async()=>{fixture();db.exec("DELETE FROM inventory_items WHERE warehouse_id='clean';DELETE FROM warehouses WHERE code='WH-CLEAN'");actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};await post(api,{action:'set-reorder'});assert.equal(db.prepare("SELECT keeper_user_id id FROM warehouses WHERE code='WH-CLEAN'").get()?.id,'usr-vahedi');db.exec("DELETE FROM warehouses WHERE code='WH-CLEAN';UPDATE factory_users SET is_active=0 WHERE id='usr-vahedi'");await post(api,{action:'set-reorder'});assert.equal(db.prepare("SELECT id FROM warehouses WHERE code='WH-CLEAN'").get(),undefined);});

@@ -8,7 +8,7 @@ const publisherDirectory=stageHostMigrationFixture(test);
 const options={sqlDirectory:publisherDirectory,environment:'liara-production',productionEnabled:'0',backupVerified:true};
 function fixture(through=85){const db=new DatabaseSync(':memory:');for(const file of readdirSync(sqlDirectory).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&Number(f.slice(0,4))<=85).sort())db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));db.exec("INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','local-vahedi','local keeper','مسئول انبار کلین‌روم',1);INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('WC','WH-CLEAN','local','usr-ghavamzadeh','old keeper',1,'local');INSERT INTO purchase_requests(id,request_no,status,subject,items,requested_by_user_id,requested_by_name) VALUES('OLD','OLD-PR','received','old service','[{\"itemName\":\"old service\",\"quantity\":1,\"unit\":\"unit\"}]','old','old');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('OLD-I','WC','old','unit',3);INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES('OLD-M','in','WC','OLD-I','old','unit',3,'1405/08/01','old','old')");for(const file of readdirSync(sqlDirectory).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&Number(f.slice(0,4))>85&&Number(f.slice(0,4))<=through).sort())db.exec(readFileSync(new URL(file,sqlDirectory),'utf8'));ensureBomRuntimeColumns(db);isolateOwnerBomDataMigration(db);return db}
 const installed=db=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='purchase_receipts'").get();
-const originals=db=>{const row=db.prepare("SELECT * FROM purchase_requests WHERE id='OLD'").get();delete row.receipt_tracking_version;return {row,stock:db.prepare('SELECT * FROM inventory_items').all(),movements:db.prepare('SELECT * FROM inventory_movements').all()}};
+const originals=db=>{const row=db.prepare("SELECT * FROM purchase_requests WHERE id='OLD'").get();delete row.receipt_tracking_version;return {row,stock:db.prepare('SELECT * FROM inventory_items').all(),movements:db.prepare('SELECT * FROM inventory_movements').all().map(({invoice_no:_invoice,...entry})=>entry)}};
 const marker=db=>db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(id).n;
 
 test('the invoice migration upgrades receipt headers on both hosts and is replay-safe on Node',async t=>{
@@ -33,6 +33,23 @@ test('the invoice migration upgrades receipt headers on both hosts and is replay
  drift.exec('ALTER TABLE purchase_receipts ADD COLUMN invoice_no INTEGER');
  await assert.rejects(()=>applyPublisherReleaseMigrations(drift,publish),/PURCHASE_RECEIPT_INVOICE_SCHEMA_MISMATCH/);
  assert.equal(drift.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(migration.id).n,0);
+});
+
+test('finished inbound invoice migration preserves old movement identity and publishes once',async t=>{
+ const migration=releaseMigrations.find(row=>row.id==='0171-inventory-movement-invoice-no');
+ assert.equal(migration?.mode,'publisher');
+ assert.deepEqual(readFileSync(new URL(migration.file,sqlDirectory)),readFileSync(new URL('../deployment/node-host/release-migrations/'+migration.file,import.meta.url)));
+ const db=fixture(170);
+ t.after(()=>db.close());
+ const before=db.prepare('SELECT * FROM inventory_movements').get();
+ assert.ok(before);
+ const publish={...options,migrations:[migration]};
+ assert.equal((await applyAdditiveReleaseMigrations(db,{sqlDirectory:publisherDirectory})).applied.includes(migration.id),false);
+ assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[migration.id]});
+ assert.deepEqual({...db.prepare('SELECT * FROM inventory_movements').get()},{...before,invoice_no:''});
+ db.prepare('UPDATE inventory_movements SET invoice_no=?').run('00085/ب');
+ assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[]});
+ assert.equal(db.prepare('SELECT invoice_no FROM inventory_movements').get().invoice_no,'00085/ب');
 });
 
 test('receipt102 remains publisher-only and verified maintenance gated; originals untouched and replay skips all writes',async()=>{const db=fixture();try{const before=originals(db);assert.equal(releaseMigrations.find(m=>m.id===id)?.mode,'publisher');await applyAdditiveReleaseMigrations(db,{sqlDirectory:publisherDirectory});assert.equal(installed(db),false);assert.equal(marker(db),0);for(const change of [{environment:'liara-copy'},{productionEnabled:'1'},{backupVerified:false}]){await assert.rejects(()=>applyPublisherReleaseMigrations(db,{...options,...change}),/PRODUCTION|MAINTENANCE|BACKUP/);assert.equal(installed(db),false);assert.deepEqual(originals(db),before)}const first=await applyPublisherReleaseMigrations(db,options);assert.ok(first.applied.includes(id));assert.equal(marker(db),1);assert.equal(installed(db),true);assert.deepEqual(originals(db),before);assert.equal(db.prepare('SELECT receipt_tracking_version FROM purchase_requests').get().receipt_tracking_version,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_receipts').get().n,0);const changes=db.prepare('SELECT total_changes() n').get().n;assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);assert.equal(db.prepare('SELECT total_changes() n').get().n,changes)}finally{db.close()}});

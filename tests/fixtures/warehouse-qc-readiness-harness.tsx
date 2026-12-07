@@ -11,6 +11,10 @@ const release={id:'Q1',releaseNo:'TEST-Q1',sourceType:'production',sourceRecordI
 const varianceMode=new URLSearchParams(location.search).get('mode')==='variance';
 if(varianceMode)Object.assign(release,{sourceType:'injection',countableInjection:true});
 const transfer={id:'T1',transferNo:'TEST-T1',sourceWarehouseId:'S',sourceWarehouseName:'مبدأ',targetWarehouseId:'W',targetWarehouseName:'مقصد',itemName:'قطعه آزمون',unit:'عدد',quantity:10,lotNumber:'TEST-LOT',status:state==='received'?'received':'dispatched',qcStatus:state==='rejected'?'rejected':'pending',requestedAt:'1405/07/30'};
+if(new URLSearchParams(location.search).has('finished')){
+ Object.assign(release,{targetIsFinished:true,reinspectionOnly:state==='reinspection'});
+ Object.assign(transfer,{targetIsFinished:true});
+}
 const templates=[{id:'F',name:'نهایی بسته‌بندی آزمایشی',stage:'final',productPattern:'تروکار',sourceType:'packaging',modulePattern:'*',isActive:1,ready:1,governanceStatus:'Official Controlled Current',items:[]},{id:'D',name:'مونتاژ نیازمند تأیید آزمایشی',stage:'in_process',productPattern:'تروکار',sourceType:'production',modulePattern:'*',isActive:1,ready:0,governanceStatus:'Draft',items:[]}];
 window.fetch=async(input,options)=>{if(options?.method==='POST'){document.body.dataset.post=String(options.body);return Response.json({ok:true,documentId:JSON.parse(String(options.body)).id},{headers:{'Idempotency-Key':new Headers(options.headers).get('Idempotency-Key')||'','Idempotency-Status':'committed'}});}return Response.json({templates,releases:[release],inspections:[],incomingItems:[],moduleSources:[],personnel:[],permissions:{canInspect:true,canManage:false,canApprove:false}})};
 if(varianceMode){

@@ -8,6 +8,8 @@ import {processingReceipt} from '../../lib/component-processing-ledger.mjs';
 import {injectionOutputReceiptPin,injectionReceiptCount,closeInjectionReceiptVariance,isInjectionVarianceReviewer,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {readyPackingOutputPin,ReadyPackingError} from '../../lib/ready-product-packaging.mjs';
+import {finishedInboundWarehouseSql,inboundInvoiceText} from '../../lib/inbound-invoice.mjs';
+import {operationErrorResponse} from '../../lib/operation-guard.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
@@ -21,7 +23,10 @@ async function countedInjectionInstalled(db:D1Database){
 }
 
 function releaseFields(hasQcStatus=true,counted=false){return `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
-  q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit,
+  q.target_warehouse_id as targetWarehouseId, ${finishedInboundWarehouseSql('w')} AS targetIsFinished,
+  EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases parent ON parent.id=n.source_release_id
+    WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND parent.status='received') AS reinspectionOnly,
+  q.item_name as itemName, q.unit,
   ${counted?`EXISTS(SELECT 1 FROM injection_output_receipts s WHERE s.workflow_record_id=q.source_record_id AND q.source_type='injection') AS countableInjection,
   v.expected_quantity AS expectedQuantity, v.counted_quantity AS countedQuantity, v.reason AS varianceReason, v.actor_name AS varianceActor, v.created_at AS varianceAt, v.status AS varianceStatus, v.closed_by_name AS closedByName, v.closed_at AS closedAt, v.resolution AS resolution,`:''}
   CASE WHEN q.status='received' THEN COALESCE(${counted?'v.counted_quantity,':''}(SELECT r.received_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),q.quantity) ELSE q.quantity END AS quantity,
@@ -136,7 +141,7 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     const counted = await countedInjectionInstalled(d1);
     const fields = releaseFields(true,counted);
-    const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; qcStatus:string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; expectedQuantity?: number; countedQuantity?: number; varianceReason?: string; countableInjection?: number; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
+    const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; qcStatus:string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; targetIsFinished: number; expectedQuantity?: number; countedQuantity?: number; varianceReason?: string; countableInjection?: number; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
     if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
     if (action === "receive") {
       if(current.rawSourceType==='packaging' && await hasCartonStage(d1,current.sourceRecordId))return Response.json({error:"این بچ از مسیر دریافت شمارش‌شده و تکمیل کارتن قوام‌زاده وارد محصول نهایی می‌شود."},{status:409});
@@ -192,6 +197,7 @@ export async function POST(request: Request) {
       if(!injectionPin && Object.hasOwn(payload,"countedQuantity"))return Response.json({error:"شمارش تحویل فقط برای رسید تولید انبار تزریق فعال است."},{status:400});
       const count=injectionReceiptCount(payload,expectedQuantity);
       const receiptQuantity=count.quantity;
+      const invoiceNo=current.targetIsFinished&&receiptQuantity>0?inboundInvoiceText(payload.invoiceNo):'';
       const readyPin=await readyPackingOutputPin(d1,current);
       const catalogs = injectionPin ? {results:[{id:injectionPin.catalogId}]} : readyPin ? {results:[{id:readyPin.catalog.id}]} : await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
       if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
@@ -229,11 +235,11 @@ export async function POST(request: Request) {
       if(receiptQuantity>0)statements.push(
         d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(receiptQuantity, date, itemId),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date,
-          requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
-          VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+          requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name${invoiceNo?', invoice_no':''})
+          VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${invoiceNo?', ?':''})`).bind(
           `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, current.targetWarehouseId, itemId, current.itemName, current.unit, receiptQuantity, current.lotNumber, date,
           current.createdByUserId, current.createdByName, current.createdByUserId, current.createdByName, user.id, user.displayName,
-          current.releaseNo, `دریافت فیزیکی؛ نتیجه QC مستقل و اطلاعاتی است${processing.scrap?`؛ ضایعات ثبت‌شدهٔ عملیات پیش از ورود: ${processing.scrap}`:''}${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
+          current.releaseNo, `دریافت فیزیکی؛ نتیجه QC مستقل و اطلاعاتی است${processing.scrap?`؛ ضایعات ثبت‌شدهٔ عملیات پیش از ورود: ${processing.scrap}`:''}${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName, ...(invoiceNo?[invoiceNo]:[]),
         ),
       );
       if(!processing.inactive&&!processing.grandfathered)statements.push(d1.prepare('INSERT INTO component_processing_receipts(release_id,declared_quantity,received_quantity,scrap_quantity,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind(id,current.quantity,expectedQuantity,processing.scrap||0,user.id,user.displayName));
@@ -257,6 +263,7 @@ export async function POST(request: Request) {
     if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&/INJECTION_OUTPUT_CONFLICT|STOCK_TRANSACTION_CONFLICT/.test(error.message))return Response.json({error:'موجودی یا سند انتقال تزریق تغییر کرده است؛ تازه‌سازی کنید. دریافت دوباره ثبت نشد.'},{status:409});
     if(error instanceof ReadyPackingError)return Response.json({error:error.message},{status:error.status});
+    const operationError=operationErrorResponse(error);if(operationError)return operationError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

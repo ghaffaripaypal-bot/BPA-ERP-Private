@@ -14,6 +14,7 @@ import { beginOperation, operationErrorResponse } from "../../lib/operation-guar
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
 import {existingWarehouseReadIds,historicalAssemblyActionAllowed,historicalWarehouseActionFence,warehouseTransferReadScope} from '../../lib/warehouse-settings.mjs';
+import {finishedInboundWarehouseSql,inboundInvoiceText} from '../../lib/inbound-invoice.mjs';
 
 const transferProjection = `t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -21,7 +22,7 @@ const transferProjection = `t.id, t.transfer_no as transferNo, t.status, t.sourc
   t.dispatched_by_name as dispatchedByName, t.received_by_name as receivedByName,
   t.requested_at as requestedAt, t.dispatched_at as dispatchedAt, t.received_at as receivedAt,
   t.qc_status as qcStatus, t.qc_by_name as qcByName, t.qc_comment as qcComment, t.qc_at as qcAt,
-  s.name as sourceWarehouseName, d.name as targetWarehouseName`;
+  s.name as sourceWarehouseName, d.name as targetWarehouseName, ${finishedInboundWarehouseSql('d')} AS targetIsFinished`;
 const transferFrom = `FROM warehouse_transfers t
   JOIN warehouses s ON s.id = t.source_warehouse_id JOIN warehouses d ON d.id = t.target_warehouse_id`;
 const transferFields = `SELECT ${transferProjection} ${transferFrom}`;
@@ -79,7 +80,8 @@ async function ensureSchema() {
 }
 
 async function warehouse(d1: D1Database, id: string) {
-  return d1.prepare("SELECT id, code, name, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(id).first<{ id: string; code: string; name: string; keeperUserId: string; keeperName: string }>();
+  return d1.prepare(`SELECT w.id, w.code, w.name, w.keeper_user_id as keeperUserId, w.keeper_name as keeperName,
+    ${finishedInboundWarehouseSql('w')} AS isFinished FROM warehouses w WHERE w.id = ? AND w.is_active = 1`).bind(id).first<{ id: string; code: string; name: string; keeperUserId: string; keeperName: string; isFinished: number }>();
 }
 
 const assemblyId='WHS-WH-ASSEMBLY';
@@ -252,6 +254,7 @@ export async function POST(request: Request) {
         if (!await hasWarehouseAccess(d1, user, current.targetWarehouseId, true)) return Response.json({ error: "تأیید دریافت فقط برای انباردار مقصد یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
         if (current.status !== "dispatched") return Response.json({ error: "فقط حواله ارسال شده قابل تایید دریافت است." }, { status: 400 });
         if (!Number.isFinite(current.quantity) || current.quantity <= 0) return Response.json({ error: "مقدار حواله برای ساخت Lot مقصد باید عدد معتبر بیشتر از صفر باشد." }, { status: 400 });
+        const invoiceNo=target?.isFinished?inboundInvoiceText(payload.invoiceNo):'';
         const sourceItem = await d1.prepare("SELECT catalog_item_id as catalogItemId FROM inventory_items WHERE id = ?").bind(current.itemId).first<{ catalogItemId: string | null }>();
         const existing = await d1.prepare(`SELECT id,current_qty AS currentQty FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? AND ${ordinaryInventoryOriginSql(originTable)} LIMIT 1`).bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, sourceItem?.catalogItemId || "").first<{ id: string; currentQty: number }>();
         const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
@@ -270,8 +273,8 @@ export async function POST(request: Request) {
           balance.guard,
           stockResultGuard(d1, itemId, current.targetWarehouseId, current.quantity),
           d1.prepare("UPDATE inventory_items SET current_qty = ?, last_movement_at = ? WHERE id = ?").bind(balance.nextQuantity, movementDate, itemId),
-          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date, requester_name, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
-            VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.targetWarehouseId, itemId, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, current.dispatchedByName || "انبار مبدا", target?.keeperUserId || user.id, target?.keeperName || user.displayName, current.transferNo, current.notes || "دریافت انتقال بین انبارها", user.id, user.displayName),
+          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date, requester_name, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name${invoiceNo?', invoice_no':''})
+            VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${invoiceNo?', ?':''})`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.targetWarehouseId, itemId, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, current.dispatchedByName || "انبار مبدا", target?.keeperUserId || user.id, target?.keeperName || user.displayName, current.transferNo, current.notes || "دریافت انتقال بین انبارها", user.id, user.displayName, ...(invoiceNo?[invoiceNo]:[])),
           d1.prepare("UPDATE warehouse_transfers SET status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = ? WHERE id = ?").bind(user.id, user.displayName, movementDate, id),
         );
         await commit(statements,{id});

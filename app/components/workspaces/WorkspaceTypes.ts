@@ -463,6 +463,7 @@ export type InventoryCatalogItem = {
 };
 
 export type InventoryMovement = {
+  invoiceNo?: string;
   ledgerType?: "in"|"out"|"transfer"|"other";
   movementParts?: {id:string;itemId:string;quantity:number;lotNumber:string;notes:string}[];
   id: string;
@@ -770,6 +771,7 @@ export type PurchaseHistory = {
 };
 
 export type WarehouseTransfer = {
+  targetIsFinished?: number | boolean;
   isPurchaseCleanroom?: boolean;
   isRawPartsRequest?: boolean;
   id: string;
@@ -799,6 +801,8 @@ export type WarehouseTransfer = {
 };
 
 export type QualityRelease = {
+  targetIsFinished?: number | boolean;
+  reinspectionOnly?: number | boolean;
   countableInjection?: boolean;
   declaredQuantity?: number;
   expectedQuantity?: number;

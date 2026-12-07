@@ -53,7 +53,7 @@ const selectMovements = `SELECT m.id, m.movement_type as movementType, m.warehou
   m.requester_user_id as requesterUserId, m.requester_name as requesterName,
   m.deliverer_user_id as delivererUserId, m.deliverer_name as delivererName,
   m.keeper_user_id as keeperUserId, m.keeper_name as keeperName,
-  m.reference_no as referenceNo, m.notes, m.created_by_user_id as createdByUserId,
+  m.reference_no as referenceNo, m.invoice_no as invoiceNo, m.notes, m.created_by_user_id as createdByUserId,
   m.created_by_name as createdByName, m.created_at as createdAt FROM inventory_movements m
   JOIN warehouses w ON w.id = m.warehouse_id`;
 

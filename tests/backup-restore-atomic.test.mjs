@@ -57,6 +57,8 @@ test('restore protects unknown-Lot receipts and book settlement while replacing 
  INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name)
  VALUES('RECEIPT','injection','confirm_report_return','workflow','REPORT','برگشت','{"physicalLotStatus":"unknown","settlements":[{"requestId":"BOOK"}]}','G','انباردار');
  INSERT INTO injection_return_stock_origins(item_id,return_audit_id) VALUES('RETURN','RECEIPT');`);
+ database.exec(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,reference_no,created_by_user_id,created_by_name)
+  VALUES('RETURN-MOV','return','RAW','RETURN','ماده','کیلوگرم',12,'1405/08/25','RECEIPT','G','انباردار');`);
  const current=await engine.createBackupSnapshot(d1,'test');
  const missing=structuredClone(current);missing.data.injection_return_stock_origins=[];
  await assert.rejects(prepareBackupRestore(d1,missing,current,current.tables),/تسویهٔ دفتری/);
@@ -66,9 +68,11 @@ test('restore protects unknown-Lot receipts and book settlement while replacing 
  reissue.delivered_kg=3;reissue.status='in_use';
  await assert.rejects(prepareBackupRestore(d1,fakeAvailable,current,current.tables),/تسویهٔ دفتری/);
  const valid=structuredClone(current);valid.data.inventory_items.find(row=>row.id==='ORDINARY').current_qty=11;
+ for(const row of valid.data.inventory_movements)delete row.invoice_no;
  await d1.batch((await prepareBackupRestore(d1,valid,current,current.tables)).statements);
  assert.deepEqual(database.prepare('SELECT current_qty FROM inventory_items ORDER BY id').all().map(row=>row.current_qty),[11,12]);
  assert.equal(database.prepare('SELECT return_audit_id FROM injection_return_stock_origins').get().return_audit_id,'RECEIPT');
+ assert.deepEqual({...database.prepare('SELECT * FROM inventory_movements WHERE id=?').get('RETURN-MOV')},{...current.data.inventory_movements.find(row=>row.id==='RETURN-MOV')});
 });
 test('legacy injection request snapshots retain unknown softener and cannot erase newer values',async()=>{
  const d1=setup(true);database.exec("INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('REQ-OLD','R1','1405/08/19','M','MAT','مواد',1,'U','نام')");
