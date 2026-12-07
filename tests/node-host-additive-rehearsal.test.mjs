@@ -181,9 +181,10 @@ const installedRecipeId='0167-assembly-flow-recipe-revisions';
 const startupIds=['0166-raw-parts-transfer-catalog','0168-hr-request-amendments'];
 
 test('0166 and 0168 append to the already deployed registry and preserve its order',()=>{
- const installed=releaseMigrations.filter(row=>!startupIds.includes(row.id));
+ const historicalRegistry=releaseMigrations.filter(row=>row.id.slice(0,4)<='0168');
+ const installed=historicalRegistry.filter(row=>!startupIds.includes(row.id));
  assert.equal(installed.at(-1).id,installedRecipeId);
- const delta=migrationDelta(installed,releaseMigrations);
+ const delta=migrationDelta(installed,historicalRegistry);
  assert.deepEqual(delta.ids,startupIds);
  assert.deepEqual(delta.additive.map(row=>row.id),startupIds);
 });
