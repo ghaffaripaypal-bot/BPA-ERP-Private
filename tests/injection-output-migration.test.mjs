@@ -17,6 +17,7 @@ function fixture(){const db=new DatabaseSync(':memory:');for(const f of readdirS
  db.exec(readFileSync(new URL('drizzle/0134_injection_weight_standards.sql',root),'utf8'));
  seed0420AdditiveFixture(db);
  seedVerifiedHostSchema(db);
+ db.exec(readFileSync(new URL('deployment/node-host/release-migrations/0169_inventory_catalog_consolidations.sql',root),'utf8'));
  for(const m of releaseMigrations.filter(m=>m.id!==id))db.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);return db;}
 const snapshot=db=>({stocks:db.prepare('SELECT * FROM inventory_items').all(),releases:db.prepare('SELECT * FROM quality_releases').all(),movements:db.prepare('SELECT * FROM inventory_movements').all()});
 test('120 is publisher-only and packages identical SQL; installs exact Vahedi custody with Arefnia view-only, no historical stock changes',async()=>{const db=fixture();try{

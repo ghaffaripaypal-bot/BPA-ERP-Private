@@ -19,6 +19,7 @@ function fixture(t){
   db.exec(readFileSync(new URL(file,drizzle),'utf8'));
  db.exec("CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
  seedVerifiedHostSchema(db);
+ db.exec(readFileSync(new URL('0169_inventory_catalog_consolidations.sql',packaged),'utf8'));
  const mark=db.prepare('INSERT OR IGNORE INTO host_schema_updates(id) VALUES(?)');
  for(const migration of releaseMigrations.filter(m=>!ids.includes(m.id)))mark.run(migration.id);
  return db;

@@ -620,6 +620,7 @@ test('fresh schema and an upgrade from the previous migration both create report
   prior.exec("CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
   const mark=prior.prepare('INSERT INTO host_schema_updates(id) VALUES(?)');
   seedVerifiedHostSchema(prior);
+  prior.exec(readFileSync(new URL('deployment/node-host/release-migrations/0169_inventory_catalog_consolidations.sql',root),'utf8'));
   for(const migration of releaseMigrations)if(migration.id!==id)mark.run(migration.id);
   prior.exec('PRAGMA foreign_keys=ON');
   const first=await applyAdditiveReleaseMigrations(prior,{sqlDirectory:new URL('drizzle/',root)});
