@@ -7,6 +7,7 @@ import * as bomAmendments from '../app/lib/bom-amendments.mjs';
 import * as injectionMoldCatalog from '../app/lib/injection-mold-catalog.mjs';
 import * as injectionWorkbookReference from '../app/lib/injection-mold-workbook-reference.mjs';
 import * as el009Provenance from '../app/lib/el009-provenance.mjs';
+import * as inventoryCatalogConsolidation from '../app/lib/inventory-catalog-consolidation.mjs';
 import {seedSyntheticProductionDb} from './fixtures/synthetic-production-db.mjs';
 const{chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const explicitBackup=process.env.BPA_READY_COPY_SOURCE;
@@ -64,6 +65,7 @@ async function exerciseBomEditor(t,outputDirectory,openDatabase) {
       '../../lib/definition-readiness.mjs':readiness,
       '../../lib/bom-amount.mjs':bomAmount,
       '../../lib/el009-provenance.mjs':el009Provenance,
+      '../../lib/inventory-catalog-consolidation.mjs':inventoryCatalogConsolidation,
       '../../../db/runtime-schema':{getRuntimeD1:()=>adapter(sql)},
       '../../../db/auth':{
         requireSessionUser:async()=>({id:'usr-milad-zamani',displayName:'مدیر'}),
