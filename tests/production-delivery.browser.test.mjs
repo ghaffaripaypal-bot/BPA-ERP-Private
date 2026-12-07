@@ -1,10 +1,11 @@
+import '../scripts/browser-test-runtime.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startPushFixtureServer } from './fixtures/push-vite-server.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { DANESH_LABEL_HANDOFF_RULE } from '../app/lib/assembly-label-handoff.mjs';
 
-const { chromium } = await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE);
 const evidenceDirectory = 'output/stage1-assembly';
 
 test('daily form shows actual new versus historical Stapler custody and available products at both widths', { timeout: 150_000 }, async t => {
@@ -12,7 +13,7 @@ test('daily form shows actual new versus historical Stapler custody and availabl
     dependencyEntries: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'xlsx-js-style', 'qrcode', 'xlsx'],
   });
   t.after(() => server.close());
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   await mkdir(evidenceDirectory, { recursive: true });
   const proof = [];

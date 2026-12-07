@@ -1,5 +1,6 @@
+import '../scripts/browser-test-runtime.mjs';
 import test from'node:test';import assert from'node:assert/strict';import{mkdir,mkdtemp,rm}from'node:fs/promises';import{build,createServer,preview}from'vite';import{fileURLToPath}from'node:url';import{tmpdir}from'node:os';import{join}from'node:path';
-const{chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const{chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE);
 test('warehouse views and inbound choices keep own zero-stock rows without sharing another warehouse balance',{timeout:150000},async t=>{
  const outDir=await mkdtemp(join(tmpdir(),'bpa-warehouse-scope-'));
  t.after(()=>rm(outDir,{recursive:true,force:true}));
@@ -7,7 +8,7 @@ test('warehouse views and inbound choices keep own zero-stock rows without shari
  await build(config);
  const server=await preview({...config,preview:{host:'127.0.0.1',port:0}});
  t.after(()=>server.close());
- const b=await chromium.launch({channel:'msedge',headless:true});t.after(()=>b.close());await mkdir('output/assembly49-preview',{recursive:true});
+ const b=await chromium.launch({headless:true});t.after(()=>b.close());await mkdir('output/assembly49-preview',{recursive:true});
  for(const width of[1440,390]){const p=await b.newPage({viewport:{width,height:1000}}),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto(new URL('tests/fixtures/warehouse-scope.html',server.resolvedUrls.local[0]).href,{waitUntil:'commit'});
   await p.locator('[data-section="catalog"]').first().click();await p.getByLabel('انبار فهرست کالا',{exact:true}).waitFor();await p.getByLabel('انبار فهرست کالا',{exact:true}).selectOption('A');
   const rows=p.locator('.warehouse-catalog-panel tbody');await p.getByText('هولدر صفر',{exact:true}).waitFor();assert.ok((await rows.innerText()).includes('ولو آزمایشی'));assert.ok(!(await rows.innerText()).includes('قطعه فقط کلین‌روم'));assert.ok(!(await rows.innerText()).includes('۹۹۹'));
@@ -33,7 +34,7 @@ test('warehouse settings and the historic PACKING movement only surface their au
   const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-scope.html']},server:{host:'127.0.0.1',port:0,hmr:false,ws:false,watch:{ignored:['**/output/**','**/docs/**','**/.git/**']}}});
   await vite.listen();
   t.after(()=>vite.close());
-  const browser=await chromium.launch({channel:'msedge',headless:true});
+  const browser=await chromium.launch({headless:true});
   t.after(()=>browser.close());
   const p=await browser.newPage();
   const pageErrors=[];

@@ -1,3 +1,4 @@
+import '../scripts/browser-test-runtime.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
-const {chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE);
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const profileParent=path.resolve(root,'output/purchase05-receipts/ui/audit-profiles');
 test('mixed purchase hides Lot only for the consumables line on desktop and mobile',{timeout:120000},async t=>{
@@ -13,7 +14,7 @@ test('mixed purchase hides Lot only for the consumables line on desktop and mobi
   css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false},optimizeDeps:{entries:['tests/fixtures/purchase-receipt.html']}});
  t.after(()=>server.close());await server.listen();
  const url='http://127.0.0.1:'+server.httpServer.address().port;
- const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:900}});
   await page.goto(url+'/tests/fixtures/purchase-receipt.html?mode=consumables');
@@ -41,7 +42,7 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
  const cacheDir=await mkdtemp(path.join(tmpdir(),'bpa-purchase-receipt-cache-'));
  console.log('creating fixture server');const server=await createServer({root,cacheDir,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false,watch:{ignored:candidate=>{const resolved=path.resolve(candidate);return resolved===profileParent||resolved.startsWith(profileParent+path.sep);}}}});
  console.log('fixture server created');t.after(async()=>{await server.close();if(path.dirname(path.resolve(cacheDir))!==path.resolve(tmpdir())||!path.basename(cacheDir).startsWith('bpa-purchase-receipt-cache-'))throw Error('Unsafe cleanup');await rm(cacheDir,{recursive:true,force:true});});await server.listen();console.log('fixture listening');const url='http://127.0.0.1:'+server.httpServer.address().port;
- console.log('launching browser');const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+ console.log('launching browser');const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  console.log('browser launched');const page=await browser.newPage({viewport:{width:1440,height:900},timezoneId:'Pacific/Honolulu'}),errors=[];page.on('pageerror',e=>errors.push(e.message));let discard='cancel';page.on('dialog',dialog=>discard==='confirm'?dialog.accept():dialog.dismiss());
  console.log('page created');try{
  const js=s=>page.evaluate(s),wait=(s)=>page.waitForFunction(s,undefined,{timeout:30000});

@@ -1,3 +1,4 @@
+import '../scripts/browser-test-runtime.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,rm} from 'node:fs/promises';
@@ -5,13 +6,13 @@ import {tmpdir} from 'node:os';
 import {join,dirname,basename,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
-const {chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE);
 
 test('manager reviews, filters, edits and later decides a purchase; requesters see the status without decision rights',{timeout:180000},async t=>{
  const root=fileURLToPath(new URL('../',import.meta.url)),cacheDir=await mkdtemp(join(tmpdir(),'bpa-purchase-review-'));
  const server=await createServer({root,cacheDir,configFile:join(root,'tests/fixtures/operation-vite.config.mjs'),optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false}});
  t.after(async()=>{await server.close();if(dirname(resolve(cacheDir))!==resolve(tmpdir())||!basename(cacheDir).startsWith('bpa-purchase-review-'))throw Error('Unexpected fixture cache path');await rm(cacheDir,{recursive:true,force:true});});await server.listen();const url='http://127.0.0.1:'+server.httpServer.address().port;
- const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());await mkdir('output/purchase-review-02264',{recursive:true});
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());await mkdir('output/purchase-review-02264',{recursive:true});
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:950}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url+'/tests/fixtures/purchase-review.html?actor=ROLE-MANAGER',{waitUntil:'commit'});

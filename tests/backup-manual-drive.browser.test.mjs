@@ -1,11 +1,12 @@
+import '../scripts/browser-test-runtime.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
-const {chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE);
 
 test('backup UI shows recent Liara archives while keeping controlled local JSON restore',async t=>{
  const server=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});t.after(()=>server.close());
- const browser=await chromium.launch({headless:true,channel:'msedge'});t.after(()=>browser.close());
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:950}}),writes=[],errors=[],metadata=[];
   page.on('pageerror',e=>errors.push(e.message));
