@@ -22,9 +22,15 @@ const databaseFn=async({version})=>{
    const schema=db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
    const migrations=db.prepare('SELECT id FROM host_schema_updates ORDER BY id').all().map(r=>r.id);
    const tables=new Set(schema.filter(r=>r.type==='table').map(r=>r.name)),fingerprints={};
-   for(const name of ['inventory_items','inventory_movements','inventory_counts','inventory_count_items','production_plans','production_orders','module_records','packaging_records','cleanroom_material_requests','purchase_requests','purchase_request_items','goods_receipts','assembly_flow_executions']){
+   for(const name of ['inventory_items','inventory_movements','inventory_counts','inventory_count_items','production_plans','production_orders','module_records','packaging_records','cleanroom_material_requests','purchase_requests','purchase_request_items','purchase_receipts','goods_receipts','assembly_flow_executions']){
     if(!tables.has(name))continue;
-    const rows=db.prepare('SELECT * FROM "'+name+'" ORDER BY rowid').all();fingerprints[name]={rows:rows.length,sha256:h(JSON.stringify(rows))};
+    // Before the invoice migrations, project the exact default they add to old rows.
+    // Once installed, the real column participates in the same fingerprint.
+    const invoiceTable=name==='purchase_receipts'||name==='inventory_movements';
+    const hasInvoice=invoiceTable&&db.prepare('SELECT 1 FROM pragma_table_xinfo(?) WHERE name=?').get(name,'invoice_no');
+    const projection=invoiceTable&&!hasInvoice?"*, '' AS invoice_no":'*';
+    const rows=db.prepare('SELECT '+projection+' FROM "'+name+'" ORDER BY rowid').all();
+    fingerprints[name]={rows:rows.length,sha256:h(JSON.stringify(rows))};
    }
    return {schemaSha256:h(JSON.stringify(schema)),migrations,fingerprints};
   })();

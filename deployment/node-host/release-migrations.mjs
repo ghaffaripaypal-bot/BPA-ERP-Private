@@ -88,8 +88,8 @@ export const releaseMigrations=Object.freeze([
  {id:'0166-raw-parts-transfer-catalog',file:'0166_raw_parts_transfer_catalog.sql',mode:'additive'},
  {id:'0168-hr-request-amendments',file:'0168_hr_request_amendments.sql',mode:'additive'},
  {id:'0169-inventory-catalog-consolidations',file:'0169_inventory_catalog_consolidations.sql',mode:'additive'},
- {id:'0170-purchase-receipt-invoice-no',file:'0170_purchase_receipt_invoice_no.sql',mode:'publisher'},
- {id:'0171-inventory-movement-invoice-no',file:'0171_inventory_movement_invoice_no.sql',mode:'publisher'},
+ {id:'0170-purchase-receipt-invoice-no',file:'0170_purchase_receipt_invoice_no.sql',mode:'additive'},
+ {id:'0171-inventory-movement-invoice-no',file:'0171_inventory_movement_invoice_no.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -297,7 +297,10 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     if(['0170-purchase-receipt-invoice-no','0171-inventory-movement-invoice-no'].includes(migration.id)){
      const table=migration.id==='0170-purchase-receipt-invoice-no'?'purchase_receipts':'inventory_movements';
-     const column=database.prepare(`PRAGMA table_xinfo(${table})`).all().find(c=>c.name==='invoice_no');
+     const columns=database.prepare(`PRAGMA table_xinfo(${table})`).all();
+     // An older host may still await the separately gated creation of purchase receipts.
+     if(table==='purchase_receipts'&&!columns.length&&!hasMarker.get('0102-purchase-receipts'))continue;
+     const column=columns.find(c=>c.name==='invoice_no');
      if(column){
       if(column.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''"||column.pk!==0||column.hidden!==0)
        throw Error(table==='purchase_receipts'?'PURCHASE_RECEIPT_INVOICE_SCHEMA_MISMATCH':'INVENTORY_MOVEMENT_INVOICE_SCHEMA_MISMATCH');

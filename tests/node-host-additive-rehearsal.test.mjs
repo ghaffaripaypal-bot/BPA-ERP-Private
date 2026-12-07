@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {runInNewContext} from 'node:vm';
 import * as rehearsal from '../scripts/release/rehearse.mjs';
 import {migrationDelta} from '../scripts/release/lib/migrations.mjs';
+import {runtimeScripts} from '../scripts/release/lib/runtime-chunked.mjs';
 import {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 import {stageHostMigrationFixture} from './helpers/host-migration-fixture.mjs';
 const {schemaState,captureReviewedColumns,checkBusinessRecords}=rehearsal;
@@ -228,4 +230,53 @@ test('0166 keeps old transfer rows and indexes exact, then replays both startup 
  assert.throws(check,/REHEARSAL_ADDED_COLUMN_VALUE_CHANGED/);
  db.exec("UPDATE warehouse_transfers SET raw_parts_catalog_id=NULL,quantity=9 WHERE id='X'");
  assert.throws(check,/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
+});
+
+
+test('invoice release protects both existing ledgers and accepts only the new empty column',async t=>{
+ const db=new Database(':memory:');
+ t.after(()=>db.close());
+ db.exec(`CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY);
+  CREATE TABLE purchase_receipts(id TEXT PRIMARY KEY, receipt_no TEXT NOT NULL);
+  CREATE TABLE inventory_movements(id TEXT PRIMARY KEY, reference_no TEXT NOT NULL, quantity REAL);
+  INSERT INTO purchase_receipts VALUES('P','RCV-001');
+  INSERT INTO inventory_movements VALUES('M','QC-001',3.5);`);
+ const migrations=releaseMigrations.slice(-2);
+ assert.deepEqual(migrations.map(({id,mode})=>[id,mode]),[
+  ['0170-purchase-receipt-invoice-no','additive'],
+  ['0171-inventory-movement-invoice-no','additive'],
+ ]);
+ const markers=migrations.map(({id})=>id);
+ const previous=schemaState(db).fingerprints;
+ const reviewed=captureReviewedColumns(db,markers);
+ const releaseFingerprints=async()=>{
+  const process={env:{BPA_ENVIRONMENT:'liara-production',BPA_PRODUCTION_ENABLED:'1'}};
+  const realRequire=createRequire(import.meta.url);
+  const require=id=>{
+   if(id==='node:fs/promises')return {readFile:async()=>JSON.stringify({version:'test'})};
+   if(id==='better-sqlite3')return class{
+    transaction(fn){return db.transaction(fn)}
+    prepare(sql){return db.prepare(sql)}
+    pragma(...args){return db.pragma(...args)}
+    close(){}
+   };
+   return realRequire(id);
+  };
+  return (await runInNewContext('('+runtimeScripts.databaseFn.toString()+')({version:"test"})',{require,process})).fingerprints;
+ };
+ const before=await releaseFingerprints();
+ for(const {file} of migrations)db.exec(readFileSync(new URL('../deployment/node-host/release-migrations/'+file,import.meta.url),'utf8'));
+ assert.deepEqual(checkBusinessRecords(db,previous,schemaState(db).fingerprints,reviewed).additions,[
+  {table:'purchase_receipts',column:'invoice_no',rows:1},
+  {table:'inventory_movements',column:'invoice_no',rows:1},
+ ]);
+ assert.equal(JSON.stringify(await releaseFingerprints()),JSON.stringify(before));
+ db.exec("UPDATE purchase_receipts SET invoice_no='00007/ب'");
+ const populated=await releaseFingerprints();
+ assert.notEqual(populated.purchase_receipts.sha256,before.purchase_receipts.sha256);
+ assert.equal(populated.inventory_movements.sha256,before.inventory_movements.sha256);
+ assert.throws(()=>checkBusinessRecords(db,previous,schemaState(db).fingerprints,reviewed),/REHEARSAL_ADDED_COLUMN_VALUE_CHANGED/);
+ db.exec("UPDATE purchase_receipts SET invoice_no='';UPDATE inventory_movements SET quantity=4");
+ assert.notEqual((await releaseFingerprints()).inventory_movements.sha256,before.inventory_movements.sha256);
+ assert.throws(()=>checkBusinessRecords(db,previous,schemaState(db).fingerprints,reviewed),/REHEARSAL_UNEXPECTED_BUSINESS_RECORD_CHANGES/);
 });

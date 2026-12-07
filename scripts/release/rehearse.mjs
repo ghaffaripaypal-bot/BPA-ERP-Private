@@ -35,6 +35,8 @@ const reviewedColumns=[
    foreignKey:{table:'inventory_catalog',to:'id',onDelete:'RESTRICT'}},
   {migration:'0166-raw-parts-transfer-catalog',table:'warehouse_transfers',column:'raw_parts_catalog_id',type:'TEXT',defaultSql:null,defaultValue:null,
    foreignKey:{table:'inventory_catalog',to:'id',onDelete:'RESTRICT'}},
+  {migration:'0170-purchase-receipt-invoice-no',table:'purchase_receipts',column:'invoice_no',type:'TEXT',defaultSql:"''",defaultValue:''},
+  {migration:'0171-inventory-movement-invoice-no',table:'inventory_movements',column:'invoice_no',type:'TEXT',defaultSql:"''",defaultValue:''},
 ];
 const ident=name=>'"'+name.replaceAll('"','""')+'"';
 const tableColumns=(db,table)=>db.prepare('SELECT * FROM pragma_table_xinfo(?) ORDER BY cid').all(table);

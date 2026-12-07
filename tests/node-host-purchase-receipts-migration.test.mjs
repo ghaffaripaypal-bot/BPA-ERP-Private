@@ -13,42 +13,40 @@ const marker=db=>db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id
 
 test('the invoice migration upgrades receipt headers on both hosts and is replay-safe on Node',async t=>{
  const migration=releaseMigrations.find(row=>row.id==='0170-purchase-receipt-invoice-no');
- assert.equal(migration?.mode,'publisher');
+ assert.equal(migration?.mode,'additive');
  const sql=readFileSync(new URL(migration.file,sqlDirectory),'utf8');
  assert.equal(sql,readFileSync(new URL('../deployment/node-host/release-migrations/'+migration.file,import.meta.url),'utf8'));
  const db=fixture(169);
  t.after(()=>db.close());
  db.exec("INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES('H','OLD','RCV-TEST','K','U','Test','1405/08/01')");
  const before=db.prepare('SELECT * FROM purchase_receipts').get();
- assert.equal((await applyAdditiveReleaseMigrations(db,{sqlDirectory:publisherDirectory})).applied.includes(migration.id),false);
- const publish={...options,migrations:[migration]};
- assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[migration.id]});
+ const startup={sqlDirectory:publisherDirectory};
+ assert.ok((await applyAdditiveReleaseMigrations(db,startup)).applied.includes(migration.id));
  assert.deepEqual({...db.prepare('SELECT * FROM purchase_receipts').get()},{...before,invoice_no:''});
  db.prepare('UPDATE purchase_receipts SET invoice_no=?').run('00022');
- assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[]});
+ assert.deepEqual(await applyAdditiveReleaseMigrations(db,startup),{applied:[]});
  assert.equal(db.prepare('SELECT invoice_no FROM purchase_receipts').get().invoice_no,'00022');
 
  const drift=fixture(169);
  t.after(()=>drift.close());
  drift.exec('ALTER TABLE purchase_receipts ADD COLUMN invoice_no INTEGER');
- await assert.rejects(()=>applyPublisherReleaseMigrations(drift,publish),/PURCHASE_RECEIPT_INVOICE_SCHEMA_MISMATCH/);
+ await assert.rejects(()=>applyAdditiveReleaseMigrations(drift,startup),/PURCHASE_RECEIPT_INVOICE_SCHEMA_MISMATCH/);
  assert.equal(drift.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(migration.id).n,0);
 });
 
-test('finished inbound invoice migration preserves old movement identity and publishes once',async t=>{
+test('finished inbound invoice migration preserves old movement identity and applies once at startup',async t=>{
  const migration=releaseMigrations.find(row=>row.id==='0171-inventory-movement-invoice-no');
- assert.equal(migration?.mode,'publisher');
+ assert.equal(migration?.mode,'additive');
  assert.deepEqual(readFileSync(new URL(migration.file,sqlDirectory)),readFileSync(new URL('../deployment/node-host/release-migrations/'+migration.file,import.meta.url)));
  const db=fixture(170);
  t.after(()=>db.close());
  const before=db.prepare('SELECT * FROM inventory_movements').get();
  assert.ok(before);
- const publish={...options,migrations:[migration]};
- assert.equal((await applyAdditiveReleaseMigrations(db,{sqlDirectory:publisherDirectory})).applied.includes(migration.id),false);
- assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[migration.id]});
+ const startup={sqlDirectory:publisherDirectory};
+ assert.ok((await applyAdditiveReleaseMigrations(db,startup)).applied.includes(migration.id));
  assert.deepEqual({...db.prepare('SELECT * FROM inventory_movements').get()},{...before,invoice_no:''});
  db.prepare('UPDATE inventory_movements SET invoice_no=?').run('00085/ب');
- assert.deepEqual(await applyPublisherReleaseMigrations(db,publish),{applied:[]});
+ assert.deepEqual(await applyAdditiveReleaseMigrations(db,startup),{applied:[]});
  assert.equal(db.prepare('SELECT invoice_no FROM inventory_movements').get().invoice_no,'00085/ب');
 });
 
