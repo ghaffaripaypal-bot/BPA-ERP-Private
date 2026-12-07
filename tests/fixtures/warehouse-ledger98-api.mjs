@@ -8,7 +8,7 @@ export async function warehouseLedgerFixture() {
  support=support.replace("const root = new URL('../', import.meta.url);",`const root = new URL(${JSON.stringify(root.href)});`)
   .replace(/from (["'])(\.\.?\/[^"']+)\1/g,(_m,_q,p)=>'from '+JSON.stringify(new URL(p,file).href))
   .replace("from 'typescript'","from "+JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('typescript')).href));
- const mod=await import('data:text/javascript;base64,'+Buffer.from(support+'\nexport {setup,route}; export const database=()=>db;\n//'+crypto.randomUUID()).toString('base64'));
+ const mod=await import('data:text/javascript;base64,'+Buffer.from(support+'\nexport {setup,route}; export const database=()=>db; export const beforeWrite=hook=>{beforeBatch=hook;};\n//'+crypto.randomUUID()).toString('base64'));
  mod.setup();const db=mod.database();
  db.exec(`INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('W1','W1','انبار اول','RELEASE-TEST'),('W2','W2','انبار دوم','OTHER');
  INSERT INTO inventory_catalog(id,code,name) VALUES('CA','CA','قطعه مرکزی الف'),('CB','CB','قطعه مرکزی ب');
@@ -26,7 +26,7 @@ export async function warehouseLedgerFixture() {
  transfer('T3','DOC-AMBIGUOUS');movement('AMBIGUOUS-1',{type:'out',quantity:7,reference:'DOC-AMBIGUOUS'});movement('AMBIGUOUS-2',{type:'out',quantity:7,reference:'DOC-AMBIGUOUS'});
  transfer('T4','DOC-REQUESTED','requested');movement('NOT-DISPATCHED',{type:'out',quantity:7,reference:'DOC-REQUESTED'});
  const api=await mod.route('warehouses');
- return {db,movement,transfer,state:globalThis.__releaseTest,async raw(query=''){return api.GET(new Request('http://test.invalid/api/warehouses?'+query));},async get(query='') {return api.GET(new Request('http://test.invalid/api/warehouses?action=movement-history&'+query));},async post(payload){return api.POST(new Request('http://test.invalid/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}));},close(){db.close();}};
+ return {db,movement,transfer,beforeWrite:mod.beforeWrite,state:globalThis.__releaseTest,async raw(query=''){return api.GET(new Request('http://test.invalid/api/warehouses?'+query));},async get(query='') {return api.GET(new Request('http://test.invalid/api/warehouses?action=movement-history&'+query));},async post(payload){return api.POST(new Request('http://test.invalid/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}));},close(){db.close();}};
 }
 
 export function seedWarehouseRefundCardex(f){

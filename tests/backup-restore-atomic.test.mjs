@@ -87,6 +87,124 @@ test('valid parent and child restore is one transaction and preserves protected 
   assert.equal(database.prepare('SELECT value FROM parent').get().value,'old');assert.equal(database.prepare('SELECT value FROM child').get().value,'old-child');
   assert.equal(database.prepare('SELECT secret FROM factory_users').get().secret,'test-only-secret');
 });
+test('JSON restore can replace unrelated catalog and stock while retaining the audited Tyvek identities',async()=>{
+  const d1=setup(true);
+  database.exec(`INSERT INTO inventory_catalog(id,code,name,is_active) VALUES
+    ('CAT-EE20C015-6','ET056','تایوک چاپ‌دار تروکار سایز 12',1),('OTHER','TEST','کالای دیگر',1);
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES
+    ('RELINKED','W1','CAT-EE20C015-6','تایوک چاپدار تروکار سایز 12',7),('ORDINARY','W1','OTHER','کالای دیگر',9);
+    INSERT INTO inventory_movements(id,movement_type,item_id,warehouse_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES
+    ('DROP-MOV','in','ORDINARY','W1','کالای دیگر','عدد',1,'1405/07/01','U','تست'),
+    ('MERGE-MOV','initial_import','RELINKED','W1','تایوک ثبت قبلی','عدد',7,'1405/07/01','U','تست');
+    INSERT INTO inventory_counts(id,count_no,warehouse_id,warehouse_name,count_date,status,created_by_user_id,created_by_name) VALUES
+    ('DROP-COUNT','DROP-COUNT','W1','انبار','1405/07/01','approved','U','تست'),
+    ('MERGE-COUNT','MERGE-COUNT','W1','انبار','1405/07/02','approved','U','تست');
+    INSERT INTO inventory_count_lines(id,count_id,inventory_item_id,item_name,unit,system_qty) VALUES
+    ('DROP-LINE','DROP-COUNT','ORDINARY','کالای دیگر','عدد',9),
+    ('MERGE-LINE','MERGE-COUNT','RELINKED','تایوک ثبت قبلی','عدد',7);
+    INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,created_by_user_id,created_by_name)
+    VALUES('MERGE','inventory','inventory-catalog-consolidation:apply','inventory_catalog','CAT-E439A4E4-B','تست','{"lotIds":["RELINKED"]}','U','تست');`);
+  const current=await engine.createBackupSnapshot(d1,'test');
+  const valid=structuredClone(current);
+  valid.data.inventory_catalog.find(row=>row.id==='OTHER').description='توضیح تازه';
+  valid.data.inventory_items.find(row=>row.id==='ORDINARY').current_qty=12;
+  const history={inventory_movements:'MERGE-MOV',inventory_counts:'MERGE-COUNT',inventory_count_lines:'MERGE-LINE'};
+  const rowids=()=>Object.entries(history).map(([table,id])=>database.prepare(`SELECT rowid FROM ${table} WHERE id=?`).get(id).rowid);
+  const originalRowids=rowids();
+  for(const [table,id] of Object.entries(history))valid.data[table]=valid.data[table].filter(row=>row.id===id);
+  const rewind=structuredClone(valid);
+  rewind.data.inventory_catalog.push({...rewind.data.inventory_catalog.find(row=>row.code==='ET056'),id:'CAT-E439A4E4-B',code:'EP045'});
+  rewind.data.inventory_items.find(row=>row.id==='RELINKED').catalog_item_id='CAT-E439A4E4-B';
+  await assert.rejects(prepareBackupRestore(d1,rewind,current,current.tables),/شناسنامهٔ یکپارچه‌شده/);
+  await d1.batch((await prepareBackupRestore(d1,valid,current,current.tables)).statements);
+  assert.equal(database.prepare("SELECT description FROM inventory_catalog WHERE id='OTHER'").get().description,'توضیح تازه');
+  assert.equal(database.prepare("SELECT current_qty FROM inventory_items WHERE id='ORDINARY'").get().current_qty,12);
+  assert.equal(database.prepare("SELECT catalog_item_id FROM inventory_items WHERE id='RELINKED'").get().catalog_item_id,'CAT-EE20C015-6');
+  assert.deepEqual(rowids(),originalRowids);
+  assert.equal(database.prepare('SELECT audit_id AS id FROM inventory_catalog_consolidation_active').get().id,'MERGE');
+  const afterMerge=await engine.createBackupSnapshot(d1,'test');
+  database.exec("DELETE FROM audit_events WHERE id='MERGE'");
+  const withoutAudit=await engine.createBackupSnapshot(d1,'test');
+  await assert.rejects(prepareBackupRestore(d1,afterMerge,withoutAudit,withoutAudit.tables),/آرشیو کامل رمزگذاری‌شدهٔ میزبان/);
+});
+test('JSON restore cannot orphan or relink a reviewed stock identity without its consolidation audit',async()=>{
+  const d1=setup(true),source='CAT-E439A4E4-B',targetId='CAT-EE20C015-6';
+  database.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)')
+    .run(source,'EP045','تایوک چاپدار تروکار سایز 12','عدد');
+  database.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)')
+    .run(targetId,'ET056','تایوک چاپ‌دار تروکار سایز 12','عدد');
+  database.exec(`INSERT INTO inventory_catalog(id,code,name) VALUES('OTHER','OTHER','کالای دیگر');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+      ('REVIEWED','W1','${source}','تایوک چاپدار تروکار سایز 12','عدد',7),
+      ('ORDINARY','W1','OTHER','کالای دیگر','عدد',3);`);
+  const project=(snapshot,tables)=>({...snapshot,tables,data:Object.fromEntries(tables.map(table=>[table,snapshot.data[table]]))});
+  const current=await engine.createBackupSnapshot(d1,'test');
+  for(const tables of [current.tables,['inventory_catalog']]){
+    const snapshot=project(current,tables),detached=structuredClone(snapshot);
+    detached.data.inventory_catalog=detached.data.inventory_catalog.filter(row=>row.id!==source);
+    await assert.rejects(prepareBackupRestore(d1,detached,snapshot,tables),/شناسنامهٔ یکپارچه‌شده/);
+  }
+  for(const tables of [current.tables,['inventory_items']]){
+    const snapshot=project(current,tables);
+    for(const catalogId of [targetId,'']){
+      const relinked=structuredClone(snapshot);
+      relinked.data.inventory_items.find(row=>row.id==='REVIEWED').catalog_item_id=catalogId;
+      await assert.rejects(prepareBackupRestore(d1,relinked,snapshot,tables),/شناسنامهٔ یکپارچه‌شده/);
+    }
+  }
+  const names=['inventory_catalog'];
+  const ordinary=structuredClone(project(current,names));
+  ordinary.data.inventory_catalog.find(row=>row.id==='OTHER').description='توضیح تازه';
+  const valid=await prepareBackupRestore(d1,ordinary,project(current,names),names);
+  database.exec("UPDATE inventory_items SET current_qty=4 WHERE id='ORDINARY'");
+  await d1.batch(valid.statements);
+  assert.equal(database.prepare("SELECT description FROM inventory_catalog WHERE id='OTHER'").get().description,'توضیح تازه');
+
+  database.exec("DELETE FROM inventory_items WHERE id='REVIEWED'");
+  const catalog=project(await engine.createBackupSnapshot(d1,'test'),names),late=structuredClone(catalog);
+  late.data.inventory_catalog=late.data.inventory_catalog.filter(row=>row.id!==source);
+  const plan=await prepareBackupRestore(d1,late,catalog,names);
+  database.prepare('INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name) VALUES(?,?,?,?)')
+    .run('RACE','W1',source,'تایوک چاپدار تروکار سایز 12');
+  await assert.rejects(d1.batch(plan.statements),/malformed JSON/);
+  assert.equal(database.prepare('SELECT code FROM inventory_catalog WHERE id=?').get(source).code,'EP045');
+  assert.equal(database.prepare("SELECT catalog_item_id AS id FROM inventory_items WHERE id='RACE'").get().id,source);
+});
+test('JSON restore keeps the consolidated plate purchase request, receipt and original line intact',async()=>{
+  const d1=setup(true),itemName='پیش دستی یکبار مصرف';
+  database.exec(`INSERT INTO warehouses(id,code,name) VALUES('CONSUMABLES','WH-CONS','آزمون');
+    INSERT INTO inventory_catalog(id,code,name) VALUES('CAT-4ABC6C58-6','EO1456','پیش‌دستی یکبار مصرف');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,supplier,lot_number,current_qty) VALUES
+      ('PLATE-PURCHASE-LOT','CONSUMABLES','CAT-4ABC6C58-6','${itemName}','عدد','آزمایشی','',7);
+    INSERT INTO inventory_movements(id,movement_type,item_id,warehouse_id,item_name,unit,supplier,lot_number,quantity,movement_date,reference_no,created_by_user_id,created_by_name) VALUES
+      ('PLATE-IN','in','PLATE-PURCHASE-LOT','CONSUMABLES','${itemName}','عدد','آزمایشی','',7,'1405/07/01','PUR-PLATE','U','تست');
+    INSERT INTO purchase_requests(id,request_no,status,subject,warehouse_id,supplier_name,notes,requested_by_user_id,requested_by_name,received_at,receipt_tracking_version) VALUES
+      ('PLATE-REQUEST','PUR-PLATE','received','آزمون خرید','CONSUMABLES','آزمایشی','','U','تست','2026-09-23 09:00:00',1),
+      ('UNRELATED-REQUEST','PUR-OTHER','pending','آزمون دیگر','CONSUMABLES','','قبلی','U','تست','',0);
+    INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,received_at,movement_date) VALUES
+      ('PLATE-RECEIPT','PLATE-REQUEST','REC-PLATE','TEST-RECEIPT','U','تست','2026-09-23 09:00:00','1405/07/01');
+    INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,item_name,unit,warehouse_id,supplier_name,lot_number,
+      quantity,quantity_text,inventory_item_id,movement_id) VALUES
+      ('PLATE-LINE','PLATE-RECEIPT','PLATE-REQUEST','legacy:0','${itemName}','عدد','CONSUMABLES','آزمایشی','',7,'7','PLATE-PURCHASE-LOT','PLATE-IN');
+    INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,created_by_user_id,created_by_name)
+      VALUES('PLATE-MERGE','inventory','inventory-catalog-consolidation:apply','inventory_catalog','CAT-4b748789-2','تست','{"lotIds":["PLATE-PURCHASE-LOT"]}','U','تست');
+    INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name)
+      VALUES('PURCHASE-RECEIPT-NO-LOT-PLATE-LINE','purchase','receipt_lot_exemption','purchase_receipt_line','PLATE-LINE','تست',
+      '{"warehouseCode":"WH-CONS","lineId":"PLATE-LINE","requestLineId":"legacy:0","receiptId":"PLATE-RECEIPT","requestId":"PLATE-REQUEST","warehouseId":"CONSUMABLES","inventoryItemId":"PLATE-PURCHASE-LOT","movementId":"PLATE-IN","quantityText":"7"}','U','تست');`);
+  database.prepare("UPDATE purchase_requests SET items=? WHERE id='PLATE-REQUEST'").run(JSON.stringify([{itemName,quantity:7,unit:'عدد',warehouseId:'CONSUMABLES'}]));
+  const current=await engine.createBackupSnapshot(d1,'test');
+  const changed=structuredClone(current);
+  changed.data.purchase_receipts[0].received_by_name='نام تغییرکرده';
+  await assert.rejects(prepareBackupRestore(d1,changed,current,current.tables),/شناسنامهٔ یکپارچه‌شده/);
+  const valid=structuredClone(current);
+  valid.data.purchase_requests.find(row=>row.id==='UNRELATED-REQUEST').notes='بازیابی‌شده';
+  const identity=()=>[['purchase_requests','PLATE-REQUEST'],['purchase_receipts','PLATE-RECEIPT'],['purchase_receipt_lines','PLATE-LINE']]
+    .map(([table,id])=>database.prepare(`SELECT rowid,* FROM ${table} WHERE id=?`).get(id));
+  const originals=identity();
+  await d1.batch((await prepareBackupRestore(d1,valid,current,current.tables)).statements);
+  assert.deepEqual(identity(),originals);
+  assert.equal(database.prepare("SELECT notes FROM purchase_requests WHERE id='UNRELATED-REQUEST'").get().notes,'بازیابی‌شده');
+});
 test('late duplicate-key failure rolls back earlier deletes and inserts',async()=>{
   const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);
   target.data.parent[0].value='old';target.data.child.push({...target.data.child[0],value:'duplicate'});

@@ -6,6 +6,7 @@ import {BOM_OWNER_ID,revisionIsUsed,assertEditableBomRevision} from '../../lib/b
 import {bomReadiness} from '../../lib/definition-readiness.mjs';
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import {verifiedEl009Source} from '../../lib/el009-provenance.mjs';
+import {retiredInventoryCatalogMessage} from '../../lib/inventory-catalog-consolidation.mjs';
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -449,6 +450,7 @@ export async function POST(request: Request) {
     return Response.json({...(await readCatalog(d1,user)),...(createdRevisionId?{createdRevisionId}:{})}, { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const message = error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد.";
+    if(message.includes('INVENTORY_CATALOG_RETIRED'))return Response.json({error:retiredInventoryCatalogMessage},{status:409});
     if(error instanceof Error && "code" in error && error.code === "INVALID_QTY")return Response.json({error:message,code:"INVALID_QTY",field:"quantity"},{status:422});
     if(message.startsWith('BOM_ARCHIVE_NOT_READY:'))return Response.json({error:message.slice('BOM_ARCHIVE_NOT_READY:'.length)},{status:422});
     if(message.startsWith('BOM_AMENDMENT_')||message.includes('UNIQUE constraint failed: bom_revision_amendments.source_revision_id'))return Response.json({error:'پیش‌نویس، برنامه یا نسخهٔ مبنا تغییر کرده است. فهرست را تازه کنید و دوباره بررسی کنید.'},{status:409});

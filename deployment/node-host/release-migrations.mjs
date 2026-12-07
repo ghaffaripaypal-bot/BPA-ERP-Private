@@ -87,6 +87,7 @@ export const releaseMigrations=Object.freeze([
  // The host registry follows publication order. 0167 was published before 0166.
  {id:'0166-raw-parts-transfer-catalog',file:'0166_raw_parts_transfer_catalog.sql',mode:'additive'},
  {id:'0168-hr-request-amendments',file:'0168_hr_request_amendments.sql',mode:'additive'},
+ {id:'0169-inventory-catalog-consolidations',file:'0169_inventory_catalog_consolidations.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -116,11 +117,12 @@ function verifyAdditiveSchema(database,definitions,errorCode){
 // The reviewed SQL creates schema objects only. Pin the source before execution:
 // a trigger body contains UPDATE and a view contains SELECT, so checking only
 // the first token cannot establish that a changed script is still additive.
-const reviewedBomMigrations = new Map([
+const reviewedSchemaMigrations = new Map([
  ['0156-bom-revision-amendments',{digest:'d4e9acbeedbabfd566fbb029b1e6ac54ccf87dcb1bfea47ee250655cf6f8613e',error:'BOM_AMENDMENT_SCHEMA_MISMATCH'}],
  ['0157-bom-plan-cutovers',{digest:'f9f8e6fb3917001dfe4432b1cc8155e827a19e1796d99ddd9c2f8d1d34d07d86',error:'BOM_CUTOVER_SCHEMA_MISMATCH'}],
+ ['0169-inventory-catalog-consolidations',{digest:'06e41f84ef2473baa41a4562a8541caa564234721893351150f20603c8c27d78',error:'INVENTORY_CATALOG_CONSOLIDATION_SCHEMA_MISMATCH'}],
 ]);
-function reviewedBomDefinitions(source,rule){
+function reviewedSchemaDefinitions(source,rule){
  const canonical=source.replaceAll('\r\n','\n');
  if(createHash('sha256').update(canonical).digest('hex')!==rule.digest)throw Error(rule.error);
  const definitions=new Map();
@@ -173,8 +175,8 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    if(group.length>1&&installed.some(Boolean)&&!installed.every(Boolean))throw Error('PARTIAL_RELEASE_MIGRATION_GROUP');
    for(const [index,migration] of group.entries()){
     const additive0420=Object.hasOwn(schema0420,migration.id)?additiveDefinitions(contents[index],schema0420[migration.id],'RELEASE_0420_SCHEMA_MISMATCH'):null;
-    const bomRule=reviewedBomMigrations.get(migration.id);
-    const bomDefinitions=bomRule?reviewedBomDefinitions(contents[index],bomRule):null;
+    const reviewedRule=reviewedSchemaMigrations.get(migration.id);
+    const reviewedDefinitions=reviewedRule?reviewedSchemaDefinitions(contents[index],reviewedRule):null;
     const changeoverError='INJECTION_CHANGEOVER_SCHEMA_MISMATCH';
     const changeoverDefinitions=migration.id==='0158-injection-changeover-times'
      ?additiveDefinitions(contents[index],{injection_changeover_times:'table'},changeoverError):null;
@@ -213,7 +215,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const rawTransferCatalog=migration.id==='0166-raw-parts-transfer-catalog'
      ?['warehouse_transfers','raw_parts_catalog_id','RAW_PARTS_TRANSFER_CATALOG_SCHEMA_MISMATCH']:null;
     if(installed[index]){
-     if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
+     if(reviewedDefinitions)verifyAdditiveSchema(database,reviewedDefinitions,reviewedRule.error);
      if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
      if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
      if(goodsDefinitions)verifyAdditiveSchema(database,goodsDefinitions,goodsError);
@@ -327,7 +329,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     database.exec(executable);
     if(migration.id==='0152-injection-request-catalog-source')verifyCatalogIdentityColumn(database,'injection_material_requests','requested_material_catalog_id','INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');
     if(rawTransferCatalog)verifyCatalogIdentityColumn(database,...rawTransferCatalog);
-    if(bomDefinitions)verifyAdditiveSchema(database,bomDefinitions,bomRule.error);
+    if(reviewedDefinitions)verifyAdditiveSchema(database,reviewedDefinitions,reviewedRule.error);
     if(changeoverDefinitions)verifyAdditiveSchema(database,changeoverDefinitions,changeoverError);
     if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
     if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);

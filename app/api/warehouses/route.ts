@@ -11,6 +11,7 @@ import {reportWireRows} from '../../lib/report-time.mjs';
 import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {indexWarehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
 import {warehouseCatalogTotals} from '../../lib/warehouse-catalog-totals.mjs';
+import {activeInventoryConsolidationView,allowLegacyInventoryCatalogLinkSql,canonicalConsolidatedCatalogId,consolidateInventoryCatalog,inventoryConsolidationAction,retiredInventoryCatalogMessage} from '../../lib/inventory-catalog-consolidation.mjs';
 import {existingPackingMovementAllowed, existingPackingMovementFence, existingWarehouseReadIds, historicalWarehouseActionAllowed, historicalWarehouseActionFence, managedWarehouseIds, packingAccessAdministrationAllowed, scopedCatalogFence, scopedCatalogIds, scopedWarehousePeerAccess, warehouseAccessAdministrationFence, warehouseSettingFence, warehouseSettingTarget, warehouseSettingsAllowed, warehouseStockViewScope} from '../../lib/warehouse-settings.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {canManageInjectionOutputCustody,injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
@@ -86,6 +87,7 @@ async function readMovementHistory(d1: D1Database, user: AuthUser, url: URL) {
   const sortColumn = historySortColumns[sort as keyof typeof historySortColumns] || historySortColumns.date;
   const direction = url.searchParams.get("direction") === "asc" ? "ASC" : "DESC";
   const {filters} = readWarehouseLedgerFilters(url.searchParams);
+  filters.catalogItemId = await canonicalConsolidatedCatalogId(d1,filters.catalogItemId);
   const manager = isWarehouseManager(user) || isFactoryManager(user);
   const historical = existingWarehouseReadIds(user);
   const scope = manager ? "1=1" : `(w.keeper_user_id = ? OR EXISTS (
@@ -207,14 +209,16 @@ async function ensureSchema() {
   await d1.prepare(`INSERT OR IGNORE INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
     SELECT 'ACCESS-' || w.id || '-' || w.keeper_user_id, w.id, w.keeper_user_id, 1, 1, 1, 1, 'system'
     FROM warehouses w WHERE w.keeper_user_id <> ''`).run();
-  const unmappedNames = await d1.prepare("SELECT DISTINCT item_name as name, unit, barcode, item_category as category FROM inventory_items WHERE catalog_item_id = '' AND item_name <> ''").all<{ name: string; unit: string; barcode: string; category: string }>();
+  const unmappedNames = await d1.prepare(`SELECT DISTINCT item_name as name, unit, barcode, item_category as category FROM inventory_items
+    WHERE catalog_item_id = '' AND item_name <> '' AND ${allowLegacyInventoryCatalogLinkSql}`).all<{ name: string; unit: string; barcode: string; category: string }>();
   if (unmappedNames.results.length) {
     const catalogCandidates = unmappedNames.results.map((row) => d1.prepare(`INSERT OR IGNORE INTO inventory_catalog
       (id, code, name, category, base_unit, barcode) VALUES (?, ?, ?, ?, ?, ?)`)
       .bind(`CAT-${crypto.randomUUID().slice(0, 10)}`, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, row.name, row.category, row.unit || "عدد", row.barcode || ""));
     try {
       await d1.batch([...catalogCandidates,
-        d1.prepare(`UPDATE inventory_items SET catalog_item_id = COALESCE((SELECT c.id FROM inventory_catalog c WHERE c.name = inventory_items.item_name LIMIT 1), '') WHERE catalog_item_id = ''`)]);
+        d1.prepare(`UPDATE inventory_items SET catalog_item_id = COALESCE((SELECT c.id FROM inventory_catalog c
+          WHERE c.name = inventory_items.item_name LIMIT 1), '') WHERE catalog_item_id = '' AND ${allowLegacyInventoryCatalogLinkSql}`)]);
     } catch (error) {
       // The active reservation owns the stock identity. The database aborts
       // the whole optional legacy batch and the requested warehouse action can continue.
@@ -227,6 +231,7 @@ async function ensureSchema() {
   // Lot, movement, or catalog id relationship.
   await d1.prepare(`UPDATE inventory_catalog AS target SET code = target.barcode, updated_at = CURRENT_TIMESTAMP
     WHERE target.code LIKE 'ITM-%' AND target.barcode <> ''
+      AND NOT EXISTS (SELECT 1 FROM ${activeInventoryConsolidationView} p WHERE p.source_code=upper(trim(target.barcode)))
       AND NOT EXISTS (SELECT 1 FROM inventory_catalog AS other WHERE other.code = target.barcode AND other.id <> target.id)`).run();
   return d1;
 }
@@ -453,16 +458,17 @@ export async function GET(request: Request) {
       const history=await readMovementHistory(d1,user,url);
       return Response.json(url.searchParams.get('report')==='1'?{...history,movements:reportWireRows(history.movements,['createdAt'])}:history);
     }
-    const catalogItemId = url.searchParams.get("catalogItemId") || "";
+    const requestedCatalogItemId = url.searchParams.get("catalogItemId") || "";
     const warehouseId = url.searchParams.get("warehouseId") || "";
     const stockItemId = url.searchParams.get("stockItemId") || "";
-    if (catalogItemId || stockItemId) {
+    if (requestedCatalogItemId || stockItemId) {
       await requireRolePermission(user,'warehouse:history','view');
-      if(stockItemId && (!warehouseId || catalogItemId))return Response.json({error:"برای کاردکس خروجی، یک ردیف و انبار آن را انتخاب کنید."},{status:400});
+      if(stockItemId && (!warehouseId || requestedCatalogItemId))return Response.json({error:"برای کاردکس خروجی، یک ردیف و انبار آن را انتخاب کنید."},{status:400});
       const ownAccess = await accessFor(d1, user);
       const warehouse = warehouseId ? await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; code:string; keeperUserId: string }>() : null;
       const permitted = isWarehouseManager(user) || isFactoryManager(user) || Boolean(warehouse && (warehouse.keeperUserId === user.id || existingWarehouseReadIds(user).includes(warehouse.id) || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView))));
       if (!permitted) return Response.json({ error: "برای مشاهده کاردکس این انبار دسترسی ندارید." }, { status: 403 });
+      const catalogItemId = await canonicalConsolidatedCatalogId(d1,requestedCatalogItemId);
       let identity = stockItemId ? `i.id=? AND i.warehouse_id=? AND ${isUnlinkedAssemblyOutput('i')}` : "i.catalog_item_id=?";
       const identityArgs = stockItemId ? [stockItemId,warehouseId] : [catalogItemId];
       const subject = stockItemId
@@ -552,10 +558,14 @@ export async function POST(request: Request) {
       :action==='import-initial'?'import'
       :['set-access','remove-access'].includes(action)?'access'
       :['create-warehouse','update-warehouse','archive-warehouse'].includes(action)?'define'
-      :['create-catalog-item','update-catalog-item','set-catalog-item-active'].includes(action)?'catalog'
+      :['create-catalog-item','update-catalog-item','set-catalog-item-active',inventoryConsolidationAction].includes(action)?'catalog'
       :action==='assign-catalog-item'?'catalog'
       :action==='record-ledger-baseline'?'history':['set-reorder','set-stock-location'].includes(action)?'stock':null;
     if(section)await requireRolePermission(user,'warehouse:'+section,['record-movement','import-initial','create-catalog-item','create-warehouse'].includes(action)?'record':'edit');
+    if(action===inventoryConsolidationAction){
+      await requireRolePermission(user,'warehouse','approve');
+      return await consolidateInventoryCatalog(getRuntimeD1(),user,payload);
+    }
     if(action==='assign-catalog-item')return await assignCatalogItem(getRuntimeD1(),user,payload);
     if(action==='set-stock-location')return await updateStockLocation(getRuntimeD1(),user,payload);
     // Validate every numeric input before bootstrap, catalog creation or audit writes.
@@ -977,7 +987,10 @@ export async function POST(request: Request) {
     if (failedGuard === 'first-receipt') return firstReceiptConflict();
     if (failedGuard && ['stock-identity','stock-balance','free-stock'].includes(failedGuard)) return withWarehouseDiagnostic(Response.json({ error: 'موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ ماندهٔ فعلی را بررسی کنید.', code: 'STOCK_TRANSACTION_CONFLICT' }, { status: 409 }), 'warehouse:out', failedGuard);
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
-    if(error instanceof Error&&/WAREHOUSE_SETTINGS_CONFLICT|LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"وضعیت انبار یا مجوز عملیات هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
+    if(error instanceof Error&&error.message.includes('INVENTORY_CATALOG_RETIRED'))return Response.json({error:retiredInventoryCatalogMessage},{status:409});
+    if(error instanceof Error&&error.message.includes('INVENTORY_CATALOG_CONSOLIDATION_LOCKED'))return Response.json({error:'تغییر هویت شناسنامهٔ یکپارچه‌شده نیاز به برگشت کنترل‌شده دارد.'},{status:409});
+    if(error instanceof Error&&error.message.includes('INVENTORY_CONSOLIDATION_POSTCONDITION'))return Response.json({error:'تطبیق نهایی مانده یا سوابق کالا موفق نبود و عملیات برگشت داده شد.'},{status:409});
+    if(error instanceof Error&&/WAREHOUSE_SETTINGS_CONFLICT|LEDGER_BASELINE_CONFLICT|INVENTORY_CONSOLIDATION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"وضعیت انبار یا مجوز عملیات هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ اطلاعات را تازه کنید.", code: "STOCK_TRANSACTION_CONFLICT" }, { status: 409 });

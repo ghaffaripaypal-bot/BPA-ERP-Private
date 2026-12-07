@@ -6,7 +6,37 @@ import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {reservationStock} from './production-supply.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
 import {canRecordIndependentStatistics} from './production-record-mode.mjs';
+import {activeInventoryConsolidationView,inventoryConsolidationAction} from './inventory-catalog-consolidation.mjs';
 const installed=db=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'").first();
+const obsoleteSpringId='CAT-DA639947-2';
+const canonicalSpringId='CAT-29810109-5';
+const compensationStockIdentity='i.id=? AND i.warehouse_id=? AND i.item_name=? AND i.unit=? AND i.lot_number=?';
+const appliedSpringRelink=`SELECT a.audit_id FROM ${activeInventoryConsolidationView} a
+  JOIN inventory_catalog c ON c.id=a.target_id AND c.code='ET022' AND c.base_unit=a.unit AND c.is_active=1
+  JOIN inventory_items i ON i.catalog_item_id=c.id AND i.item_name=a.source_name AND i.unit=a.unit
+  WHERE a.source_id=? AND a.source_code='ITM-55B210CF' AND a.target_id=? AND a.target_code='ET022'
+    AND a.action=? AND a.unit='عدد' AND ${compensationStockIdentity}
+    AND json_extract(CASE WHEN json_valid(a.after_data) THEN a.after_data ELSE '{}' END,'$.sourceId')=a.source_id
+    AND json_extract(CASE WHEN json_valid(a.after_data) THEN a.after_data ELSE '{}' END,'$.targetId')=a.target_id
+    AND NOT EXISTS(SELECT 1 FROM inventory_catalog WHERE id=a.source_id OR upper(code)=a.source_code)
+    AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)='ET022' AND is_active=1)=1
+    AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(a.before_data) THEN a.before_data ELSE '{}' END,'$.lotIds')
+      WHERE type='text' AND value=i.id)`;
+
+async function compensationStockFence(db,line,sourceKind){
+ const stock=[line.item_id,line.warehouse_id,line.item_name,line.unit,line.lot_number];
+ const legacySpring=line.catalog_item_id===obsoleteSpringId&&sourceKind==='canonical_assembly_inputs';
+ const oldCatalogExists=legacySpring?" AND EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=i.catalog_item_id AND c.code='ITM-55B210CF' AND c.base_unit=i.unit AND c.is_active=1)":'';
+ const direct={catalogId:line.catalog_item_id,sql:`SELECT 1 FROM inventory_items i
+   WHERE ${compensationStockIdentity} AND i.catalog_item_id=?${oldCatalogExists}`,args:[...stock,line.catalog_item_id]};
+ // Immutable receipts keep their original code, while the applied audit identifies
+ // which physical stock rows are eligible for compensation under the active code.
+ if(!legacySpring||!await db.prepare("SELECT 1 FROM sqlite_master WHERE type='view' AND name=?").bind(activeInventoryConsolidationView).first())return direct;
+ const relinkArgs=[obsoleteSpringId,canonicalSpringId,`${inventoryConsolidationAction}:apply`,...stock];
+ const relink=await db.prepare(appliedSpringRelink).bind(...relinkArgs).first();
+ if(!relink)return direct;
+ return {catalogId:canonicalSpringId,sql:appliedSpringRelink+' AND a.audit_id=?',args:[...relinkArgs,relink.audit_id]};
+}
 export function validateConsumptionPolicy(user,payload,statistics,{managerReadyPackaging=false}={}){
  if(payload.inventoryPolicy===undefined)return;
  if(payload.inventoryPolicy!=='if_available'||!statistics)throw Object.assign(Error('سیاست مصرف فقط برای آمار مستقل معتبر است.'),{status:400});
@@ -110,13 +140,15 @@ export async function reviseConsumptionStatements(db,user,p,{cancel=false}={}){
  if(!previous||previous.status!=='applied')return [];
  if(!canRecordIndependentStatistics(user))throw Object.assign(Error('مجوز اصلاح مصرف آمار مستقل ندارید.'),{status:403});
  const lines=(await db.prepare('SELECT * FROM production_consumption_lines WHERE receipt_id=? ORDER BY id').bind(previous.receiptId).all()).results;
- const reverseId='PCR-'+crypto.randomUUID(),restored=new Map();
+ const reverseId='PCR-'+crypto.randomUUID(),restored=new Map(),priorSpringCatalogIds=[];
  const ss=[db.prepare("SELECT CASE WHEN (SELECT id FROM production_consumption_receipts WHERE record_id=? ORDER BY revision DESC LIMIT 1)=? THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(p.recordId,previous.receiptId),db.prepare("INSERT INTO production_consumption_receipts(id,record_id,source_type,revision,policy,status,reason,message,source_kind,source_id,authority_version,actor_id,actor_name) VALUES(?,?,?,?,'if_available','reversed','compensated','مصرف قبلی با سند جبرانی برگشت شد',?,?,?,?,?)").bind(reverseId,p.recordId,p.sourceType,previous.revision+1,previous.sourceKind,previous.sourceId,previous.authorityVersion,user.id,user.displayName)];
  for(const l of lines){const mov='PCMOV-'+crypto.randomUUID();restored.set(l.item_id,(restored.get(l.item_id)||0)+l.quantity);
-  ss.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND item_name=? AND unit=? AND lot_number=? AND catalog_item_id=?) THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(l.item_id,l.warehouse_id,l.item_name,l.unit,l.lot_number,l.catalog_item_id),db.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(l.quantity,p.workDate,l.item_id),db.prepare('INSERT INTO production_consumption_lines(id,receipt_id,item_id,warehouse_id,item_name,unit,quantity,lot_number,catalog_item_id,entity_key,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind('PCL-'+crypto.randomUUID(),reverseId,l.item_id,l.warehouse_id,l.item_name,l.unit,l.quantity,l.lot_number,l.catalog_item_id,l.entity_key,mov),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind(mov,l.warehouse_id,l.item_id,l.item_name,l.unit,l.quantity,l.lot_number,p.workDate,p.recordId,'برگشت مصرف آمار مستقل؛ سند '+reverseId,user.id,user.displayName));
+  const source=await compensationStockFence(db,l,previous.sourceKind);
+  priorSpringCatalogIds.push(source.catalogId);
+  ss.push(db.prepare(`SELECT CASE WHEN EXISTS(${source.sql}) THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...source.args),db.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(l.quantity,p.workDate,l.item_id),db.prepare('INSERT INTO production_consumption_lines(id,receipt_id,item_id,warehouse_id,item_name,unit,quantity,lot_number,catalog_item_id,entity_key,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind('PCL-'+crypto.randomUUID(),reverseId,l.item_id,l.warehouse_id,l.item_name,l.unit,l.quantity,l.lot_number,l.catalog_item_id,l.entity_key,mov),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind(mov,l.warehouse_id,l.item_id,l.item_name,l.unit,l.quantity,l.lot_number,p.workDate,p.recordId,'برگشت مصرف آمار مستقل؛ سند '+reverseId,user.id,user.displayName));
   ss.push(db.prepare("INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,-quantity,?,? FROM assembly_consumptions WHERE id=?").bind('PCASC-'+crypto.randomUUID(),user.id,user.displayName,l.assembly_consumption_id));
  }
  ss.push(db.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','reverse_optional_consumption',?,?,'برگشت دقیق مصرف پیشین',?,?,?)").bind(crypto.randomUUID(),p.sourceType,p.recordId,JSON.stringify({receiptId:reverseId,reverses:previous.receiptId}),user.id,user.displayName));
- if(!cancel)ss.push(...await optionalConsumptionStatements(db,user,{...p,actualConsumptionSource:p.sourceType==='workflow'?previous.sourceId:undefined,restored,priorSpringCatalogIds:lines.map(l=>l.catalog_item_id),reversalUpdates:lines.length,revision:previous.revision+1}));
+ if(!cancel)ss.push(...await optionalConsumptionStatements(db,user,{...p,actualConsumptionSource:p.sourceType==='workflow'?previous.sourceId:undefined,restored,priorSpringCatalogIds,reversalUpdates:lines.length,revision:previous.revision+1}));
  return ss;
 }

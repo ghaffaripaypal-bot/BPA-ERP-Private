@@ -1,5 +1,6 @@
 import {OperationError} from './operation-state.mjs';
 import {purchaseIdentityIssues} from './purchase-identity.mjs';
+import {retiredCatalogLabelGuard,retiredInventoryCatalogMessage} from './inventory-catalog-consolidation.mjs';
 const fail=message=>{throw new OperationError(message,400)};
 /** Validate only inside operation.run perform: committed replay uses persisted evidence. */
 export async function canonicalPurchaseItems(d1,items,previous=[]){
@@ -39,6 +40,9 @@ export function purchaseStockIdentity(item,warehouseId,lot,supplier){return JSON
 export async function purchaseReceiptCatalog(d1,item,user,planned,requestId){
  if(item.catalogItemId||item.freeTextVersion!==1)return {item,statements:[]};
  let master=planned.get(item.itemName),statements=[];
+ const retiredLabel=await retiredCatalogLabelGuard(d1,item.itemName,item.unit);
+ if(retiredLabel.retired)throw new OperationError(`${retiredInventoryCatalogMessage} کد مرجع ${retiredLabel.targetCode} است.`,409);
+ if(retiredLabel.guard)statements.push(retiredLabel.guard);
  const received=await d1.prepare('SELECT i.id AS itemId,i.catalog_item_id AS catalogId FROM purchase_receipt_lines l LEFT JOIN inventory_items i ON i.id=l.inventory_item_id WHERE l.request_id=? AND l.request_line_id=?').bind(requestId,item.lineId).all();
  const ids=new Set(received.results.map(row=>row.catalogId));
  if(received.results.length&&(ids.size!==1||!received.results[0].catalogId))throw new OperationError('پیوند کالای رسید قبلی معتبر نیست؛ پیش از دریافت مانده بررسی کنید.',409);

@@ -9,6 +9,7 @@ import {purchaseReceiptState,purchaseReceiptOriginalLines,purchaseReceiptLotExem
 import {prepareInjectionOutputBackup,injectionOutputRestoreKeys,injectionOutputRestoreStaging} from './injection-output-backup.mjs';
 import {prepareForcepsDefectBackup} from './forceps-defect-backup.mjs';
 import {prepareInjectionMaterialBackup} from './injection-material-fifo-backup.mjs';
+import {inventoryConsolidationAction,inventoryConsolidationStatusView} from './inventory-catalog-consolidation.mjs';
 export class BackupValidationError extends Error {}
 const invalid = message => { throw new BackupValidationError(message); };
 const hostArchiveRestore = 'مسیر پشتیبانی‌شده، بازیابی آرشیو کامل رمزگذاری‌شدهٔ میزبان است.';
@@ -54,6 +55,102 @@ const physicalTables=['inventory_items','inventory_movements'];
 const sameRecords=(a,b)=>sameRows(a,b,[...new Set([...a,...b].flatMap(row=>Object.keys(row)))].sort());
 const returnOriginTable='injection_return_stock_origins';
 const operationalRecipesTable='assembly_flow_recipe_revisions';
+
+async function guardUnmarkedConsolidationRestore(d1,{current,target,allowed,pairs,guards,reject}){
+  if(!pairs.length||!['inventory_catalog','inventory_items'].some(table=>allowed.includes(table)))return;
+  const ids=JSON.stringify([...new Set(pairs.flatMap(pair=>[pair.source_id,pair.target_id]))]);
+  // A partial restore also depends on the unchanged side of these catalog links.
+  const states=async(table,link,fields)=>{
+    if(allowed.includes(table))return [current.data[table],target.data[table]];
+    const projection=fields.flatMap(field=>[`'${field}'`,quote(field)]).join(',');
+    const query=`SELECT json_group_array(json_object(${projection})) AS rows FROM
+      (SELECT * FROM ${quote(table)} WHERE ${quote(link)} IN (SELECT value FROM json_each(?)) ORDER BY id)`;
+    const {rows}=await d1.prepare(query).bind(ids).first();
+    guards.push(d1.prepare(`SELECT CASE WHEN (${query})=? THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(ids,rows));
+    const saved=JSON.parse(rows);
+    return [saved,saved];
+  };
+  const [beforeCatalog,afterCatalog]=await states('inventory_catalog','id',['id','code','base_unit']);
+  const [beforeStock,afterStock]=await states('inventory_items','catalog_item_id',['id','catalog_item_id','item_name','unit']);
+  for(const pair of pairs){
+    const source=pair.source_id,destination=pair.target_id;
+    const priorStockIds=new Set(beforeStock.filter(row=>row.catalog_item_id===source).map(row=>row.id));
+    const sourceWasPresent=beforeCatalog.some(row=>row.id===source);
+    const sourceRemains=afterCatalog.some(row=>row.id===source);
+    const detached=!sourceRemains&&((sourceWasPresent&&priorStockIds.size>0)
+      ||afterStock.some(row=>row.catalog_item_id===source&&(sourceWasPresent||!priorStockIds.has(row.id))));
+    const relinked=afterStock.some(row=>priorStockIds.has(row.id)&&row.catalog_item_id!==source);
+    if(detached||relinked)reject();
+    if(!afterCatalog.some(row=>row.id===source||row.code===pair.source_code)
+      &&afterCatalog.some(row=>row.id===destination&&row.code===pair.target_code&&row.base_unit===pair.unit)
+      &&afterStock.some(row=>row.catalog_item_id===destination&&row.unit===pair.unit&&row.item_name===pair.source_name))reject();
+  }
+}
+
+async function prepareInventoryConsolidationBackup(d1,target,current,allowed){
+  const retained = new Map();
+  const purchaseScope=['purchase_receipt_lines','purchase_receipts','purchase_requests'];
+  const scope = ['inventory_catalog','inventory_items','inventory_movements','inventory_count_lines','inventory_counts',
+    'production_consumption_lines','production_consumption_receipts','stock_reservations',...purchaseScope];
+  if(!scope.some(table=>allowed.includes(table)))return {retained,guards:[]};
+  const view=inventoryConsolidationStatusView;
+  const available=await d1.prepare("SELECT 1 FROM sqlite_schema WHERE type='view' AND name=?").bind(view).first();
+  if(!available)return {retained,guards:[]};
+  const reject=()=>invalid(`بازیابی نباید شناسنامهٔ یکپارچه‌شده یا ردیف‌های مرتبط را بازنویسی کند. ${hostArchiveRestore}`);
+  const receipts=(await d1.prepare(`SELECT * FROM ${view} ORDER BY source_id`).all()).results;
+  const currentReceipts=JSON.stringify(receipts.map(row=>[row.source_id,row.audit_id,row.action,row.before_data,row.after_data]));
+  const guards=[d1.prepare(`SELECT CASE WHEN (SELECT json_group_array(json_array(source_id,audit_id,action,before_data,after_data))
+    FROM (SELECT source_id,audit_id,action,before_data,after_data FROM ${view} ORDER BY source_id))=?
+    THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(currentReceipts)];
+  const activeAction=`${inventoryConsolidationAction}:apply`;
+  const pairs=receipts.filter(row=>row.action!==activeAction);
+  await guardUnmarkedConsolidationRestore(d1,{current,target,allowed,pairs,guards,reject});
+  const active=receipts.filter(row=>row.action===activeAction);
+  if(!active.length)return {retained,guards};
+
+  const lots=new Set(), catalogIds=new Set(), retiredCodes=new Set();
+  for(const entry of active){
+    let lotIds;
+    try {lotIds=JSON.parse(entry.before_data).lotIds;} catch {reject();}
+    if(!Array.isArray(lotIds)||!lotIds.length||!lotIds.every(id=>typeof id==='string'&&id))reject();
+    for(const id of lotIds)lots.add(id);
+    catalogIds.add(entry.source_id);catalogIds.add(entry.target_id);retiredCodes.add(entry.source_code);
+  }
+  const protect=(table,match)=> {
+    if(!allowed.includes(table))return;
+    if(!Array.isArray(current.data[table])||!Array.isArray(target.data[table]))reject();
+    const live=current.data[table].filter(match);
+    if(!sameRecords(live,target.data[table].filter(match)))reject();
+    if(live.length)retained.set(table,new Set(live.map(row=>row.id)));
+  };
+  protect('inventory_catalog',row=>catalogIds.has(row?.id)||[row?.code,row?.barcode].some(value=>retiredCodes.has(String(value??'').trim().toUpperCase())));
+  protect('inventory_items',row=>lots.has(row?.id));
+  protect('inventory_movements',row=>lots.has(row?.item_id));
+  protect('inventory_count_lines',row=>lots.has(row?.inventory_item_id));
+  protect('stock_reservations',row=>active.some(pair=>pair.source_id===row?.catalog_item_id));
+  if(purchaseScope.some(table=>allowed.includes(table))){
+    const linked=(await d1.prepare(`SELECT id,receipt_id,request_id FROM purchase_receipt_lines
+      WHERE inventory_item_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...lots])).all()).results;
+    const receiptsToKeep=new Set(linked.map(row=>row.receipt_id)), requestsToKeep=new Set(linked.map(row=>row.request_id));
+    protect('purchase_receipt_lines',row=>lots.has(row?.inventory_item_id)||receiptsToKeep.has(row?.receipt_id));
+    protect('purchase_receipts',row=>receiptsToKeep.has(row?.id));
+    protect('purchase_requests',row=>requestsToKeep.has(row?.id));
+  }
+  if(allowed.some(table=>table==='production_consumption_lines'||table==='production_consumption_receipts')){
+    const linked=(await d1.prepare(`SELECT DISTINCT receipt_id FROM production_consumption_lines
+      WHERE item_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...lots])).all()).results;
+    const receiptsToKeep=new Set(linked.map(row=>row.receipt_id));
+    protect('production_consumption_lines',row=>lots.has(row?.item_id)||receiptsToKeep.has(row?.receipt_id));
+    protect('production_consumption_receipts',row=>receiptsToKeep.has(row?.id));
+  }
+  if(allowed.includes('inventory_counts')){
+    const linked=(await d1.prepare(`SELECT DISTINCT count_id FROM inventory_count_lines
+      WHERE inventory_item_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...lots])).all()).results;
+    const countIds=new Set(linked.map(row=>row.count_id));
+    protect('inventory_counts',row=>countIds.has(row?.id));
+  }
+  return {retained,guards};
+}
 
 function prepareOperationalRecipeBackup(target,current,allowed){
   if(!allowed.includes(operationalRecipesTable))return target;
@@ -361,11 +458,15 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     visiting.add(name); tables.get(name).dependencies.forEach(visit); visiting.delete(name); visited.add(name); order.push(name);
   };
   allowed.forEach(visit);
+  const consolidation=await prepareInventoryConsolidationBackup(d1,target,current,allowed);
+  const retainedById=consolidation.retained;
+  const retainedLots=new Set([...origins.retainedItems,...(retainedById.get('inventory_items')??[])]);
+  if(retainedLots.size)retainedById.set('inventory_items',retainedLots);
   const changed = new Set(allowed.filter(name => !sameRows(target.data[name], current.data[name], tables.get(name).columns)));
   // Child rows must be removed first when a changed parent is replaced (RESTRICT/CASCADE).
   let expanded = true;
   while (expanded) { expanded = false; for (const name of order) if (!changed.has(name) && tables.get(name).dependencies.some(parent => changed.has(parent))) { changed.add(name); expanded = true; } }
-  const guards = [], inserts = [],stagedProcessingReleases=injectionOutputRestoreStaging(target,current);
+  const guards = [...consolidation.guards], inserts = [],stagedProcessingReleases=injectionOutputRestoreStaging(target,current);
   for (const name of order) {
     const { columns } = tables.get(name); const fields = columns.map(quote).join(',');
     const currentChunks = chunks(current.data[name]);
@@ -376,10 +477,9 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(...currentChunks));
     // HR preflight requires every retained immutable original/decision to be
     // identical in target. Append only missing IDs; never ignore invalid new rows.
-    const retainedKey=name===returnOriginTable?'item_id':name==='inventory_items'&&origins.retainedItems.size?'id':
+    const retainedKey=name===returnOriginTable?'item_id':retainedById.has(name)?'id':
       assemblyModuleImmutableKeys[name]||injectionOutputRestoreKeys[name]||(manualAttendanceBackupTables.includes(name)?'id':null);
-    const retainedIds=name==='inventory_items'&&origins.retainedItems.size?origins.retainedItems:
-      retainedKey?new Set(current.data[name].map(row=>row[retainedKey])):null;
+    const retainedIds=retainedById.get(name)??(retainedKey?new Set(current.data[name].map(row=>row[retainedKey])):null);
     let restoredRows=retainedIds?target.data[name].filter(row=>!retainedIds.has(row[retainedKey])):target.data[name];
     // Keep the validated snapshot intact. A closed batch with newly restored
     // immutable processing events is open only inside this atomic insert plan.
@@ -395,8 +495,12 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       AND a.entity_type='purchase_receipt_line')) THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`)
       .bind(JSON.stringify([...lotExemptions.values()]))]:[]),
     d1.prepare('PRAGMA defer_foreign_keys = ON'),
-    ...[...order].reverse().filter(name => changed.has(name)&&name!==returnOriginTable&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)&&!Object.hasOwn(assemblyModuleImmutableKeys,name)).map(name =>
-      d1.prepare(`DELETE FROM ${quote(name)}${name==='inventory_items'&&origins.retainedItems.size?` WHERE NOT EXISTS(SELECT 1 FROM ${returnOriginTable} o WHERE o.item_id=inventory_items.id)`:''}`)),
+    ...[...order].reverse().filter(name => changed.has(name)&&name!==returnOriginTable&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)&&!Object.hasOwn(injectionOutputRestoreKeys,name)&&!Object.hasOwn(assemblyModuleImmutableKeys,name)).map(name => {
+      const retained=retainedById.get(name);
+      return retained?.size
+        ?d1.prepare(`DELETE FROM ${quote(name)} WHERE id NOT IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...retained]))
+        :d1.prepare(`DELETE FROM ${quote(name)}`);
+    }),
     ...inserts,
     ...[...stagedProcessingReleases].map(([id,status])=>d1.prepare('UPDATE quality_releases SET status=? WHERE id=?').bind(status,id)),
     d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('BACKUP_RESTORE_FOREIGN_KEY_CONFLICT') END"),

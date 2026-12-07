@@ -147,6 +147,28 @@ test('HR amendments migrate after assembly revisions, allow just one open change
   await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'HR_REQUEST_AMENDMENTS_SCHEMA_MISMATCH'});
  }finally{db.close();}
 });
+test('The reviewed catalog consolidation migration installs only inert guards, is replay-safe and detects schema drift',async()=>{
+ const {releaseMigrations,applyPublisherReleaseMigrations}=await runner();
+ const migration=releaseMigrations.find(row=>row.id==='0169-inventory-catalog-consolidations');
+ assert.equal(migration?.mode,'additive');
+ assert.deepEqual(readFileSync(new URL('deployment/node-host/release-migrations/'+migration.file,root)),
+   readFileSync(new URL('drizzle/'+migration.file,root)));
+ const db=fixture();
+ try{
+  db.exec(`INSERT INTO inventory_catalog(id,code,name) VALUES('CAT-E439A4E4-B','EP045','آزمون قدیم');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES('TEST-LOT','WC','CAT-E439A4E4-B','آزمون قدیم',7)`);
+  const facts=['inventory_catalog','inventory_items','audit_events'];
+  const read=()=>facts.map(table=>db.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
+  const before=read();
+  const options={...maintenance,migrations:[migration]};
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[migration.id]});
+  assert.deepEqual(await applyPublisherReleaseMigrations(db,options),{applied:[]});
+  assert.deepEqual(read(),before);
+  assert.equal(db.prepare('SELECT * FROM inventory_catalog_consolidation_active').get(),undefined);
+  db.exec('DROP TRIGGER inventory_consolidation_stock_update');
+  await assert.rejects(applyPublisherReleaseMigrations(db,options),{message:'INVENTORY_CATALOG_CONSOLIDATION_SCHEMA_MISMATCH'});
+ }finally{db.close();}
+});
 test('weight migration rejects orphan references before or after its marker without touching rows',async()=>{
  const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner();
  for(const marked of [false,true]){const db=fixture();try{

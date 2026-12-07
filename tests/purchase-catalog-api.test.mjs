@@ -125,6 +125,79 @@ test('replacement ID revalidates and snapshots new master, duplicate retained li
 test('receipt existing exact-ID pool after name change; stale master unit rejects and no partial inventory',async()=>{fixture();const r=await create();db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(r.id);db.exec("UPDATE inventory_catalog SET name='newname',is_active=0 WHERE id='C';INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('exact','W','C','newname','عدد','L',7),('different','W','D','قطعه','عدد','L',11)");assignStage('receive','usr-ghavamzadeh');let response=await post({action:'mark-received',id:r.id,lots:{0:'L'}});assert.equal(response.status,200,await response.text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='exact'").get().q,9);assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='different'").get().q,11);fixture();const r2=await create();db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(r2.id);assignStage('receive','usr-ghavamzadeh');beforeCommit=()=>db.exec("UPDATE inventory_catalog SET base_unit='kg' WHERE id='C'");response=await post({action:'mark-received',id:r2.id,lots:{0:'L'}});assert.equal(response.status,409);assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM inventory_items').get().n,0)});
 test('selector minimum length and pagination bind cursor to normalized query; unrelated metadata absent',async()=>{fixture();const lookup=await load('app/api/purchase-catalog/route.ts');let response=await lookup.GET(new Request('http://localhost/api/purchase-catalog?q=E'));assert.deepEqual((await response.json()).items,[]);response=await lookup.GET(new Request('http://localhost/api/purchase-catalog?q=EC&pageSize=1'));const first=await response.json();assert.equal(first.items[0].id,'C');assert.ok(first.nextCursor);response=await lookup.GET(new Request('http://localhost/api/purchase-catalog?'+new URLSearchParams({q:'EC',pageSize:'1',cursor:first.nextCursor})));assert.equal((await response.json()).items[0].id,'D');response=await lookup.GET(new Request('http://localhost/api/purchase-catalog?'+new URLSearchParams({q:'other',cursor:first.nextCursor})));assert.equal(response.status,400)});
 test('ambiguous exact catalog receipt destinations reject rather than pick an arbitrary row',async()=>{fixture();const r=await create();db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(r.id);db.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('a','W','C','قطعه','عدد','L',3),('b','W','C','oldname','عدد','L',4)");assignStage('receive','usr-ghavamzadeh');assert.equal((await post({action:'mark-received',id:r.id,lots:{0:'L'}})).status,409);assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,0)});
+
+const plateCatalogId='CAT-4ABC6C58-6';
+const plateOldCatalogId='CAT-4b748789-2';
+const plateName='پیش‌دستی یکبار مصرف';
+const plateOldName='پیش دستی یکبار مصرف';
+async function plateReceiptFixture({audit=true,legacy=false}={}){
+ fixture();
+ db.exec("UPDATE warehouses SET code='WH-CONS' WHERE id='W'");
+ db.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit,barcode) VALUES(?,'EO1456',?,'عدد','EO1456')").run(plateCatalogId,plateName);
+ const stock=db.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,supplier,lot_number,current_qty) VALUES(?,'W',?,?,'عدد','','',?)");
+ stock.run('PLATE-OPENING',plateCatalogId,plateName,250);
+ stock.run('PLATE-PURCHASE',plateCatalogId,plateOldName,1000);
+ if(audit)db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,created_by_user_id,created_by_name)
+  VALUES('PLATE-MERGE','inventory','inventory-catalog-consolidation:apply','inventory_catalog',?,'آزمون',?,'requester','آزمون')`)
+  .run(plateOldCatalogId,JSON.stringify({lotIds:['PLATE-PURCHASE']}));
+ const purchaseItem={itemName:legacy?plateOldName:plateName,unit:'عدد',quantity:2,warehouseId:'W'};
+ const request=legacy?await historical([purchaseItem]):await create([{...purchaseItem,catalogItemId:plateCatalogId}]);
+ db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(request.id);
+ assignStage('receive','usr-ghavamzadeh');
+ return {action:'mark-received',id:request.id,lots:{0:''}};
+}
+const plateBalances=()=>db.prepare("SELECT id,current_qty AS quantity FROM inventory_items WHERE id GLOB 'PLATE-*' ORDER BY id").all().map(row=>[row.id,row.quantity]);
+
+test('coded plate receiving chooses the single opening row when every sibling came from an audited merge',async()=>{
+ const payload=await plateReceiptFixture(),key=crypto.randomUUID();
+ const response=await post(payload,key);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.deepEqual(plateBalances(),[['PLATE-OPENING',252],['PLATE-PURCHASE',1000]]);
+ const receipt=db.prepare('SELECT inventory_item_id AS stockId,catalog_item_id AS catalogId,item_code AS code FROM purchase_receipt_lines').get();
+ assert.deepEqual({...receipt},{stockId:'PLATE-OPENING',catalogId:plateCatalogId,code:'EO1456'});
+ assert.equal((await post(payload,key)).headers.get('Idempotency-Status'),'replayed');
+ assert.deepEqual(plateBalances(),[['PLATE-OPENING',252],['PLATE-PURCHASE',1000]]);
+});
+
+for(const changePriorLink of [false,true])test(`coded plate receiving ${changePriorLink?'rejects a concurrent change to':'honors'} the prior receipt stock link`,async()=>{
+ const {id}=await plateReceiptFixture();
+ db.prepare("DELETE FROM inventory_items WHERE id='PLATE-OPENING'").run();
+ const payload={action:'mark-received',id,receiptLines:[{lineId:stored(id)[0].lineId,quantity:1,lotNumber:''}]};
+ const first=await post(payload);
+ assert.equal(first.status,200,await first.clone().text());
+ db.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('PLATE-OPENING','W',?,?,'عدد',250)").run(plateCatalogId,plateName);
+ const priorStockLink=()=>db.prepare('SELECT inventory_item_id AS stockId FROM purchase_receipt_lines').all().map(row=>row.stockId);
+ assert.deepEqual(priorStockLink(),['PLATE-PURCHASE']);
+ if(changePriorLink)beforeCommit=()=>db.prepare("UPDATE purchase_receipt_lines SET inventory_item_id='PLATE-OPENING'").run();
+ const response=await post(payload);
+ assert.equal(response.status,changePriorLink?409:200,await response.clone().text());
+ assert.deepEqual(plateBalances(),[['PLATE-OPENING',250],['PLATE-PURCHASE',changePriorLink?1001:1002]]);
+ assert.deepEqual(priorStockLink(),changePriorLink?['PLATE-OPENING']:['PLATE-PURCHASE','PLATE-PURCHASE']);
+});
+
+for(const mode of ['missing audit','extra matching stock','changed stock at commit','changed audit at commit'])test(`coded plate receiving rejects ambiguous stock with ${mode}`,async()=>{
+ const payload=await plateReceiptFixture({audit:mode!=='missing audit'});
+ const addStock=()=>db.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('PLATE-ADDED','W',?,?,'عدد',5)").run(plateCatalogId,plateName);
+ if(mode==='extra matching stock')addStock();
+ if(mode==='changed stock at commit')beforeCommit=addStock;
+ if(mode==='changed audit at commit')beforeCommit=()=>db.prepare('UPDATE audit_events SET before_data=? WHERE id=\'PLATE-MERGE\'').run(JSON.stringify({lotIds:[]}));
+ const response=await post(payload);
+ assert.equal(response.status,409,await response.clone().text());
+ assert.deepEqual(plateBalances().filter(([id])=>id!=='PLATE-ADDED'),[['PLATE-OPENING',250],['PLATE-PURCHASE',1000]]);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM purchase_receipt_lines').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n,0);
+});
+
+test('legacy plate receiving still uses its historical name and leaves the purchase snapshot blank',async()=>{
+ const payload=await plateReceiptFixture({legacy:true}),snapshot=stored(payload.id);
+ const response=await post(payload);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.deepEqual(plateBalances(),[['PLATE-OPENING',250],['PLATE-PURCHASE',1002]]);
+ assert.deepEqual(stored(payload.id),snapshot);
+ const receipt=db.prepare('SELECT inventory_item_id AS stockId,catalog_item_id AS catalogId,item_code AS code FROM purchase_receipt_lines').get();
+ assert.deepEqual({...receipt},{stockId:'PLATE-PURCHASE',catalogId:'',code:''});
+});
+
 for(const order of ['linked-first','legacy-first'])for(const pool of ['empty','legacy','canonical','different','unknown'])test(`mixed receipt ${order} with ${pool} existing pool keeps identities independent`,async()=>{
  fixture();const legacy={itemName:'قطعه',unit:'عدد',quantity:3,warehouseId:'W'},items=order==='linked-first'?[line,legacy]:[legacy,line];const r=await historical(items);db.prepare("UPDATE purchase_requests SET status='purchased' WHERE id=?").run(r.id);
  if(pool!=='empty')db.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('prior','W',?,'قطعه','عدد','L',7)").run({legacy:'',canonical:'C',different:'D',unknown:'missing'}[pool]);

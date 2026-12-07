@@ -11,6 +11,7 @@ import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage
 import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
 import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
 import {canonicalPurchaseItems,purchaseStockIdentity,purchaseReceiptCatalog} from "../../lib/purchase-catalog.mjs";
+import {isCodedPlateReceipt,planConsolidatedPlateReceipt} from '../../lib/purchase-plate-stock.mjs';
 import {purchaseCreateQuantityIssues,purchaseCreateQuantity} from '../../lib/purchase-form.mjs';
 import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
 import {purchaseDelayReadback} from '../../lib/purchase-delay.mjs';
@@ -526,31 +527,35 @@ export async function POST(request: Request) {
           const resolved=await purchaseReceiptCatalog(d1,item,user,plannedCatalog,id),stockItem=resolved.item;
           statements.push(...resolved.statements);
           const identity=purchaseStockIdentity(stockItem,warehouse.id,lot,supplier);
-          let target=planned.get(identity);
-          let itemId=target?.id;
-          if(!itemId){
+          const codedPlate=isCodedPlateReceipt(item);
+          let target=codedPlate?undefined:planned.get(identity);
+          if(!target){
             const candidates=stockItem.catalogItemId
               ?await d1.prepare(`SELECT id,unit,catalog_item_id AS catalogId,item_name AS name,current_qty AS quantity FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=? AND lot_number=? AND supplier=? AND ${ordinaryOrigin} LIMIT 2`).bind(warehouse.id,stockItem.catalogItemId,lot,supplier).all<{id:string;unit:string;catalogId:string;name:string;quantity:number}>()
               :await d1.prepare(`SELECT id,unit,catalog_item_id AS catalogId,item_name AS name,current_qty AS quantity FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=? AND supplier=? AND ${ordinaryOrigin} LIMIT 2`).bind(warehouse.id,item.itemName,lot,supplier).all<{id:string;unit:string;catalogId:string;name:string;quantity:number}>();
-            if(candidates.results.length>1)return Response.json({error:'چند موجودی با همین مشخصات وجود دارد؛ مقصد دقیق را بررسی کنید.'},{status:409});
-            const existing=candidates.results[0];
+            const ambiguous=candidates.results.length>1;
+            const plate=ambiguous&&codedPlate?await planConsolidatedPlateReceipt(d1,{requestId:id,lineId:item.lineId,warehouseId:warehouse.id,lot,supplier,ordinaryOrigin}):null;
+            if(ambiguous&&!plate)return Response.json({error:'چند موجودی با همین مشخصات وجود دارد؛ مقصد دقیق را بررسی کنید.'},{status:409});
+            const existing=plate?.existing??candidates.results[0];
             if(existing&&existing.unit!==item.unit)return Response.json({error:'واحد قلم خرید با موجودی همان Lot یکسان نیست؛ واحد معتبر را بررسی کنید.'},{status:409});
             if(existing)receiptGuards.push(await injectionOutputGenericStockGuard(d1,existing.id));
-            itemId=existing?.id||`ITEM-${crypto.randomUUID()}`;
+            const itemId:string=existing?.id||`ITEM-${crypto.randomUUID()}`;
             if(!quantities.has(itemId))quantities.set(itemId,existing?.quantity||0);
             const catalogId=existing?.catalogId||stockItem.catalogItemId||'';
             const keyWhere=stockItem.catalogItemId?'warehouse_id=? AND catalog_item_id=? AND lot_number=? AND supplier=?':'warehouse_id=? AND item_name=? AND lot_number=? AND supplier=?';
             const keyArgs=[warehouse.id,stockItem.catalogItemId||item.itemName,lot,supplier];
-            receiptGuards.push(d1.prepare(`SELECT CASE WHEN (SELECT count(*) FROM inventory_items WHERE ${keyWhere} AND ${ordinaryOrigin})=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(...keyArgs,existing?1:0));
+            if(plate)receiptGuards.push(plate.guard);
+            else receiptGuards.push(d1.prepare(`SELECT CASE WHEN (SELECT count(*) FROM inventory_items WHERE ${keyWhere} AND ${ordinaryOrigin})=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(...keyArgs,existing?1:0));
             if(existing){
               receiptGuards.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND catalog_item_id=? AND item_name=? AND unit=? AND supplier=? AND lot_number=? AND current_qty=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(existing.id,warehouse.id,existing.catalogId,existing.name,item.unit,supplier,lot,existing.quantity));
             }else{
               statements.push(d1.prepare(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,item_category,unit,supplier,lot_number,current_qty,min_qty,last_movement_at) VALUES(?,?,?,?,'purchase',?,?,?,0,0,?)`).bind(itemId,warehouse.id,catalogId,item.itemName,item.unit,supplier,lot,date));
             }
-            target={id:itemId,catalogId};planned.set(identity,target);
+            target={id:itemId,catalogId};if(!codedPlate)planned.set(identity,target);
           }
+          const itemId=target.id;
           // Legacy target identity is captured from exactly one PREEXISTING old-key row, never backfilled onto the line.
-          statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND catalog_item_id=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(itemId,target!.catalogId));
+          statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND catalog_item_id=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END").bind(itemId,target.catalogId));
           statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND unit=? AND lot_number=? AND ${ordinaryOrigin}) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(itemId,warehouse.id,item.unit,lot));
           statements.push(stockResultGuard(d1,itemId,warehouse.id,quantity));
           const exactNext=exactQuantitySum([quantities.get(itemId)||0,quantityText]),nextQuantity=Number(exactNext);
