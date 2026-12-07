@@ -97,7 +97,7 @@ export function pendingPurchaseReceiptDiscrepancies(request,state){
 }
 
 export function purchaseReceiptInput(request,payload,state,{optionalLotWarehouseId=''}={}){
- if(payload.invoiceNo!==undefined&&typeof payload.invoiceNo!=='string')invalid('شماره فاکتور باید متن باشد.',400);
+ if(payload.invoiceNo!==undefined&&typeof payload.invoiceNo!=='string')invalid('شماره فاکتور/قبض باید متن باشد.',400);
  const invoiceNo=payload.invoiceNo?.trim()??'';
  const originals=purchaseReceiptOriginalLines(request.items);let rows=payload.receiptLines;
  if(rows===undefined){const lots=payload.lots&&typeof payload.lots==='object'?payload.lots:{};rows=originals.map((item,index)=>({lineId:item.lineId,quantity:state.lines[index].remainingQuantity,lotNumber:String(lots[index]??'').trim()}))}

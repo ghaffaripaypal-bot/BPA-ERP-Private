@@ -72,7 +72,7 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
   await navigate('receive');
   await js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='تحویل انبار').click()");
   await wait("document.querySelector('[name=receiptQuantity_0]')!==null",'real quantity editor');console.log('editor mounted',width);await page.evaluate(()=>document.fonts.ready);assert.match(await js("getComputedStyle(document.querySelector('.purchase-receipt-editor')).fontFamily"),/BPA-Vazir/);assert.equal(await js("document.fonts.check('14px BPA-Vazir')"),true);await page.locator('.purchase-receipt-editor').screenshot({path:path.join(out,`editor-${width}.png`)});
-  const invoice = page.getByRole('textbox',{name:'شماره فاکتور',exact:true});
+  const invoice = page.getByRole('textbox',{name:'شماره فاکتور/قبض',exact:true});
   assert.equal(await invoice.count(),1);
   assert.equal(await invoice.getAttribute('required'),null);
   await invoice.fill('00127-A');
@@ -86,6 +86,7 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
   assert.deepEqual(await js('window.__payloads[0].receiptLines'),[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'},{lineId:'legacy:1',quantity:0,lotNumber:''}]);
   assert.equal(await js('window.__payloads[0].invoiceNo'),'00127-A');
   await page.locator('[data-receipt-id=R1]').getByText('00127-A',{exact:true}).waitFor();
+  assert.match(await page.locator('[data-receipt-id=R1]').textContent(), /شماره فاکتور\/قبض 00127-A/u);
   assert.equal(await js("document.body.innerText.includes('دریافت بخشی')"),true);
   await page.getByRole('button',{name:'اعلام تحویل‌نشدن مانده'}).click();
   await wait("window.__lastReported?.id==='LOCAL-P'",'explicit report without a new receipt');

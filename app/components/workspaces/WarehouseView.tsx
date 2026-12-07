@@ -2234,8 +2234,8 @@ export function WarehouseView({
               defaultValue={toJalaliString(new Date())}
             />
             <label>
-              شماره فاکتور
-              <input name="referenceNo" placeholder="اختیاری" />
+              {movementType === "in" ? "شماره فاکتور/قبض" : "شماره فاکتور"}
+              <input name="referenceNo" placeholder="اختیاری" dir={movementType === "in" ? "auto" : undefined} />
             </label>
             <label>
               {firstReceipt ? "دلیل ثبت" : "توضیحات"}

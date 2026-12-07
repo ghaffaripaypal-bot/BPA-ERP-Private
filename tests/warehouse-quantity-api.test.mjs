@@ -149,6 +149,51 @@ const openingStock = () => db.prepare(`
   FROM inventory_items WHERE warehouse_id='opening-raw' ORDER BY catalog_item_id
 `).all().map(row => ({ ...row }));
 
+test('ordinary inbound retains optional invoice text for authorized raw and consumable movements in history', async () => {
+  openingFixture();
+  db.exec(`
+    INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('receipt-cons','WH-CONS','مصرفی آزمایشی','consumable');
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('receipt-cons-item','TEST-CONS-ITEM','قلم مصرفی','عدد');
+    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
+      VALUES('OLD-STOCK','opening-raw','opening-other','ماده آزمایشی','کیلوگرم',7,'OLD-LOT');
+    INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+      VALUES('OLD-MOV','in','opening-raw','OLD-STOCK','ماده آزمایشی','کیلوگرم',7,'OLD-LOT','1405/07/01','OLD-REF','old','old');
+  `);
+  const raw = firstReceipt({ firstReceipt: undefined, referenceNo: ' 0007-F ' });
+  const consumables = {...raw, warehouseId: 'receipt-cons', catalogItemId: 'receipt-cons-item',
+    lotNumber: '', quantity: 2, referenceNo: '۰۰۴۸/ق'};
+  for (const payload of [raw, consumables, {...consumables, referenceNo: ''}]) {
+    const response = await post(api, payload);
+    assert.equal(response.status, 201, await response.text());
+  }
+  const historyRequest = () => new Request('http://localhost/api/warehouses?action=movement-history&pageSize=100');
+  let response = await api.GET(historyRequest());
+  assert.equal(response.status, 200, await response.clone().text());
+  const {movements} = await response.json();
+  const records = new Map(movements.map(movement => [movement.referenceNo, movement]));
+  for (const [reference, warehouseId, lot, quantity, unit] of [
+    ['0007-F', 'opening-raw', 'TEST-OPENING-LOT', 2.125, 'کیلوگرم'],
+    ['۰۰۴۸/ق', 'receipt-cons', '', 2, 'عدد'],
+    ['', 'receipt-cons', '', 2, 'عدد'],
+    ['OLD-REF', 'opening-raw', 'OLD-LOT', 7, 'کیلوگرم'],
+  ]) {
+    const row = records.get(reference);
+    assert.ok(row, reference);
+    assert.deepEqual([row.warehouseId,row.lotNumber,row.quantity,row.unit,row.movementType], [warehouseId,lot,quantity,unit,'in']);
+  }
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE warehouse_id='receipt-cons'").get().current_qty, 4);
+
+  actor = {id: 'raw-reader', roleTitle: 'کارمند', displayName: 'آزمایشی'};
+  db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('raw-reader','raw-reader','آزمایشی','کارمند')");
+  db.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record) VALUES('RAW-VIEW','opening-raw','raw-reader',1,0)");
+  const before = snapshot();
+  assert.equal((await post(api, {...consumables, referenceNo: 'DENIED'})).status, 403);
+  assert.deepEqual(snapshot(), before);
+  response = await api.GET(historyRequest());
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.deepEqual((await response.json()).movements.map(row => row.referenceNo).sort(), ['0007-F','OLD-REF']);
+});
+
 test('first receipt uses the assigned raw catalog and ordinary ledger once, including real zero rows', async () => {
   openingFixture();
   const invalid = [
@@ -173,15 +218,16 @@ test('first receipt uses the assigned raw catalog and ordinary ledger once, incl
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n, 0);
 
   for (const catalogItemId of ['opening-ppa2', 'opening-other']) {
-    const response = await post(api, firstReceipt({ catalogItemId }));
+    const referenceNo = catalogItemId === 'opening-ppa2' ? '0008-OPEN' : '';
+    const response = await post(api, firstReceipt({ catalogItemId, referenceNo }));
     assert.equal(response.status, 201, await response.text());
   }
   assert.deepEqual(openingStock(), ['opening-other', 'opening-ppa2'].map(catalog => ({
     catalog, lot: 'TEST-OPENING-LOT', unit: 'کیلوگرم', quantity: 2.125,
   })));
-  const ledger = () => db.prepare('SELECT movement_type, quantity, notes FROM inventory_movements').all().map(row => ({ ...row }));
-  const expectedLedger = Array.from({ length: 2 }, () => ({
-    movement_type: 'in', quantity: 2.125, notes: 'علت آزمایشی ثبت موجودی',
+  const ledger = () => db.prepare('SELECT movement_type, quantity, notes, reference_no FROM inventory_movements ORDER BY rowid').all().map(row => ({ ...row }));
+  const expectedLedger = ['0008-OPEN', ''].map(reference_no => ({
+    movement_type: 'in', quantity: 2.125, notes: 'علت آزمایشی ثبت موجودی', reference_no,
   }));
   assert.deepEqual(ledger(), expectedLedger);
 

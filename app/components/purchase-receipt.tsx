@@ -36,7 +36,7 @@ export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel
   }}>
     <h4>ثبت دریافت خرید به انبار</h4>
     <p>مقدار واقعی تحویل را وارد کنید. برای قلم تحویل‌نشده صفر بگذارید. مقدار بیشتر از مانده به‌عنوان مازاد رسید ثبت می‌شود و اصل درخواست حفظ می‌شود.{rows.some(row=>row.lotRequired)&&' برای قلمی که فیلد Lot / پارت دارد، مقدار مثبت به Lot نیاز دارد.'}</p>
-    <label>شماره فاکتور<input name="invoiceNo" placeholder="اختیاری" dir="auto" autoComplete="off" disabled={busy} value={invoiceNo} onChange={event=>setInvoiceNo(event.currentTarget.value)}/></label>
+    <label>شماره فاکتور/قبض<input name="invoiceNo" placeholder="اختیاری" dir="auto" autoComplete="off" disabled={busy} value={invoiceNo} onChange={event=>setInvoiceNo(event.currentTarget.value)}/></label>
     {needsStaging&&<label>انبار دریافت اولیه نزد قوام‌زاده<select name="stagingWarehouseId" required disabled={busy} value={stagingWarehouseId} onChange={event=>setStagingWarehouseId(event.target.value)}><option value="">انتخاب انبار دریافت اولیه</option>{warehouses.filter(w=>w.keeperUserId==='usr-ghavamzadeh'&&w.code!=='WH-CLEAN').map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select><small>ورود کلین‌روم پس از تحویل قوام‌زاده و شمارش واحدی ثبت می‌شود.</small></label>}
     {rows.map((row,index)=>{const overage=purchaseReceiptOverage(row);return <fieldset id={`purchase-receipt-${index}`} key={row.lineId} disabled={busy||row.remainingQuantity===0}>
       <legend>{row.itemName} · {row.unit}</legend>
@@ -71,7 +71,7 @@ export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId=''
       <header><h5>رسید <bdi dir="ltr">{receipt.receiptNo}</bdi></h5>{onSelect&&<button type="button" className="secondary no-print" onClick={()=>onSelect(receipt.id)}>{selectedReceiptId===receipt.id?'رسید انتخاب‌شده':'انتخاب این رسید'}</button>}</header>
       {selectedReceiptId===receipt.id&&<strong className="purchase-receipt-selected">رسید این عملیات</strong>}
       <p>ثبت‌کننده: {receipt.receivedByName} · زمان ثبت (تهران): <bdi>{formatReceivedAt(receipt.receivedAt)}</bdi> · تاریخ ورود: <bdi>{number(receipt.movementDate)}</bdi></p>
-      {receipt.invoiceNo&&<p>شماره فاکتور <bdi>{receipt.invoiceNo}</bdi></p>}
+      {receipt.invoiceNo&&<p>شماره فاکتور/قبض <bdi>{receipt.invoiceNo}</bdi></p>}
       <p>شناسهٔ رسید: <a href={`?view=purchase&request=${encodeURIComponent(request.id)}&purchaseReceiptId=${encodeURIComponent(receipt.id)}`}><bdi dir="ltr">{receipt.id}</bdi></a></p>
       {receipt.lines.map(line=><div className="purchase-receipt-line-trace" key={line.id}><b>{line.itemCode?`${line.itemCode} · `:''}{line.itemName}</b><span>{number(line.quantity)} {line.unit} · Lot: <bdi dir="ltr">{line.lotNumber}</bdi> · {warehouses.find(w=>w.id===line.warehouseId)?.name||line.warehouseId}{line.supplierName?` · ${line.supplierName}`:''}</span>{line.custody&&<small>دریافت اولیه نزد قوام‌زاده: {warehouses.find(w=>w.id===line.custody?.sourceWarehouseId)?.name||line.custody.sourceWarehouseId}؛ ورود کلین‌روم پس از شمارش واحدی</small>}<small>ردیف اصل: <bdi dir="ltr">{line.requestLineId}</bdi></small><small>گردش انبار: <a href={`?view=purchase&request=${encodeURIComponent(request.id)}&purchaseMovementId=${encodeURIComponent(line.movementId)}`}><bdi dir="ltr">{line.movementId}</bdi></a></small><small>هویت موجودی: <bdi dir="ltr">{line.inventoryItemId}</bdi></small></div>)}
     </article>)}</div>
