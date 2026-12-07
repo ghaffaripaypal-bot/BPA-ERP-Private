@@ -1,10 +1,11 @@
-import test from 'node:test';import assert from 'node:assert/strict';import path from 'node:path';import {pathToFileURL} from 'node:url';
+import '../scripts/browser-test-runtime.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';
 const fixtureBase=process.env.BPA_INJECTION_FIXTURE_URL||'http://127.0.0.1:4185';
-const pw=pathToFileURL(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href;
+const pw=process.env.BPA_PLAYWRIGHT_MODULE;
 
 test('filtered injection part shows all matching machines with the same dates and totals',{timeout:60000},async()=>{
  const {chromium}=await import(pw);
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await chromium.launch({headless:true});
  try{
   for(const width of [1440,390]){
    const page=await browser.newPage({viewport:{width,height:980}});
@@ -43,7 +44,7 @@ test('filtered injection part shows all matching machines with the same dates an
 });
 
 test('injection programs preserve part dates, page complete batches and retain fixed role actions',{timeout:60000},async()=>{
- const {chromium}=await import(pw),b=await chromium.launch({channel:'chrome',headless:true});try{const p=await b.newPage();
+ const {chromium}=await import(pw),b=await chromium.launch({headless:true});try{const p=await b.newPage();
  for(const width of [1440,390]){await p.setViewportSize({width,height:1000});await p.goto(fixtureBase+'/tests/fixtures/injection-workspace.html?role=yazdan');await p.getByRole('heading',{name:'برنامه تزریق',exact:true}).waitFor();
   if(width===390){assert.equal(await p.locator('.injection-program').count(),20);await p.locator('[data-program="P0"] summary').click();const dates=await p.locator('[data-program="P0"] .injection-part-dates').allTextContents();assert.ok(dates[0].includes('۱۴۰۵/۰۷/۲۷'));assert.ok(dates[1].includes('۱۴۰۵/۰۷/۲۹'));}
   const selector=id=>width===390?`.injection-plan-cards [data-part="${id}"]`:`.injection-list-table tr[data-workbench-record="${id}"]`,approve=p.locator(selector('P0')).getByRole('button',{name:'تأیید همین قالب',exact:true});
@@ -54,10 +55,10 @@ test('injection programs preserve part dates, page complete batches and retain f
 });
 
 test('mobile notification target opens the visible matching part instead of a hidden table row',{timeout:30000},async()=>{
- const {chromium}=await import(pw),b=await chromium.launch({channel:'chrome',headless:true});try{const p=await b.newPage({viewport:{width:390,height:1000}});await p.goto(fixtureBase+'/tests/fixtures/injection-workspace.html?role=arefnia');await p.locator('[data-program="P0"]').waitFor();const result=await p.evaluate(async()=>{const {findVisibleWorkbenchTarget}=await import('/app/lib/workbench-focus.mjs');const row=findVisibleWorkbenchTarget(document.querySelector('main'),'P0-2');return{visible:!!row?.getClientRects().length,card:!!row?.closest('.injection-plan-cards'),open:row?.closest('details')?.open};});assert.deepEqual(result,{visible:true,card:true,open:true});}finally{await b.close();}
+ const {chromium}=await import(pw),b=await chromium.launch({headless:true});try{const p=await b.newPage({viewport:{width:390,height:1000}});await p.goto(fixtureBase+'/tests/fixtures/injection-workspace.html?role=arefnia');await p.locator('[data-program="P0"]').waitFor();const result=await p.evaluate(async()=>{const {findVisibleWorkbenchTarget}=await import('/app/lib/workbench-focus.mjs');const row=findVisibleWorkbenchTarget(document.querySelector('main'),'P0-2');return{visible:!!row?.getClientRects().length,card:!!row?.closest('.injection-plan-cards'),open:row?.closest('details')?.open};});assert.deepEqual(result,{visible:true,card:true,open:true});}finally{await b.close();}
 });
 test('mobile executor starts and completes each part of a multi-part program independently',{timeout:30000},async()=>{
- const {chromium}=await import(pw),b=await chromium.launch({channel:'chrome',headless:true});try{const p=await b.newPage({viewport:{width:390,height:1000}});await p.goto(fixtureBase+'/tests/fixtures/injection-workspace.html?role=arefnia');await p.locator('[data-program="P0"] summary').click();
+ const {chromium}=await import(pw),b=await chromium.launch({headless:true});try{const p=await b.newPage({viewport:{width:390,height:1000}});await p.goto(fixtureBase+'/tests/fixtures/injection-workspace.html?role=arefnia');await p.locator('[data-program="P0"] summary').click();
   const second=p.locator('[data-part="P0-2"]');await second.getByRole('button',{name:'شروع اجرا',exact:true}).click({timeout:3000});await p.getByText('وضعیت برنامه ثبت شد.',{exact:true}).waitFor();assert.equal((await p.evaluate(()=>window.testPosts))[0].id,'P0-2');await second.getByRole('button',{name:'اتمام اجرا',exact:true}).click();await p.waitForFunction(()=>window.testPosts.length===2);assert.equal((await p.evaluate(()=>window.testPosts))[1].action,'complete');assert.equal((await p.evaluate(()=>window.testPosts))[1].id,'P0-2');await p.locator('[data-part="P0"]').getByRole('button',{name:'شروع اجرا',exact:true}).waitFor();assert.equal(await second.getByRole('button',{name:'اتمام اجرا',exact:true}).count(),0);
  }finally{await b.close();}
 });
