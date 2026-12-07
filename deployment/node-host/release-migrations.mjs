@@ -90,12 +90,14 @@ export const releaseMigrations=Object.freeze([
  {id:'0169-inventory-catalog-consolidations',file:'0169_inventory_catalog_consolidations.sql',mode:'additive'},
  {id:'0170-purchase-receipt-invoice-no',file:'0170_purchase_receipt_invoice_no.sql',mode:'additive'},
  {id:'0171-inventory-movement-invoice-no',file:'0171_inventory_movement_invoice_no.sql',mode:'additive'},
+ {id:'0172-leave-request-sms',file:'0172_leave_request_sms.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
  '0136-warehouse-stock-locations':{warehouse_stock_locations:'table'},
  '0137-two-stage-leave':{personnel_leave_supervisors:'table',idx_leave_supervisors_account:'index',personnel_leave_approvals:'table'},
 };
+const leaveRequestSmsSchema={leave_request_sms:'table',idx_leave_request_sms_due:'index'};
 function additiveDefinitions(source,expected,errorCode){
  const definitions=new Map();
  for(const statement of source.split(';').map(value=>value.trim()).filter(Boolean)){
@@ -177,6 +179,9 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    if(group.length>1&&installed.some(Boolean)&&!installed.every(Boolean))throw Error('PARTIAL_RELEASE_MIGRATION_GROUP');
    for(const [index,migration] of group.entries()){
     const additive0420=Object.hasOwn(schema0420,migration.id)?additiveDefinitions(contents[index],schema0420[migration.id],'RELEASE_0420_SCHEMA_MISMATCH'):null;
+    const leaveSmsError='LEAVE_REQUEST_SMS_SCHEMA_MISMATCH';
+    const leaveSmsDefinitions=migration.id==='0172-leave-request-sms'
+     ?additiveDefinitions(contents[index],leaveRequestSmsSchema,leaveSmsError):null;
     const reviewedRule=reviewedSchemaMigrations.get(migration.id);
     const reviewedDefinitions=reviewedRule?reviewedSchemaDefinitions(contents[index],reviewedRule):null;
     const changeoverError='INJECTION_CHANGEOVER_SCHEMA_MISMATCH';
@@ -217,6 +222,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const rawTransferCatalog=migration.id==='0166-raw-parts-transfer-catalog'
      ?['warehouse_transfers','raw_parts_catalog_id','RAW_PARTS_TRANSFER_CATALOG_SCHEMA_MISMATCH']:null;
     if(installed[index]){
+     if(leaveSmsDefinitions)verifyAdditiveSchema(database,leaveSmsDefinitions,leaveSmsError);
      if(reviewedDefinitions)verifyAdditiveSchema(database,reviewedDefinitions,reviewedRule.error);
      if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
      if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
@@ -341,6 +347,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      executable='';
     }
     database.exec(executable);
+    if(leaveSmsDefinitions)verifyAdditiveSchema(database,leaveSmsDefinitions,leaveSmsError);
     if(migration.id==='0152-injection-request-catalog-source')verifyCatalogIdentityColumn(database,'injection_material_requests','requested_material_catalog_id','INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');
     if(rawTransferCatalog)verifyCatalogIdentityColumn(database,...rawTransferCatalog);
     if(reviewedDefinitions)verifyAdditiveSchema(database,reviewedDefinitions,reviewedRule.error);

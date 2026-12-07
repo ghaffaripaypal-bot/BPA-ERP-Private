@@ -241,7 +241,8 @@ test('invoice release protects both existing ledgers and accepts only the new em
   CREATE TABLE inventory_movements(id TEXT PRIMARY KEY, reference_no TEXT NOT NULL, quantity REAL);
   INSERT INTO purchase_receipts VALUES('P','RCV-001');
   INSERT INTO inventory_movements VALUES('M','QC-001',3.5);`);
- const migrations=releaseMigrations.slice(-2);
+ const invoiceMigrations=['0170-purchase-receipt-invoice-no','0171-inventory-movement-invoice-no'];
+ const migrations=releaseMigrations.filter(({id})=>invoiceMigrations.includes(id));
  assert.deepEqual(migrations.map(({id,mode})=>[id,mode]),[
   ['0170-purchase-receipt-invoice-no','additive'],
   ['0171-inventory-movement-invoice-no','additive'],

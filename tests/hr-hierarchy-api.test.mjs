@@ -11,6 +11,7 @@ import {todayInTehran} from '../app/lib/factory-integrity.mjs';
 import {backfillHrOrgDefaults} from '../app/lib/hr-org.mjs';
 import {hrReviewNotificationTarget} from '../app/lib/notification-target.mjs';
 import {personalSoundSnapshot} from '../app/lib/personal-sound-events.mjs';
+import {applyPublisherReleaseMigrations,releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const manager='usr-milad-zamani',rostami='usr-0a582200-0';
@@ -723,4 +724,110 @@ test('new leave and overtime notify the actual manager once per record without e
  setActor(rostami);assert.equal((await post(work('PER-HR-001'))).status,200);assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE user_id=?").get(rostami).n,0);
  setActor('usr-abdoli');assert.equal((await post(work('PER-HR-007'))).status,200);
  assert.equal(db.prepare('SELECT status FROM personnel_work_approvals WHERE work_id=(SELECT id FROM personnel_work_records WHERE personnel_id=? ORDER BY rowid DESC LIMIT 1)').get('PER-HR-007').status,'pending_manager');
+});
+
+const leaveSmsRows=()=>db.prepare('SELECT leave_id,state,attempts,result_code FROM leave_request_sms ORDER BY rowid').all();
+const insertLegacyLeave=()=>db.exec(`INSERT INTO personnel_leaves
+ (id,personnel_id,personnel_name,leave_type,leave_category,leave_date,status,created_by_user_id,created_by_name)
+ VALUES('legacy-leave','PER-HR-002','فرد آزمایشی','daily','annual','1405/07/19','registered','usr-abdoli','ثبت‌کنندهٔ آزمایشی')`);
+
+test('a fresh leave queues one SMS; a rejected write, retry, edit and older records queue none',async()=>{
+ await fixture();
+ const reviewer=factoryManager(db);
+ setActor('usr-abdoli');
+ actor.roleTitle='آزمون';
+ const payload=leave('PER-HR-002');
+ assert.equal((await post(leave('FOREIGN'))).status,403);
+ assert.equal((await post({...payload,leaveDate:'1405/13/01'})).status,400);
+ db.exec("CREATE TRIGGER fail_leave_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'LOCAL_LEAVE_AUDIT_FAILURE'); END");
+ assert.equal((await post(payload)).status,500);
+ db.exec('DROP TRIGGER fail_leave_audit');
+ assert.equal(db.prepare('SELECT count(*) n FROM personnel_leaves').get().n,0);
+ assert.equal(db.prepare('SELECT count(*) n FROM user_notifications').get().n,0);
+ assert.deepEqual(leaveSmsRows(),[]);
+ insertLegacyLeave();
+
+ const response=await post(payload);
+ assert.equal(response.status,200,await response.clone().text());
+ const {operationSummary}=await response.json();
+ const id=operationSummary.id;
+ assert.deepEqual(leaveSmsRows().map(row=>[row.leave_id,row.state]),[[id,'queued']]);
+ assert.equal(db.prepare('SELECT user_id FROM user_notifications WHERE dedupe_key=?').get(`leave-final:${id}:${reviewer.id}`).user_id,reviewer.id);
+ assert.equal((await post(payload)).status,409);
+ const row=(await (await get('leaves')).json()).leaves.find(item=>item.id===id);
+ const edited=await post({action:'edit-leave-request',id,expectedRevision:row.revision,leaveType:'daily',leaveDate:payload.leaveDate,leaveEndDate:payload.leaveDate,notes:'ویرایش آزمایشی'});
+ assert.equal(edited.status,200,await edited.clone().text());
+ assert.equal((await post({...payload,leaveDate:'1405/07/21',leaveCategory:'absence'})).status,200);
+ assert.equal((await post(work('PER-HR-002',{workDate:'1405/07/22'}))).status,200);
+ assert.deepEqual(leaveSmsRows().map(row=>row.leave_id),[id]);
+});
+
+test('leave SMS migration preserves historical requests, installs an empty queue, and is replay-safe',async()=>{
+ await fixture();
+ db.exec('DROP TABLE leave_request_sms');
+ insertLegacyLeave();
+ const old=db.prepare('SELECT * FROM personnel_leaves').all();
+ const migration=releaseMigrations.find(row=>row.id==='0172-leave-request-sms');
+ assert.equal(migration?.mode,'additive');
+ const options={environment:'liara-production',productionEnabled:'0',backupVerified:true,migrations:[migration]};
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[migration.id]);
+ assert.deepEqual(db.prepare('SELECT * FROM personnel_leaves').all(),old);
+ assert.deepEqual(leaveSmsRows(),[]);
+ assert.deepEqual((await applyPublisherReleaseMigrations(db,options)).applied,[]);
+ db.exec('DROP INDEX idx_leave_request_sms_due');
+ await assert.rejects(applyPublisherReleaseMigrations(db,options),/LEAVE_REQUEST_SMS_SCHEMA_MISMATCH/);
+});
+
+test('leave SMS uses the current active destination and concurrent workers submit it only once',async()=>{
+ const {drainLeaveRequestSms}=await import('../db/leave-request-sms.mjs');
+ await fixture();
+ const reviewer=factoryManager(db);
+ const setDestination=(mobile,active)=>db.prepare('UPDATE factory_users SET mobile=?,is_active=? WHERE id=?').run(mobile,active,reviewer.id);
+ const calls=[];
+ const send=async (destination,message)=>{calls.push({destination,message});return {sent:true};};
+ setActor('usr-abdoli');
+ assert.equal((await post(leave('PER-HR-002'))).status,200);
+ db.prepare('UPDATE factory_users SET mobile=? WHERE id=?').run('another-account',manager);
+ setDestination('   ',1);
+ await drainLeaveRequestSms(adapter,send);
+ setDestination('inactive-destination',0);
+ await drainLeaveRequestSms(adapter,send);
+ assert.deepEqual(calls,[]);
+ assert.equal(leaveSmsRows()[0].attempts,0);
+
+ setDestination('current-test-destination',1);
+ await Promise.all([drainLeaveRequestSms(adapter,send),drainLeaveRequestSms(adapter,send)]);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].destination,'current-test-destination');
+ assert.match(calls[0].message,/درخواست مرخصی جدید/);
+ assert.doesNotMatch(calls[0].message,/نام|آزمایش|PRIVATE|حقوق/);
+ assert.deepEqual(leaveSmsRows().map(row=>[row.state,row.attempts,row.result_code]),[['accepted',1,'provider_accepted']]);
+});
+
+test('leave SMS retries definite throttling and never retries ambiguous or permanently rejected sends',async()=>{
+ const {drainLeaveRequestSms}=await import('../db/leave-request-sms.mjs');
+ await fixture();
+ const reviewer=factoryManager(db);
+ db.prepare('UPDATE factory_users SET mobile=? WHERE id=?').run('test-destination',reviewer.id);
+ setActor('usr-abdoli');
+ for(const day of [20,21,22,23])assert.equal((await post({...leave('PER-HR-002'),leaveDate:`1405/07/${day}`})).status,200);
+ const due=()=>db.exec("UPDATE leave_request_sms SET next_attempt_at='' WHERE state='queued'");
+ const state=()=>leaveSmsRows().map(row=>[row.state,row.attempts,row.result_code]);
+ db.exec("UPDATE leave_request_sms SET state='sending',attempts=1,attempted_at=datetime('now','-6 minutes') WHERE rowid=4");
+ let calls=0;
+ await drainLeaveRequestSms(adapter,async()=>{
+  calls++;
+  if(calls===1)return {sent:false,reason:'webservice_http_429'};
+  if(calls===2)throw new Error('simulated network interruption');
+  return {sent:false,reason:'webservice_http_403'};
+ });
+ assert.deepEqual(state(),[['queued',1,'webservice_http_429'],['unconfirmed',1,'delivery_unconfirmed'],['failed',1,'webservice_http_403'],['unconfirmed',1,'interrupted']]);
+ const unavailable=async()=>{calls++;return {sent:false,reason:'webservice_not_configured'};};
+ await drainLeaveRequestSms(adapter,unavailable);
+ assert.equal(calls,3);
+ due();await drainLeaveRequestSms(adapter,unavailable);
+ due();await drainLeaveRequestSms(adapter,unavailable);
+ await drainLeaveRequestSms(adapter,unavailable);
+ assert.equal(calls,5);
+ assert.deepEqual(state()[0],['failed',3,'webservice_not_configured']);
 });

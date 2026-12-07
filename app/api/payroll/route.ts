@@ -1048,6 +1048,8 @@ export async function POST(request: Request) {
       if(reviewing&&after.status==="registered")statements.push(...await prepareLeavePenaltyRelief(d1,after));
       if(action==="save-leave"&&after.status==="registered")statements.push(...newHrRecordNotification(d1,user,"leave",id));
       else if(!adjustingTime&&(reviewing||after.status==="pending_supervisor"||after.status==="pending_manager"))statements.push(leaveReviewNotice(d1,after,after.status));
+      if(action==='save-leave'&&after.leaveCategory!=='absence')
+        statements.push(d1.prepare('INSERT INTO leave_request_sms(leave_id) VALUES(?)').bind(id));
       try { await d1.batch(statements); } catch (e) { if (String(e).includes("malformed JSON")) throw new Error("LEAVE_CONFLICT"); throw e; }
       operationSummary={type:"leave",id,action,status:after.status,warning:preparedAllocation.warning};
     } else if (["save-advance","update-advance"].includes(action)) {

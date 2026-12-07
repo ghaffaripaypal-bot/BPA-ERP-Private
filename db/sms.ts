@@ -46,9 +46,11 @@ async function sendIpPanelWebservice(settings: SmsSettings, mobile: string, mess
   return { sent: true, reason: "", provider: "ippanel_webservice" };
 }
 
-export function sendGoodsApprovalSms(mobile: string, message: string) {
+export function sendWebserviceSmsWithReceipt(mobile: string, message: string) {
   return sendIpPanelWebservice(env as unknown as SmsSettings, mobile, message, true);
 }
+
+export const sendGoodsApprovalSms = sendWebserviceSmsWithReceipt;
 
 function workflowPattern(settings: SmsSettings, event: string) {
   if (event.startsWith("purchase_created")) return settings.IP_PANEL_PURCHASE_MANAGER_PATTERN || DEFAULT_PURCHASE_MANAGER_PATTERN;

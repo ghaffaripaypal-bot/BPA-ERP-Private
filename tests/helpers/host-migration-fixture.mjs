@@ -30,7 +30,7 @@ export function seedVerifiedHostSchema(database) {
     '0160_erp_assistant_documents.sql', '0161_erp_assistant_aliases.sql', '0162_personnel_supervision_overrides.sql',
     '0163_goods_requests.sql',
     '0164_goods_request_approvals.sql', '0165_erp_assistant_preferences.sql', '0166_raw_parts_transfer_catalog.sql',
-    '0168_hr_request_amendments.sql',
+    '0168_hr_request_amendments.sql', '0172_leave_request_sms.sql',
   ])
     database.exec(readFileSync(new URL(file, drizzle), 'utf8'));
 }

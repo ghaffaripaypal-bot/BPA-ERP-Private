@@ -69,3 +69,19 @@ test('goods SMS recovery polls registered production jobs each minute', {skip:!D
  assert.equal(find(1000).id,find(59999).id);assert.notEqual(find(1000).id,find(60000).id);
  await scheduler.handlers['goods-approval-sms']();assert.equal(calls,1);
 });
+
+test('leave SMS runs independently of goods SMS on the host minute cadence',{skip:!DurableScheduler&&'Install deployment/node-host dependencies'},async()=>{
+ const scheduler=Object.create(DurableScheduler.prototype);
+ scheduler.handlers={};
+ const find=now=>scheduler.due(now).find(job=>job.kind==='leave-request-sms');
+ assert.equal(find(1000),undefined);
+ const {productionJobHandlers}=await import('../deployment/node-host/jobs.mjs');
+ const db={},calls=[];
+ scheduler.handlers=productionJobHandlers({db,store:{},barrier:{run:f=>f()},data:'.',applicationJobs:{
+  runLeaveRequestSms:binding=>calls.push(binding),
+ }});
+ assert.equal(find(1000).id,find(59999).id);
+ assert.notEqual(find(1000).id,find(60000).id);
+ await scheduler.handlers['leave-request-sms']();
+ assert.deepEqual(calls,[db]);
+});

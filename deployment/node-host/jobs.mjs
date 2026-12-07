@@ -10,6 +10,7 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
   ...(pushHandler?{push:()=>barrier.run(pushHandler)}:{}),
   ...(nativePushHandler?{'android-push':()=>barrier.run(nativePushHandler)}:{}),
   ...(applicationJobs.runGoodsApprovalSms?{'goods-approval-sms':()=>barrier.run(()=>applicationJobs.runGoodsApprovalSms(db))}:{}),
+  ...(applicationJobs.runLeaveRequestSms?{'leave-request-sms':()=>barrier.run(()=>applicationJobs.runLeaveRequestSms(db))}:{}),
   monitor:()=>barrier.run(()=>applicationJobs.monitorBackup(db)),
   'report-reminder':()=>barrier.run(()=>applicationJobs.runDailyReportReminders(db)),
   'report-deadline':()=>barrier.run(()=>applicationJobs.runDailyReportDeadlines(db)),

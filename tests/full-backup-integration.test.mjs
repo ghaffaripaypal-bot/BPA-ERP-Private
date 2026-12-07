@@ -111,12 +111,13 @@ test('backup GET denies unauthorized and lists only metadata without reading arc
  const unavailable=await response.json();assert.equal(unavailable.health.status,'unknown');assert.equal(unavailable.historyError,'');assert.equal(listed,0);
 });
 test('release preparation exact applicationJobs entry bundles and imports all tracking APIs without new flat runtime files',async t=>{
- const {folder}=await fixture(t),source=await fs.readFile(path.join(root,'scripts/lib/liara-application-bundles.mjs'),'utf8');
- const entry=source.match(/stdin:\{contents:("import \{runDailyBackup[^\n]+?"),resolveDir:root/);
- assert.ok(entry);const outfile=path.join(folder,'prepared-jobs.mjs');await fs.writeFile(path.join(folder,'environment.mjs'),'export const env={};');
- await esbuild.build({stdin:{contents:JSON.parse(entry[1]),resolveDir:root},outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent',plugins:[{name:'environment',setup(build){build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'./environment.mjs',external:true}));}}]});
- const {applicationJobs}=await import(pathToFileURL(outfile));
+ const {folder}=await fixture(t);
+ const {buildLiaraApplicationBundles}=await import('../scripts/lib/liara-application-bundles.mjs');
+ await fs.writeFile(path.join(folder,'environment.mjs'),'export const env={};');
+ await buildLiaraApplicationBundles({root,stage:folder});
+ const {applicationJobs}=await import(pathToFileURL(path.join(folder,'application-jobs.mjs')));
  for(const method of ['startFullBackupRun','recordFullBackupArchive','verifyFullBackupDestination','finishFullBackupRun','failFullBackupRun','notifyFullBackupFailure'])assert.equal(typeof applicationJobs.fullBackupJobs[method],'function');
+ assert.equal(typeof applicationJobs.runLeaveRequestSms,'function');
 });
 
 test('manual Drive endpoint requires owner and record permission; errors are explicit and leave daily evidence unchanged',async t=>{

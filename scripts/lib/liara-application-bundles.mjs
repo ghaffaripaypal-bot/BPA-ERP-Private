@@ -9,6 +9,23 @@ const imports=entries.map((file,i)=>`import * as r${i} from ${JSON.stringify(fil
 // The bundled CommonJS workbook writer still loads Node's built-in stream module.
 const banner={js:"import {createRequire as createHostRequire} from 'node:module'; const require = createHostRequire(import.meta.url);"};
 await esbuild.build({...shared,banner,external:['@react-pdf/renderer'],stdin:{contents:imports+'\nexport const routes={'+mapping+'};',resolveDir:root,sourcefile:'liara-release-routes.mjs'},outfile:path.join(stage,'routes.mjs')});
-await esbuild.build({...shared,stdin:{contents:"import {runDailyBackup,monitorBackup,fullBackupJobs} from './db/backups.ts';import {runDailyReportDeadlines} from './db/daily-work-reports.ts';import {runDailyReportReminders} from './db/daily-report-reminders.ts';import {runPurchaseReviewReminders} from './db/purchase-review-reminders.ts';import {runPushCycle} from './db/push-job.ts';import {runNativePushCycle} from './db/android-push.ts';import {runTaskEscalations} from './db/task-escalations.ts';import {drainGoodsApprovalSms} from './db/goods-approval-sms.mjs';import {sendGoodsApprovalSms} from './db/sms.ts';const runGoodsApprovalSms=db=>drainGoodsApprovalSms(db,sendGoodsApprovalSms);export const applicationJobs={runDailyBackup,monitorBackup,fullBackupJobs,runDailyReportDeadlines,runDailyReportReminders,runPurchaseReviewReminders,runPushCycle,runNativePushCycle,runTaskEscalations,runGoodsApprovalSms};",resolveDir:root,sourcefile:'liara-release-jobs.mjs'},outfile:path.join(stage,'application-jobs.mjs')});
+const jobs=`
+import {runDailyBackup,monitorBackup,fullBackupJobs} from './db/backups.ts';
+import {runDailyReportDeadlines} from './db/daily-work-reports.ts';
+import {runDailyReportReminders} from './db/daily-report-reminders.ts';
+import {runPurchaseReviewReminders} from './db/purchase-review-reminders.ts';
+import {runPushCycle} from './db/push-job.ts';
+import {runNativePushCycle} from './db/android-push.ts';
+import {runTaskEscalations} from './db/task-escalations.ts';
+import {drainGoodsApprovalSms} from './db/goods-approval-sms.mjs';
+import {drainLeaveRequestSms} from './db/leave-request-sms.mjs';
+import {sendWebserviceSmsWithReceipt} from './db/sms.ts';
+export const applicationJobs={
+ runDailyBackup,monitorBackup,fullBackupJobs,runDailyReportDeadlines,runDailyReportReminders,
+ runPurchaseReviewReminders,runPushCycle,runNativePushCycle,runTaskEscalations,
+ runGoodsApprovalSms:db=>drainGoodsApprovalSms(db,sendWebserviceSmsWithReceipt),
+ runLeaveRequestSms:db=>drainLeaveRequestSms(db,sendWebserviceSmsWithReceipt),
+};`;
+await esbuild.build({...shared,stdin:{contents:jobs,resolveDir:root,sourcefile:'liara-release-jobs.mjs'},outfile:path.join(stage,'application-jobs.mjs')});
 return {routes:entries.length};
 }
