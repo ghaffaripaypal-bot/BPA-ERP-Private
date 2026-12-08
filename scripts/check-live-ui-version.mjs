@@ -42,9 +42,18 @@ async function checkBase(baseUrl) {
   }
 
   const versions = unique(versionHits.map((hit) => hit.version));
+  // Only the app's own version family is judged, so a bundled dependency such as
+  // 0.25.1 cannot confuse the check. 0.90.30 shipped with the server on 0.90.30 and
+  // this banner constant still on 0.90.29, and a loose "expected appears somewhere"
+  // rule would have passed if both numbers were present.
+  const family = String(expectedVersion).replace(/^(\d+\.\d+)\..*$/, "$1");
+  const appVersions = versions.filter((version) => version.startsWith(family + "."));
+  const unexpected = appVersions.filter((version) => version !== expectedVersion);
   const failures = [];
-  if (!versions.includes(expectedVersion)) {
-    failures.push(`Expected version ${expectedVersion} but public assets expose ${versions.join(", ") || "no version"}.`);
+  if (!appVersions.includes(expectedVersion)) {
+    failures.push(`Expected version ${expectedVersion} but public assets expose ${appVersions.join(", ") || "no version"}.`);
+  } else if (unexpected.length) {
+    failures.push(`Public assets expose more than one application version: ${appVersions.join(", ")}; expected only ${expectedVersion}.`);
   }
 
   if (!skipUiContracts) {
@@ -64,7 +73,7 @@ async function checkBase(baseUrl) {
   return {
     baseUrl,
     expectedVersion,
-    discoveredVersions: versions,
+    discoveredVersions: appVersions,
     assetCount: assetPaths.length,
     jsAssets: jsAssets.length,
     cssAssets: cssAssets.length,

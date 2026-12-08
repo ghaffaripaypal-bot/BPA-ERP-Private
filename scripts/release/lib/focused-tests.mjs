@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {readdirSync} from 'node:fs';
 import path from 'node:path';
 
-const PAGE_UNIT = Object.freeze(['rendered-html.test.mjs', 'section-list-load.test.mjs']);
+const PAGE_UNIT = Object.freeze(['version-banner.test.mjs', 'rendered-html.test.mjs', 'section-list-load.test.mjs']);
 const PAGE_BROWSER = Object.freeze([]);
 const RELEASE_TOOL_UNIT = Object.freeze(['release-tool.test.mjs', 'focused-release-gate.test.mjs', 'release-pdf-runtime-dependencies.test.mjs']);
 const GENERIC_FILES = new Set(['route', 'index', 'handler', 'server', 'client', 'types', 'style', 'styles', 'utils', 'helpers', 'mod']);
@@ -39,8 +39,11 @@ export function keysForChangedPath(file) {
   const normalized = posixPath(file).replace(/^\.\//, '');
   if (!normalized || normalized.endsWith('/')) return [];
   const top = normalized.split('/')[0];
+  // 0.90.30 shipped with package.json bumped and APP_VERSION left behind, and a
+  // version-only change selected no test at all. The page-shell version guard runs
+  // on every package.json change instead of the whole product suite.
+  if (normalized === 'package.json') return ['page'];
   if (IGNORED_TOP.has(normalized) || IGNORED_TOP.has(top) && top === 'docs') return [];
-  if (normalized === 'package.json') return [];
   if (normalized.startsWith('scripts/release/')
     || normalized === 'scripts/deploy-liara-current.ps1'
     || normalized === 'scripts/release-gate-dist-fingerprint.mjs') {

@@ -19,6 +19,7 @@ const unitTests = [
   'release-tool.test.mjs',
   'rendered-html.test.mjs',
   'section-list-load.test.mjs',
+  'version-banner.test.mjs',
   'warehouse-scope.test.mjs',
 ];
 const browserTests = [
@@ -49,7 +50,7 @@ test('keys for product paths stay specific and never mean the whole app', () => 
   assert.deepEqual(keysForChangedPath('tests/leave-registration-people.test.mjs'), ['leave-registration-people', 'leave-registration', 'leave']);
   assert.deepEqual(keysForChangedPath('scripts/release/cli.mjs'), ['release-tool']);
   assert.deepEqual(keysForChangedPath('scripts/release/lib/focused-tests.mjs'), ['release-tool']);
-  assert.deepEqual(keysForChangedPath('package.json'), []);
+  assert.deepEqual(keysForChangedPath('package.json'), ['page']);
   assert.deepEqual(keysForChangedPath('docs/README.md'), []);
 });
 
@@ -71,15 +72,16 @@ test('a file with no same-name test falls back to that area only', () => {
 
 test('page.tsx uses the page-shell tests instead of every file that mentions the page', () => {
   const selected = select(['app/page.tsx']);
-  assert.deepEqual(selected.unit, ['rendered-html.test.mjs', 'section-list-load.test.mjs']);
+  assert.deepEqual(selected.unit, ['rendered-html.test.mjs', 'section-list-load.test.mjs', 'version-banner.test.mjs']);
   assert.deepEqual(selected.browser, []);
   assert.equal(selected.unit.includes('payroll-money-unit.test.mjs'), false);
 });
 
-test('a version-only package.json change does not pull any product tests', () => {
+test('a version-only package.json change pulls only the version banner guard', () => {
   const selected = select(['package.json']);
-  assert.deepEqual(selected.unit, []);
+  assert.deepEqual(selected.unit, ['rendered-html.test.mjs', 'section-list-load.test.mjs', 'version-banner.test.mjs']);
   assert.deepEqual(selected.browser, []);
+  assert.equal(selected.unit.includes('payroll-money-unit.test.mjs'), false);
 });
 
 test('changing the release tool includes the release-tool tests', () => {
