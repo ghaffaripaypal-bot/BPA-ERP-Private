@@ -110,6 +110,9 @@ test('two parts with the same material and color keep separate delivery rows and
   assert.deepEqual([valve['تحویل'],valve['مصرف'],valve['مانده']],['۲۵ کیلوگرم','۰ کیلوگرم','۲۵ کیلوگرم'],'the valve row stays independent of the canola document');
   assert.equal(canola['رنگ'],'آبی');assert.equal(valve['رنگ'],'آبی');
   assert.match(await page.getByLabel('جمع کل همین ماده بین همهٔ قطعات').textContent(),/۲ سند · تحویل ۵۰.*مانده ۴۵/);
+  assert.match(await page.locator('.form-hint').filter({hasText:'هر قطعه ردیف'}).textContent(),/مصرف اول از سند خود همین قطعه/,'the form explains which document consumption is drawn from first');
+  await mkdir('output/injection-material-per-part',{recursive:true});
+  await page.screenshot({path:'output/injection-material-per-part/after-fifo-1440.png',fullPage:true});
   await rows.nth(0).getByRole('button',{name:/انتخاب سند IM-TEST/}).click();
   assert.equal(await rows.nth(0).getAttribute('data-selected'),'true');
   assert.equal(await page.getByLabel('برنامه و سند مرتبط',{exact:true}).inputValue(),'MAT-1');
