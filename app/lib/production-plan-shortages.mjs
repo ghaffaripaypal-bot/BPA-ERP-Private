@@ -38,8 +38,11 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
  const basis=new Map();
  for(const part of parts)for(const line of part.lines){
   const key=line.catalogItemId+'|'+line.unit;
-  const row=basis.get(key)||{raw:0,stock:0,preproduction:new Map(),projected:0,unresolved:false,stockUncertain:false};
+  const row=basis.get(key)||{raw:0,stock:0,preproduction:new Map(),projected:0,allocated:0,moduleOffset:0,reserved:0,unresolved:false,stockUncertain:false};
   row.projected+=line.shortage;
+  row.allocated+=Number(line.allocated)||0;
+  row.moduleOffset+=Number(line.moduleOffset)||0;
+  row.reserved=Math.max(row.reserved,Number(line.reserved)||0);
   row.stock=Math.max(row.stock,line.stock);
   row.unresolved ||= part.unresolvedPreproduction;
   row.stockUncertain ||= line.stockUncertain;
@@ -50,17 +53,20 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
   basis.set(key,row);
  }
  return summarizeSupply(parts).map(line=>{
-  const {raw,stock,preproduction,projected,unresolved,stockUncertain}=basis.get(line.catalogItemId+'|'+line.unit);
+  const row=basis.get(line.catalogItemId+'|'+line.unit);
+  const {raw,stock,preproduction,projected,unresolved,stockUncertain}=row;
   const capacity=[...preproduction.values()].reduce((total,quantity)=>total+quantity,raw);
-  const upper=stockUncertain?null:exact?line.shortage:line.required;
+  // summarizeSupply blanks every figure when pre-production contents are
+  // undocumented. The allocated shortage above is still the raw number.
+  const upper=stockUncertain?null:exact?projected:line.required;
   // A competing demand can reduce raw coverage but cannot increase it above
   // the matching physical stock plus documented substitution. The optimistic
   // bound assumes other demand leaves all of this capacity to this SKU.
-  const lower=stockUncertain?null:exact?line.shortage:unresolved||!Number.isFinite(capacity)?0:Math.max(0,line.required-capacity);
+  const lower=stockUncertain?null:exact?projected:unresolved||!Number.isFinite(capacity)?0:Math.max(0,line.required-capacity);
   // Equal bounds are one real shortage, including a single active BOM that is
   // only estimated because the plan has not pinned a revision yet.
   return {catalogItemId:line.catalogItemId,itemCode:line.itemCode,itemName:line.itemName,unit:line.unit,
-   required:line.required,stock:stockUncertain?null:stock,reserved:stockUncertain?null:line.reserved,moduleOffset:exact?line.moduleOffset:null,allocated:exact?line.allocated:null,
+   required:line.required,stock:stockUncertain?null:stock,reserved:stockUncertain?null:(exact?row.reserved:line.reserved),moduleOffset:exact&&!stockUncertain?row.moduleOffset:null,allocated:exact&&!stockUncertain?row.allocated:null,
    ...(includePlanningEstimate?{estimatedShortage:stockUncertain?null:projected}:{}),
    shortage:lower===upper?lower:null,shortageMin:lower,shortageMax:upper};
  });
@@ -90,11 +96,12 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
    {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,virtualUsed,cache:createSupplyReadCache()});
  }catch(error){if(conflict(error))throw changed();throw error;}
  await assertProjectionState(db,before);
- const exact=part.complete&&!sharedUnsafe;
+ const demandGap=unquantifiedDemand(part.issues);
+ const exact=!sharedUnsafe&&!demandGap;
  const lines=documentedLines([part],exact);
  const issues=sharedUnsafe?[...part.issues,{reason:planIssueLabels['shared-supply-uncertain']}]:part.issues;
  return {planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,complete:exact&&lines.every(l=>l.shortage!==null),
-  documentedOnly:!part.complete,issues,lines};
+  documentedOnly:demandGap,issues,lines};
 }
 
 
@@ -114,6 +121,11 @@ const planIssueLabels = {
 };
 const planIssueCodes = new Map(Object.entries(planIssueLabels).map(([code,label])=>[label,code]));
 const planSummaryLimit = 20;
+// Only a demand quantity that was never calculated widens every shared row.
+// Undocumented pre-production and one sourceless line do not.
+function unquantifiedDemand(issues){
+ return issues.some(({reason})=>planIssueCodes.has(reason)&&reason!==planIssueLabels['shared-supply-uncertain']&&reason!==planIssueLabels['current-bom-estimate']);
+}
 
 function selectedPlanSummary(entries,selection,sharedUnsafe){
  const monthKey=entry=>planningScopeFromUrl(new URLSearchParams({planningMonth:entry.plan.planMonth}).toString()).month;
@@ -130,8 +142,9 @@ function selectedPlanSummary(entries,selection,sharedUnsafe){
   truncated:selected.length>planSummaryLimit,
   plans:selected.slice(0,planSummaryLimit).map(entry=>{
    const {plan,parts,issues}=entry;
-   const documentedOnly=issues.length>0,complete=!sharedUnsafe&&!documentedOnly;
-   const lines=documentedLines(parts,!sharedUnsafe&&!documentedOnly);
+   const demandGap=unquantifiedDemand(issues);
+   const documentedOnly=demandGap,exact=!sharedUnsafe&&!demandGap;
+   const lines=documentedLines(parts,exact);
    const codes=new Set(issues.map(({reason})=>planIssueCodes.get(reason)||'source-review-required'));
    if(entry.estimatedBomRevisionNo)codes.add('current-bom-estimate');
    if(sharedUnsafe)codes.add('shared-supply-uncertain');
@@ -140,7 +153,7 @@ function selectedPlanSummary(entries,selection,sharedUnsafe){
     batchCode:plan.batchCode.length<=64 ? plan.batchCode : null,
     month:monthKey(entry),productName:plan.productName.slice(0,160),
     targetCount:Number.isSafeInteger(plan.targetCount)&&plan.targetCount>=0 ? plan.targetCount : null,
-    complete:complete&&!entry.estimatedBomRevisionNo,documentedOnly,
+    complete:exact&&lines.every(line=>line.shortage!==null)&&!entry.estimatedBomRevisionNo,documentedOnly,
     shortageItems:lines.filter(line=>line.shortage!==null&&line.shortage>0).length,
     uncertainItems:lines.filter(line=>line.shortage===null).length,
     reasons:[...codes].map(code=>({code,label:planIssueLabels[code]})),
@@ -180,7 +193,9 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
  for(const queued of await productionSupplyQueue(db)){
   const order=ordersById.get(queued.id);
   if(!order||order.status!=='released')throw changed();
-  try{const p=await append(order.id);if(!p.complete)sharedUnsafe=true;}catch(error){if(conflict(error))throw changed();if(schemaFailure(error))throw error;sharedUnsafe=true;byPlan.get(order.planId)?.issues.push({reason:planIssueLabels['issued-bom-unverified']});}
+  // A thrown issued order never entered the shared balance. Pre-production
+  // notes and one sourceless line still leave a calculated quantity behind.
+  try{await append(order.id);}catch(error){if(conflict(error))throw changed();if(schemaFailure(error))throw error;sharedUnsafe=true;byPlan.get(order.planId)?.issues.push({reason:planIssueLabels['issued-bom-unverified']});}
  }
  for(const entry of byPlan.values()){
   const {plan,issues}=entry;
@@ -210,7 +225,6 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
   // Only independent, documented pre-production is eligible for unissued demand.
   try{await append({...plan,bomRevisionId:revision.id,bomRevisionNo:revision.revisionNo,targetCount:unissued,orderCode:plan.planCode,planId:plan.id,status:'active'},true);}catch(error){if(conflict(error))throw changed();if(schemaFailure(error))throw error;issues.push({reason:planIssueLabels['unissued-need-unverified']});}
  }
- if([...byPlan.values()].some(value=>value.issues.length))sharedUnsafe=true;
  await assertProjectionState(db,before,withPlanIdentity);
  return {entries:[...byPlan.values()],sharedUnsafe,virtualUsed};
 }
@@ -218,11 +232,12 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
 export async function readProductionPlanShortages(db){
  const {entries,sharedUnsafe}=await readPlanProjection(db);
  return {plans:entries.map(({plan,parts,issues,estimatedBomRevisionNo})=>{
-  const documentedOnly=issues.length>0;
-  const complete=!sharedUnsafe&&!documentedOnly;
-  return {planId:plan.id,complete,documentedOnly,...(estimatedBomRevisionNo?{estimatedBomRevisionNo}:{}),
+  const demandGap=unquantifiedDemand(issues);
+  const exact=!sharedUnsafe&&!demandGap;
+  const lines=documentedLines(parts,exact,{includePlanningEstimate:true});
+  return {planId:plan.id,complete:exact&&lines.every(line=>line.shortage!==null),documentedOnly:demandGap,...(estimatedBomRevisionNo?{estimatedBomRevisionNo}:{}),
    issues:sharedUnsafe?[...issues,{reason:planIssueLabels['shared-supply-uncertain']}]:issues,
    sources:parts.map(p=>({id:p.id,bomRevisionId:p.bomRevisionId,bomRevisionNo:p.bomRevisionNo})),
-   lines:documentedLines(parts,complete,{includePlanningEstimate:true})};
+   lines};
  }),basis:'exact-bom-all-active-warehouses-and-documentary-preproduction'};
 }

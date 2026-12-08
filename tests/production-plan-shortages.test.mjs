@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {setup} from './helpers/production-supply-db.mjs';
-import {readProductionPlanShortages} from '../app/lib/production-plan-shortages.mjs';
+import {readProductionPlanShortages,readProductionOrderShortagePreview} from '../app/lib/production-plan-shortages.mjs';
 import {supplyForOrder,productionSupplyProjection,reserveOrderStatements} from '../app/lib/production-supply.mjs';
 function extraStock(sql){sql.exec(`UPDATE inventory_items SET current_qty=0 WHERE id='S';INSERT INTO warehouses(id,code,name) VALUES('raw','WH-RAW','مواد آزمایشی'),('injection','WH-INJECTION','تزریق آزمایشی');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('RAW','raw','C','قطعه واقعی','عدد',30),('INJ','injection','C','قطعه واقعی','عدد',20);`);}
 function moduleStock(sql,{rawStatus='linked'}={}){sql.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('V','raw','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','${rawStatus}'),('V','mod','trocar','ماژول سایز 10','module','','','عدد','linked');INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty) VALUES('MOD','assembly','ماژول سایز 10','assembly_module','عدد',30);INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('MOD','V','mod');`);}
@@ -68,4 +68,64 @@ test('documented pre-production can lower shortage bounds but unresolved content
    assert.deepEqual([plan.lines[0].shortage,plan.lines[0].shortageMin,plan.lines[0].shortageMax],[null,lower,100]);
   }finally{sql.close();}
  }
+});
+
+function twoPlans(sql,{badLine=false,stock=25}={}){
+ sql.exec(`DELETE FROM production_orders;
+  UPDATE inventory_items SET current_qty=${stock} WHERE id='S';
+  UPDATE inventory_items SET current_qty=0 WHERE id IN ('RAW','INJ');
+  INSERT INTO products(id,code,name) VALUES('STP','STP-T','استپلر آزمایشی');
+  INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('RS','STP',1,'active');
+  INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('LS','RS','قطعه واقعی','ET-REAL','عدد','1');
+  ${badLine?`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('SAFE','E-SAFE','قطعه بدون ابهام','عدد');
+   INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES('SAFE','R2','قطعه بدون ابهام','E-SAFE','عدد','1');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('BAD','clean','SAFE','قطعه بدون ابهام','wrong-unit',9);`:''}
+  INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name,created_at) VALUES
+   ('PLAN-A','AP-A','آذر 1405','تروکار 10 دوقلو','P','R2',2,10,'1405/09/01','1405/09/30','test','test','2026-01-01'),
+   ('PLAN-B','AP-B','آذر 1405','استپلر آزمایشی','STP','RS',1,10,'1405/09/01','1405/09/30','test','test','2026-01-02');`);
+}
+const bounds=line=>[line.shortage,line.shortageMin,line.shortageMax];
+
+test('numeric stock and need stay one shortage when another plan only lacks preproduction contents',async()=>{
+ const {sql,db}=setup();
+ try{
+  extraStock(sql);moduleStock(sql,{rawStatus:'unmapped'});twoPlans(sql);
+  const before=sql.prepare('SELECT total_changes() n').get().n;
+  const plans=(await readProductionPlanShortages(db)).plans;
+  const trocar=plans.find(plan=>plan.planId==='PLAN-A'),stapler=plans.find(plan=>plan.planId==='PLAN-B');
+  assert.equal(trocar.lines.length,1);
+  assert.equal(trocar.lines[0].required,20);
+  assert.equal(trocar.lines[0].stock,25);
+  assert.deepEqual(bounds(trocar.lines[0]),[0,0,0]);
+  assert.equal(trocar.complete,true);
+  assert.ok(trocar.issues.some(issue=>/پیش‌تولید/.test(issue.reason)));
+  assert.equal(trocar.issues.some(issue=>/پوشش مشترک/.test(issue.reason)),false);
+  assert.equal(stapler.lines[0].required,10);
+  assert.deepEqual(bounds(stapler.lines[0]),[5,5,5]);
+  assert.equal(stapler.complete,true);
+  assert.equal(stapler.issues.some(issue=>/پوشش مشترک|پیش‌تولید/.test(issue.reason)),false);
+  const preview=await readProductionOrderShortagePreview(db,{planId:'PLAN-B',bomRevisionId:'RS',targetCount:1});
+  assert.equal(preview.complete,true);
+  assert.deepEqual(bounds(preview.lines[0]),[0,0,0]);
+  assert.equal(preview.issues.some(issue=>/پوشش مشترک/.test(issue.reason)),false);
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
+ }finally{sql.close();}
+});
+
+test('one sourceless row does not turn another plan numeric stock and need into a 0-to-need range',async()=>{
+ const {sql,db}=setup();
+ try{
+  extraStock(sql);moduleStock(sql,{rawStatus:'unmapped'});twoPlans(sql,{badLine:true,stock:100});
+  const plans=(await readProductionPlanShortages(db)).plans;
+  const trocar=plans.find(plan=>plan.planId==='PLAN-A'),stapler=plans.find(plan=>plan.planId==='PLAN-B');
+  const good=trocar.lines.find(line=>line.catalogItemId==='C'),bad=trocar.lines.find(line=>line.catalogItemId==='SAFE');
+  assert.deepEqual(bounds(good),[0,0,0]);
+  assert.deepEqual(bounds(bad),[null,null,null]);
+  assert.equal(trocar.complete,false);
+  assert.ok(trocar.issues.some(issue=>/پیش‌تولید/.test(issue.reason)));
+  assert.equal(stapler.complete,true);
+  assert.equal(stapler.lines[0].required,10);
+  assert.deepEqual(bounds(stapler.lines[0]),[0,0,0]);
+  assert.equal(stapler.issues.some(issue=>/پوشش مشترک/.test(issue.reason)),false);
+ }finally{sql.close();}
 });

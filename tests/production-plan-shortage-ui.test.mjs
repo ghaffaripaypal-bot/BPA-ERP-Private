@@ -70,6 +70,17 @@ test('a determined active-BOM estimate shows one stock row and the revision, wit
  assert.doesNotMatch(html,/قابل ابلاغ/);
 });
 
+test('a known numeric row stays a number when only preproduction contents are incomplete',()=>{
+ const html=render({...base,loading:false,error:'',onRefresh(){},summary:{complete:true,issues:[{itemName:'پرس کانولا',reason:'محتوای قطعات موجودی پیش‌تولید از مرجع ساخت قطعی نیست؛ پوشش کامل نامشخص است.'}],lines:[
+  {catalogItemId:'C',itemName:'شفت',unit:'عدد',stock:16193,required:4000,shortage:0,shortageMin:0,shortageMax:0},
+ ]}},'OrderPlanShortage');
+ assert.match(html,/کسری قطعات ندارد/);
+ assert.match(html,/پرس کانولا/);
+ assert.match(html,/پیش‌تولید/);
+ assert.doesNotMatch(html,/کسری قطعات: نامشخص/);
+ assert.doesNotMatch(html,/production-preview-range/);
+});
+
 test('announcement coverage is said only for a known count and is silent when the source is incomplete',()=>{
  const {announcementCoverageSentence}=(()=>{const fixtureModule={exports:{}},require=createRequire(file);new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,fixtureModule,fixtureModule.exports);return fixtureModule.exports;})();
  const line={catalogItemId:'C',itemName:'قطعه واقعی',unit:'عدد',stock:100,required:20};

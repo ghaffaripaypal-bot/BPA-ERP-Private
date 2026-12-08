@@ -81,6 +81,9 @@ function estimateHint(summary?:PlanShortage) {
     ? <p className="form-hint">برآورد با نسخهٔ فعال {formatStockQuantity(summary.estimatedBomRevisionNo)} برای بخش ابلاغ‌نشده. نسخهٔ نهایی هنگام ابلاغ انتخاب می‌شود.</p>
     : null;
 }
+function reasonLines(summary?:PlanShortage) {
+  return [...new Set(summary?.issues?.map(issue=>issue.reason?.trim() && (issue.itemName ? issue.itemName+' · '+issue.reason : issue.reason)).filter(Boolean))];
+}
 export function announcementCoverageSentence(summary?:PlanShortage) {
   const known=summary?.complete===true && Array.isArray(summary.lines) && summary.lines.every(line=>hasQuantity(line?.shortage) && !!line.itemName && !!line.unit);
   if(!known||!summary)return '';
@@ -90,6 +93,7 @@ export function announcementCoverageSentence(summary?:PlanShortage) {
 }
 function PreviewStatus({summary,loading,error,loadingMessage,announcement=false}:{summary?:PlanShortage;loading:boolean;error:string;loadingMessage?:string;announcement?:boolean}) {
   const known=summary?.complete===true && summary.lines.every(line=>hasQuantity(line?.shortage) && !!line.itemName && !!line.unit);
+  const notes=reasonLines(summary);
   if(loading)return <p className="muted" role="status">{loadingMessage||'در حال محاسبهٔ کسری قطعات…'}</p>;
   if(!error && known){
     const short=summary!.lines.some(line=>Number(line.shortage)>0);
@@ -98,9 +102,10 @@ function PreviewStatus({summary,loading,error,loadingMessage,announcement=false}
       {estimateHint(summary)}
       <p><span className={short?'status pending':'status active'}>{short?'کسری قطعات دارد':'کسری قطعات ندارد'}</span></p>
       {decision && <p className="form-hint">{decision}</p>}
+      {notes.length>0 && <ul className="production-preview-reasons">{notes.map(reason=><li key={reason}>{reason}</li>)}</ul>}
     </>;
   }
-  const reasons=error ? [error] : [...new Set(summary?.issues?.map(issue=>issue.reason?.trim() && (issue.itemName ? issue.itemName+' · '+issue.reason : issue.reason)).filter(Boolean))];
+  const reasons=error ? [error] : notes;
   const hasRange=!error && summary?.lines.some(line=>hasQuantity(line?.shortageMin) && hasQuantity(line?.shortageMax) && line.shortageMin<line.shortageMax);
   return <>
     {!error && estimateHint(summary)}

@@ -34,6 +34,11 @@ export function PlanningMaterialCards({counts,loading=false}:{counts:Record<Stat
   </div>;
 }
 function Badge({state}:{state:State}) {return <span className={'planning-material-badge '+state}>{state==='shortage'?'! ':state==='ok'?'✓ ':'؟ '}{labels[state]}</span>;}
+function CoverageNotes({summary}:{summary?:PlanShortage}) {
+  const names=[...new Set((summary?.issues??[]).filter(issue=>/پیش‌تولید/.test(issue?.reason||'')).map(issue=>issue.itemName).filter((name):name is string=>Boolean(name&&name.trim())))];
+  if(!names.length)return null;
+  return <small>{names.join('، ')} · پوشش این پیش‌تولید نامشخص است و در عدد ردیف‌ها فرض نشده</small>;
+}
 function Quantity({value,unit}:{value:unknown;unit:string}) {return <>{valid(value)?<><bdi>{number(value)}</bdi> <small>{unit}</small></>:'نامشخص'}</>;}
 export function PlanningMaterialOverview({plans,summaries,loading,error,today,loadingPlans=false,planError='',onRetry,renderActions,progress,onPreview,Table}:{
   plans:ProductionPlanRecord[];summaries:Map<string,PlanShortage>;loading:boolean;error:string;today:string;loadingPlans?:boolean;planError?:string;onRetry:()=>void;renderActions?:(plan:ProductionPlanRecord)=>ReactNode;progress?:(plan:ProductionPlanRecord)=>ReactNode;onPreview?:(plan:ProductionPlanRecord)=>void;Table:ComponentType<{children:ReactNode;label:string;searchable:boolean}>;
@@ -55,7 +60,7 @@ export function PlanningMaterialOverview({plans,summaries,loading,error,today,lo
       <div className="planning-material-table-wrap"><Table label="وضعیت مواد برنامه‌های فعال" searchable={false}><thead><tr><th>برنامه / محصول</th><th>هدف ماهانه</th><th>وضعیت مواد</th><th>مهلت پایان</th><th>اقدام</th></tr></thead><tbody>{visible.map(({plan,summary,state})=>{const deadline=planDeadline(plan.dueDate,today);return <tr key={plan.id} data-workbench-record={plan.id} tabIndex={-1}>
         <td data-label="برنامه / محصول"><strong>{plan.productName}</strong><bdi className="planning-material-code" dir="ltr">{plan.planBatchCode||plan.planCode}</bdi><small>{displayDigits(plan.planMonth)}</small></td>
         <td data-label="هدف ماهانه" data-sort-value={plan.targetCount}><strong>{number(plan.targetCount)}</strong><small>محصول{plan.bomRevisionNo?` · نسخهٔ ${number(plan.bomRevisionNo)}`:''}</small>{progress?.(plan)}</td>
-        <td data-label="وضعیت مواد" data-sort-value={labels[state]}><Badge state={state}/><small>{state==='unknown'?`${summary?.issues?.length?number(summary.issues.length)+' علت · ':''}کسری نامشخص`:state==='shortage'?`${number(summary!.lines.filter(line=>line.shortage!>0).length)} قلم نیازمند تأمین`:'در همین مبنای محاسبه'}</small></td>
+        <td data-label="وضعیت مواد" data-sort-value={labels[state]}><Badge state={state}/><small>{state==='unknown'?`${summary?.issues?.length?number(summary.issues.length)+' علت · ':''}کسری نامشخص`:state==='shortage'?`${number(summary!.lines.filter(line=>line.shortage!>0).length)} قلم نیازمند تأمین`:'در همین مبنای محاسبه'}</small>{state!=='unknown' && <CoverageNotes summary={summary}/>}</td>
         <td data-label="مهلت پایان" data-sort-value={deadline.date||''}><bdi dir="ltr">{deadline.date?displayDigits(deadline.date):'نامشخص'}</bdi><small>{deadline.overdue?'سررسید گذشته · مستقل از کسری':'برنامهٔ فعال'}</small>{plan.productionOrderCount===0&&<small data-plan-order-warning>بدون دستور تولید؛ صدور دستور را بررسی کنید.</small>}</td>
         <td data-label="اقدام"><div className="planning-material-actions"><button type="button" className="secondary" onClick={()=>setSelected(plan.id)}>جزئیات نیاز و علت</button>{renderActions?.(plan)}</div></td>
       </tr>;})}</tbody></Table></div>
@@ -68,6 +73,7 @@ export function PlanningMaterialOverview({plans,summaries,loading,error,today,lo
       <p><Badge state={detail.state}/></p>
       {unavailable&&<p role="status">{error||planError||'محاسبه هنوز کامل نشده است؛ اعداد قبلی مبنای تصمیم تازه نیستند.'}</p>}
       {detail.state==='unknown'&&<section><h3>علت‌های نیازمند بررسی</h3><ul className="planning-material-reasons">{[...new Set((error||planError)?[error||planError]:Array.isArray(detail.summary?.issues)?detail.summary.issues.map(issue=>issue?.reason).filter(reason=>typeof reason==='string'&&Boolean(reason.trim())):[])].map(reason=><li key={reason}>{reason}</li>)}</ul>{!detail.summary?.issues?.length&&!error&&!planError&&<p>منبع کامل و معتبر کسری قطعات دریافت نشده است؛ نامشخص به معنی صفر نیست.</p>}</section>}
+      {detail.state!=='unknown'&&<CoverageNotes summary={detail.summary}/>}
       {!unavailable&&detail.summary?.lines.filter(line=>line&&typeof line.itemName==='string'&&typeof line.unit==='string'&&line.itemName&&line.unit).filter((line,index,lines)=>lines.findIndex(other=>(other.catalogItemId||other.itemName)+'|'+other.unit===(line.catalogItemId||line.itemName)+'|'+line.unit)===index).map((line,index)=><section className="planning-material-line" key={line.catalogItemId+'|'+line.unit+'|'+index}><h3>{line.itemName} <small>· {line.unit}</small></h3><div className="planning-material-metrics">
         <div><small>نیاز باقیماندهٔ کل برنامه</small><strong><Quantity value={line.required} unit={line.unit}/></strong></div>
         <div><small>سهم پوشش موجودی مشترک</small><strong><Quantity value={detail.summary?.complete?line.allocated:null} unit={line.unit}/></strong></div>
