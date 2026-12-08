@@ -22,7 +22,7 @@
     "types:generate": "wrangler types --config wrangler.production.jsonc && node scripts/isolate-worker-types.mjs",
     "types:staging": "wrangler types worker-staging-configuration.d.ts --env-interface StagingEnv --config wrangler.staging.jsonc && node scripts/isolate-staging-types.mjs",
     "typecheck": "tsc --noEmit",
-    "smoke:live": "node scripts/check-live-ui-version.mjs https://erp.evotecmed.com https://bpa-erp-copy-20261015.liara.run"
+    "smoke:live": "node scripts/check-live-ui-version.mjs https://erp.evotecmed.com"
   },
   "dependencies": {
     "@react-pdf/renderer": "4.9.2",
