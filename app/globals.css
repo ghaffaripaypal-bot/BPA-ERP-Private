@@ -8073,6 +8073,7 @@ tbody tr:hover { background: var(--surface-soft); }
 .purchase-receipt-trace header {display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;}
 .purchase-receipt-trace h5 {font-size:inherit;margin:0;}
 .purchase-receipt-line-trace {display:grid;gap:6px;border-top:1px solid var(--line);padding-block:12px;}
+.purchase-discrepancy-comment {white-space:pre-wrap;}
 .purchase-receipt-selected {display:block;color:var(--success);margin-block:8px;}
 @media(max-width:600px){.purchase-receipt-editor{padding:12px;}.purchase-receipt-inputs{grid-template-columns:1fr;}.purchase-receipt-balances{grid-template-columns:1fr;}.purchase-receipt-trace>article{padding:12px;}}
 @media print{body:has(.purchase-detail) .operation-feedback{display:none!important;}.purchase-receipt-readback{display:block!important;font-size:10px;}.purchase-receipt-trace>article,.purchase-receipt-balances article{break-inside:avoid;}.purchase-receipt-trace header button{display:none!important;}.purchase-receipt-balances{grid-template-columns:1fr 1fr;}}

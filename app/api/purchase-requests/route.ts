@@ -17,6 +17,7 @@ import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
 import {purchaseDelayReadback} from '../../lib/purchase-delay.mjs';
 import {purchaseReceiptReadback,purchaseReceiptInput,pendingPurchaseReceiptDiscrepancies,purchaseReceiptSnapshotGuard,exactQuantitySum,exactQuantityDifference,compareExactQuantity,PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE,purchaseReceiptLotExemptionAuditId,purchaseReceiptLotExemptionEvidence} from '../../lib/purchase-receipts.mjs';
 import {purchaseReceiptNotificationStatements} from '../../lib/purchase-receipt-notifications.mjs';
+import {purchaseReceiptDiscrepancyNoteStatements,readPurchaseReceiptDiscrepancies,receiptDiscrepancyNoteAction,receiptDiscrepancyNoteLimit} from '../../lib/purchase-receipt-discrepancy-notes.mjs';
 import {purchaseActualItems} from '../../lib/purchase-actual-quantities.mjs';
 import {stockResultGuard} from '../../lib/stock-transaction-guard.mjs';
 import {injectionOutputGenericStockGuard,InjectionOutputError} from '../../lib/injection-output-stock.mjs';
@@ -174,7 +175,7 @@ async function readPurchaseHistory(db:D1Database,ids:string[],size:number,canRea
   const rows=await db.prepare(`SELECT h.id,h.purchase_request_id AS purchaseRequestId,h.request_no AS requestNo,h.action,
     h.comment,h.before_data AS beforeData,h.after_data AS afterData,h.created_by_name AS createdByName,h.created_at AS createdAt
     FROM (${visibleRequests}) p CROSS JOIN json_each((SELECT json_group_array(id) FROM
-      (SELECT id FROM purchase_request_history WHERE purchase_request_id=p.id AND action<>'buyer-note'
+      (SELECT id FROM purchase_request_history WHERE purchase_request_id=p.id AND action NOT IN ('buyer-note','receipt-discrepancy-note')
        ${cursor?'AND (created_at,id)<(?,?)':''} ORDER BY created_at DESC,id DESC LIMIT ?))) batch
     JOIN purchase_request_history h ON h.id=batch.value ORDER BY h.created_at DESC,h.id DESC`)
     .bind(...visibleArgs,...(cursor||[]),size+1).all<PurchaseHistoryEvent>();
@@ -296,7 +297,9 @@ export async function GET(request: Request) {
     await purchaseDelayReadback(d1,requests.results);
     await purchaseReceiptCustodyReadback(d1,requests.results);
     await purchaseSourceReadback(d1,requests.results,canReadSupply,hasBuyerOrReceiver(user)&&await hasRolePermission(user,'purchase','record'));
-    await readPurchaseBuyerNotes(d1,requests.results,user.id,purchaseCanSendBuyerNote(user),await canRunPurchaseStage(user,'buy'));
+    const canBuy=await canRunPurchaseStage(user,'buy');
+    await readPurchaseBuyerNotes(d1,requests.results,user.id,purchaseCanSendBuyerNote(user),canBuy);
+    await readPurchaseReceiptDiscrepancies(d1,requests.results,user.id,canBuy);
     const sourceWarehouses=canReadSupply?await purchaseSourceWarehouses(d1,user,isProductionManager(user)):[];
     return Response.json({ ...(page?{pagination:{...page,hasMore:pageResult.hasMore}}:{}),requests: requests.results, history:events.reverse(), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
@@ -349,7 +352,8 @@ export async function POST(request: Request) {
     const reportDiscrepancy=action==='report-receipt-discrepancy';
     const receiptAction=action==='mark-received'||reportDiscrepancy;
     const buyerNote=action==='buyer-note';
-    if(!receiptAction&&!['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','buyer-note'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
+    const discrepancyNote=action===receiptDiscrepancyNoteAction;
+    if(!receiptAction&&!discrepancyNote&&!['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','buyer-note'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
     const stage=purchaseActionStage(action);
     if(stage&&!await canRunPurchaseStage(user,stage)||action==='edit-request'&&!await canEditPurchaseRequest(user)||buyerNote&&!purchaseCanSendBuyerNote(user))return Response.json({error:'مجوز این مرحلهٔ خرید فعال نیست.'},{status:403});
     if(action==='create')await requireRolePermission(user,'purchase','record');
@@ -358,6 +362,7 @@ export async function POST(request: Request) {
     const id=action==='create'?`PR-${crypto.randomUUID().slice(0,8).toUpperCase()}`:text(payload,'id');
     const current=action==='create'?null:await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,any>>();
     if(action!=='create'&&!current)return Response.json({error:'درخواست خرید پیدا نشد.'},{status:404});
+    if(discrepancyNote&&current!.buyerUserId!==user.id)return Response.json({error:'ثبت توضیح در اختیار مسئول خرید همین درخواست است.'},{status:403});
     if(action==='edit-request'&&current?.status==='under_review'&&!await canRunPurchaseStage(user,'decision'))return Response.json({error:'ویرایش درخواست در حال بررسی به مجوز تصمیم خرید نیاز دارد.'},{status:403});
     const buyerNoteText=buyerNote?text(payload,'comment'):'';
     if(buyerNote&&!purchaseCanAddBuyerNote(current?.status))return Response.json({error:'این درخواست در مرحلهٔ ثبت توضیح خرید نیست.'},{status:409});
@@ -365,13 +370,15 @@ export async function POST(request: Request) {
     const scope=await purchaseReadScope(user);
     if(action!=='create'&&!await d1.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(id,...scope.args).first())return Response.json({error:'به این درخواست خرید دسترسی ندارید.'},{status:403});
     const operation=await beginOperation(d1,request,user.id,`purchase:${action}`,payload);
-    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=receiptAction||action==='under-review'||buyerNote?"not_requested":"unknown")=>{
+    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=receiptAction||action==='under-review'||buyerNote||discrepancyNote?"not_requested":"unknown")=>{
       const row=await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first();
       await purchaseReceiptReadback(d1,[row]);
       await purchaseDelayReadback(d1,[row]);
       await purchaseReceiptCustodyReadback(d1,[row]);
       const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'),hasBuyerOrReceiver(user)&&await hasRolePermission(user,'purchase','record'));
-      await readPurchaseBuyerNotes(d1,[purchaseRequest],user.id,purchaseCanSendBuyerNote(user),await canRunPurchaseStage(user,'buy'));
+      const canBuy=await canRunPurchaseStage(user,'buy');
+      await readPurchaseBuyerNotes(d1,[purchaseRequest],user.id,purchaseCanSendBuyerNote(user),canBuy);
+      await readPurchaseReceiptDiscrepancies(d1,[purchaseRequest],user.id,canBuy);
       const receipt=action==='mark-received'?purchaseRequest.receiptState.receipts.find((receipt:any)=>receipt.receivedByUserId===user.id&&receipt.operationKey===request.headers.get('Idempotency-Key')):undefined;
       return Response.json({documentId,smsStatus,purchaseRequest,relayRequest,...(receipt?{receipt,receiptId:receipt.id}:{})},{status:action==='create'?201:200});
     };
@@ -380,6 +387,29 @@ export async function POST(request: Request) {
     let coverageConflictProbe:(()=>Promise<boolean>)|null=null;
     const perform=async()=>{
       coverageConflictProbe=null;
+      if(discrepancyNote){
+        const {receiptId,lineId,revision}=payload;
+        const comment=typeof payload.comment==='string'?payload.comment.trim():'';
+        if(typeof receiptId!=='string'||!receiptId||receiptId.length>120||typeof lineId!=='string'||!lineId||lineId.length>120||
+          typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)
+          return Response.json({error:'شناسهٔ رسید، ردیف یا نسخهٔ توضیح معتبر نیست.'},{status:400});
+        if(!comment||comment.length>receiptDiscrepancyNoteLimit)
+          return Response.json({error:'توضیحات مغایرت را تا ۲۰۰۰ نویسه وارد کنید.'},{status:400});
+        await purchaseReceiptReadback(d1,[current]);
+        await readPurchaseReceiptDiscrepancies(d1,[current],user.id,true);
+        const {receipts}=current!.receiptState;
+        const receipt=receipts.find((row:{id:string})=>row.id===receiptId);
+        if(!receipt)return Response.json({error:'این رسید در درخواست خرید پیدا نشد.'},{status:404});
+        const discrepancy=receipt.discrepancies.find((row:{lineId:string})=>row.lineId===lineId);
+        if(!discrepancy)return Response.json({error:'برای این ردیف در رسید انتخابی مغایرت مقداری وجود ندارد.'},{status:409});
+        if((discrepancy.note?.revision??0)!==revision)
+          return Response.json({error:'توضیحات تغییر کرده است. جزئیات رسید را تازه کنید.'},{status:409});
+        await operation.commit([
+          purchaseReceiptSnapshotGuard(d1,id,receipts),
+          ...purchaseReceiptDiscrepancyNoteStatements(d1,{request:current,receipt,discrepancy,comment,user}),
+        ],{id});
+        return respond(id);
+      }
       const statements:D1PreparedStatement[]=[];
       let requestNo=String(current?.requestNo||''),subject=String(current?.subject||'');
       let smsRecipients:{id:string;mobile:string}[]=[];
@@ -613,7 +643,8 @@ export async function POST(request: Request) {
       else if(smsResults.some(result=>result.outcome==='unknown'))smsStatus='unknown';
       return respond(id,relayRequest,smsStatus);
     };
-    const run=()=>operation.run(async()=>{try{return await perform();}catch(error){if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});const known=operationErrorResponse(error);if(known)return known;throw error;}},async(result)=>respond(result.id));
+    const run=()=>operation.run(async()=>{try{return await perform();}catch(error){if(error instanceof InjectionOutputError)return Response.json({error:error.message},{status:error.status});const known=operationErrorResponse(error);if(known)return known;throw error;}},async(result)=>respond(result.id),
+      discrepancyNote?'رسید یا توضیحات تغییر کرده است. جزئیات همان رسید را تازه کنید.':undefined);
     let outcome=await run();
     // Retry only a confirmed rolled-back coverage race, with the same operation identity.
     for(let attempt=0;attempt<2&&outcome.status===409&&outcome.headers.get('Idempotency-Status')==='rejected'&&outcome.headers.get('Idempotency-Key')===request.headers.get('Idempotency-Key');attempt++){

@@ -31,6 +31,80 @@ async function purchased(items=[{...line,quantity:.3},{...line,catalogItemId:'D'
 const receive=(doc,values,key)=>post({action:'mark-received',id:doc.id,receiptLines:stored(doc.id).map((item,i)=>({lineId:item.lineId||`legacy:${i}`,quantity:values[i]??0,lotNumber:'LOT-'+i}))},key);
 const n=t=>db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 
+test('assigned buyer saves and revises each receipt discrepancy without changing the purchase or stock', async () => {
+ const doc = await purchased([{...line, quantity:10},{...line,catalogItemId:'D',itemName:'دیگر'}]);
+ const items = stored(doc.id);
+ items[0] = {...items[0],actualPurchaseVersion:1,purchasedQuantity:5,purchasedOrderQuantities:[],purchasedUnallocatedQuantity:0};
+ items[1] = {...items[1],actualPurchaseVersion:1,purchasedQuantity:2,purchasedOrderQuantities:[],purchasedUnallocatedQuantity:0};
+ db.prepare('UPDATE purchase_requests SET items=? WHERE id=?').run(JSON.stringify(items),doc.id);
+ const firstResponse = await receive(doc,[2,0]);
+ assert.equal(firstResponse.status,200,await firstResponse.clone().text());
+ const {receipt:first} = await firstResponse.json();
+ const secondResponse = await receive(doc,[4,2]);
+ assert.equal(secondResponse.status,200,await secondResponse.clone().text());
+ const {receipt:second} = await secondResponse.json();
+ const physical = () => ['purchase_requests','purchase_receipts','purchase_receipt_lines','inventory_items','inventory_movements','user_notifications']
+  .map(table=>db.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
+ const before = physical(), smsBefore = globalThis.__shortagePurchase.sms?.length;
+ const get = async (id=doc.id) => {
+  const response = await api.GET(new Request('http://localhost/api/purchase-requests?requestId='+id));
+  assert.equal(response.status,200,await response.clone().text());
+  return response.json();
+ };
+ const payload = {action:'receipt-discrepancy-note',id:doc.id,receiptId:first.id,lineId:items[0].lineId,revision:0,comment:'  بخشی از سفارش تحویل شد.  '};
+ assert.equal((await post(payload)).status,403);
+ actor.id='usr-buyer-two';
+ assert.equal((await post(payload)).status,403);
+ assert.ok((await get()).requests[0].receiptState.receipts.every(row=>!row.discrepancies));
+ actor.id='usr-saghian';
+ const firstRead = (await get()).requests[0].receiptState.receipts;
+ assert.deepEqual(firstRead.map(receipt=>receipt.discrepancies.map(({lineId,purchasedQuantityText,receiptQuantityText,receivedQuantityText,differenceText,unit})=>
+  [lineId,purchasedQuantityText,receiptQuantityText,receivedQuantityText,differenceText,unit])),[
+  [[items[0].lineId,'5','2','2','-3','عدد'],[items[1].lineId,'2','0','0','-2','عدد']],
+  [[items[0].lineId,'5','4','6','1','عدد']],
+ ]);
+ denied='purchase:buy:view';
+ assert.equal((await post(payload)).status,403);
+ denied='';
+ assert.equal((await post({...payload,comment:'  '})).status,400);
+ assert.equal((await post({...payload,receiptId:second.id,lineId:items[1].lineId})).status,409);
+ assert.equal((await post({...payload,receiptId:'wrong-receipt'})).status,404);
+ const key = crypto.randomUUID();
+ let response = await post(payload,key);
+ assert.equal(response.status,200,await response.clone().text());
+ response=await post(payload,key);
+ assert.equal(response.headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await response.json()).purchaseRequest.receiptState.receipts[0].discrepancies[0].note.comment,'بخشی از سفارش تحویل شد.');
+ response=await post({...payload,receiptId:second.id,comment:'یک عدد اضافه رسید.'});
+ assert.equal(response.status,200,await response.clone().text());
+ const edits=await Promise.all(['پیگیری با فروشنده','اصلاح هم‌زمان'].map(comment=>post({...payload,revision:1,comment})));
+ assert.deepEqual(edits.map(result=>result.status).sort(),[200,409]);
+ const winner=await edits.find(result=>result.ok).json();
+ const latest=await get();
+ const receipts=latest.requests[0].receiptState.receipts;
+ assert.equal(receipts[0].discrepancies[0].note.revision,2);
+ assert.equal(receipts[0].discrepancies[0].note.comment,winner.purchaseRequest.receiptState.receipts[0].discrepancies[0].note.comment);
+ assert.equal(receipts[0].discrepancies[1].note,null);
+ assert.equal(receipts[1].discrepancies[0].note.comment,'یک عدد اضافه رسید.');
+ const history=db.prepare("SELECT comment,created_by_user_id,before_data,after_data FROM purchase_request_history WHERE action='receipt-discrepancy-note' ORDER BY rowid").all();
+ assert.deepEqual(history.map(entry=>[entry.created_by_user_id,JSON.parse(entry.after_data).receiptId]),[
+  ['usr-saghian',first.id],['usr-saghian',second.id],['usr-saghian',first.id],
+ ]);
+ assert.equal(JSON.parse(history[2].before_data).comment,history[0].comment);
+ assert.ok(!latest.history.some(event=>event.action==='receipt-discrepancy-note'));
+ assert.deepEqual(physical(),before);
+ assert.equal(globalThis.__shortagePurchase.sms?.length,smsBefore);
+ actor.id='usr-ghavamzadeh';
+ assert.ok((await get()).requests[0].receiptState.receipts.every(row=>!row.discrepancies));
+ actor.id='usr-saghian';
+ db.prepare(`INSERT INTO purchase_requests(id,request_no,status,subject,items,buyer_user_id,requested_by_user_id,requested_by_name)
+  VALUES('OLD-NOTE','OLD-NOTE','received','آزمون',?,'usr-saghian','TEST','آزمون')`).run(JSON.stringify([{...line,lineId:'OLD-LINE'}]));
+ const legacy=(await get('OLD-NOTE')).requests[0];
+ assert.equal(legacy.receiptState.tracking,'legacy_unlinked');
+ assert.deepEqual(legacy.receiptState.receipts,[]);
+ assert.equal((await post({...payload,id:legacy.id})).status,404);
+});
+
 test('WH-CONS only: mixed purchase needs raw Lot, preserves earlier Lot and posts blank-Lot overage once',async()=>{
  const doc=await purchased([line,{...line,catalogItemId:'D',itemName:'دیگر'}]);
  db.exec(`INSERT INTO warehouses(id,code,name) VALUES('CONSUMABLES','WH-CONS','مصرفی');

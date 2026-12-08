@@ -12,6 +12,13 @@ export function purchaseSnapshotCaughtUp(incoming,confirmed){
 
  const receiptIds=confirmed.receiptState?.receipts?.map(receipt=>receipt.id)||[];
  if(receiptIds.length&&!receiptIds.every(id=>incoming?.receiptState?.receipts?.some(receipt=>receipt.id===id)))return false;
+ for(const receipt of confirmed.receiptState?.receipts??[]){
+  const incomingDiscrepancies=incoming?.receiptState?.receipts?.find(row=>row.id===receipt.id)?.discrepancies;
+  if(incomingDiscrepancies?.some(row=>{
+   const saved=receipt.discrepancies?.find(discrepancy=>discrepancy.lineId===row.lineId)?.note;
+   return saved&&(row.note?.revision??0)<saved.revision;
+  }))return false;
+ }
  const latestBuyerNote=confirmed.buyerNotes?.[0];
  if(latestBuyerNote&&!incoming?.buyerNotes?.some(note=>note.id===latestBuyerNote.id))return false;
  return incoming?.status===confirmed.status || incoming?.status==='rejected'&&confirmed.status==='under_review' || (progress[incoming?.status]!==undefined && progress[confirmed.status]!==undefined && progress[incoming.status]>progress[confirmed.status]);

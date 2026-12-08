@@ -9,6 +9,59 @@ import {createServer} from 'vite';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE);
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const profileParent=path.resolve(root,'output/purchase05-receipts/ui/audit-profiles');
+test('assigned buyer writes and reopens the exact discrepancy on desktop and mobile', {timeout:120000}, async t=>{
+ const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),
+  css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false},optimizeDeps:{entries:['tests/fixtures/purchase-receipt.html']}});
+ t.after(()=>server.close());await server.listen();
+ const url='http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/purchase-receipt.html';
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:900}});
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(url+'?mode=discrepancy');
+  const first=page.locator('[data-receipt-id=R1] [data-discrepancy-line=LINE-A]');
+  const second=page.locator('[data-receipt-id=R2] [data-discrepancy-line=LINE-A]');
+  await first.getByText('کم‌دریافتی: ۰.۲ عدد').waitFor();
+  await second.getByText('بیش‌دریافتی: ۰.۱ عدد').waitFor();
+  assert.match(await second.innerText(),/خرید: ۰\.۳ عدد · این رسید: ۰\.۳ عدد · جمع دریافت تا این رسید: ۰\.۴ عدد/);
+  const dialog=page.getByRole('dialog',{name:'توضیحات مغایرت تحویل'});
+  const edit=async(row,receiptNo,text,original='')=>{
+   await row.getByRole('button',{name:original?'ویرایش توضیحات':'افزودن توضیحات'}).click();
+   await dialog.getByText(receiptNo,{exact:false}).waitFor();
+   const field=dialog.getByRole('textbox',{name:'توضیحات'});
+   assert.equal(await field.inputValue(),original);
+   const bounds=await field.boundingBox();
+   assert.ok(bounds&&bounds.x>=0&&bounds.x+bounds.width<=width);
+   await field.fill(text);
+   await dialog.getByRole('button',{name:'ثبت توضیحات'}).click();
+   await row.getByText(text,{exact:true}).waitFor();
+  };
+  await edit(first,'RCPT-LOCAL-1','باقی سفارش در راه است.');
+  await edit(second,'RCPT-LOCAL-2','مقدار اضافه بررسی شد.');
+  await edit(first,'RCPT-LOCAL-1','باقی سفارش پیگیری شد.','باقی سفارش در راه است.');
+  assert.deepEqual(await page.evaluate(()=>window.__payloads.map(({receiptId,lineId,revision})=>[receiptId,lineId,revision])),
+   [['R1','LINE-A',0],['R2','LINE-A',0],['R1','LINE-A',1]]);
+  await page.reload();
+  await first.getByText('باقی سفارش پیگیری شد.',{exact:true}).waitFor();
+  await second.getByText('مقدار اضافه بررسی شد.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'بستن جزئیات و بازگشت به فهرست'}).click();
+  const archived=page.locator('.purchase-archive tbody tr').filter({hasText:'DRK-LOCAL-PUR05'});
+  const open=archived.getByRole('button',{name:'مشاهده جزئیات',exact:true});
+  if(!await open.isVisible())await archived.getByRole('button',{name:'نمایش جزئیات',exact:true}).click();
+  await open.click();
+  await first.getByText('باقی سفارش پیگیری شد.',{exact:true}).waitFor();
+  await second.getByText('مقدار اضافه بررسی شد.',{exact:true}).waitFor();
+  const drawer=page.locator('.detail-drawer');
+  assert.ok(await drawer.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
+  await page.goto(url+'?mode=discrepancy-other');
+  await page.locator('[data-receipt-id=R1]').waitFor();
+  assert.equal(await page.locator('[data-discrepancy-line]').count(),0);
+  assert.equal(await page.getByText('باقی سفارش پیگیری شد.',{exact:true}).count(),0);
+  assert.deepEqual(errors,[]);
+  await page.close();
+ }
+});
+
 test('mixed purchase hides Lot only for the consumables line on desktop and mobile',{timeout:120000},async t=>{
  const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),
   css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false},optimizeDeps:{entries:['tests/fixtures/purchase-receipt.html']}});

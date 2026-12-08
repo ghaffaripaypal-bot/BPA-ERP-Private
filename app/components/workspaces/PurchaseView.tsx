@@ -30,7 +30,8 @@ import {markFormSaved,requestFormContextChange,requestWorkspaceChange} from "../
 import {replaceAppLocation} from "../../lib/app-history.mjs";
 import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft,purchaseDelayLabel,purchaseCreateQuantityIssues} from "../../lib/purchase-form.mjs";
 import {PurchaseProgress} from "../../components/PurchaseProgress";
-import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptInput} from "../../components/purchase-receipt";
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceipt,type PurchaseReceiptDiscrepancy,type PurchaseReceiptInput} from "../../components/purchase-receipt";
+import {receiptDiscrepancyNoteAction,receiptDiscrepancyNoteLimit} from "../../lib/purchase-receipt-discrepancy-notes.mjs";
 import {PurchaseAttachment} from "../../components/PurchaseAttachment";
 import { operationFetch } from "../../lib/operation-request.mjs";
 import { OperationRecovery } from "../../components/OperationRecovery";
@@ -488,6 +489,38 @@ export function PurchaseView({
       if(!response.ok||data.documentId!==request.id)throw Error(data.error||"اعلام قلم تحویل‌نشده انجام نشد.");
       setMessage("ماندهٔ تحویل‌نشده در اعلان‌های سقاییان ثبت شد.");
     }catch(cause){setError(cause instanceof Error?cause.message:"اعلام قلم تحویل‌نشده انجام نشد.");}
+    finally{decisionLock.current=false;setSaving(false);}
+  };
+  const editReceiptDiscrepancy = async (request:PurchaseRequest, receipt:PurchaseReceipt, discrepancy:PurchaseReceiptDiscrepancy) => {
+    if(saving||uploading||decisionLock.current)return;
+    decisionLock.current=true;
+    setError("");setMessage("");
+    const revision=discrepancy.note?.revision??0;
+    try {
+      const values=await openDialog({
+        draftId:`purchase:receipt-discrepancy:${receipt.id}:${discrepancy.lineId}:${revision}`,
+        title:'توضیحات مغایرت تحویل',
+        description:`رسید ${receipt.receiptNo} · ${discrepancy.itemName}`,
+        confirmLabel:'ثبت توضیحات',
+        fields:[{name:'comment',label:'توضیحات',type:'textarea',required:true,value:discrepancy.note?.comment??'',
+          validate:value=>value.trim().length>receiptDiscrepancyNoteLimit?'توضیح حداکثر ۲۰۰۰ نویسه است.':''}],
+      });
+      if(!values)return;
+      setSaving(true);
+      const response=await operationFetch('/api/purchase-requests',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:receiptDiscrepancyNoteAction,id:request.id,receiptId:receipt.id,
+          lineId:discrepancy.lineId,revision,comment:values.comment.trim()}),
+      },currentUser.id);
+      const data=await response.json() as {error?:string;purchaseRequest?:PurchaseRequest};
+      const updated=data.purchaseRequest;
+      if(!response.ok||updated?.id!==request.id)throw Error(data.error||'ثبت توضیحات مغایرت انجام نشد.');
+      markFormCommitted(values);
+      acceptCommitted(updated);
+      setMessage('توضیحات مغایرت در همین رسید ثبت شد.');
+      const warning=await refreshCommittedRecord(onChanged);
+      if(warning)setMessage(previous=>previous+' '+warning);
+    }catch(cause){setError(cause instanceof Error?cause.message:'ثبت توضیحات مغایرت انجام نشد.');}
     finally{decisionLock.current=false;setSaving(false);}
   };
   const refreshMinimumEdit=async()=>{
@@ -1284,7 +1317,8 @@ export function PurchaseView({
           {isWarehouseReceiver&&canRecordPurchase&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&<button type="button" className="primary no-print" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,"mark-received")}>{detailRequest.status==="partially_received"?"دریافت مانده":"تحویل انبار"}</button>}
           {isWarehouseReceiver&&canRecordPurchase&&!!detailRequest.buyerUserId&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&detailRequest.receiptState?.lines.some(line=>line.remainingQuantity>0)&&<button type="button" className="secondary no-print" disabled={saving||uploading>0} onClick={()=>void reportUndelivered(detailRequest)}>اعلام تحویل‌نشدن مانده</button>}
           {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form,stagingWarehouseId,invoiceNo)=>submitReceipt(detailRequest,lines,form,stagingWarehouseId,invoiceNo)} onCancel={()=>closeReceiptContext(false)}/>}
-          <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}/>
+          <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}
+            busy={saving||uploading>0} onEditDiscrepancy={isBuyer&&detailRequest.buyerUserId===currentUser.id?(receipt,discrepancy)=>void editReceiptDiscrepancy(detailRequest,receipt,discrepancy):undefined}/>
 
           <div className="report-kpis">
             <article><span>درخواست‌کننده</span><strong>{detailRequest.requestedByName}</strong></article>
@@ -1415,8 +1449,8 @@ export function PurchaseView({
         </article>{dialogNode}</DetailDrawer>
       )}
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
-      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received','report-receipt-discrepancy','buyer-note'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
-        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید','report-receipt-discrepancy':'نتیجه اعلام قلم تحویل‌نشده','buyer-note':'نتیجه ثبت توضیح خرید'}[action]}
+      {['create','edit-request','under-review','approve','reject','start-purchase','await-confirmation','mark-purchased','mark-received','report-receipt-discrepancy','buyer-note',receiptDiscrepancyNoteAction].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','await-confirmation':'نتیجه وضعیت منتظر تأیید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید','report-receipt-discrepancy':'نتیجه اعلام قلم تحویل‌نشده','buyer-note':'نتیجه ثبت توضیح خرید',[receiptDiscrepancyNoteAction]:'نتیجه ثبت توضیحات مغایرت'}[action]}
         canCancel={purchaseActionStage(action)?purchaseStageAllows(currentUser,purchaseActionStage(action)):action==='edit-request'?canEditPurchase:action==='buyer-note'?canSendBuyerNote:canRecordPurchase}
         onResolved={async(result)=>{
           setError('');if(result.status!=='committed')return;

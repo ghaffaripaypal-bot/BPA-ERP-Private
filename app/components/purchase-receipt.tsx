@@ -5,7 +5,12 @@ import {useState} from 'react';
 import {purchaseReceiptDraft,purchaseReceiptAllocations,purchaseReceiptQuantity,purchaseReceiptOverage,purchaseReceiptReview,purchaseDelayLabel} from '../lib/purchase-form.mjs';
 import {PURCHASE_RECEIPT_OPTIONAL_LOT_WAREHOUSE_CODE} from '../lib/purchase-receipts.mjs';
 
-export type PurchaseReceipt = {id:string;requestId:string;receiptNo:string;invoiceNo?:string;operationKey:string;receivedByUserId:string;receivedByName:string;receivedAt:string;movementDate:string;lines:{id:string;requestLineId:string;catalogItemId:string;itemCode:string;itemName:string;unit:string;warehouseId:string;supplierName:string;lotNumber:string;quantity:number;quantityText:string;overageQuantityText?:string;inventoryItemId:string;movementId:string;custody?:{sourceWarehouseId:string;targetWarehouseId:string}}[]};
+export type PurchaseReceiptDiscrepancy = {
+  lineId:string; itemName:string; unit:string;
+  purchasedQuantityText:string; receiptQuantityText:string; receivedQuantityText:string; differenceText:string;
+  note:{revision:number;comment:string;author:string;createdAt:string}|null;
+};
+export type PurchaseReceipt = {id:string;requestId:string;receiptNo:string;invoiceNo?:string;operationKey:string;receivedByUserId:string;receivedByName:string;receivedAt:string;movementDate:string;discrepancies?:PurchaseReceiptDiscrepancy[];lines:{id:string;requestLineId:string;catalogItemId:string;itemCode:string;itemName:string;unit:string;warehouseId:string;supplierName:string;lotNumber:string;quantity:number;quantityText:string;overageQuantityText?:string;inventoryItemId:string;movementId:string;custody?:{sourceWarehouseId:string;targetWarehouseId:string}}[]};
 export type PurchaseReceiptState = {tracking:'tracked'|'legacy_unlinked';lines:{lineId:string;orderedQuantity:number;purchasedQuantity?:number;purchasedQuantityText?:string;receivedQuantity:number;remainingQuantity:number;orderedQuantityText?:string;receivedQuantityText?:string;remainingQuantityText?:string;overageQuantityText?:string}[];receipts:PurchaseReceipt[]};
 export type PurchaseReceiptInput = {lineId:string;quantity:number;lotNumber:string;unallocatedQuantity?:number;orderQuantities?:{orderId:string;quantity:number}[]};
 export type PurchaseDelay = {known:boolean;statusAge?:{known:boolean;calendarDays?:number;changedAt?:string;asOf?:string};stage?:string;workingDays?:number;thresholdDays?:number;overdue?:boolean;overdueDays?:number;reason?:string;asOf?:string};
@@ -55,7 +60,7 @@ export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel
   </DraftForm>;
 }
 
-export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId='',onSelect,formatReceivedAt}:{request:Request;warehouses:Warehouse[];selectedReceiptId?:string;onSelect?:(id:string)=>void;formatReceivedAt:(value:string)=>string}){
+export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId='',onSelect,formatReceivedAt,onEditDiscrepancy,busy=false}:{request:Request;warehouses:Warehouse[];selectedReceiptId?:string;onSelect?:(id:string)=>void;formatReceivedAt:(value:string)=>string;onEditDiscrepancy?:(receipt:PurchaseReceipt,discrepancy:PurchaseReceiptDiscrepancy)=>void;busy?:boolean}){
   const state=request.receiptState,legacy=request.status==='received'&&request.receiptTrackingVersion!==1&&(!state||state.tracking==='legacy_unlinked');
   let originals:{lineId:string;itemName:string;unit:string;quantity:number}[]=[];
   try{const items=JSON.parse(request.items);if(Array.isArray(items))originals=items.map((row,index)=>({...row,lineId:row.lineId||`legacy:${index}`}));}catch{/* Original malformed data stays unknown. */}
@@ -74,6 +79,19 @@ export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId=''
       {receipt.invoiceNo&&<p>شماره فاکتور/قبض <bdi>{receipt.invoiceNo}</bdi></p>}
       <p>شناسهٔ رسید: <a href={`?view=purchase&request=${encodeURIComponent(request.id)}&purchaseReceiptId=${encodeURIComponent(receipt.id)}`}><bdi dir="ltr">{receipt.id}</bdi></a></p>
       {receipt.lines.map(line=><div className="purchase-receipt-line-trace" key={line.id}><b>{line.itemCode?`${line.itemCode} · `:''}{line.itemName}</b><span>{number(line.quantity)} {line.unit} · Lot: <bdi dir="ltr">{line.lotNumber}</bdi> · {warehouses.find(w=>w.id===line.warehouseId)?.name||line.warehouseId}{line.supplierName?` · ${line.supplierName}`:''}</span>{line.custody&&<small>دریافت اولیه نزد قوام‌زاده: {warehouses.find(w=>w.id===line.custody?.sourceWarehouseId)?.name||line.custody.sourceWarehouseId}؛ ورود کلین‌روم پس از شمارش واحدی</small>}<small>ردیف اصل: <bdi dir="ltr">{line.requestLineId}</bdi></small><small>گردش انبار: <a href={`?view=purchase&request=${encodeURIComponent(request.id)}&purchaseMovementId=${encodeURIComponent(line.movementId)}`}><bdi dir="ltr">{line.movementId}</bdi></a></small><small>هویت موجودی: <bdi dir="ltr">{line.inventoryItemId}</bdi></small></div>)}
+      {onEditDiscrepancy&&receipt.discrepancies?.map(discrepancy=>{
+        const {lineId,itemName,unit,purchasedQuantityText,receiptQuantityText,receivedQuantityText,differenceText,note}=discrepancy;
+        const shortage=differenceText.startsWith('-');
+        return <section className="purchase-receipt-line-trace no-print" key={lineId} aria-label={`مغایرت ${itemName}`} data-discrepancy-line={lineId}>
+          <span>مغایرت تحویل {itemName}</span>
+          <span>خرید: {number(purchasedQuantityText)} {unit} · این رسید: {number(receiptQuantityText)} {unit} · جمع دریافت تا این رسید: {number(receivedQuantityText)} {unit}</span>
+          <span>{shortage?'کم‌دریافتی':'بیش‌دریافتی'}: {number(shortage?differenceText.slice(1):differenceText)} {unit}</span>
+          {note&&<><span className="purchase-discrepancy-comment" dir="auto">{note.comment}</span><small>{note.author} · <time>{formatReceivedAt(note.createdAt)}</time></small></>}
+          <div className="row-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={()=>onEditDiscrepancy(receipt,discrepancy)}>{note?'ویرایش توضیحات':'افزودن توضیحات'}</button>
+          </div>
+        </section>;
+      })}
     </article>)}</div>
     {!legacy&&!state?.receipts.length&&<p className="muted">هنوز رسید دریافتی ثبت نشده است.</p>}
   </section>;
