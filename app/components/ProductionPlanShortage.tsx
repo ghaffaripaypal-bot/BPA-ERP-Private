@@ -55,7 +55,7 @@ function MaterialPreviewTable({summary,label,needLabel}:{summary:PlanShortage;la
   return <div className="production-preview-table-wrap">
     <table className="production-preview-table production-material-table" dir="rtl" aria-label={label}>
       <thead><tr>
-        <th scope="col">قطعه</th><th scope="col">واحد</th><th scope="col">موجودی فعلی</th><th scope="col">سهم این برنامه</th><th scope="col">{needLabel}</th><th scope="col">{summary.estimatedBomRevisionNo&&ranged?"حدود کسری با این نسخه":"کسری"}</th>{showEstimate && <th scope="col">برآورد کسری با داده‌های مستند</th>}
+        <th scope="col">قطعه</th><th scope="col">واحد</th><th scope="col">موجودی فعلی</th><th scope="col">باقیمانده برای این برنامه</th><th scope="col">{needLabel}</th><th scope="col">{summary.estimatedBomRevisionNo&&ranged?"حدود کسری با این نسخه":"کسری"}</th>{showEstimate && <th scope="col">برآورد کسری با داده‌های مستند</th>}
       </tr></thead>
       <tbody>{lines.map((line,index)=>{
         const {shortageMin:min,shortageMax:max}=line;
@@ -120,7 +120,7 @@ export function OrderPlanShortage({dueDate,today,summary,loading,error,onRefresh
   const deadline=planDeadline(dueDate,today);
   return <section className="panel production-preview" dir="rtl" aria-label="کسری قطعات برنامه ماهانه">
     <div className="panel-head"><h3>کسری قطعات برنامه ماهانه</h3><button type="button" className="secondary" onClick={onRefresh} disabled={loading}>تازه‌سازی کسری قطعات</button></div>
-    <p className="form-hint">موجودی فعلی، موجودی کل انبار است. سهم این برنامه همان مقدار از این موجودی مشترک است که پس از مصرف دستورهای ابلاغ‌شده و ماندهٔ برنامه‌های دیگر برای همین برنامه می‌ماند. کسری، نیاز منهای همین سهم است و اگر سهم به نیاز برسد صفر می‌شود. این پیش‌نمایش مختص تعداد این ابلاغ نیست.</p>
+    <p className="form-hint">موجودی فعلی، موجودی کل انبار است. باقیمانده برای این برنامه یعنی همان مقدار از این موجودی مشترک که پس از دستورهای ابلاغ‌شده و ماندهٔ برنامه‌های قبلی برای همین برنامه می‌ماند؛ مقدار مصرفی خود این برنامه از آن کم نشده است. پس اگر موجودی فعلی بزرگ باشد و این ستون صفر شود، یعنی تقاضای قبلی همهٔ آن را برداشته است. کسری، نیاز منهای همین باقیمانده است و اگر باقیمانده به نیاز برسد صفر می‌شود. این پیش‌نمایش مختص تعداد این ابلاغ نیست.</p>
     {bomChanged&&<p className="notice">نسخهٔ مصرفی انتخاب‌شده با نسخهٔ برنامه فرق دارد. جدول برنامه کسری BOM انتخابی را نشان نمی‌دهد.</p>}
     <small className="table-subline">مهلت پایان: <bdi dir="ltr">{deadline.date?displayDigits(deadline.date):'نامشخص'}</bdi>{deadline.overdue&&' · موعد گذشته'}</small>
     <div aria-live="polite"><PreviewStatus summary={summary} loading={loading} error={error} loadingMessage={loadingMessage}/></div>
