@@ -8118,10 +8118,12 @@ tbody tr:hover { background: var(--surface-soft); }
   margin-block-start: 12px;
 }
 .production-preview-filter .inline-check {
+  flex: 0 0 auto;
   min-height: 40px;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .production-preview-filter small {
   margin: 0;
@@ -8155,6 +8157,13 @@ tbody tr:hover { background: var(--surface-soft); }
   table-layout: fixed;
   border-collapse: collapse;
   direction: rtl;
+}
+@media (max-width: 640px) {
+  /* Keep each figure on one line on a phone; the wrapper scrolls instead of
+     squeezing numbers into broken digits. */
+  .production-preview .production-preview-table {
+    min-width: 620px;
+  }
 }
 .production-preview-table :is(th, td) {
   padding: 9px 12px;
@@ -8212,10 +8221,11 @@ tbody tr:hover { background: var(--surface-soft); }
   .production-preview-table tr > :first-child {
     width: 32%;
   }
-  .production-material-table tr > :first-child { width: 30%; }
-  .production-material-table thead th:nth-child(2) { width: 11%; }
-  .production-material-table thead th:nth-child(3) { width: 17%; }
-  .production-material-table thead th:nth-child(4) { width: 21%; }
-  .production-material-table thead th:nth-child(5) { width: 21%; }
+  .production-material-table tr > :first-child { width: 26%; }
+  .production-material-table thead th:nth-child(2) { width: 9%; }
+  .production-material-table thead th:nth-child(3) { width: 15%; }
+  .production-material-table thead th:nth-child(4) { width: 17%; }
+  .production-material-table thead th:nth-child(5) { width: 17%; }
+  .production-material-table thead th:nth-child(6) { width: 16%; }
   .production-preview-range { font-size: 11px; }
 }
