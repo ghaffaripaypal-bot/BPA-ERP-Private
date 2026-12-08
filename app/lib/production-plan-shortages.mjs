@@ -34,7 +34,7 @@ async function assertProjectionState(db,before,withPlanIdentity=false){
  if(JSON.stringify(await projectionState(db,withPlanIdentity))!==JSON.stringify(before))throw changed();
 }
 
-function documentedLines(parts,exact,{estimatedBom=false,includePlanningEstimate=false}={}){
+function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
  const basis=new Map();
  for(const part of parts)for(const line of part.lines){
   const key=line.catalogItemId+'|'+line.unit;
@@ -57,10 +57,12 @@ function documentedLines(parts,exact,{estimatedBom=false,includePlanningEstimate
   // the matching physical stock plus documented substitution. The optimistic
   // bound assumes other demand leaves all of this capacity to this SKU.
   const lower=stockUncertain?null:exact?line.shortage:unresolved||!Number.isFinite(capacity)?0:Math.max(0,line.required-capacity);
+  // Equal bounds are one real shortage, including a single active BOM that is
+  // only estimated because the plan has not pinned a revision yet.
   return {catalogItemId:line.catalogItemId,itemCode:line.itemCode,itemName:line.itemName,unit:line.unit,
    required:line.required,stock:stockUncertain?null:stock,reserved:stockUncertain?null:line.reserved,moduleOffset:exact?line.moduleOffset:null,allocated:exact?line.allocated:null,
    ...(includePlanningEstimate?{estimatedShortage:stockUncertain?null:projected}:{}),
-   shortage:!estimatedBom&&lower===upper?lower:null,shortageMin:lower,shortageMax:upper};
+   shortage:lower===upper?lower:null,shortageMin:lower,shortageMax:upper};
  });
 }
 
@@ -79,15 +81,20 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
  if(!Number.isSafeInteger(plan.targetCount)||!Number.isSafeInteger(issued.total)||issued.total<0||targetCount>plan.targetCount-issued.total){
   throw problem(409,'تعداد پیش‌نمایش از ماندهٔ قابل ابلاغ برنامه بیشتر است؛ برنامه را تازه کنید.');
  }
+ // Same shared stock as the monthly account: issued orders and other plans
+ // already consumed their free balance. This preview is only the new quantity.
+ const {sharedUnsafe,virtualUsed}=await readPlanProjection(db,false,planId);
  let part;
  try{
   part=await supplyForOrder(db,{...plan,orderCode:plan.planCode,planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,status:'active'},
-   {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,cache:createSupplyReadCache()});
+   {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,virtualUsed,cache:createSupplyReadCache()});
  }catch(error){if(conflict(error))throw changed();throw error;}
  await assertProjectionState(db,before);
- const lines=documentedLines([part],false);
- return {planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,complete:part.complete&&lines.every(l=>l.shortage!==null),
-  documentedOnly:!part.complete,issues:part.issues,lines};
+ const exact=part.complete&&!sharedUnsafe;
+ const lines=documentedLines([part],exact);
+ const issues=sharedUnsafe?[...part.issues,{reason:planIssueLabels['shared-supply-uncertain']}]:part.issues;
+ return {planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,complete:exact&&lines.every(l=>l.shortage!==null),
+  documentedOnly:!part.complete,issues,lines};
 }
 
 
@@ -119,12 +126,12 @@ function selectedPlanSummary(entries,selection,sharedUnsafe){
  }
  return {
   totalPlans:selected.length,
-  incompletePlans:selected.filter(({issues})=>sharedUnsafe||issues.length>0).length,
+  incompletePlans:selected.filter(entry=>sharedUnsafe||entry.issues.length>0||entry.estimatedBomRevisionNo).length,
   truncated:selected.length>planSummaryLimit,
   plans:selected.slice(0,planSummaryLimit).map(entry=>{
    const {plan,parts,issues}=entry;
    const documentedOnly=issues.length>0,complete=!sharedUnsafe&&!documentedOnly;
-   const lines=documentedLines(parts,complete,{estimatedBom:Boolean(entry.estimatedBomRevisionNo)});
+   const lines=documentedLines(parts,!sharedUnsafe&&!documentedOnly);
    const codes=new Set(issues.map(({reason})=>planIssueCodes.get(reason)||'source-review-required'));
    if(entry.estimatedBomRevisionNo)codes.add('current-bom-estimate');
    if(sharedUnsafe)codes.add('shared-supply-uncertain');
@@ -133,9 +140,9 @@ function selectedPlanSummary(entries,selection,sharedUnsafe){
     batchCode:plan.batchCode.length<=64 ? plan.batchCode : null,
     month:monthKey(entry),productName:plan.productName.slice(0,160),
     targetCount:Number.isSafeInteger(plan.targetCount)&&plan.targetCount>=0 ? plan.targetCount : null,
-    complete,documentedOnly,
-    shortageItems:entry.estimatedBomRevisionNo?0:lines.filter(line=>line.shortage!==null&&line.shortage>0).length,
-    uncertainItems:entry.estimatedBomRevisionNo?lines.length:lines.filter(line=>line.shortage===null).length,
+    complete:complete&&!entry.estimatedBomRevisionNo,documentedOnly,
+    shortageItems:lines.filter(line=>line.shortage!==null&&line.shortage>0).length,
+    uncertainItems:lines.filter(line=>line.shortage===null).length,
     reasons:[...codes].map(code=>({code,label:planIssueLabels[code]})),
    };
   }),
@@ -148,7 +155,7 @@ export async function readSelectedProductionPlanShortages(db,selection){
  return selectedPlanSummary(entries,selection,sharedUnsafe);
 }
 
-async function readPlanProjection(db,withPlanIdentity=false){
+async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId=''){
  const before=await projectionState(db,withPlanIdentity);
  const cache=createSupplyReadCache();
  const plans=await all(db,`SELECT id,plan_code planCode,product_id productId,product_name productName,bom_revision_id bomRevisionId,bom_revision_no bomRevisionNo,target_count targetCount,due_date dueDate${withPlanIdentity?",plan_batch_code batchCode,plan_month planMonth":""} FROM production_plans WHERE status='active' ORDER BY created_at,id`);
@@ -183,7 +190,7 @@ async function readPlanProjection(db,withPlanIdentity=false){
   if(own.some(o=>o.status!=='released'&&Number(o.produced)<Number(o.targetCount)))issues.push({reason:planIssueLabels['closed-order-remainder']});
   const orphan=await db.prepare(`SELECT 1 FROM workflow_records w WHERE w.plan_id=? AND w.form_type='production' AND w.result<>'cancelled' AND NOT EXISTS(SELECT 1 FROM production_orders o WHERE o.plan_id=? AND o.status<>'cancelled' AND w.work_order_code IN (o.id,o.order_code)) LIMIT 1`).bind(plan.id,plan.id).first();
   if(orphan)issues.push({reason:planIssueLabels['missing-order-link']});
-  const unissued=Math.max(0,target-own.reduce((n,o)=>n+Number(o.targetCount),0));if(!unissued)continue;
+  const unissued=Math.max(0,target-own.reduce((n,o)=>n+Number(o.targetCount),0));if(!unissued||plan.id===omitUnissuedPlanId)continue;
   if(orphan)continue;
   let revision;
   if(!plan.bomRevisionId && Number(plan.bomRevisionNo)===0 && plan.productId){
@@ -193,7 +200,6 @@ async function readPlanProjection(db,withPlanIdentity=false){
    if(active.length===1 && active[0].revisionNo>0){
     revision=active[0];
     entry.estimatedBomRevisionNo=revision.revisionNo;
-    sharedUnsafe=true;
    }
   }else if(plan.bomRevisionId){
    const pinned=await db.prepare('SELECT id,product_id productId,revision_no revisionNo FROM bom_revisions WHERE id=?').bind(plan.bomRevisionId).first();
@@ -206,7 +212,7 @@ async function readPlanProjection(db,withPlanIdentity=false){
  }
  if([...byPlan.values()].some(value=>value.issues.length))sharedUnsafe=true;
  await assertProjectionState(db,before,withPlanIdentity);
- return {entries:[...byPlan.values()],sharedUnsafe};
+ return {entries:[...byPlan.values()],sharedUnsafe,virtualUsed};
 }
 
 export async function readProductionPlanShortages(db){
@@ -217,6 +223,6 @@ export async function readProductionPlanShortages(db){
   return {planId:plan.id,complete,documentedOnly,...(estimatedBomRevisionNo?{estimatedBomRevisionNo}:{}),
    issues:sharedUnsafe?[...issues,{reason:planIssueLabels['shared-supply-uncertain']}]:issues,
    sources:parts.map(p=>({id:p.id,bomRevisionId:p.bomRevisionId,bomRevisionNo:p.bomRevisionNo})),
-   lines:documentedLines(parts,complete,{estimatedBom:Boolean(estimatedBomRevisionNo),includePlanningEstimate:true})};
+   lines:documentedLines(parts,complete,{includePlanningEstimate:true})};
  }),basis:'exact-bom-all-active-warehouses-and-documentary-preproduction'};
 }

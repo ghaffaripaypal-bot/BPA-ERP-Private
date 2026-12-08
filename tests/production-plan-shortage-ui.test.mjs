@@ -54,4 +54,27 @@ test('monthly estimate keeps SKU, stock, need, shortage and active BOM visible i
  assert.match(html,/برآورد کسری با داده‌های مستند/);
  assert.match(html,/>۹<\/bdi>/);
  assert.doesNotMatch(html,/کسری قطعات ندارد/);
+ assert.match(html,/حدود کسری با این نسخه/);
+});
+
+test('a determined active-BOM estimate shows one stock row and the revision, without calling the shortage unknown',()=>{
+ const line={catalogItemId:'C',itemName:'قطعه واقعی',unit:'عدد',required:160,stock:100,shortage:60,shortageMin:60,shortageMax:60};
+ const html=render({...base,loading:false,error:'',onRefresh(){},summary:{complete:true,estimatedBomRevisionNo:2,issues:[],lines:[line,line]}},'OrderPlanShortage');
+ assert.equal((html.match(/قطعه واقعی/g)||[]).length,1);
+ assert.match(html,/کسری قطعات دارد/);
+ assert.match(html,new RegExp(formatStockQuantity(100)));
+ assert.match(html,new RegExp(formatStockQuantity(60)));
+ assert.match(html,/برآورد با نسخهٔ فعال ۲/);
+ assert.match(html,/<th scope="col">کسری<\/th>/);
+ assert.doesNotMatch(html,/کسری قطعات: نامشخص/);
+ assert.doesNotMatch(html,/قابل ابلاغ/);
+});
+
+test('announcement coverage is said only for a known count and is silent when the source is incomplete',()=>{
+ const {announcementCoverageSentence}=(()=>{const fixtureModule={exports:{}},require=createRequire(file);new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,fixtureModule,fixtureModule.exports);return fixtureModule.exports;})();
+ const line={catalogItemId:'C',itemName:'قطعه واقعی',unit:'عدد',stock:100,required:20};
+ assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:0}]}),'این تعداد با موجودی همین محاسبه قابل ابلاغ است.');
+ assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:20}]}),'این تعداد با موجودی فعلی کسری دارد و به‌تنهایی قابل ابلاغ نیست.');
+ assert.equal(announcementCoverageSentence({complete:false,lines:[{...line,shortage:0}]}),'');
+ assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:null}]}),'');
 });

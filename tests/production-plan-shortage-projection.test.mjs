@@ -10,11 +10,14 @@ test('unissued plan estimates from its single active BOM without pinning a revis
   const before=sql.prepare('SELECT total_changes() n').get().n;
   const [p]=(await projection.readProductionPlanShortages(db)).plans;
   assert.equal(p.estimatedBomRevisionNo,2);
-  assert.equal(p.complete,false);
+  assert.equal(p.complete,true);
+  assert.equal(p.lines.length,1);
   assert.equal(p.lines[0].required,160);
-  assert.equal(p.lines[0].shortage,null);
+  assert.equal(p.lines[0].stock,0);
+  assert.equal(p.lines[0].shortage,160);
   assert.equal(p.lines[0].estimatedShortage,160);
   assert.deepEqual([p.lines[0].shortageMin,p.lines[0].shortageMax],[160,160]);
+  assert.equal(p.issues.some(issue=>/پوشش مشترک/.test(issue.reason)),false);
   assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
  }finally{sql.close();}
 });
@@ -40,7 +43,7 @@ test('deadline follows business Jalali day, supports Gregorian/Persian digits an
 test('deadline accepts only complete business date values, never suffix junk or an invalid current day',()=>{assert.ok(projection);for(const value of ['1405/08/12garbage','2026-11-03T12:00:00Z'])assert.deepEqual(projection.planDeadline(value,'1405/08/12'),{date:'',overdue:null});assert.deepEqual(projection.planDeadline('1405/08/02','1405/08/12garbage'),{date:'1405/08/02',overdue:null});});
 test('an invalid competing instruction outside active plans makes shared stock coverage unknown',async()=>{const {sql,db}=setup();try{plan(sql,"UPDATE production_orders SET plan_id='OUTSIDE-ACTIVE',bom_revision_id='MISSING' WHERE id='O2'");const p=(await projection.readProductionPlanShortages(db)).plans[0];assert.equal(p.complete,false);assert.ok(p.issues.some(i=>/تقاضای رقیب|پوشش مشترک/.test(i.reason)));assert.doesNotMatch(JSON.stringify(p.issues),/OUTSIDE-ACTIVE|MISSING/);}finally{sql.close();}});
 test('legacy issued targets exceeding monthly target are unknown, never silently treated as zero remainder',async()=>{const {sql,db}=setup();try{plan(sql);const p=(await projection.readProductionPlanShortages(db)).plans[0];assert.equal(p.complete,false);assert.ok(p.issues.some(i=>/هدف برنامه/.test(i.reason)));}finally{sql.close();}});
-test('unknown monthly competitor prevents a later exact plan claiming known-zero shared shortage',async()=>{const {sql,db}=setup();try{plan(sql,`DELETE FROM production_orders;INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name) SELECT 'PLAN2','AP-TEST2',plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name FROM production_plans WHERE id='PLAN';UPDATE production_plans SET bom_revision_id='',bom_revision_no=0 WHERE id='PLAN';`);const second=(await projection.readProductionPlanShortages(db)).plans.find(p=>p.planId==='PLAN2');assert.equal(second.complete,false);assert.ok(second.issues.some(i=>/پوشش مشترک/.test(i.reason)));}finally{sql.close();}});
+test('an unpinned single active BOM is a real shared demand and does not hide the later plan shortage',async()=>{const {sql,db}=setup();try{plan(sql,`DELETE FROM production_orders;INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name) SELECT 'PLAN2','AP-TEST2',plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name FROM production_plans WHERE id='PLAN';UPDATE production_plans SET bom_revision_id='',bom_revision_no=0 WHERE id='PLAN';`);const plans=(await projection.readProductionPlanShortages(db)).plans;const first=plans.find(p=>p.planId==='PLAN'),second=plans.find(p=>p.planId==='PLAN2');assert.equal(first.lines.length,1);assert.equal(second.lines.length,1);assert.equal(first.estimatedBomRevisionNo,2);assert.equal(first.lines[0].shortage,60);assert.equal(second.complete,true);assert.equal(second.lines[0].stock,100);assert.equal(second.lines[0].shortage,80);assert.equal(second.issues.some(i=>/پوشش مشترک/.test(i.reason)),false);}finally{sql.close();}});
 
 test('unknown competitor produces documented bounds without presenting optimistic allocation as exact',async()=>{
  const {sql,db}=setup();
@@ -64,10 +67,28 @@ test('an exact selected revision calculates only the new quantity and cannot exc
   const before=read();
   const result=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:10});
   assert.deepEqual([result.bomRevisionId,result.bomRevisionNo,result.targetCount],['R2',2,10]);
-  assert.deepEqual([result.lines[0].required,result.lines[0].shortage,result.lines[0].shortageMin,result.lines[0].shortageMax],[20,null,8,20]);
+  assert.equal(result.complete,true);
+  assert.equal(result.lines.length,1);
+  assert.equal(result.lines[0].stock,12);
+  assert.deepEqual([result.lines[0].required,result.lines[0].shortage,result.lines[0].shortageMin,result.lines[0].shortageMax],[20,20,20,20]);
   assert.equal(read(),before);
   await assert.rejects(projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:11}),e=>e.status===409);
   await assert.rejects(projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R1',targetCount:1}),e=>e.status===400);
+ }finally{sql.close();}
+});
+
+test('announcement preview of a covered count is an exact zero on the same stock and does not pin or reserve',async()=>{
+ const {sql,db}=setup();
+ try{
+  plan(sql,"DELETE FROM production_orders;UPDATE production_plans SET target_count=90,bom_revision_id='',bom_revision_no=0 WHERE id='PLAN';UPDATE inventory_items SET current_qty=100 WHERE id='S'");
+  const before=sql.prepare('SELECT total_changes() changes').get().changes;
+  const result=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:10});
+  assert.equal(result.complete,true);
+  assert.equal(result.lines.length,1);
+  assert.equal(result.lines[0].stock,100);
+  assert.deepEqual([result.lines[0].required,result.lines[0].shortage,result.lines[0].shortageMin,result.lines[0].shortageMax],[20,0,0,0]);
+  assert.equal(sql.prepare("SELECT bom_revision_id id,bom_revision_no no FROM production_plans WHERE id='PLAN'").get().id,'');
+  assert.equal(sql.prepare('SELECT total_changes() changes').get().changes,before);
  }finally{sql.close();}
 });
 
@@ -143,7 +164,8 @@ test('a shared named Lot in physically distinct active warehouses retains both e
    INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number)
    VALUES('SECOND','assembly','C','قطعه واقعی','عدد',50,'L1');`);
   const p=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:80});
-  assert.deepEqual([p.lines[0].stock,p.lines[0].shortageMin,p.lines[0].shortageMax],[150,10,160]);
+  assert.equal(p.complete,true);
+  assert.deepEqual([p.lines[0].stock,p.lines[0].shortage,p.lines[0].shortageMin,p.lines[0].shortageMax],[150,10,10,10]);
   assert.deepEqual(p.issues,[]);
  }finally{sql.close();}
 });

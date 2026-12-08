@@ -19,6 +19,8 @@ test('classification fails closed for null lines, invalid quantities, missing un
  assert.equal(planningMaterialState({complete:true,lines:[line]},true),'unknown');
  assert.equal(planningMaterialState({complete:true,lines:[line]}),'shortage');
  assert.equal(planningMaterialState({complete:true,lines:[{...line,shortage:0}]}),'ok');
+ assert.equal(planningMaterialState({complete:true,estimatedBomRevisionNo:2,lines:[{...line,shortage:60,stock:100,required:160}]}),'shortage');
+ assert.equal(planningMaterialState({complete:false,estimatedBomRevisionNo:2,lines:[{...line,shortage:0}]}),'unknown');
 });
 const plans=[{id:'A',productName:'نمونه الف',planCode:'DEMO-A',planMonth:'1405/08',targetCount:100,dueDate:'1405/08/01'},{id:'B',productName:'نمونه ب',planCode:'DEMO-B',planMonth:'1405/08',targetCount:100,dueDate:'1405/08/30'}];
 const summaries=new Map([['A',{complete:true,lines:[{...line,shortage:0}]}],['B',{complete:true,lines:[line]}]]);
