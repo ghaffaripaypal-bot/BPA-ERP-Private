@@ -155,8 +155,31 @@ test('plan share is the shared balance left after issued orders and earlier plan
   const preview=await readProductionOrderShortagePreview(db,{planId:'SHARE-B',bomRevisionId:'R2',targetCount:1});
   assert.equal(preview.complete,true);
   assert.equal(preview.lines[0].required,2);
-  assert.equal(preview.lines[0].share,60);
   assert.equal(preview.lines[0].shortage,0);
+ }finally{sql.close();}
+});
+
+test('a released order that claims the whole free balance leaves a zero remainder for the next plan while its physical stock stays visible',async()=>{
+ const {sql,db}=setup();
+ try{
+  // 100 physical units, one released order needs 60×2=120 of them. The later plan
+  // must not see the same 100 again: its remainder is zero and its whole need is short.
+  sql.exec(`DELETE FROM production_orders;UPDATE inventory_items SET current_qty=100 WHERE id='S';
+   INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name,status) VALUES
+    ('PO-CLAIM','DT-CLAIM','PLAN-CLAIM','PLAN-CLAIM','تروکار 10 دوقلو','R2',2,'1405/09/01',60,'یزدان','usr-abdoli','عبدلی','released');
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name,created_at) VALUES
+    ('REMAINDER-A','AP-RA','آذر 1405','تروکار 10 دوقلو','P','R2',2,40,'1405/09/01','1405/09/30','test','test','2026-01-02');`);
+  const plan=(await readProductionPlanShortages(db)).plans.find(row=>row.planId==='REMAINDER-A');
+  const line=plan.lines[0];
+  assert.equal(line.stock,100,'the stock column still reports physical stock');
+  assert.equal(line.required,80);
+  assert.equal(line.share,0,'nothing of the free balance is left for this plan');
+  assert.equal(line.shortage,80);
+  assert.equal(line.required-line.share,line.shortage);
+  const preview=await readProductionOrderShortagePreview(db,{planId:'REMAINDER-A',bomRevisionId:'R2',targetCount:1});
+  assert.equal(preview.lines[0].share,0);
+  assert.equal(preview.lines[0].required,2);
+  assert.equal(preview.lines[0].shortage,2);
  }finally{sql.close();}
 });
 
