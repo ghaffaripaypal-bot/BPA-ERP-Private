@@ -116,3 +116,44 @@ test('a share with no source stays unknown and is never printed as zero',()=>{
  assert.match(row,/نامشخص/);
  assert.doesNotMatch(row,new RegExp('<td><bdi>'+formatStockQuantity(0)+'</bdi></td>'));
 });
+
+test('the only-shortage filter is off by default, keeps every row, and is a labelled keyboard checkbox',()=>{
+ const html=render({summary:{complete:true,lines:[
+  {catalogItemId:'A',itemName:'قطعهٔ کسری‌دار',unit:'عدد',stock:3,required:12,shortage:9},
+  {catalogItemId:'B',itemName:'قطعهٔ کافی',unit:'عدد',stock:20,required:10,shortage:0},
+ ]},label:'موجودی و کسری',needLabel:'نیاز مانده',onlyShort:false,onOnlyShortChange(){}},'ShortageMaterialTable');
+ assert.match(html,/فقط کسری/);
+ assert.match(html,/<label class="inline-check"><input type="checkbox" aria-describedby="[^"]+"\/>فقط کسری<\/label>/);
+ assert.doesNotMatch(html,/checked=""/,'the filter starts off so the page behaves as before');
+ assert.match(html,/قطعهٔ کسری‌دار/);
+ assert.match(html,/قطعهٔ کافی/);
+ assert.match(html,/قطعه‌هایی که کسری قطعی بیشتر از صفر دارند/);
+});
+
+test('the only-shortage filter on keeps a definite positive shortage and drops zero, ranged and unknown rows',()=>{
+ const html=render({summary:{complete:true,lines:[
+  {catalogItemId:'A',itemName:'قطعهٔ کسری‌دار',unit:'عدد',stock:3,required:12,shortage:9},
+  {catalogItemId:'B',itemName:'قطعهٔ کافی',unit:'عدد',stock:20,required:10,shortage:0},
+  {catalogItemId:'C',itemName:'قطعهٔ نامشخص',unit:'عدد',stock:5,required:10,shortage:null,shortageMin:0,shortageMax:10},
+  {catalogItemId:'D',itemName:'قطعهٔ بازه‌ای',unit:'عدد',stock:5,required:10,shortage:null,shortageMin:2,shortageMax:10},
+ ]},label:'موجودی و کسری',needLabel:'نیاز مانده',onlyShort:true,onOnlyShortChange(){}},'ShortageMaterialTable');
+ const body=html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1]||'';
+ assert.match(body,/قطعهٔ کسری‌دار/);
+ assert.doesNotMatch(body,/قطعهٔ کافی/);
+ assert.doesNotMatch(body,/قطعهٔ نامشخص/,'an unknown row has no numeric shortage and is never shown as short');
+ assert.doesNotMatch(body,/قطعهٔ بازه‌ای/,'a ranged row is not a definite number');
+ assert.match(html,/checked=""/);
+ assert.match(html,/<bdi dir="ltr">۱<\/bdi> از <bdi dir="ltr">۴<\/bdi> قطعه/);
+});
+
+test('the only-shortage filter shows a clear empty state and a way back when nothing is short',()=>{
+ const html=render({summary:{complete:true,lines:[
+  {catalogItemId:'B',itemName:'قطعهٔ کافی',unit:'عدد',stock:20,required:10,shortage:0},
+  {catalogItemId:'C',itemName:'قطعهٔ نامشخص',unit:'عدد',stock:5,required:10,shortage:null,shortageMin:0,shortageMax:10},
+ ]},label:'موجودی و کسری',needLabel:'نیاز مانده',onlyShort:true,onOnlyShortChange(){}},'ShortageMaterialTable');
+ assert.match(html,/قطعهٔ کسری‌داری در این محاسبه نیست/);
+ assert.match(html,/نمایش همهٔ قطعات/);
+ assert.match(html,/role="status"/);
+ assert.doesNotMatch(html,/<tbody>/,'no empty table is rendered');
+ assert.doesNotMatch(html,/قطعهٔ کافی/);
+});

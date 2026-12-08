@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from 'react';
+import {useEffect,useId,useState} from 'react';
 import {deadlineFetch} from '../lib/injection-plan-client.mjs';
 import {planDeadline} from '../lib/production-plan-deadline.mjs';
 import {todayInTehran} from '../lib/factory-integrity.mjs';
@@ -47,20 +47,41 @@ function uniqueLines(lines:ShortageLine[]) {
   }
   return unique;
 }
-function MaterialPreviewTable({summary,label,needLabel}:{summary:PlanShortage;label:string;needLabel:string}) {
+// One definite shortage per row: equal bounds, else the exact shortage of a
+// complete calculation. A range or an unknown row never becomes a number here.
+function knownShortage(line:ShortageLine,complete:boolean):number|null {
+  const {shortageMin:min,shortageMax:max}=line;
+  const hasRange=hasQuantity(min) && hasQuantity(max) && min<=max;
+  const exact=hasRange && min===max ? min : complete ? line.shortage : null;
+  return hasQuantity(exact) ? exact : null;
+}
+type MaterialPreviewProps={summary:PlanShortage;label:string;needLabel:string};
+// The visible rows are controlled from outside so the on/off/empty states can be
+// rendered and tested without a browser; the table itself keeps no other state.
+export function ShortageMaterialTable({summary,label,needLabel,onlyShort,onOnlyShortChange}:MaterialPreviewProps&{onlyShort:boolean;onOnlyShortChange:(value:boolean)=>void}) {
+  const hintId=useId();
   const lines=uniqueLines(summary.lines);
   if(!lines.length)return null;
   const showEstimate=!summary.complete && lines.some(line=>hasQuantity(line.estimatedShortage));
   const ranged=lines.some(line=>hasQuantity(line.shortageMin)&&hasQuantity(line.shortageMax)&&line.shortageMin!==line.shortageMax);
-  return <div className="production-preview-table-wrap">
+  const visible=onlyShort?lines.filter(line=>{const exact=knownShortage(line,summary.complete);return exact!==null&&exact>0;}):lines;
+  return <>
+    <div className="production-preview-filter">
+      <label className="inline-check"><input type="checkbox" checked={onlyShort} aria-describedby={hintId} onChange={event=>onOnlyShortChange(event.target.checked)}/>فقط کسری</label>
+      <small id={hintId}>فقط قطعه‌هایی که کسری قطعی بیشتر از صفر دارند؛ ردیف نامشخص یا بازه‌ای نمایش داده نمی‌شود.</small>
+      <small role="status"><bdi dir="ltr">{displayDigits(String(visible.length))}</bdi> از <bdi dir="ltr">{displayDigits(String(lines.length))}</bdi> قطعه</small>
+    </div>
+    {!visible.length
+      ? <div className="production-preview-empty" role="status"><p>قطعهٔ کسری‌داری در این محاسبه نیست.</p><button type="button" className="secondary" onClick={()=>onOnlyShortChange(false)}>نمایش همهٔ قطعات</button></div>
+      : <div className="production-preview-table-wrap">
     <table className="production-preview-table production-material-table" dir="rtl" aria-label={label}>
       <thead><tr>
         <th scope="col">قطعه</th><th scope="col">واحد</th><th scope="col">موجودی فعلی</th><th scope="col">باقیمانده برای این برنامه</th><th scope="col">{needLabel}</th><th scope="col">{summary.estimatedBomRevisionNo&&ranged?"حدود کسری با این نسخه":"کسری"}</th>{showEstimate && <th scope="col">برآورد کسری با داده‌های مستند</th>}
       </tr></thead>
-      <tbody>{lines.map((line,index)=>{
+      <tbody>{visible.map((line,index)=>{
         const {shortageMin:min,shortageMax:max}=line;
         const hasRange=hasQuantity(min) && hasQuantity(max) && min<=max;
-        const exact=hasRange && min===max ? min : summary.complete ? line.shortage : null;
+        const exact=knownShortage(line,summary.complete);
         return <tr key={line.catalogItemId+'|'+line.unit+'|'+index}>
           <th scope="row">{line.itemName}{line.itemCode && <small className="table-subline"><bdi dir="ltr">{line.itemCode}</bdi></small>}</th><td>{line.unit}</td>
           <td>{quantityLabel(line.stock)}</td><td>{quantityLabel(line.share)}</td><td>{quantityLabel(line.required)}</td>
@@ -73,7 +94,12 @@ function MaterialPreviewTable({summary,label,needLabel}:{summary:PlanShortage;la
         </tr>;
       })}</tbody>
     </table>
-  </div>;
+  </div>}
+  </>;
+}
+function MaterialPreviewTable(props:MaterialPreviewProps) {
+  const [onlyShort,setOnlyShort]=useState(false);
+  return <ShortageMaterialTable {...props} onlyShort={onlyShort} onOnlyShortChange={setOnlyShort}/>;
 }
 
 function estimateHint(summary?:PlanShortage) {

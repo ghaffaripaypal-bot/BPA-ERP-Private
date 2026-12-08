@@ -8110,6 +8110,45 @@ tbody tr:hover { background: var(--surface-soft); }
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+.production-preview-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-block-start: 12px;
+}
+.production-preview-filter .inline-check {
+  min-height: 40px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.production-preview-filter small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.production-preview-filter small[role="status"] {
+  margin-inline-start: auto;
+}
+.production-preview-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block-start: 10px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}
+.production-preview-empty p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .production-preview-filter small[role="status"] {
+    margin-inline-start: 0;
+  }
+}
 .production-preview .production-preview-table {
   width: 100%;
   min-width: 0;
