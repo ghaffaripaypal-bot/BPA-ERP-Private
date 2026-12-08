@@ -232,10 +232,14 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  }
  for(const line of grouped.values()){
   line.rawRequired=Math.max(0,line.required-line.moduleOffset);
-  let left=line.rawRequired,physicalStockCeiling=0;
+  let left=line.rawRequired,physicalStockCeiling=0,sharedAvailable=0;
   for(const s of stocks.filter(s=>!s.supplyIneligible&&s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(!s.flow_kind||s.flow_kind==='raw'))){
-   line.stock+=Number(s.current_qty);physicalStockCeiling+=Math.max(0,Number(s.current_qty));line.reserved+=s.reserved;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;explain(line.catalogItemId,s.warehouse_code,'raw',q);}
+   line.stock+=Number(s.current_qty);physicalStockCeiling+=Math.max(0,Number(s.current_qty));line.reserved+=s.reserved;sharedAvailable+=s.available;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;explain(line.catalogItemId,s.warehouse_code,'raw',q);}
   }
+  // Free shared stock that stays available to this demand after its own draw.
+  // The monthly account subtracts issued orders and other plans from the same
+  // balance, so this remainder never counts a unit twice.
+  line.poolAfter=Math.max(0,sharedAvailable-line.allocated);
   line.shortage=Math.max(0,left);
   if(explainCoverage)line.coverage=[...(coverageByCatalog.get(line.catalogItemId)?.values()||[])];
   if(stockScope==='all-active'){

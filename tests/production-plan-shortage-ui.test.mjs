@@ -89,3 +89,28 @@ test('announcement coverage is said only for a known count and is silent when th
  assert.equal(announcementCoverageSentence({complete:false,lines:[{...line,shortage:0}]}),'');
  assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:null}]}),'');
 });
+
+test('the plan table shows this plan share between stock and need, and the note closes need minus share into shortage',()=>{
+ const html=render({...base,loading:false,error:'',onRefresh(){},summary:{complete:true,lines:[
+  {catalogItemId:'ST',itemName:'منگنهٔ C سایز ۳',unit:'عدد',stock:486092,share:192122,required:240000,shortage:47878},
+ ]}},'OrderPlanShortage');
+ assert.match(html,/<th scope="col">سهم این برنامه<\/th>/);
+ const row=html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1]||'';
+ const cells=[...row.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(match=>match[1]);
+ assert.equal(cells.length,5);
+ assert.equal(cells[0],'عدد');
+ const expected=[486092,192122,240000,47878].map(value=>new RegExp(formatStockQuantity(value)));
+ expected.forEach((pattern,index)=>assert.match(cells[index+1],pattern));
+ assert.match(html,/موجودی فعلی، موجودی کل انبار است/);
+ assert.match(html,/دستورهای ابلاغ‌شده و ماندهٔ برنامه‌های دیگر/);
+ assert.match(html,/کسری، نیاز منهای همین سهم است/);
+});
+
+test('a share with no source stays unknown and is never printed as zero',()=>{
+ const html=render({...base,loading:false,error:'',onRefresh(){},summary:{complete:false,issues:[{itemName:'قطعه',reason:'واحد موجودی تطبیق ندارد'}],lines:[
+  {catalogItemId:'X',itemName:'قطعهٔ بی‌منبع',unit:'عدد',required:10,stock:30,share:null,shortage:null,shortageMin:0,shortageMax:10},
+ ]}},'OrderPlanShortage');
+ const row=html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1]||'';
+ assert.match(row,/نامشخص/);
+ assert.doesNotMatch(row,new RegExp('<td><bdi>'+formatStockQuantity(0)+'</bdi></td>'));
+});

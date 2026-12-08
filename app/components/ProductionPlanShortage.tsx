@@ -5,7 +5,7 @@ import {planDeadline} from '../lib/production-plan-deadline.mjs';
 import {todayInTehran} from '../lib/factory-integrity.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
 import {formatStockQuantity} from '../lib/stock-quantity.mjs';
-type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number|null;stock?:number|null;required?:number;itemCode?:string;estimatedShortage?:number|null;allocated?:number|null;moduleOffset?:number|null;shortageMin?:number|null;shortageMax?:number|null};
+type ShortageLine={catalogItemId:string;itemName:string;unit:string;shortage:number|null;stock?:number|null;share?:number|null;required?:number;itemCode?:string;estimatedShortage?:number|null;allocated?:number|null;moduleOffset?:number|null;shortageMin?:number|null;shortageMax?:number|null};
 export type PlanShortage={planId:string;complete:boolean;estimatedBomRevisionNo?:number;documentedOnly?:boolean;issues?:Array<{reason:string;itemName?:string}>;lines:ShortageLine[]};
 type ScenarioInput={planId:string;bomRevisionId:string;targetCount:number};
 type ScenarioSnapshot={key:string;revision:unknown;summary?:PlanShortage;error:string};
@@ -55,7 +55,7 @@ function MaterialPreviewTable({summary,label,needLabel}:{summary:PlanShortage;la
   return <div className="production-preview-table-wrap">
     <table className="production-preview-table production-material-table" dir="rtl" aria-label={label}>
       <thead><tr>
-        <th scope="col">قطعه</th><th scope="col">واحد</th><th scope="col">موجودی فعلی</th><th scope="col">{needLabel}</th><th scope="col">{summary.estimatedBomRevisionNo&&ranged?"حدود کسری با این نسخه":"کسری"}</th>{showEstimate && <th scope="col">برآورد کسری با داده‌های مستند</th>}
+        <th scope="col">قطعه</th><th scope="col">واحد</th><th scope="col">موجودی فعلی</th><th scope="col">سهم این برنامه</th><th scope="col">{needLabel}</th><th scope="col">{summary.estimatedBomRevisionNo&&ranged?"حدود کسری با این نسخه":"کسری"}</th>{showEstimate && <th scope="col">برآورد کسری با داده‌های مستند</th>}
       </tr></thead>
       <tbody>{lines.map((line,index)=>{
         const {shortageMin:min,shortageMax:max}=line;
@@ -63,7 +63,7 @@ function MaterialPreviewTable({summary,label,needLabel}:{summary:PlanShortage;la
         const exact=hasRange && min===max ? min : summary.complete ? line.shortage : null;
         return <tr key={line.catalogItemId+'|'+line.unit+'|'+index}>
           <th scope="row">{line.itemName}{line.itemCode && <small className="table-subline"><bdi dir="ltr">{line.itemCode}</bdi></small>}</th><td>{line.unit}</td>
-          <td>{quantityLabel(line.stock)}</td><td>{quantityLabel(line.required)}</td>
+          <td>{quantityLabel(line.stock)}</td><td>{quantityLabel(line.share)}</td><td>{quantityLabel(line.required)}</td>
           <td>{hasRange && min!==max
             ? <span className="production-preview-warning production-preview-range" dir="rtl"><span>از</span>{" "}<bdi dir="ltr">{formatStockQuantity(min)}</bdi>{" "}<span>تا</span>{" "}<bdi dir="ltr">{formatStockQuantity(max)}</bdi></span>
             : hasQuantity(exact)
@@ -120,7 +120,7 @@ export function OrderPlanShortage({dueDate,today,summary,loading,error,onRefresh
   const deadline=planDeadline(dueDate,today);
   return <section className="panel production-preview" dir="rtl" aria-label="کسری قطعات برنامه ماهانه">
     <div className="panel-head"><h3>کسری قطعات برنامه ماهانه</h3><button type="button" className="secondary" onClick={onRefresh} disabled={loading}>تازه‌سازی کسری قطعات</button></div>
-    <p className="form-hint">موجودی امروز و نیازِ باقیماندهٔ کل برنامه برای تصمیم قبل از خردکردن است. موجودی فعلی از موجودی ثبت‌شدهٔ انبارها می‌آید. این پیش‌نمایش مختص تعداد این ابلاغ نیست.</p>
+    <p className="form-hint">موجودی فعلی، موجودی کل انبار است. سهم این برنامه همان مقدار از این موجودی مشترک است که پس از مصرف دستورهای ابلاغ‌شده و ماندهٔ برنامه‌های دیگر برای همین برنامه می‌ماند. کسری، نیاز منهای همین سهم است و اگر سهم به نیاز برسد صفر می‌شود. این پیش‌نمایش مختص تعداد این ابلاغ نیست.</p>
     {bomChanged&&<p className="notice">نسخهٔ مصرفی انتخاب‌شده با نسخهٔ برنامه فرق دارد. جدول برنامه کسری BOM انتخابی را نشان نمی‌دهد.</p>}
     <small className="table-subline">مهلت پایان: <bdi dir="ltr">{deadline.date?displayDigits(deadline.date):'نامشخص'}</bdi>{deadline.overdue&&' · موعد گذشته'}</small>
     <div aria-live="polite"><PreviewStatus summary={summary} loading={loading} error={error} loadingMessage={loadingMessage}/></div>

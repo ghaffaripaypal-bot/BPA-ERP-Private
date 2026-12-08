@@ -1,7 +1,7 @@
 import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
 export function maskUncertainSupply(line,uncertain=false){
  if(!uncertain&&!line.stockUncertain)return line;
- return {...line,stockUncertain:true,moduleOffset:null,rawRequired:null,allocated:null,shortage:null,stock:null,reserved:null,
+ return {...line,stockUncertain:true,moduleOffset:null,rawRequired:null,allocated:null,poolAfter:null,shortage:null,stock:null,reserved:null,
   physicalStockCeiling:null,preproductionCeiling:null,purchaseUncoveredQuantity:null,purchaseGlobalUncoveredQuantity:null,
   expectedShortage:null,orderCoverage:null,workOrderIds:null,orderReferences:null,purchaseEligible:false,
   purchaseReason:'مبنای محاسبه نامشخص است؛ ابتدا موجودی یا پیش‌تولید بررسی شود.'};

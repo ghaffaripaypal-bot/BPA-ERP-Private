@@ -129,3 +129,51 @@ test('one sourceless row does not turn another plan numeric stock and need into 
   assert.equal(stapler.issues.some(issue=>/پوشش مشترک/.test(issue.reason)),false);
  }finally{sql.close();}
 });
+
+test('plan share is the shared balance left after issued orders and earlier plans, and need minus share is the row shortage',async()=>{
+ const {sql,db}=setup();
+ try{
+  sql.exec(`DELETE FROM production_orders;UPDATE inventory_items SET current_qty=100 WHERE id='S';
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name,created_at) VALUES
+    ('SHARE-A','AP-SA','آذر 1405','تروکار 10 دوقلو','P','R2',2,20,'1405/09/01','1405/09/30','test','test','2026-01-01'),
+    ('SHARE-B','AP-SB','آذر 1405','تروکار 10 دوقلو','P','R2',2,40,'1405/09/01','1405/09/30','test','test','2026-01-02');`);
+  const plans=(await readProductionPlanShortages(db)).plans;
+  const first=plans.find(plan=>plan.planId==='SHARE-A'),second=plans.find(plan=>plan.planId==='SHARE-B');
+  // The first plan sees the whole free balance: its need is 20×2 and nobody consumed it yet.
+  assert.equal(first.lines[0].required,40);
+  assert.equal(first.lines[0].stock,100);
+  assert.equal(first.lines[0].share,100);
+  assert.equal(first.lines[0].shortage,0);
+  // The second plan inherits 60 after the first plan's 40, so its own shortage is 20.
+  assert.equal(second.lines[0].required,80);
+  assert.equal(second.lines[0].stock,100);
+  assert.equal(second.lines[0].share,60);
+  assert.equal(second.lines[0].shortage,20);
+  assert.equal(second.lines[0].required-second.lines[0].share,second.lines[0].shortage);
+  assert.ok(second.lines[0].share<=second.lines[0].stock);
+  // The announcement preview draws from the same remainder instead of the full stock.
+  const preview=await readProductionOrderShortagePreview(db,{planId:'SHARE-B',bomRevisionId:'R2',targetCount:1});
+  assert.equal(preview.complete,true);
+  assert.equal(preview.lines[0].required,2);
+  assert.equal(preview.lines[0].share,60);
+  assert.equal(preview.lines[0].shortage,0);
+ }finally{sql.close();}
+});
+
+test('a row without a stock source keeps its share unknown while the numeric row of another plan keeps one share',async()=>{
+ const {sql,db}=setup();
+ try{
+  extraStock(sql);moduleStock(sql,{rawStatus:'unmapped'});twoPlans(sql,{badLine:true,stock:100});
+  const plans=(await readProductionPlanShortages(db)).plans;
+  const trocar=plans.find(plan=>plan.planId==='PLAN-A'),stapler=plans.find(plan=>plan.planId==='PLAN-B');
+  const good=trocar.lines.find(line=>line.catalogItemId==='C'),bad=trocar.lines.find(line=>line.catalogItemId==='SAFE');
+  assert.equal(bad.share,null);
+  assert.equal(typeof good.share,'number');
+  assert.equal(typeof stapler.lines[0].share,'number');
+  const surplus=stapler.lines[0].share-(stapler.lines[0].required-stapler.lines[0].shortage);
+  assert.ok(surplus>=0,'a share never hides a shortage the row still reports');
+  // A completely covered row keeps the free remainder visible, so the share is
+  // not lower than the need minus its zero shortage.
+  assert.equal(surplus,80-10);
+ }finally{sql.close();}
+});

@@ -38,9 +38,12 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
  const basis=new Map();
  for(const part of parts)for(const line of part.lines){
   const key=line.catalogItemId+'|'+line.unit;
-  const row=basis.get(key)||{raw:0,stock:0,preproduction:new Map(),projected:0,allocated:0,moduleOffset:0,reserved:0,unresolved:false,stockUncertain:false};
+  const row=basis.get(key)||{raw:0,stock:0,preproduction:new Map(),projected:0,allocated:0,moduleOffset:0,reserved:0,unresolved:false,stockUncertain:false,poolAfter:Infinity};
   row.projected+=line.shortage;
   row.allocated+=Number(line.allocated)||0;
+  // The last part of a plan sees the smallest remainder, so the minimum is the
+  // free shared stock this demand leaves behind.
+  row.poolAfter=Math.min(row.poolAfter??Infinity,Number.isFinite(line.poolAfter)?Number(line.poolAfter):Infinity);
   row.moduleOffset+=Number(line.moduleOffset)||0;
   row.reserved=Math.max(row.reserved,Number(line.reserved)||0);
   row.stock=Math.max(row.stock,line.stock);
@@ -54,7 +57,7 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
  }
  return summarizeSupply(parts).map(line=>{
   const row=basis.get(line.catalogItemId+'|'+line.unit);
-  const {raw,stock,preproduction,projected,unresolved,stockUncertain}=row;
+  const {raw,stock,preproduction,projected,unresolved,stockUncertain,poolAfter}=row;
   const capacity=[...preproduction.values()].reduce((total,quantity)=>total+quantity,raw);
   // summarizeSupply blanks every figure when pre-production contents are
   // undocumented. The allocated shortage above is still the raw number.
@@ -65,8 +68,12 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
   const lower=stockUncertain?null:exact?projected:unresolved||!Number.isFinite(capacity)?0:Math.max(0,line.required-capacity);
   // Equal bounds are one real shortage, including a single active BOM that is
   // only estimated because the plan has not pinned a revision yet.
+  // This plan's share of the shared balance: what its own demand drew plus the
+  // pre-production coverage it was told about plus the free remainder after its
+  // draw. Issued orders and earlier plans already lowered that remainder once.
+  const share=stockUncertain||!exact?null:row.allocated+row.moduleOffset+(Number.isFinite(poolAfter)?poolAfter:0);
   return {catalogItemId:line.catalogItemId,itemCode:line.itemCode,itemName:line.itemName,unit:line.unit,
-   required:line.required,stock:stockUncertain?null:stock,reserved:stockUncertain?null:(exact?row.reserved:line.reserved),moduleOffset:exact&&!stockUncertain?row.moduleOffset:null,allocated:exact&&!stockUncertain?row.allocated:null,
+   required:line.required,stock:stockUncertain?null:stock,share:Number.isFinite(share)&&share>=0?share:null,reserved:stockUncertain?null:(exact?row.reserved:line.reserved),moduleOffset:exact&&!stockUncertain?row.moduleOffset:null,allocated:exact&&!stockUncertain?row.allocated:null,
    ...(includePlanningEstimate?{estimatedShortage:stockUncertain?null:projected}:{}),
    shortage:lower===upper?lower:null,shortageMin:lower,shortageMax:upper};
  });

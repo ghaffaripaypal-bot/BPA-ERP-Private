@@ -66,7 +66,11 @@ test('selected-BOM preview is scoped to authorized planners and rejects stale fo
   assert.equal(r.status,200,JSON.stringify(d));
   assert.equal(d.scopeComplete,true);
   assert.equal(d.plans,undefined);
-  assert.deepEqual([d.scenario.targetCount,d.scenario.lines[0].required,d.scenario.lines[0].shortage,d.scenario.lines[0].shortageMax],[10,20,null,20]);
+  // The issued order already took 80 of the 100 units, so this preview's own 20
+  // stay covered: one number, the free share of this plan, and no open range.
+  assert.deepEqual([d.scenario.targetCount,d.scenario.lines[0].required,d.scenario.lines[0].shortage,d.scenario.lines[0].shortageMax],[10,20,0,0]);
+  assert.equal(d.scenario.lines[0].share,20);
+  assert.equal(d.scenario.lines[0].required-d.scenario.lines[0].share,d.scenario.lines[0].shortage);
   assert.equal((await req(preview.replace(/10$/,'11'))).status,409);
   assert.equal((await req(preview+'&previewTargetCount=1')).status,400);
   assert.equal((await req(preview,'SYN-other')).status,403);
