@@ -2,6 +2,8 @@
 import {DraftForm,useDraftState,useDraftActions} from '../FormDraft';
 import {WorkspaceSubnav} from '../Workspace';
 import {markFormCommitted} from '../../lib/form-draft-events.mjs';
+import {BOM_OWNER_ID} from '../../lib/bom-revision-policy.mjs';
+import {fallbackInventoryUnits} from '../../lib/inventory-units.mjs';
 import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
@@ -10,7 +12,6 @@ import {SortableTable} from '../../components/SortableTable';
 import {BomInjectionWorkbookReference} from '../../components/BomInjectionWorkbookReference';
 import { displayDigits } from "../../lib/display-format.mjs";
 import {safeBomAmount} from '../../lib/bom-amount.mjs';
-import {BOM_OWNER_ID} from '../../lib/bom-revision-policy.mjs';
 import { bomReadiness } from "../../lib/definition-readiness.mjs";
 import {
   FormEvent,
@@ -952,7 +953,7 @@ export function BomView({
                   <option value="">انتخاب واحد</option>
                   {[...new Set([...(unitDefinitions.length
                     ? unitDefinitions.map((row) => row.name)
-                    : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]),effectiveAddUnit].filter(Boolean))].map((unit) => (
+                    : fallbackInventoryUnits),effectiveAddUnit].filter(Boolean))].map((unit) => (
                     <option key={unit}>{unit}</option>
                   ))}
                 </select>
