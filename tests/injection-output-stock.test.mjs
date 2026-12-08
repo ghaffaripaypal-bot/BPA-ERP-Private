@@ -175,7 +175,7 @@ test('TM15 fallback refuses inactive, ambiguous or changed mold and does not gue
  }
 });
 
-test('injection consumes same material FIFO, records lots, replays and revises atomically',async()=>{
+test('injection consumes the selected document first, then older same-material documents, and revises atomically',async()=>{
  const f=await fixture();f.sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('RAW-CATALOG','RAW-CODE','مواد آزمون','کیلوگرم','test','test');
  UPDATE inventory_items SET catalog_item_id='RAW-CATALOG' WHERE id='MAT';
  UPDATE injection_material_requests SET delivered_at='2026-01-01 00:00:00',delivered_kg=3,material_lot='RAW-LOT' WHERE id='REQ';
@@ -183,18 +183,18 @@ test('injection consumes same material FIFO, records lots, replays and revises a
  INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,material_lot,requested_kg,delivered_kg,status,requested_by_user_id,requested_by_name,delivered_at) VALUES('REQ2','REQ2','2026-02-01','M','MAT2','مواد','RAW-LOT-2',10,10,'delivered','usr-arefnia','عارف‌نیا','2026-02-01 00:00:00');`);
  const key=crypto.randomUUID(),input={...payload(),injectionMaterialRequestId:'REQ2',materialKg:5};
  const first=await create(f,input,key);await create(f,input,key);
- assert.deepEqual(f.sql.prepare('SELECT request_id,quantity_delta_kg,material_lot FROM injection_material_allocations ORDER BY request_id').all().map(x=>({...x})),[{request_id:'REQ',quantity_delta_kg:3,material_lot:'RAW-LOT'},{request_id:'REQ2',quantity_delta_kg:2,material_lot:'RAW-LOT-2'}]);
- assert.equal(f.sql.prepare('SELECT material_lot FROM workflow_records WHERE id=?').get(first.id).material_lot,'');
+ assert.deepEqual(f.sql.prepare('SELECT request_id,quantity_delta_kg,material_lot FROM injection_material_allocations ORDER BY request_id').all().map(x=>({...x})),[{request_id:'REQ2',quantity_delta_kg:5,material_lot:'RAW-LOT-2'}]);
+ assert.equal(f.sql.prepare('SELECT material_lot FROM workflow_records WHERE id=?').get(first.id).material_lot,'RAW-LOT-2');
  const response=await post(f.workflow,{action:'update',id:first.id,expectedRevision:0,reason:'اصلاح میزان مصرف',materialKg:4});
  assert.equal(response.status,200,await response.clone().text());
- assert.deepEqual(f.sql.prepare('SELECT id,consumed_kg FROM injection_material_requests ORDER BY id').all().map(x=>({...x})),[{id:'REQ',consumed_kg:3},{id:'REQ2',consumed_kg:1}]);
+ assert.deepEqual(f.sql.prepare('SELECT id,consumed_kg FROM injection_material_requests ORDER BY id').all().map(x=>({...x})),[{id:'REQ',consumed_kg:0},{id:'REQ2',consumed_kg:4}]);
  assert.equal(f.sql.prepare('SELECT SUM(quantity_delta_kg) n FROM injection_material_allocations').get().n,4);
  const second=await create(f,{...payload(),injectionMaterialRequestId:'REQ',materialKg:1});
  assert.equal(second.injectionMaterialRequestId,'REQ');
- assert.deepEqual({...f.sql.prepare('SELECT request_id,quantity_delta_kg FROM injection_material_allocations WHERE workflow_record_id=?').get(second.id)},{request_id:'REQ2',quantity_delta_kg:1});
+ assert.deepEqual({...f.sql.prepare('SELECT request_id,quantity_delta_kg FROM injection_material_allocations WHERE workflow_record_id=?').get(second.id)},{request_id:'REQ',quantity_delta_kg:1});
  const edit=(revision,kg)=>post(f.workflow,{action:'update',id:first.id,expectedRevision:revision,reason:'اصلاح میزان مصرف',materialKg:kg});
- assert.equal((await edit(1,2)).status,200);assert.equal(f.sql.prepare('SELECT material_lot FROM workflow_records WHERE id=?').get(first.id).material_lot,'RAW-LOT');
- assert.equal((await edit(2,4)).status,200);assert.equal(f.sql.prepare('SELECT material_lot FROM workflow_records WHERE id=?').get(first.id).material_lot,'');
+ assert.equal((await edit(1,2)).status,200);assert.equal(f.sql.prepare('SELECT material_lot FROM workflow_records WHERE id=?').get(first.id).material_lot,'RAW-LOT-2');
+ assert.equal((await edit(2,4)).status,200);assert.equal(f.sql.prepare('SELECT material_lot FROM workflow_records WHERE id=?').get(first.id).material_lot,'RAW-LOT-2');
 });
 
 test('injection records without a physical output lot retain separate batch identities and idempotent handoff',async()=>{

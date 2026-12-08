@@ -320,12 +320,31 @@ export function FormsViewContent({
   const injectionRequestNeedle=normalizeSelectSearch(injectionRequestSearch);
   const searchedInjectionPools=[...injectionPools].filter(([key,rows])=>key===selectedPoolKey||!injectionRequestNeedle||rows.some(row=>normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle)));
   const injectionProgramChoices=injectionMaterialRequests.filter(row=>row.materialWarehouseValid===1&&['delivered','in_use','consumed'].includes(row.status)&&materialPoolKey(row)===selectedPoolKey);
+  // Delivered means the current delivered weight of the document, so that every
+  // row reconciles as delivered - consumed = remaining and the material total is
+  // the exact sum of its rows, never a second count of the same kilograms.
   const materialDeliverySummary=(rows:InjectionMaterialRequest[])=>rows.reduce((sum,row)=>({
-    delivered:sum.delivered+Number(row.deliveryOriginalKg??row.deliveredKg),
+    delivered:sum.delivered+Number(row.deliveredKg),
     remaining:sum.remaining+Number(row.deliveredKg)-Number(row.consumedKg),
   }),{delivered:0,remaining:0});
   const selectedPool=materialDeliverySummary(injectionPools.get(selectedPoolKey)||[]);
   const selectedPoolBalance=selectedPool.remaining;
+  // One delivered document per part. Each row keeps its own delivered, consumed
+  // and remaining figures; the material total stays a separate, labelled line.
+  const selectedPoolRows=selectedPoolKey?injectionPools.get(selectedPoolKey)||[]:[];
+  const rowDeliveryFigures=(row:InjectionMaterialRequest)=>({
+    delivered:Number(row.deliveredKg),
+    consumed:Number(row.consumedKg),
+    remaining:Number(row.deliveredKg)-Number(row.consumedKg),
+  });
+  const chooseInjectionSource=(row:InjectionMaterialRequest)=>{
+    setInjectionMaterialPool(materialPoolKey(row));
+    setInjectionMaterialRequestId(row.id);
+    setInjectionProgramId("");
+    setInjectionMoldChoice({requestId:row.id,value:row.moldCode||""});
+    setInjectionCycleDraft(null);
+    setInjectionOutputItemName(row.expectedOutputName||row.partName||"");
+  };
   const matchingPrograms=injectionPrograms.filter(p=>Boolean(selectedInjectionRequest?.materialCatalogItemId)&&p.materialCatalogId===selectedInjectionRequest?.materialCatalogItemId);
   const selectedInjectionProgram=matchingPrograms.find(p=>p.id===injectionProgramId);
   const needsContinuation=selectedInjectionRequest?.programStatus==='superseded';
@@ -996,7 +1015,7 @@ export function FormsViewContent({
           {formType === "injection" && (
             <>
               <section className="notice" aria-label="راهنمای فرم تزریق"><h3>راهنمای ثبت فرم تزریق</h3><ol><li>سند مواد تحویل‌گرفته‌شده از انبار را با شماره، نام ماده یا Lot پیدا و انتخاب کنید.</li><li>دستگاه و قالب را بررسی کنید؛ برای پیدا کردن قالب، نام یا کد آن را جست‌وجو کنید.</li><li>وزن یک قطعه، کویتهٔ فعال و تعداد ضرب را وارد کنید تا مصرف مواد محاسبه شود؛ وزن راهگاه و دورریز اضافه را جدا بنویسید.</li><li>تعداد سالم و ضایعات، شیفت و در صورت وجود توقف‌ها را کامل و فرم را ثبت کنید.</li></ol></section>
-              <p className="form-hint">ماندهٔ تحویل‌های یک ماده یکجا نمایش داده می‌شود و مصرف از قدیمی‌ترین تحویل شروع می‌شود. برنامه و سند مربوط به قطعه را جداگانه انتخاب کنید؛ سابقهٔ هر تحویل حفظ می‌شود.</p>
+              <p className="form-hint">هر قطعه ردیف، سند و ماندهٔ خودش را دارد؛ جمع همان ماده جدا و با برچسب «جمع کل» نمایش داده می‌شود. سند قطعهٔ امروز را از ردیف‌های تفکیک‌شده انتخاب کنید. مصرف اول از سند خود همین قطعه و بعد از قدیمی‌ترین تحویل بقیهٔ اسناد همان ماده برداشته می‌شود و سابقهٔ هر تحویل حفظ می‌ماند.</p>
               <label>جست‌وجوی مواد تحویل‌گرفته‌شده<input type="search" aria-label="جست‌وجوی مواد تحویل‌گرفته‌شده" value={injectionRequestSearch} onChange={event=>setInjectionRequestSearch(event.target.value)} placeholder="نام ماده، Lot، شماره حواله، دستگاه یا قالب"/></label>
               <div className="fields three">
                 <label>
@@ -1015,9 +1034,9 @@ export function FormsViewContent({
                   >
                     <option value="">انتخاب ماده تحویل‌شده</option>
                     {searchedInjectionPools.map(([key,rows]) => {
-                      const {delivered,remaining}=materialDeliverySummary(rows);
+                      const parts=new Set(rows.map(row=>row.partName||row.moldCode||row.id)).size;
                       return <option key={key} value={key}>
-                        {rows[0].materialName}{rows[0].returnOriginId?` · برگشتی بدون Lot · مرجع ${rows[0].returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:''} · مجموع تحویل {formatNumber(delivered)} · مانده {formatNumber(remaining)} کیلوگرم
+                        {rows[0].materialName}{rows[0].returnOriginId?` · برگشتی بدون Lot · مرجع ${rows[0].returnOriginId.replace(/^INJECTION-REPORT-RETURN-/,'')}`:''} · {parts===1?'یک قطعه':`${formatNumber(parts)} قطعه`} · {rows.length===1?'یک سند':`${formatNumber(rows.length)} سند`}
                       </option>;
                     })}
                   </select>
@@ -1025,19 +1044,35 @@ export function FormsViewContent({
                 <label>برنامه و سند مرتبط
                   <select aria-label="برنامه و سند مرتبط" value={injectionMaterialRequestId} required onChange={event=>{
                     const id=event.target.value;const row=injectionProgramChoices.find(item=>item.id===id);
-                    setInjectionMaterialRequestId(id);setInjectionProgramId('');setInjectionMoldChoice({requestId:id,value:row?.moldCode||''});setInjectionCycleDraft(null);
-                    setInjectionOutputItemName(row?.expectedOutputName||row?.partName||'');
+                    if(row)chooseInjectionSource(row);
+                    else{setInjectionMaterialRequestId('');setInjectionProgramId('');setInjectionMoldChoice({requestId:'',value:''});setInjectionCycleDraft(null);setInjectionOutputItemName('');}
                   }}>
                     <option value="">انتخاب برنامه و سند</option>
-                    {injectionProgramChoices.map(row=><option key={row.id} value={row.id}>{row.requestNo} · {row.machineCode} · {row.moldCode} · {row.partName} · تحویل {formatNumber(Number(row.deliveryOriginalKg??row.deliveredKg))} کیلوگرم</option>)}
+                    {injectionProgramChoices.map(row=><option key={row.id} value={row.id}>{row.requestNo} · {row.machineCode} · {row.moldCode} · {row.partName} · تحویل {formatNumber(Number(row.deliveredKg))} کیلوگرم</option>)}
                   </select>
                 </label>
                 {(needsContinuation||matchingPrograms.length>0)&&<label>برنامهٔ تزریق <select aria-label="برنامهٔ تزریق" required={needsContinuation} value={selectedInjectionProgram?.id||''} onChange={event=>{setInjectionProgramId(event.target.value);setInjectionOutputChoice({requestId:'',moldCode:'',id:''});setInjectionCycleDraft(null);}}><option value="">{needsContinuation?'انتخاب برنامه با مادهٔ یکسان':'برنامهٔ سند مواد'}</option>{matchingPrograms.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.moldCode} · {p.partName}</option>)}</select>{needsContinuation&&!matchingPrograms.length&&<small className="form-hint">برنامهٔ فعال با شناسنامهٔ یکتای همین ماده پیدا نشد.</small>}</label>}
                 <InjectionMachineMoldFields key={`${injectionMaterialRequestId}-${selectedInjectionProgram?.id||''}`} requestId={`${injectionMaterialRequestId}-${selectedInjectionProgram?.id||''}`} machineCode={selectedInjectionProgram?.machineCode||selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionProgram?.moldCode||selectedInjectionRequest?.moldCode || ""} onMoldChange={value=>{setInjectionMoldChoice({requestId:injectionMaterialRequestId,value});setInjectionCycleDraft(null);}}/>
               </div>
+              {selectedPoolRows.length>0&&<section className="injection-pool-parts" aria-label="تحویل‌های همین ماده به تفکیک قطعه">
+                <h4>تحویل‌های همین ماده به تفکیک قطعه</h4>
+                <div className="table-wrap"><table className="mobile-card-table injection-pool-parts-table">
+                  <caption>هر ردیف یک سند تحویل و یک قطعه است؛ تحویل، مصرف و ماندهٔ هر ردیف جدا حساب می‌شود.</caption>
+                  <thead><tr><th>قطعه / دستگاه و قالب</th><th>سند تحویل</th><th>رنگ</th><th>تحویل</th><th>مصرف</th><th>مانده</th><th>انتخاب</th></tr></thead>
+                  <tbody>{selectedPoolRows.map(row=>{const figures=rowDeliveryFigures(row),picked=row.id===injectionMaterialRequestId;return <tr key={row.id} data-injection-part-row={row.id} data-selected={picked?'true':'false'}>
+                    <td data-label="قطعه / دستگاه و قالب">{row.partName||'نام قطعه ثبت نشده'}<small className="table-subline">{row.machineCode||'—'} · {row.moldCode||'—'}</small></td>
+                    <td data-label="سند تحویل"><bdi>{row.requestNo}</bdi><small className="table-subline">Lot {row.materialLot||'ثبت نشده'}</small></td>
+                    <td data-label="رنگ">{row.colorName||'بدون رنگ'}</td>
+                    <td data-label="تحویل">{formatNumber(figures.delivered)} کیلوگرم</td>
+                    <td data-label="مصرف">{formatNumber(figures.consumed)} کیلوگرم</td>
+                    <td data-label="مانده">{formatNumber(figures.remaining)} کیلوگرم</td>
+                    <td data-label="انتخاب"><button type="button" className={picked?'secondary':'ghost'} aria-pressed={picked} aria-label={`انتخاب سند ${row.requestNo}${row.partName?` برای قطعهٔ ${row.partName}`:''}`} onClick={()=>chooseInjectionSource(row)}>{picked?'انتخاب‌شده':'انتخاب'}</button></td>
+                  </tr>;})}</tbody>
+                </table></div>
+              </section>}
               <div className="form-actions">
-                {selectedPoolKey&&injectionPools.has(selectedPoolKey)&&<output aria-label="مجموع و مانده تحویل ماده">
-                  مجموع تحویل {formatNumber(selectedPool.delivered)} کیلوگرم · مانده {formatNumber(selectedPool.remaining)} کیلوگرم
+                {selectedPoolKey&&injectionPools.has(selectedPoolKey)&&selectedPoolRows.length>1&&<output aria-label="جمع کل همین ماده بین همهٔ قطعات">
+                  جمع کل این ماده بین {formatNumber(selectedPoolRows.length)} سند · تحویل {formatNumber(selectedPool.delivered)} کیلوگرم · مانده {formatNumber(selectedPool.remaining)} کیلوگرم
                 </output>}
                 <button type="button" className="secondary" onClick={()=>setInjectionMaterialRefresh(value=>value+1)} disabled={saving}>تازه‌سازی مانده مواد</button>
               </div>

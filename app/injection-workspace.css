@@ -141,3 +141,72 @@
  .injection-program dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-block:12px}.injection-program dt{color:var(--muted);font-size:12px}.injection-program dd{margin:4px 0;font-size:14px}
  .injection-program-actions .bpa-button{width:100%;margin-top:8px}
 }
+
+/* Injection material deliveries stay separate per part: each row is one
+   delivered document with its own delivered, consumed and remaining figures.
+   The material total remains a separate, labelled line under the rows. */
+.injection-pool-parts {
+ display: grid;
+ gap: .5rem;
+ min-inline-size: 0;
+ margin-block: .25rem 1rem;
+ padding: clamp(.75rem, 2vw, 1rem);
+ border: 1px solid var(--line);
+ border-radius: .75rem;
+ background: var(--surface);
+ overflow-wrap: anywhere;
+}
+.injection-pool-parts > h4 {
+ margin: 0;
+ color: var(--ink);
+ font-size: .9375rem;
+}
+.injection-pool-parts-table {
+ inline-size: 100%;
+ border-collapse: collapse;
+}
+.injection-pool-parts-table caption {
+ caption-side: top;
+ padding-block-end: .4rem;
+ color: var(--muted);
+ font-size: .8125rem;
+ line-height: 1.7;
+ text-align: start;
+}
+.injection-pool-parts-table th,
+.injection-pool-parts-table td {
+ padding: .45rem .55rem;
+ border-block-end: 1px solid var(--line);
+ font-size: .875rem;
+ text-align: start;
+ vertical-align: top;
+}
+.injection-pool-parts-table th {
+ color: var(--muted);
+ font-size: .8125rem;
+ font-weight: 650;
+}
+.injection-pool-parts-table td .table-subline {
+ display: block;
+}
+.injection-pool-parts-table tr[data-selected="true"] {
+ background: var(--accent-soft);
+}
+.injection-pool-parts-table button {
+ min-height: 44px;
+}
+@media (max-width: 760px) {
+ /* The card labels already describe every value; keep the caption for
+    screen readers without letting it take a text column of its own. */
+ .injection-pool-parts-table caption {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+ }
+}

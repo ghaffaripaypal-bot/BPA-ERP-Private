@@ -19,7 +19,12 @@ export function planInjectionMaterialFifo(rows, selectedId, quantity) {
   if(pool.length>1&&(!row.deliveredAt||!Number.isFinite(deliveryTime(row.deliveredAt))))throw new Error('INJECTION_MATERIAL_DELIVERY_DATE');
   if(!Number.isFinite(Number(row.deliveredKg))||!Number.isFinite(Number(row.consumedKg))||Number(row.deliveredKg)<Number(row.consumedKg)||Number(row.consumedKg)<0)throw new Error('INJECTION_MATERIAL_BALANCE');
  }
- pool.sort((a,b)=>deliveryTime(a.deliveredAt)-deliveryTime(b.deliveredAt)||String(a.id).localeCompare(String(b.id),'en'));
+ // The selected part's own document is drawn first, then the rest of the
+ // shared-material pool oldest first. Two parts that share one material must not
+ // show today's consumption on the other part's document, and a revision of the
+ // same record must return its share to the same place it took it from.
+ pool.sort((a,b)=>Number(b.id===selectedId)-Number(a.id===selectedId)||
+  deliveryTime(a.deliveredAt)-deliveryTime(b.deliveredAt)||String(a.id).localeCompare(String(b.id),'en'));
  const precision=value=>Math.round((value+Number.EPSILON)*1e9)/1e9;
  let remaining=precision(quantity);
  if(remaining<=0)throw new Error('INJECTION_MATERIAL_QUANTITY');

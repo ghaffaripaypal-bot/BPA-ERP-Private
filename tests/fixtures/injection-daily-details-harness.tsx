@@ -12,8 +12,8 @@ const second={id:'OUTPUT-B',code:'TEST-B',name:'قطعهٔ آزمون ب',workbo
 const workbook={outputCatalogByMold:{'MOLD-1':multi?[first,second]:[first]},outputMoldsRequiringChoice:multi?['MOLD-1']:[]};
 const pooled=new URLSearchParams(location.search).has('pooled-hours');
 const pooledRequests=[
- {...request,deliveredKg:25,consumedKg:0,materialWarehouseValid:1,materialCatalogItemId:'PC-CATALOG',materialName:'PC آزمون'},
- {...request,id:'MAT-2',requestNo:'IM-SECOND',deliveredKg:25,consumedKg:0,materialWarehouseValid:1,materialCatalogItemId:'PC-CATALOG',materialName:'PC آزمون',materialLot:'LOT-2'},
+ {...request,status:'in_use',deliveredKg:25,consumedKg:5,materialWarehouseValid:1,materialCatalogItemId:'PC-CATALOG',materialName:'PC آزمون',partName:'کانولا',machineCode:'دستگاه تزریق ۱',colorName:'آبی'},
+ {...request,id:'MAT-2',requestNo:'IM-SECOND',deliveredKg:25,consumedKg:0,materialWarehouseValid:1,materialCatalogItemId:'PC-CATALOG',materialName:'PC آزمون',materialLot:'LOT-2',partName:'شیر',machineCode:'دستگاه تزریق ۲',colorName:'آبی'},
  {...request,id:'PENDING',status:'requested',requestedKg:25,deliveredKg:0,consumedKg:0,materialWarehouseValid:1,materialCatalogItemId:'PC-CATALOG',materialName:'PC آزمون'},
 ];
 const payloads:unknown[]=[];(window as any).__injectionPayloads=payloads;

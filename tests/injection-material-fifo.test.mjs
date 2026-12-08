@@ -35,9 +35,17 @@ test('allocation migration keeps events immutable and versions separate',()=>{
  assert.equal(db.prepare('SELECT SUM(quantity_delta_kg) n FROM injection_material_allocations').get().n,1);db.close();
 });
 
-test('allocates oldest matching delivery first without mixing other materials',()=>{
+test('allocates the selected delivery first, then the oldest matching one, without mixing other materials',()=>{
  const selected=row('new','A','2026-02-01',4), old=row('old','A','2026-01-01',5,1), other=row('other','B','2025-01-01',100);
- assert.deepEqual(planInjectionMaterialFifo([selected,old,other],'new',6).allocations,[{requestId:'old',quantity:4},{requestId:'new',quantity:2}]);
+ assert.deepEqual(planInjectionMaterialFifo([selected,old,other],'new',6).allocations,[{requestId:'new',quantity:4},{requestId:'old',quantity:2}]);
+});
+
+test('two parts sharing one material keep consumption on the reported part, then spill to the older one',()=>{
+ const canola=row('canola','PC','2026-01-01',25), shira=row('shira','PC','2026-02-01',25);
+ assert.deepEqual(planInjectionMaterialFifo([canola,shira],'shira',5).allocations,[{requestId:'shira',quantity:5}]);
+ assert.deepEqual(planInjectionMaterialFifo([canola,shira],'shira',30).allocations,[{requestId:'shira',quantity:25},{requestId:'canola',quantity:5}]);
+ assert.throws(()=>planInjectionMaterialFifo([canola,shira],'shira',51),/INSUFFICIENT/);
+ assert.deepEqual(planInjectionMaterialFifo([canola,shira],'canola',5).allocations,[{requestId:'canola',quantity:5}]);
 });
 
 test('returned material with unknown supplier Lot stays within its physical receipt cohort',()=>{
@@ -73,12 +81,40 @@ test('allocation and provenance commit together and stale plans roll back',async
  sql.exec("DELETE FROM injection_material_requests WHERE id='zero'; DELETE FROM inventory_items WHERE id='zero'");
  const fresh=await injectionMaterialAllocationStatements(db,'two',5,'workflow',actor);
  sql.exec('BEGIN');fresh.statements.forEach(s=>s.run());sql.exec('COMMIT');
- assert.deepEqual(sql.prepare('SELECT request_id,quantity_delta_kg,material_lot FROM injection_material_allocations ORDER BY request_id').all().map(x=>({...x})),[{request_id:'one',quantity_delta_kg:3,material_lot:'lot-1'},{request_id:'two',quantity_delta_kg:2,material_lot:'lot-2'}]);
+ assert.deepEqual(sql.prepare('SELECT request_id,quantity_delta_kg,material_lot FROM injection_material_allocations ORDER BY request_id').all().map(x=>({...x})),[{request_id:'one',quantity_delta_kg:1,material_lot:'lot-1'},{request_id:'two',quantity_delta_kg:4,material_lot:'lot-2'}]);
  assert.equal(sql.prepare('SELECT SUM(consumed_kg) n FROM injection_material_requests').get().n,6);
  const revision=await injectionMaterialRevisionStatements(db,'two',5,3,'workflow',1,actor);
  sql.exec('BEGIN');revision.statements.forEach(s=>s.run());sql.exec('COMMIT');
  assert.equal(sql.prepare('SELECT SUM(consumed_kg) n FROM injection_material_requests').get().n,4);
- assert.deepEqual({...sql.prepare("SELECT request_id,quantity_delta_kg FROM injection_material_allocations WHERE revision_no=1").get()},{request_id:'two',quantity_delta_kg:-2});
+ assert.deepEqual(sql.prepare('SELECT request_id,quantity_delta_kg FROM injection_material_allocations WHERE revision_no=1 ORDER BY request_id').all().map(x=>({...x})),[{request_id:'one',quantity_delta_kg:-1},{request_id:'two',quantity_delta_kg:-1}]);
+ const fenced=await injectionMaterialAllocationStatements(db,'two',1,'workflow-fence',actor);
+ sql.exec("UPDATE injection_material_requests SET consumed_kg=0.5 WHERE id='two'");
+ assert.throws(()=>{sql.exec('BEGIN');try{fenced.statements.forEach(s=>s.run());sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}});
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM injection_material_allocations WHERE workflow_record_id='workflow-fence'").get().n,0);
+ sql.close();
+});
+
+test('a report for the second part draws its own document before the older first-part document',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(`CREATE TABLE inventory_items(id TEXT PRIMARY KEY,catalog_item_id TEXT,warehouse_id TEXT);
+ CREATE TABLE warehouses(id TEXT PRIMARY KEY,code TEXT,is_active INTEGER);
+ CREATE TABLE inventory_catalog(id TEXT PRIMARY KEY,is_active INTEGER);
+ CREATE TABLE injection_material_requests(id TEXT PRIMARY KEY,material_item_id TEXT,material_lot TEXT,delivered_at TEXT,delivered_kg REAL,consumed_kg REAL,status TEXT);
+ CREATE TABLE injection_material_allocations(id TEXT PRIMARY KEY,workflow_record_id TEXT,request_id TEXT,revision_no INTEGER,quantity_delta_kg REAL,material_item_id TEXT,material_lot TEXT,created_by_user_id TEXT,created_by_name TEXT,UNIQUE(workflow_record_id,request_id,revision_no));
+ INSERT INTO warehouses VALUES('raw','WH-RAW',1);INSERT INTO inventory_catalog VALUES('pc',1);
+ INSERT INTO inventory_items VALUES('mat-canola','pc','raw'),('mat-shira','pc','raw');
+ INSERT INTO injection_material_requests VALUES('canola','mat-canola','LOT-C','2026-01-01',25,0,'delivered'),('shira','mat-shira','LOT-S','2026-02-01',25,0,'delivered');`);
+ const db={prepare(q){let args=[];return{bind(...v){args=v;return this;},async all(){return {results:sql.prepare(q).all(...args)}},run(){const s=sql.prepare(q);return s.columns().length?s.all(...args):s.run(...args)}}}};
+ const actor={id:'operator',displayName:'Operator'};
+ const commit=async(selectedId,quantity,workflowId)=>{const plan=await injectionMaterialAllocationStatements(db,selectedId,quantity,workflowId,actor);sql.exec('BEGIN');plan.statements.forEach(s=>s.run());sql.exec('COMMIT');return plan;};
+ const first=await commit('shira',5,'work-first');
+ assert.deepEqual(first.allocations,[{requestId:'shira',quantity:5}]);
+ assert.deepEqual(sql.prepare('SELECT id,consumed_kg FROM injection_material_requests ORDER BY id').all().map(x=>({...x})),[{id:'canola',consumed_kg:0},{id:'shira',consumed_kg:5}]);
+ const spill=await commit('shira',30,'work-spill');
+ assert.deepEqual(spill.allocations,[{requestId:'shira',quantity:20},{requestId:'canola',quantity:10}]);
+ assert.deepEqual(sql.prepare('SELECT id,consumed_kg FROM injection_material_requests ORDER BY id').all().map(x=>({...x})),[{id:'canola',consumed_kg:10},{id:'shira',consumed_kg:25}]);
+ assert.equal(sql.prepare('SELECT SUM(consumed_kg) n FROM injection_material_requests').get().n,35);
+ await assert.rejects(()=>commit('shira',16,'work-empty'),/INSUFFICIENT/);
  sql.close();
 });
 
@@ -97,14 +133,22 @@ test('revision virtually releases only its own allocations and preserves source 
  const rows=[{...row('old','A','2026-01-01',4,4),status:'consumed'},row('new','A','2026-02-01',4,2)];
  const previous=[{requestId:'old',quantity:3},{requestId:'new',quantity:2}];
  const revised=planInjectionMaterialRevision(rows,'new',previous,3);
- assert.deepEqual(revised.allocations,[{requestId:'old',quantity:3}]);
- assert.deepEqual(revised.deltas,[{requestId:'new',quantity:-2}]);
+ assert.deepEqual(revised.allocations,[{requestId:'new',quantity:3}]);
+ assert.deepEqual(revised.deltas,[{requestId:'new',quantity:1},{requestId:'old',quantity:-3}]);
  assert.throws(()=>planInjectionMaterialRevision(rows,'new',[{requestId:'old',quantity:5}],3),/ALLOCATION/);
 });
 
+test('editing a record whose old share sits on an earlier part re-plans without an extra withdrawal',()=>{
+ const rows=[row('canola','PC','2026-01-01',25,5),row('shira','PC','2026-02-01',25,0)];
+ const revised=planInjectionMaterialRevision(rows,'shira',[{requestId:'canola',quantity:5}],3);
+ assert.deepEqual(revised.allocations,[{requestId:'shira',quantity:3}]);
+ assert.deepEqual(revised.deltas,[{requestId:'canola',quantity:-5},{requestId:'shira',quantity:3}]);
+ assert.equal(rows[0].consumedKg,5);
+});
+
 test('ties are deterministic and invalid or missing delivery dates fail closed',()=>{
- assert.deepEqual(planInjectionMaterialFifo([row('b','A','2026-01-01',1),row('a','A','2026-01-01',1)],'b',2).allocations,[{requestId:'a',quantity:1},{requestId:'b',quantity:1}]);
- assert.deepEqual(planInjectionMaterialFifo([row('b','A','2026-01-01T10:00:00+03:30',1),row('a','A','2026-01-01 06:00:00',1)],'b',2).allocations,[{requestId:'a',quantity:1},{requestId:'b',quantity:1}]);
+ assert.deepEqual(planInjectionMaterialFifo([row('b','A','2026-02-01',1),row('a','A','2026-01-01',1),row('c','A','2026-01-01',1)],'b',3).allocations,[{requestId:'b',quantity:1},{requestId:'a',quantity:1},{requestId:'c',quantity:1}]);
+ assert.deepEqual(planInjectionMaterialFifo([row('b','A','2026-02-01',1),row('a','A','2026-01-01T10:00:00+03:30',1),row('c','A','2026-01-01 06:00:00',1)],'b',3).allocations,[{requestId:'b',quantity:1},{requestId:'c',quantity:1},{requestId:'a',quantity:1}]);
  assert.throws(()=>planInjectionMaterialFifo([row('a','A','',2),row('b','A','2026-01-01',2)],'a',1),/DELIVERY_DATE/);
  assert.deepEqual(planInjectionMaterialFifo([row('a','','',2)],'a',1).allocations,[{requestId:'a',quantity:1}]);
 });

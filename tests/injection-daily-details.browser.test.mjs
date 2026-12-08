@@ -56,12 +56,21 @@ for(const width of [1440,390])test('daily work clock and 25+25 kg delivery pool 
   const pool=p.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true});
   await pool.locator('option[value="catalog:PC-CATALOG"]').waitFor({state:'attached'});
   assert.equal(await pool.locator('option').count(),2);
-  assert.match(await pool.locator('option').last().textContent(),/مجموع تحویل ۵۰.*مانده ۵۰/);
+  assert.match(await pool.locator('option').last().textContent(),/۲ قطعه · ۲ سند/);
+  assert.doesNotMatch(await pool.locator('option').last().textContent(),/۵۰/,'the merged material total must not stand in for the two parts');
   await pool.selectOption('catalog:PC-CATALOG');
-  assert.match(await p.getByLabel('مجموع و مانده تحویل ماده').textContent(),/مجموع تحویل ۵۰.*مانده ۵۰/);
+  const partRows=p.locator('[data-injection-part-row]');
+  await partRows.first().waitFor();
+  assert.equal(await partRows.count(),2);
+  assert.match(await partRows.nth(0).textContent(),/کانولا.*IM-TEST.*آبی.*۲۵ کیلوگرم.*۵ کیلوگرم.*۲۰ کیلوگرم/);
+  assert.match(await partRows.nth(1).textContent(),/شیر.*IM-SECOND.*آبی.*۲۵ کیلوگرم.*۰ کیلوگرم.*۲۵ کیلوگرم/);
+  assert.match(await p.getByLabel('جمع کل همین ماده بین همهٔ قطعات').textContent(),/۲ سند · تحویل ۵۰.*مانده ۴۵/);
+  await partRows.nth(1).getByRole('button',{name:/انتخاب سند IM-SECOND/}).click();
+  assert.equal(await partRows.nth(1).getAttribute('data-selected'),'true');
+  assert.equal(await partRows.nth(0).getAttribute('data-selected'),'false');
   const source=p.getByLabel('برنامه و سند مرتبط',{exact:true});
   assert.equal(await source.locator('option').count(),3);
-  await source.selectOption('MAT-2');
+  assert.equal(await source.inputValue(),'MAT-2');
   await p.getByLabel('ساعت شروع تولید',{exact:true}).selectOption('23');
   await p.getByLabel('دقیقه شروع تولید',{exact:true}).selectOption('15');
   await p.getByLabel('ساعت پایان تولید',{exact:true}).selectOption('06');
@@ -77,6 +86,34 @@ for(const width of [1440,390])test('daily work clock and 25+25 kg delivery pool 
   assert.deepEqual([payload.injectionMaterialRequestId,payload.startTime,payload.endTime],['MAT-2','23:15','06:45']);
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});
+
+test('two parts with the same material and color keep separate delivery rows and a separate material total',{timeout:90000},async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  await page.goto(base+'/tests/fixtures/injection-daily-details.html?pooled-hours');
+  const pool=page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true});
+  await pool.locator('option[value="catalog:PC-CATALOG"]').waitFor({state:'attached'});
+  const merged=(await pool.locator('option').last().textContent())||'';
+  assert.match(merged,/۲ قطعه · ۲ سند/,'the material entry names both separate parts');
+  assert.doesNotMatch(merged,/کیلوگرم/,'a single merged kilogram figure must not replace the two part rows');
+  await pool.selectOption('catalog:PC-CATALOG');
+  const rows=page.locator('[data-injection-part-row]');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(),2);
+  const figures=async index=>page.locator('[data-injection-part-row]').nth(index).evaluate(row=>Object.fromEntries(['قطعه / دستگاه و قالب','سند تحویل','رنگ','تحویل','مصرف','مانده'].map(label=>[label,row.querySelector(`td[data-label="${label}"]`)?.textContent?.trim()||''])));
+  const canola=await figures(0),valve=await figures(1);
+  assert.match(canola['قطعه / دستگاه و قالب'],/کانولا/);assert.match(valve['قطعه / دستگاه و قالب'],/شیر/);
+  assert.deepEqual([canola['تحویل'],canola['مصرف'],canola['مانده']],['۲۵ کیلوگرم','۵ کیلوگرم','۲۰ کیلوگرم'],'the canola row counts only its own document');
+  assert.deepEqual([valve['تحویل'],valve['مصرف'],valve['مانده']],['۲۵ کیلوگرم','۰ کیلوگرم','۲۵ کیلوگرم'],'the valve row stays independent of the canola document');
+  assert.equal(canola['رنگ'],'آبی');assert.equal(valve['رنگ'],'آبی');
+  assert.match(await page.getByLabel('جمع کل همین ماده بین همهٔ قطعات').textContent(),/۲ سند · تحویل ۵۰.*مانده ۴۵/);
+  await rows.nth(0).getByRole('button',{name:/انتخاب سند IM-TEST/}).click();
+  assert.equal(await rows.nth(0).getAttribute('data-selected'),'true');
+  assert.equal(await page.getByLabel('برنامه و سند مرتبط',{exact:true}).inputValue(),'MAT-1');
+  assert.equal(await page.getByLabel('قطعه خروجی',{exact:true}).count(),1);
  }finally{await browser.close();}
 });
 
