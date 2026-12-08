@@ -22,6 +22,8 @@
   inline-size: 100%;
 }
 .goods-new textarea, .goods-decision textarea { min-block-size: 4.25rem; }
+/* واحد قفل‌شدهٔ کالای کاتالوگ و فهرست در حال بارگذاری باید از فیلد قابل تغییر جدا دیده شوند. */
+.goods-new select:disabled { background: var(--surface-soft); color: var(--muted); cursor: not-allowed; }
 .goods-workspace .goods-span, .goods-form-footer { grid-column: 1 / -1; }
 .goods-form-footer, .goods-inbox-head, .goods-actions {
   display: flex;

@@ -4,6 +4,7 @@ import {isPurchaseCountUnit} from './purchase-shortage-presentation.mjs';
 import {factoryManagerAccountId} from './factory-hr-approval.mjs';
 import {factoryManagerRole,goodsKeeperId,isGoodsKeeper} from './jk4-access-names.mjs';
 import {purchaseCreateQuantity,purchaseCreateQuantityIssues} from './purchase-form.mjs';
+import {inventoryUnitOptions,isInventoryUnit} from './inventory-units.mjs';
 import {OperationError} from './operation-state.mjs';
 
 const fail=(message,status=400)=>{throw new OperationError(message,status);};
@@ -75,11 +76,19 @@ function withPurchaseAction({unreceivedPurchaseQty,...row}){
 }
 const inboxOrder=`ORDER BY (CASE WHEN ?=1 AND a.status='pending' THEN 0 ELSE 1 END),
   (g.delivered<g.quantity) DESC,g.created_at DESC,g.id DESC`;
+/** واحدهای مجاز درخواست کالای تازه: همان مرجع تعاریف پایه با دستهٔ unit و در نبود آن فهرست مشترک. */
+export async function goodsRequestUnitOptions(db){
+ try{
+  const rows=await db.prepare("SELECT name FROM master_definitions WHERE category='unit' AND is_active=1 ORDER BY sort_order,name").all();
+  return inventoryUnitOptions(rows.results.map(row=>row.name));
+ }catch{return inventoryUnitOptions([]);}
+}
 export async function listGoods(db,user,offset=0){
  const reviewer=isGoodsReviewer(user);
  const result=await db.prepare(`SELECT ${fields} ${join} WHERE ${visible} ${inboxOrder} LIMIT 51 OFFSET ?`)
   .bind(...visibility(user),Number(reviewer),offset).all();
- return {rows:result.results.slice(0,50).map(withPurchaseAction),hasMore:result.results.length>50,keeper:isGoodsKeeper(user),reviewer};
+ return {rows:result.results.slice(0,50).map(withPurchaseAction),hasMore:result.results.length>50,keeper:isGoodsKeeper(user),reviewer,
+  units:await goodsRequestUnitOptions(db)};
 }
 // Same inbox rules as the workspace. Notes, decisions' free text and linked purchase documents stay outside the assistant projection.
 export async function goodsSummaryRows(db,user,mine,limit){
@@ -143,6 +152,11 @@ export async function createGoods(db,user,payload){
   statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND is_active=1 AND name=? AND base_unit=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(catalogId,name,unit));
  }
  if(!name||!unit)fail('نام و واحد کالا را وارد کنید.');
+ // انتخاب کالای کاتالوگ واحد خودش را دارد؛ فقط درخواست آزاد از فهرست واحدهای مجاز پذیرفته می‌شود.
+ if(!catalogId){
+  const units=await goodsRequestUnitOptions(db);
+  if(!isInventoryUnit(unit,units))fail(`واحد «${unit}» در فهرست واحدهای مجاز نیست؛ یکی از این واحدها را انتخاب کنید: ${units.join('، ')}.`);
+ }
  const qty=quantity(payload.quantity,unit),id='GR-'+crypto.randomUUID(),notes=text(payload.notes,1500);
  const automatic=isGoodsReviewer(user),status=automatic?'approved':'pending';
  statements.push(db.prepare(`INSERT INTO goods_requests(id,requester_id,requester_name,catalog_item_id,item_name,unit,quantity,notes)

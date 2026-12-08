@@ -83,9 +83,13 @@ window.fetch=async(input,options)=>{
      goodsDecision=body.action==='approve'?'approved':'rejected';goodsReason=body.reason||'';
      return response({id:'GR-LOCAL'});
     }
+    if(method==='POST'){
+     document.body.dataset.goodsPost=String(options?.body||'');
+     return response({id:'GR-NEW'},201);
+    }
     const row={approvalStatus:reviewer?goodsDecision:'legacy',decidedName:reviewer&&goodsDecision!=='pending'?actor.displayName:'',decisionReason:goodsReason,id:'GR-LOCAL',itemName:'قطعه نمونه کارتابل',unit:'عدد',quantity:10,delivered:reviewer?0:6,revision:1,requesterName:'درخواست‌کنندهٔ نمونه',catalogItemId:'C',notes:'برای آماده‌سازی سفارش نمونه'};
     if(url.searchParams.get('id')==='GR-OLDER'&&reviewer)return response({row:{...row,id:'GR-OLDER',itemName:'کالای خارج از صفحهٔ اول',notes:'شرح درخواست آرشیوی'},purchases:[],deliveries:[]});
-    return response(url.searchParams.has('id')?{row,purchases:[],deliveries:[]}:{rows:[row],hasMore:false,keeper:actor===roles.keeper,reviewer});
+    return response(url.searchParams.has('id')?{row,purchases:[],deliveries:[]}:{rows:[row],hasMore:false,keeper:actor===roles.keeper,reviewer,units:['عدد','گرم','کیلوگرم','لیتر','متر','رول','بسته']});
   }
   if(url.pathname==='/api/warehouses'&&url.searchParams.get('section')==='out'){
     return response({warehouses:[{id:'W',code:'WH-CONS',name:'انبار نمونه',isActive:1}],items:[{

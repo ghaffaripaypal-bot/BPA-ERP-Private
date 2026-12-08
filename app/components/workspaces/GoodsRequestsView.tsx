@@ -38,8 +38,9 @@ function useRequestKey(){
   return held.current.key;
  };
 }
-function NewGoods({onSaved}:{onSaved:()=>void}){
+function NewGoods({units,onSaved}:{units:string[];onSaved:()=>void}){
  const [catalog,setCatalog]=useState<Catalog|null>(null),[name,setName]=useState(''),[unit,setUnit]=useState(''),[quantity,setQuantity]=useState(''),[notes,setNotes]=useState('');
+ const choices=units.length?[...new Set([...units,unit].filter(Boolean))]:[];
  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[serial,setSerial]=useState(0);
  const key=useRequestKey(),lock=useRef(false);
  async function submit(event:FormEvent){
@@ -55,7 +56,7 @@ function NewGoods({onSaved}:{onSaved:()=>void}){
  return <form className="panel goods-new" onSubmit={submit}><h3>ثبت درخواست کالا</h3><fieldset disabled={busy} className="goods-entry-grid">
   <PurchaseCatalogPicker key={serial} forGoods freeName={{value:name,onChange:value=>{setName(value);if(catalog)setUnit('');setCatalog(null);}}} onSelect={item=>{setCatalog(item);setName(item.name);setUnit(item.baseUnit);}}/>
 
-  <label>واحد<input required maxLength={60} readOnly={Boolean(catalog)} value={unit} onChange={event=>setUnit(event.target.value)}/></label>
+  <label>واحد<select required aria-label="واحد" value={unit} disabled={!choices.length||Boolean(catalog)} onChange={event=>setUnit(event.target.value)}><option value="">{choices.length?'انتخاب واحد':'در حال دریافت واحدها…'}</option>{choices.map(choice=><option key={choice} value={choice}>{choice}</option>)}</select></label>
   <label>مقدار درخواست<input required inputMode="decimal" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
   <label className="goods-span">توضیح اختیاری<textarea maxLength={1500} value={notes} onChange={event=>setNotes(event.target.value)}/></label>
   <div className="goods-form-footer">{catalog&&<small>کالای انتخاب‌شده: <bdi>{catalog.code}</bdi></small>}<button className="primary" type="submit">{busy?'در حال ثبت…':'ثبت درخواست کالا'}</button></div>
@@ -176,7 +177,7 @@ function RequestDetails({row:listedRow,keeper,reviewer,canPurchase,onSaved}:{row
  </section>;
 }
 export default function GoodsRequestsView({canPurchase,focus}:{canPurchase:boolean;focus?:{id:string;token:number}}){
- const [rows,setRows]=useState<Goods[]>([]),[more,setMore]=useState(false),[keeper,setKeeper]=useState(false),[reviewer,setReviewer]=useState(false),[selected,setSelected]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(true);
+ const [rows,setRows]=useState<Goods[]>([]),[more,setMore]=useState(false),[keeper,setKeeper]=useState(false),[reviewer,setReviewer]=useState(false),[units,setUnits]=useState<string[]>([]),[selected,setSelected]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(true);
  const [focusedRow,setFocusedRow]=useState<Goods|null>(null),[focusError,setFocusError]=useState('');
  const generation=useRef(0);
  useEffect(()=>{setSelected(focus?.id||'');setFocusedRow(null);setFocusError('');},[focus]);
@@ -187,6 +188,7 @@ export default function GoodsRequestsView({canPurchase,focus}:{canPurchase:boole
    const data=await json('/api/goods-requests?offset='+offset);if(id!==generation.current)return;
    setRows(old=>offset?[...new Map([...old,...data.rows as Goods[]].map(row=>[row.id,row])).values()]:data.rows);
    setKeeper(data.keeper);setReviewer(Boolean(data.reviewer));setMore(data.hasMore);
+   if(Array.isArray(data.units))setUnits(data.units);
    if(!offset&&focus?.id){
     setFocusError('');
     if(data.rows.some((row:Goods)=>row.id===focus.id))setFocusedRow(null);
@@ -222,6 +224,6 @@ export default function GoodsRequestsView({canPurchase,focus}:{canPurchase:boole
   })}</div>
   {more&&<button className="secondary" disabled={busy} onClick={()=>void load(rows.length)}>نمایش بیشتر</button>}
  </article>;
- const form=<NewGoods key="form" onSaved={()=>void load()}/>;
+ const form=<NewGoods key="form" units={units} onSaved={()=>void load()}/>;
  return <section className="goods-workspace"><h2>درخواست کالا</h2>{reviewer||keeper?[inbox,form]:[form,inbox]}</section>;
 }
