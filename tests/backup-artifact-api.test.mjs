@@ -72,7 +72,7 @@ await t.test('recent Liara catalog uses three Tehran dates and checks storage be
  state.receipts=originalReceipts;
  delete state.reader.size;
 });
-await t.test('Liara shows the last three available daily archives even across gaps, with ancillary archives separate',async t=>{
+await t.test('Liara shows the last two available daily archives even across gaps, with ancillary archives separate',async t=>{
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-19T21:00:00Z')});
  const receipt=(id,kind,createdAt,prefix=kind==='predeployment'?'predeploy':kind)=>({id,kind,createdAt,
   fileName:`full/production/${prefix}-${id}.bpaenc`,bytes:bytes.length,sha256,downloadAvailable:true});
@@ -92,7 +92,7 @@ await t.test('Liara shows the last three available daily archives even across ga
  ]};
  state.reader.size=async key=>key.includes('missing')?null:key.includes('wrong-size')?bytes.length-1:bytes.length;
  const url='http://copy/api/admin/backups?catalog=liara-recent';
- const expected=['manual-now','release-now','gap-1','gap-2','gap-3'];
+ const expected=['manual-now','release-now','gap-1','gap-2'];
  const readCount=reads;
  let listing=await (await api.GET(new Request(url))).json();
  assert.deepEqual(listing.fullHistory.map(row=>row.id),expected);

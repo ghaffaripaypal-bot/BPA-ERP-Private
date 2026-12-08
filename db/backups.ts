@@ -1,6 +1,6 @@
-import {fullBackupHealth} from '../app/lib/full-backup-health.mjs';
-import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
-export {fullBackupJobs};
+import {DAILY_FULL_BACKUP_LIMIT,fullBackupHealth,listSuccessfulDailyBackupReceipts} from '../app/lib/full-backup-health.mjs';
+import * as fullBackupRuns from '../deployment/node-host/full-backup-runs.mjs';
+export const fullBackupJobs = {...fullBackupRuns, DAILY_FULL_BACKUP_LIMIT, listSuccessfulDailyBackupReceipts};
 export type BackupBindings = { DB: D1Database; BPA_FILES?: R2Bucket };
 
 export type BackupSnapshot = {

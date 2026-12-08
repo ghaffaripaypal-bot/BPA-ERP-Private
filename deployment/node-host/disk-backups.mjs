@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {constants} from 'node:fs';
-import {fileDigest} from './cloud-backups.mjs';
+import {fileDigest,retainVerifiedDailyArchives} from './cloud-backups.mjs';
 export async function requireSeparateMount(data,backup,mountInfo){
  const text=mountInfo??await fs.readFile('/proc/self/mountinfo','utf8');
  const mounts=text.trim().split('\n').map(line=>{const parts=line.split(' ');return {device:parts[2],root:parts[3],target:parts[4]?.replace(/\\040/g,' ')};});
@@ -41,8 +41,21 @@ export class SeparateDiskBackupStore {
   if(await fileDigest(file)!==metadata.sha256)throw Error('BACKUP_DISK_HASH_MISMATCH');
   return metadata;
  }
- async retain(prefix,keep=7){
+ async retain(prefix,keep=7,archives){
   if(!['full/copy/','full/production/'].includes(prefix))throw Error('BACKUP_RETENTION_PREFIX_INVALID');
+  if(archives)return retainVerifiedDailyArchives(prefix,keep,archives,async receipt=>{
+   const target=this.target(receipt.key);
+   try{
+    const file=await fs.lstat(target),sidecar=await fs.lstat(target+'.json');
+    if(!file.isFile()||file.size!==receipt.bytes||!sidecar.isFile()||sidecar.size>4096)return false;
+    const metadata=JSON.parse(await fs.readFile(target+'.json','utf8'));
+    return metadata?.format==='bpa-encrypted-full-v1'&&metadata.bytes===receipt.bytes&&metadata.sha256===receipt.sha256&&await fileDigest(target)===receipt.sha256;
+   }catch(error){if(error.code==='ENOENT'||error instanceof SyntaxError)return false;throw error;}
+  },async key=>{
+   const target=this.target(key);
+   await fs.unlink(target);
+   await fs.unlink(target+'.json');
+  });
   const directory=path.join(this.directory,...prefix.split('/'));
   const names=(await fs.readdir(directory)).filter(name=>/^daily-[0-9TZ._-]+\.bpaenc$/.test(name)).sort().reverse();
   for(const name of names.slice(Math.max(1,keep))){await fs.unlink(path.join(directory,name));await fs.unlink(path.join(directory,name+'.json'));}

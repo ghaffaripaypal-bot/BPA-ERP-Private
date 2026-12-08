@@ -43,6 +43,21 @@ export async function restoreEncryptedBackup(archive,target,keyValue,expectedSha
   return await verifyFullBackup(target);
  }finally{await handle.close();await fs.rm(temporary,{force:true});}
 }
+// The caller orders receipts by verified completion. Missing or damaged files do
+// not consume a slot, and untracked archives are never selected for deletion.
+export async function retainVerifiedDailyArchives(prefix,keep,archives,matches,remove){
+ const limit=Math.max(1,keep);
+ let kept=0,deleted=0;
+ for(const receipt of archives){
+  if(!receipt.key.startsWith(prefix)||!/^daily-[0-9TZ._-]+\.bpaenc$/.test(receipt.key.slice(prefix.length))||
+     !Number.isSafeInteger(receipt.bytes)||receipt.bytes<1||!/^[a-f0-9]{64}$/.test(receipt.sha256))continue;
+  if(!await matches(receipt))continue;
+  if(kept<limit){kept++;continue;}
+  await remove(receipt.key);deleted++;
+ }
+ return {kept,deleted};
+}
+
 export class LiaraBackupStore {
  async read(key){if(!/^full\/(?:production|copy)\/[a-zA-Z0-9._-]+\.bpaenc$/.test(key))throw Error('BACKUP_OBJECT_KEY_INVALID');const result=await this.client.send(new GetObjectCommand({Bucket:this.bucket,Key:key}));return Buffer.from(await result.Body.transformToByteArray());}
  async size(key){
@@ -75,8 +90,14 @@ export class LiaraBackupStore {
   if(await fileDigest(file)!==object.Metadata.sha256)throw Error('BACKUP_REMOTE_HASH_MISMATCH');
   return {sha256:object.Metadata.sha256,bytes:(await fs.stat(file)).size};
  }
- async retain(prefix,keep=7){
+ async retain(prefix,keep=7,archives){
   if(!['full/copy/','full/production/'].includes(prefix))throw Error('BACKUP_RETENTION_PREFIX_INVALID');
+  if(archives)return retainVerifiedDailyArchives(prefix,keep,archives,async receipt=>{
+   try{
+    const stored=await this.client.send(new HeadObjectCommand({Bucket:this.bucket,Key:receipt.key}));
+    return Number(stored.ContentLength)===receipt.bytes&&stored.Metadata?.sha256===receipt.sha256;
+   }catch(error){if(error.$metadata?.httpStatusCode===404)return false;throw error;}
+  },key=>this.client.send(new DeleteObjectCommand({Bucket:this.bucket,Key:key})));
   const objects=[];let token;
   do{const page=await this.client.send(new ListObjectsV2Command({Bucket:this.bucket,Prefix:prefix,ContinuationToken:token}));objects.push(...(page.Contents||[]));token=page.IsTruncated?page.NextContinuationToken:undefined;}while(token);
   const daily=objects.filter(item=>/^daily-[0-9TZ._-]+\.bpaenc$/.test(item.Key?.slice(prefix.length)||'')).sort((a,b)=>String(b.Key).localeCompare(String(a.Key)));

@@ -4,6 +4,7 @@ export const BACKUP_ARTIFACT_SCHEMA=`CREATE TABLE IF NOT EXISTS full_backup_arti
  object_key TEXT NOT NULL UNIQUE,bytes INTEGER NOT NULL CHECK(bytes>0),sha256 TEXT NOT NULL CHECK(length(sha256)=64),
  created_at TEXT NOT NULL,table_count INTEGER NOT NULL CHECK(table_count>=0),record_count INTEGER NOT NULL CHECK(record_count>=0),object_count INTEGER NOT NULL CHECK(object_count>=0)
 )`;
+export const DAILY_FULL_BACKUP_LIMIT = 2;
 const keyPattern=/^full\/(?:production|copy)\/(daily|predeploy|manual)-[a-zA-Z0-9._-]+\.bpaenc$/;
 const artifactColumns='id,run_id AS runId,kind,object_key AS fileName,bytes,created_at AS createdAt,table_count AS tableCount,record_count AS recordCount,object_count AS objectCount';
 export async function recordVerifiedBackupArtifact(db,item){
@@ -38,4 +39,14 @@ export async function findFullBackupDownload(db,id){
  const table=await db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='full_backup_artifacts'").first();if(!table)return null;
  const row=await db.prepare('SELECT object_key AS key,bytes,sha256 FROM full_backup_artifacts WHERE id=?').bind(id).first();
  return row&&keyPattern.test(row.key)?row:null;
+}
+export async function listSuccessfulDailyBackupReceipts(db){
+ const table=await db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='full_backup_artifacts'").first();
+ if(!table)return [];
+ const {results}=await db.prepare(`SELECT a.object_key AS key,a.bytes,a.sha256 FROM full_backup_artifacts a
+  JOIN full_backup_runs r ON r.id=a.run_id AND r.kind='daily' AND r.status='succeeded' AND r.bytes=a.bytes AND r.sha256=a.sha256
+  JOIN full_backup_destinations d ON d.run_id=r.id AND d.destination='primary' AND d.status='verified' AND d.bytes=a.bytes AND d.sha256=a.sha256
+  WHERE a.kind='daily' AND a.object_key GLOB 'full/production/daily-*.bpaenc'
+  ORDER BY a.created_at DESC,a.object_key DESC`).all();
+ return results;
 }

@@ -1,6 +1,6 @@
 import {isSystemOwner} from '../../../lib/system-access.mjs';
 import {ownerAccountId} from '../../../lib/factory-hr-approval.mjs';
-import {listFullBackupArtifacts,findFullBackupDownload,listVerifiedLiaraDailyArchives} from '../../../lib/backup-artifact-catalog.mjs';
+import {DAILY_FULL_BACKUP_LIMIT,listFullBackupArtifacts,findFullBackupDownload,listVerifiedLiaraDailyArchives} from '../../../lib/backup-artifact-catalog.mjs';
 import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import {ensureMaintenanceResetTokenSchema} from "../../../lib/maintenance-reset-snapshot.mjs";
 import {tehranDay} from "../../../lib/daily-work-report.mjs";
@@ -121,7 +121,7 @@ async function liaraRecoveryBackups(rows: FullBackupRow[], canDownload: boolean,
   const fullHistory = candidates.flatMap(row => {
     const daily = row.kind === 'daily';
     const storedBytes = sizes.get(row.fileName);
-    if (storedBytes === null || (daily && dailyCount === 3)) return [];
+    if (storedBytes === null || (daily && dailyCount === DAILY_FULL_BACKUP_LIMIT)) return [];
     const available = typeof storedBytes === 'number' && storedBytes === row.bytes && row.downloadAvailable;
     if (!available) storageUnavailable = true;
     if (daily && !available) return [];

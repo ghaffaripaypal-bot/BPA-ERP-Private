@@ -10,7 +10,7 @@ import {FileBucket} from '../deployment/node-host/files.mjs';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs';
 import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
-import * as tracking from '../deployment/node-host/full-backup-runs.mjs';
+import {fullBackupJobs as tracking} from '../db/backups.ts';
 test('daily job finishes the encrypted archive verified when JSON export fails and records that failure separately',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-full-job-')),db=new SqliteBinding(path.join(root,'source.sqlite'));
  t.after(async()=>{db.close();await fs.rm(root,{recursive:true,force:true});});

@@ -11,7 +11,7 @@ import {FileBucket} from '../deployment/node-host/files.mjs';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs';
 import {productionJobHandlers,manualArchiveJobs} from '../deployment/node-host/jobs.mjs';
-import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
+import {fullBackupJobs} from '../db/backups.ts';
 import {restoreEncryptedBackup} from '../deployment/node-host/cloud-backups.mjs';
 import {recordVerifiedBackupArtifact,BACKUP_ARTIFACT_SCHEMA} from '../app/lib/backup-artifact-catalog.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
@@ -24,10 +24,10 @@ async function fixture(t){
  const bucket=new FileBucket(path.join(folder,'objects'));await bucket.init();await bucket.put('synthetic.txt','test');
  return {folder,db,bucket};
 }
-for(const fault of ['PREPARE','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','PRIMARY_RETENTION','RECEIPT'])
+for(const fault of ['PREPARE','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','RECEIPT'])
  test('actual handler '+fault+' records primary failure or an independent optional Drive warning',async t=>{
   const {folder,db,bucket}=await fixture(t),disk=new SeparateDiskBackupStore(path.join(folder,'primary')),drive=new SeparateDiskBackupStore(path.join(folder,'drive'));
-  const failingStore=(store,prefix)=>({upload:async(...args)=>{if(fault===prefix+'_UPLOAD')throw Error('synthetic private location');return store.upload(...args);},download:async(...args)=>{if(fault===prefix+'_DOWNLOAD')throw Error('synthetic download');const receipt=await store.download(...args);return fault===prefix+'_VERIFY'?{...receipt,sha256:'0'.repeat(64)}:receipt;},retain:async(...args)=>{if(fault===prefix+'_RETENTION')throw Error('synthetic retention');return store.retain(...args);}});
+  const failingStore=(store,prefix)=>({upload:async(...args)=>{if(fault===prefix+'_UPLOAD')throw Error('synthetic private location');return store.upload(...args);},download:async(...args)=>{if(fault===prefix+'_DOWNLOAD')throw Error('synthetic download');const receipt=await store.download(...args);return fault===prefix+'_VERIFY'?{...receipt,sha256:'0'.repeat(64)}:receipt;},retain:(...args)=>store.retain(...args)});
   if(fault==='PREPARE')await fs.writeFile(path.join(folder,'backup-work'),'blocked');
   if(fault==='RECEIPT')await fs.mkdir(path.join(folder,'backup-status.private.json'));
   const jobs={fullBackupJobs,runDailyBackup:async()=>({})};
@@ -37,6 +37,18 @@ for(const fault of ['PREPARE','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOW
   assert.equal(rows.length,2);assert.ok(rows.every(row=>row.status==='failed'&&row.error_code==='FULL_BACKUP_'+fault+'_FAILED'));
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
  });
+test('a retention error reports a warning without downgrading the encrypted backup',async t=>{
+ const {folder,db,bucket}=await fixture(t),store=new SeparateDiskBackupStore(path.join(folder,'primary'));
+ const errors=[];
+ store.retain=async()=>{throw Error('synthetic retention');};
+ const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:folder,store,
+  encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})},
+  logger:{info(){},error:code=>errors.push(code)}});
+ await handlers['daily-backup']();
+ assert.equal((await db.prepare('SELECT status FROM full_backup_runs').first()).status,'succeeded');
+ assert.equal((await fullBackupJobs.listSuccessfulDailyBackupReceipts(db)).length,1);
+ assert.deepEqual(errors,['HOST_FULL_BACKUP_RETENTION_FAILED']);
+});
 test('JSON export failure leaves the encrypted archive verified and keeps its own history line',async t=>{
  const {folder,db,bucket}=await fixture(t),secret='C:\\private\\synthetic-json-export',detail='خروجی JSON روزانه ناموفق بود؛ نتیجهٔ آرشیو کامل جدا ثبت می‌شود.';
  await productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:folder,store:new SeparateDiskBackupStore(path.join(folder,'primary')),encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs,runDailyBackup:async()=>{throw Error(secret);}},logger:{info(){},error(){}}})['daily-backup']();
@@ -81,9 +93,7 @@ test('actual handler retry after reopened persisted failure succeeds and its enc
  assert.notEqual(await store.size(priorKeys[0]),null);
  // New handler instance models restarted in-process state; evidence lives in SQLite.
  await productionJobHandlers({...options,applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})}})['daily-backup']();
- assert.equal(await store.size(priorKeys[0]),null);
- await assert.rejects(fs.stat(store.target(priorKeys[0])+'.json'),{code:'ENOENT'});
- for(const key of [...priorKeys.slice(1),manualKey])assert.notEqual(await store.size(key),null);
+ for(const key of [...priorKeys,manualKey])assert.notEqual(await store.size(key),null);
  const statuses=(await db.prepare('SELECT status FROM full_backup_runs ORDER BY rowid').all()).results;
  assert.deepEqual(statuses.map(row=>row.status),['failed','succeeded']);
  assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
@@ -93,6 +103,36 @@ test('actual handler retry after reopened persisted failure succeeds and its enc
  assert.equal((await restoreEncryptedBackup(path.join(folder,'restore.bpaenc'),path.join(folder,'restored'),encryptionKey,status.sha256)).ok,true);
  const copied=new SqliteBinding(path.join(folder,'restored','erp.sqlite'),{readonly:true});
  assert.equal((await copied.prepare('SELECT id FROM example').first()).id,7);copied.close();
+});
+test('daily retention counts only two successfully recorded and available archives',async t=>{
+ const {folder,db,bucket}=await fixture(t),store=new SeparateDiskBackupStore(path.join(folder,'primary'));
+ const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:folder,store,
+  encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})},logger:{info(){},error:code=>{throw Error('UNEXPECTED_JOB_ERROR:'+code);}}});
+ async function daily(at){
+  const clock=t.mock.timers;
+  clock.enable({apis:['Date'],now:new Date(at)});
+  try{await handlers['daily-backup']();}finally{clock.reset();}
+  return 'full/production/daily-'+at.replaceAll(':','-')+'.bpaenc';
+ }
+ const first=await daily('2026-10-10T21:00:00.000Z');
+ const second=await daily('2026-10-12T21:00:00.000Z');
+ const unverified='full/production/daily-2026-10-14T21-00-00.000Z.bpaenc';
+ const manual='full/production/manual-synthetic.bpaenc';
+ await store.upload(store.target(second),unverified);
+ await store.upload(store.target(second),manual);
+ const third=await daily('2026-10-16T21:00:00.000Z');
+ assert.equal(await store.size(first),null);
+ assert.notEqual(await store.size(second),null,'a file without a successful run does not displace a verified archive');
+ assert.notEqual(await store.size(third),null);
+ assert.notEqual(await store.size(manual),null);
+ assert.notEqual(await store.size(unverified),null,'unindexed files are outside automatic removal');
+
+ // An invalid receipt for a newer archive must not evict the available older one.
+ await fs.writeFile(store.target(third)+'.json','{}');
+ const fourth=await daily('2026-10-18T21:00:00.000Z');
+ assert.notEqual(await store.size(second),null);
+ assert.notEqual(await store.size(fourth),null);
+ assert.notEqual(await store.size(third),null,'unexpected evidence is left intact');
 });
 test('backup GET denies unauthorized and lists only metadata without reading archive or JSON contents',async t=>{
  const {folder,db}=await fixture(t);let permitted=true,listed=0;
@@ -116,7 +156,8 @@ test('release preparation exact applicationJobs entry bundles and imports all tr
  await fs.writeFile(path.join(folder,'environment.mjs'),'export const env={};');
  await buildLiaraApplicationBundles({root,stage:folder});
  const {applicationJobs}=await import(pathToFileURL(path.join(folder,'application-jobs.mjs')));
- for(const method of ['startFullBackupRun','recordFullBackupArchive','verifyFullBackupDestination','finishFullBackupRun','failFullBackupRun','notifyFullBackupFailure'])assert.equal(typeof applicationJobs.fullBackupJobs[method],'function');
+ for(const method of ['startFullBackupRun','recordFullBackupArchive','verifyFullBackupDestination','finishFullBackupRun','failFullBackupRun','notifyFullBackupFailure','listSuccessfulDailyBackupReceipts'])assert.equal(typeof applicationJobs.fullBackupJobs[method],'function');
+ assert.equal(applicationJobs.fullBackupJobs.DAILY_FULL_BACKUP_LIMIT,2);
  assert.equal(typeof applicationJobs.runLeaveRequestSms,'function');
 });
 

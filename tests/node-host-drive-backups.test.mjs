@@ -11,7 +11,7 @@ import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs'
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
-import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
+import {fullBackupJobs} from '../db/backups.ts';
 const config={clientId:'synthetic-client',clientSecret:'synthetic-secret',refreshToken:'synthetic-refresh',folderId:'synthetic_folder_123'};
 function drive(){
  const state={files:[],bytes:Buffer.alloc(0),refreshes:0,corrupt:false};

@@ -44,7 +44,6 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
     // Read it back before declaring this daily backup complete or applying retention.
     stage='PRIMARY_DOWNLOAD';const primaryDownload=await store.download(key,path.join(directory,'verified-download.bpaenc'));
     stage='PRIMARY_VERIFY';await barrier.run(()=>tracking.verifyFullBackupDestination(db,id,'primary',packed,receipt,primaryDownload));
-    stage='PRIMARY_RETENTION';await store.retain('full/production/',3);
     const status={...summary,...receipt,runId:id,primaryVerified:true,googleDriveMode:'manual-only',googleDriveVerified:false,at:new Date().toISOString()};
     stage='RECEIPT';
     await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify(status),{mode:0o600});
@@ -56,6 +55,11 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
     if(local?.key)try{await barrier.run(()=>db.prepare("UPDATE maintenance_backup_history SET action='auto_export_failed',detail='نسخهٔ محلی ساخته شد، اما ذخیره و بررسی بکاپ کامل خارج از دیسک موفق نبود.' WHERE action='auto_export' AND file_name=?").bind(local.key).run());}catch{logger.error?.('BACKUP_LOCAL_HISTORY_REPORT_FAILED');}
     throw error;
    }
+   // Retention must never downgrade a completed, independently verified run.
+   try{
+    const archives=await barrier.run(()=>tracking.listSuccessfulDailyBackupReceipts(db));
+    await store.retain('full/production/',tracking.DAILY_FULL_BACKUP_LIMIT,archives);
+   }catch{logger.error?.('HOST_FULL_BACKUP_RETENTION_FAILED');}
   }
  };
 }

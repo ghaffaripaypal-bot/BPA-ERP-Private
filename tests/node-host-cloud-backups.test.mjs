@@ -36,4 +36,15 @@ test('full cloud backup encrypts and restores every private byte, rejects corrup
  assert.equal((await store.retain('full/copy/',7)).deleted,2);assert.ok(objects.has('full/copy/precutover-protected.bpaenc'));
  const downloaded=path.join(root,'download.bpaenc');assert.equal((await store.download('full/copy/precutover-protected.bpaenc',downloaded)).sha256,packed.sha256);
  assert.equal((await restoreEncryptedBackup(downloaded,path.join(root,'remote-restored'),key,packed.sha256)).ok,true);
+
+ const daily=day=>'full/production/daily-2026-10-'+day+'T21-00-00.000Z.bpaenc';
+ const completed=[];
+ for(const day of ['12','10','08','06'])completed.push(await store.upload(archive,daily(day)));
+ await store.upload(archive,daily('14'));
+ const damaged=objects.get(daily('10'));
+ damaged.Metadata={...damaged.Metadata,sha256:'0'.repeat(64)};
+ assert.deepEqual(await store.retain('full/production/',2,completed),{kept:2,deleted:1});
+ assert.ok(objects.has(daily('14'))&&objects.has(daily('12'))&&objects.has(daily('10'))&&objects.has(daily('08')));
+ assert.ok(!objects.has(daily('06')));
+
 });
