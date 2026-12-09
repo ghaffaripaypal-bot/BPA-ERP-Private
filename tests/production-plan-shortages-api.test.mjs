@@ -79,6 +79,85 @@ test('monthly and announcement GET net counted stock at its own tree stage befor
   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,beforeInvalid);
  }finally{f.close();}
 });
+test('stock fully assigned to an earlier order does not widen a later plan’s tree uncertainty',async()=>{
+ const f=shortageFixture();
+ try{
+  f.sql.exec(`DELETE FROM production_orders;
+   INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+   VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0)
+   ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1;
+   INSERT INTO products(id,code,name) VALUES
+   ('PRIOR','SYN-D12','تروکار 12 دوقلو'),('OPTICAL','SYN-O12','تروکار 12 اپتیک');
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES
+   ('PRIOR-BOM','PRIOR',1,'active'),('OPTICAL-BOM','OPTICAL',1,'active'),('TARGET-BOM','P',9,'active');
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+   ('SAFE','SYN-SAFE','قطعه مستقل','عدد'),('CONFLICT','SYN-CONFLICT','قطعه دارای تضاد ضریب','عدد');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+   ('SAFE-STOCK','clean','SAFE','قطعه مستقل','عدد',1),('CONFLICT-STOCK','clean','CONFLICT','قطعه دارای تضاد ضریب','عدد',10);
+   INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES
+   ('PRIOR-PART','PRIOR-BOM','قطعه واقعی','ET-REAL','C','عدد','1'),
+   ('OPTICAL-PART','OPTICAL-BOM','قطعه دارای تضاد ضریب','SYN-CONFLICT','CONFLICT','عدد','1'),
+   ('OPTICAL-SAFE','OPTICAL-BOM','قطعه مستقل','SYN-SAFE','SAFE','عدد','1'),
+   ('TARGET-PART','TARGET-BOM','قطعه دارای تضاد ضریب','SYN-CONFLICT','CONFLICT','عدد','1'),
+   ('TARGET-SAFE','TARGET-BOM','قطعه مستقل','SYN-SAFE','SAFE','عدد','1');
+   UPDATE production_plans SET target_count=1,bom_revision_id='TARGET-BOM',bom_revision_no=9,created_at='2026-11-02' WHERE id='PLAN';
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_at,created_by_user_id,created_by_name) VALUES
+   ('PRIOR-PLAN','PRIOR-PLAN','آبان 1405','تروکار 12 دوقلو','PRIOR','PRIOR-BOM',1,1,'1405/08/01','1405/08/02','2026-11-01','test','آزمون'),
+   ('OPTICAL-PLAN','OPTICAL-PLAN','آبان 1405','تروکار 12 اپتیک','OPTICAL','OPTICAL-BOM',1,1,'1405/08/01','1405/08/02','2026-11-03','test','آزمون');
+   INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES
+   ('PRIOR-ORDER','PRIOR-ORDER','PRIOR-PLAN','PRIOR-PLAN','تروکار 12 دوقلو','PRIOR-BOM',1,'1405/08/01',1,'آزمون','test','آزمون');
+   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('TREE','HASH','1405/08/01','fixture','test','آزمون');
+   INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+   ('TREE','prior-root','trocar','بسته بندی 12 دوقلو','ready','','','عدد','linked'),
+   ('TREE','trocar:بسته بندی تروکار اپتیکال - ولو یک تکه','trocar','بسته بندی تروکار اپتیکال - ولو یک تکه','ready','','','عدد','linked'),
+   ('TREE','trocar:پرس کانولا سایز 12','trocar','پرس کانولا سایز 12','module','','','عدد','linked'),
+   ('TREE','regular-only','trocar','پیش تولید در کانولا','module','','','عدد','linked'),
+   ('TREE','part','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','linked'),
+   ('TREE','conflicting-part','trocar','قطعه دارای تضاد ضریب','raw','CONFLICT','SYN-CONFLICT','عدد','linked');
+   INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+   ('TREE','prior-root','trocar:پرس کانولا سایز 12',1,1),
+   ('TREE','trocar:بسته بندی تروکار اپتیکال - ولو یک تکه','trocar:پرس کانولا سایز 12',1,2),
+   ('TREE','trocar:بسته بندی تروکار اپتیکال - ولو یک تکه','conflicting-part',2,3),
+   ('TREE','trocar:پرس کانولا سایز 12','regular-only',1,4),('TREE','regular-only','part',1,5);
+   INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty,lot_number)
+   VALUES('PRESS-STOCK','assembly','پرس کانولا سایز 12','assembly_module','عدد',1,'PRESS-LOT');
+   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('PRESS-STOCK','TREE','trocar:پرس کانولا سایز 12');`);
+  const read=async(path='/api/production-plan-shortages')=>{
+   const before=f.sql.prepare('SELECT total_changes() n').get().n;
+   const response=await f.route.GET(f.request(path,'SYN-planner'));
+   assert.equal(response.status,200,await response.clone().text());
+   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
+   return response.json();
+  };
+  const monthly=await read();
+  const byPlan=id=>monthly.plans.find(plan=>plan.planId===id);
+  const line=(part,id)=>part.lines.find(value=>value.catalogItemId===id);
+  const stockIssue=part=>part.issues.some(issue=>/هویت، واحد، نسخه یا Lot/.test(issue.reason));
+  const scenario=async()=>(await read('/api/production-plan-shortages?previewPlanId=PLAN&previewBomRevisionId=TARGET-BOM&previewTargetCount=1')).scenario;
+  const prior=byPlan('PRIOR-PLAN'),optical=byPlan('OPTICAL-PLAN');
+  assert.equal(line(prior,'C').moduleOffset,1);
+  assert.equal(line(byPlan('PLAN'),'SAFE').shortage,0);
+  assert.equal(line(optical,'SAFE').shortage,1);
+  assert.equal(stockIssue(optical),false);
+  assert.ok(optical.issues.some(issue=>/ضریب/.test(issue.reason)));
+  const depletedPreview=await scenario();
+  assert.equal(line(depletedPreview,'CONFLICT').shortage,null);
+  assert.equal(line(depletedPreview,'SAFE').shortage,1);
+
+  f.sql.exec("UPDATE inventory_items SET current_qty=2 WHERE id='PRESS-STOCK'");
+  const withRemainder=(await read()).plans.find(plan=>plan.planId==='OPTICAL-PLAN');
+  assert.equal(stockIssue(withRemainder),true);
+  assert.equal(line(withRemainder,'CONFLICT').shortage,null);
+  assert.equal(line(await scenario(),'SAFE').shortage,null);
+
+  f.sql.exec("UPDATE inventory_items SET lot_number='نامشخص' WHERE id='PRESS-STOCK'");
+  const withInvalidLot=(await read()).plans.find(plan=>plan.planId==='PRIOR-PLAN');
+  assert.equal(stockIssue(withInvalidLot),true);
+  assert.equal(line(withInvalidLot,'C').shortage,null);
+ }finally{f.close();}
+});
+
 test('hidden stock unit problems are reported generically without its name, lot, or warehouse',async()=>{
  const f=shortageFixture();try{
   f.sql.exec("INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('SECRET-WH','SECRET-CODE','نام محرمانه انبار','other');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('SECRET-ITEM','SECRET-WH','C','نام محرمانه ردیف','گرم',1,'SECRET-LOT')");

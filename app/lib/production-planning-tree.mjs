@@ -89,7 +89,8 @@ function evaluateStages(roots,target,stages,grouped,conflicting){
   const {stage,leaves,children}=node;
   let unmet=need;
   const candidates=stages.get(stage.id)||[];
-  if(candidates.length&&(node.incomplete||candidates.some(({valid})=>!valid))){
+  // Physical stock exhausted by earlier demand cannot supply an incomplete stage.
+  if(candidates.some(({stock,valid})=>!valid||(node.incomplete&&stock.available>0))){
    uncertainStages.set(stage.id,node);
   }
   if(!node.incomplete&&leaves.size&&[...leaves].every(([id])=>grouped.has(id)&&!conflicting.has(id))){
