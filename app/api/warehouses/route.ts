@@ -27,6 +27,7 @@ import { writeAudit } from "../../../db/audit";
 import * as auth from "../../../db/auth";
 import {isFactoryManager} from '../../lib/system-access.mjs';
 import {mixedCatalogIdentity,initialStockExistsSql,initialImportInserts} from '../../lib/warehouse-initial-import.mjs';
+import {inboundInvoiceText} from '../../lib/inbound-invoice.mjs';
 
 type AuthUser = auth.AuthUser;
 const {hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser} = auth;
@@ -865,6 +866,11 @@ export async function POST(request: Request) {
       }
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       const goods=payload.goodsRequestId?await goodsDelivery(d1,user,payload,item,movementId,qty):null;
+      const movementReference = goods?.row.id || text(payload, "referenceNo");
+      // The ordinary inbound form labels its reference field «شماره فاکتور/قبض».
+      // Keep that same text in the dedicated invoice column so the item cardex can
+      // show it as its own value instead of only beside the date.
+      const movementInvoiceNo = movementType === "in" && !goods ? inboundInvoiceText(movementReference) : "";
       const requester = goods?{id:goods.row.requesterId,name:goods.row.requesterName}:await person(d1, text(payload, "requesterUserId"));
       const deliverer = goods?{id:user.id,name:user.displayName}:await person(d1, text(payload, "delivererUserId"));
       const requesterName = goods?requester.name:text(payload, "requesterName") || requester.name;
@@ -899,11 +905,11 @@ export async function POST(request: Request) {
         d1.prepare("UPDATE inventory_items SET current_qty = ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?")
           .bind(balance.nextQuantity, unit, movementSupplier, movementSupplier, date, item.id),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
-          requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+          requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name${movementInvoiceNo?',invoice_no':''})
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${movementInvoiceNo?',?':''})`).bind(
           movementId, movementType, warehouseId, item.id, itemName, unit, qty, movementSupplier, lot, date,
           requester.id, requesterName, deliverer.id, delivererName, warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName,
-          goods?.row.id || text(payload, "referenceNo"), text(payload, "notes"), user.id, user.displayName,
+          movementReference, text(payload, "notes"), user.id, user.displayName, ...(movementInvoiceNo?[movementInvoiceNo]:[]),
         ),
         ...(goods?.statements || []),
       ];

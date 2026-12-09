@@ -1230,6 +1230,7 @@ export function WarehouseView({
           انبار: row.warehouseName,
           نوع: historyMovementLabel(row),
           سند: row.referenceNo,
+          "شماره فاکتور/قبض": row.invoiceNo,
           Lot: row.lotNumber,
           ورود: row.incomingQty,
           خروج: row.outgoingQty,
@@ -2657,6 +2658,7 @@ export function WarehouseView({
               <thead>
                 <tr>
                   <th>تاریخ / سند</th>
+                  <th>شماره فاکتور/قبض</th>
                   <th>زمان ثبت</th>
                   <th>نوع گردش</th>
                   <th>Lot</th>
@@ -2674,10 +2676,11 @@ export function WarehouseView({
                     <tr key={row.id}>
                       <td>
                         <b>{displayDigits(normalizeJalaliDate(row.movementDate))}</b>
-                        <small className="table-subline">
-                          {row.referenceNo || "بدون شماره سند"}
-                        </small>
+                        {row.referenceNo && row.referenceNo !== row.invoiceNo ? (
+                          <small className="table-subline">{row.referenceNo}</small>
+                        ) : null}
                       </td>
+                      <td><bdi dir="ltr">{row.invoiceNo || "—"}</bdi></td>
                       <td><time dateTime={row.createdAt || undefined}>{formatEventTime(row.createdAt)}</time></td>
                       <td>{historyMovementLabel(row)}</td>
                       <td>{row.lotNumber || "—"}</td>
@@ -2702,7 +2705,7 @@ export function WarehouseView({
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={10} className="empty-cell">
+                    <td colSpan={11} className="empty-cell">
                       برای این کالا در این انبار گردش ثبت نشده است.
                     </td>
                   </tr>
@@ -2820,7 +2823,7 @@ export function WarehouseView({
         {historyDetail&&<section className="panel" aria-label="جزئیات گردش">
           <h3>جزئیات سند {historyDetail.referenceNo||historyDetail.id}</h3>
           <dl>{[['شناسه گردش',historyDetail.id],['انبار',historyDetail.warehouseName],['کالا',historyDetail.itemName],['مقدار',`${formatNumber(historyDetail.quantity)} ${historyDetail.unit}`],['تاریخ',historyDetail.movementDate],['Lot',historyDetail.lotNumber||'ثبت نشده'],['ثبت‌کننده',historyDetail.createdByName],['توضیحات',historyDetail.notes||'—']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
-            {historyDetail.invoiceNo&&<div><dt>شماره فاکتور/قبض</dt><dd><bdi>{historyDetail.invoiceNo}</bdi></dd></div>}
+            {historyDetail.invoiceNo&&<div><dt>شماره فاکتور/قبض</dt><dd><bdi dir="ltr">{historyDetail.invoiceNo}</bdi></dd></div>}
           </dl>
           {(historyDetail.movementParts?.length||0)>1&&<details open><summary>گردش‌های منبع این سند</summary><ul>{historyDetail.movementParts!.map(part=><li key={part.id}><bdi dir="ltr">{part.id}</bdi> · {formatNumber(part.quantity)} {historyDetail.unit} · Lot {part.lotNumber||'ثبت نشده'}</li>)}</ul></details>}
           <button type="button" onClick={()=>{setHistoryDetail(null);historyDetailButton.current?.focus();}}>بستن جزئیات سند</button>
