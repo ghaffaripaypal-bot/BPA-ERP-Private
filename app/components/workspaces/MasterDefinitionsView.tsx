@@ -29,12 +29,18 @@ import {useMasterDefinitions} from './WorkspacePrivate';
 
 
 import { InjectionWeightEntry } from "../InjectionWeightEntry";
+import { ExitPermitTypesManager } from "../ExitPermitTypesManager";
 import { isSystemOwner } from "../../lib/system-access.mjs";
 
 export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
   const { definitions, refresh } = useMasterDefinitions();
-  const [category, setCategory] = useState("machine");
+  const [category, setCategory] = useState(() => {
+    if (typeof window === "undefined") return "machine";
+    const requested = new URLSearchParams(window.location.search).get("category") || "";
+    const valid = ["machine", "mold", "material", "color", "unit", "department", "job_title", "product_variant", "marital_status", "scrap_reason", "exit_permit_type", "injection_weight"];
+    return valid.includes(requested) ? requested : "machine";
+  });
   const [editing, setEditing] = useState<MasterDefinition | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -52,6 +58,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
     ["product_variant", "گونه‌های محصول"],
     ["marital_status", "وضعیت تأهل"],
     ["scrap_reason", "دلایل ضایعات"],
+    ["exit_permit_type", "انواع مجوز خروج"],
     ...(isSystemOwner(currentUser) && canEdit ? [["injection_weight", "وزن قطعات تزریقی"]] as const : []),
   ] as const;
   const rows = definitions.filter((row) => row.category === category);
@@ -161,7 +168,7 @@ export function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUse
           setEditing(null);
         }}
       />
-      {category === "injection_weight" ? <InjectionWeightEntry/> : <><DraftForm draftId={`master-definition:${category}:${editing?.id||'new'}`}
+      {category === "injection_weight" ? <InjectionWeightEntry/> : category === "exit_permit_type" ? <ExitPermitTypesManager currentUser={currentUser}/> : <><DraftForm draftId={`master-definition:${category}:${editing?.id||'new'}`}
 
         key={editing?.id || `new-${category}`}
         className="panel warehouse-form"

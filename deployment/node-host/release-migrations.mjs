@@ -91,6 +91,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0170-purchase-receipt-invoice-no',file:'0170_purchase_receipt_invoice_no.sql',mode:'additive'},
  {id:'0171-inventory-movement-invoice-no',file:'0171_inventory_movement_invoice_no.sql',mode:'additive'},
  {id:'0172-leave-request-sms',file:'0172_leave_request_sms.sql',mode:'additive'},
+ {id:'0173-exit-permits',file:'0173_exit_permits.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const schema0420={
@@ -98,6 +99,18 @@ const schema0420={
  '0137-two-stage-leave':{personnel_leave_supervisors:'table',idx_leave_supervisors_account:'index',personnel_leave_approvals:'table'},
 };
 const leaveRequestSmsSchema={leave_request_sms:'table',idx_leave_request_sms_due:'index'};
+const exitPermitsSchema={
+ exit_permit_types:'table',
+ exit_permit_removed_seeds:'table',
+ exit_permits:'table',
+ idx_exit_permits_status:'index',
+ idx_exit_permits_requester:'index',
+ idx_exit_permits_return_tracking:'index',
+ exit_permit_items:'table',
+ idx_exit_permit_items_permit:'index',
+ exit_permit_history:'table',
+ idx_exit_permit_history_permit:'index',
+};
 function additiveDefinitions(source,expected,errorCode){
  const definitions=new Map();
  for(const statement of source.split(';').map(value=>value.trim()).filter(Boolean)){
@@ -182,6 +195,9 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const leaveSmsError='LEAVE_REQUEST_SMS_SCHEMA_MISMATCH';
     const leaveSmsDefinitions=migration.id==='0172-leave-request-sms'
      ?additiveDefinitions(contents[index],leaveRequestSmsSchema,leaveSmsError):null;
+    const exitPermitsError='EXIT_PERMITS_SCHEMA_MISMATCH';
+    const exitPermitsDefinitions=migration.id==='0173-exit-permits'
+     ?additiveDefinitions(contents[index],exitPermitsSchema,exitPermitsError):null;
     const reviewedRule=reviewedSchemaMigrations.get(migration.id);
     const reviewedDefinitions=reviewedRule?reviewedSchemaDefinitions(contents[index],reviewedRule):null;
     const changeoverError='INJECTION_CHANGEOVER_SCHEMA_MISMATCH';
@@ -223,6 +239,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      ?['warehouse_transfers','raw_parts_catalog_id','RAW_PARTS_TRANSFER_CATALOG_SCHEMA_MISMATCH']:null;
     if(installed[index]){
      if(leaveSmsDefinitions)verifyAdditiveSchema(database,leaveSmsDefinitions,leaveSmsError);
+     if(exitPermitsDefinitions)verifyAdditiveSchema(database,exitPermitsDefinitions,exitPermitsError);
      if(reviewedDefinitions)verifyAdditiveSchema(database,reviewedDefinitions,reviewedRule.error);
      if(assistantDefinitions)verifyAdditiveSchema(database,assistantDefinitions,assistantError);
      if(documentDefinitions)verifyAdditiveSchema(database,documentDefinitions,documentError);
@@ -348,6 +365,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     }
     database.exec(executable);
     if(leaveSmsDefinitions)verifyAdditiveSchema(database,leaveSmsDefinitions,leaveSmsError);
+    if(exitPermitsDefinitions)verifyAdditiveSchema(database,exitPermitsDefinitions,exitPermitsError);
     if(migration.id==='0152-injection-request-catalog-source')verifyCatalogIdentityColumn(database,'injection_material_requests','requested_material_catalog_id','INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');
     if(rawTransferCatalog)verifyCatalogIdentityColumn(database,...rawTransferCatalog);
     if(reviewedDefinitions)verifyAdditiveSchema(database,reviewedDefinitions,reviewedRule.error);

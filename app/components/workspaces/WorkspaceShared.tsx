@@ -418,6 +418,7 @@ export const navItems: { id: View; label: string; icon: string; group: NavGroup 
     group: "انبار",
   },
   { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "انبار" },
+  { id: "exit-permits", label: "مجوز خروج کالا", icon: "↗", group: "انبار" },
   { id: "goods-requests", label: "درخواست کالا", icon: "▤", group: "خرید و تدارکات" },
   {
     id: "purchase",
@@ -561,6 +562,7 @@ export function roleVisibleViews(roleTitle: string): Set<View> {
       "packaging",
       "sterile-dispatch",
       "transfer",
+      "exit-permits",
       "material-needs",
       "consumption-variance",
       "purchase",
