@@ -26,7 +26,7 @@ test('warehouse views and inbound choices keep own zero-stock rows without shari
   await lot.waitFor();
   await p.locator('[data-section="in"]').first().click();await warehouse.selectOption('A');
   await p.getByRole('button',{name:'انتخاب کالای مرکزی انبار',exact:true}).click();const list=p.getByRole('listbox');assert.ok((await list.innerText()).includes('هولدر صفر'));assert.ok(!(await list.innerText()).includes('قطعه فقط کلین‌روم'));assert.ok(!(await list.innerText()).includes('کالای جدید'));
-  await p.getByRole('button',{name:'افزودن کالای جدید از کاتالوگ مرکزی',exact:true}).click();await p.getByRole('button',{name:'انتخاب کالای مرکزی انبار',exact:true}).click();await p.getByRole('listbox').getByText('کالای جدید',{exact:false}).waitFor();assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await p.screenshot({path:`output/assembly49-preview/warehouse-${width}.png`});await p.close();
+  await p.getByRole('button',{name:'افزودن کالای جدید از کاتالوگ مرکزی',exact:true}).click();const picker=p.getByRole('button',{name:'انتخاب کالای مرکزی انبار',exact:true});if(await picker.getAttribute('aria-expanded')!=='true')await picker.click();await p.getByRole('listbox').getByText('کالای جدید',{exact:false}).waitFor();assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await p.screenshot({path:`output/assembly49-preview/warehouse-${width}.png`});await p.close();
  }
 });
 

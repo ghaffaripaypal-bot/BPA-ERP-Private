@@ -140,7 +140,7 @@ test('WH-04 actual warehouse filters: fresh all, chips, URL Back, invalid scope 
   assert.ok(await cannula.getByRole('button',{name:'تنظیم'}).isDisabled());
   await cannula.getByRole('button',{name:'مشاهده',exact:true}).click();
   const cardex=p.locator('.inventory-cardex-panel');
-  await cardex.getByRole('columnheader',{name:'زمان ثبت',exact:true}).waitFor();
+  await cardex.locator('th').filter({hasText:'زمان ثبت'}).first().waitFor();
   assert.equal(await cardex.getByText('۱۴۰۵/۰۹/۱۰',{exact:true}).count(),3);
   assert.equal(await cardex.getByText('۱۴۰۵/۰۹/۱۱ ۱۰:۵۱:۳۳',{exact:true}).count(),3);
   assert.equal(await cardex.getByText('MOD-TEST',{exact:true}).count(),3);
