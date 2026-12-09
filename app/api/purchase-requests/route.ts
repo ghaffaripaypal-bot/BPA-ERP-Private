@@ -11,6 +11,7 @@ import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage
 import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
 import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
 import {canonicalPurchaseItems,purchaseStockIdentity,purchaseReceiptCatalog} from "../../lib/purchase-catalog.mjs";
+import {purchaseRequesterOptions,resolvePurchaseLineRequesters} from '../../lib/purchase-line-requesters.mjs';
 import {isCodedPlateReceipt,planConsolidatedPlateReceipt} from '../../lib/purchase-plate-stock.mjs';
 import {purchaseCreateQuantityIssues,purchaseCreateQuantity} from '../../lib/purchase-form.mjs';
 import {minimumPurchaseStatements} from '../../lib/purchase-minimum.mjs';
@@ -122,7 +123,7 @@ async function purchaseBuyers(d1:D1Database,assignedBuyer:string) {
   return resolved.filter(recipient=>recipient!==null);
 }
 
-type PurchaseItem = { freeTextVersion?:number; minimumSource?:{warehouseId:string;basis:string}; sourceType?:string; orderQuantities?:{orderId:string;quantity:number}[]; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
+type PurchaseItem = { freeTextVersion?:number; minimumSource?:{warehouseId:string;basis:string}; sourceType?:string; orderQuantities?:{orderId:string;quantity:number}[]; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; requesterUserId?: string; requesterName?: string; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
 
 function readItems(value: string,forCreate=false): PurchaseItem[] {
   try {
@@ -135,6 +136,7 @@ function readItems(value: string,forCreate=false): PurchaseItem[] {
         ...(item.freeTextVersion===1?{freeTextVersion:1}:{}),
         ...(item.sourceType||item.workOrderIds?{sourceType:String(item.sourceType||''),orderQuantities:item.orderQuantities as {orderId:string;quantity:number}[],workOrderIds:item.workOrderIds as string[],expectedShortage:Number(item.expectedShortage),readRevision:Number(item.readRevision)}:{}),
         ...(item.minimumSource?{minimumSource:{warehouseId:String((item.minimumSource as any).warehouseId||''),basis:String((item.minimumSource as any).basis||'')}}:{}),
+        ...(String(item.requesterUserId??'').trim()?{requesterUserId:String(item.requesterUserId).trim().slice(0,120)}:{}),
         itemName: String(item.itemName ?? "").trim(), quantity: forCreate?purchaseCreateQuantity(item.quantity):Number(item.quantity)||0,
         unit: forCreate&&!item.catalogItemId?String(item.unit??'').trim():String(item.unit ?? "عدد").trim() || "عدد", description: String(item.description ?? "").trim(),
         warehouseId: String(item.warehouseId ?? "").trim(), supplierName: String(item.supplierName ?? "").trim(),
@@ -217,6 +219,11 @@ export async function GET(request: Request) {
       const ids=['requestId','receiptId','movementId'].map(key=>alertParams.get(key)?.trim()||'');if(ids.some(id=>id.length>120)||ids[1]&&ids[2])return Response.json({error:'شناسه درخواست یا رسید معتبر نیست.'},{status:400});
       if(alertParams.has('pageSize')){if(ids[1]||ids[2])return Response.json({error:'ردیابی رسید باید با نمایش کامل درخواست باز شود.'},{status:400});try{reportPageCursor(alertParams.get('cursor'));}catch{return Response.json({error:'نشانی صفحهٔ گزارش معتبر نیست.'},{status:400});}}
       return Response.json(await readPurchaseAlerts(getRuntimeD1(),{scope:await purchaseReadScope(user),params:alertParams}),{headers:{'Cache-Control':'private, no-store'}});
+    }
+
+    // The purchase form names the person each line is bought for; the list is the existing active-account set.
+    if(new URL(request.url).searchParams.get('requesters')==='1') {
+      return Response.json({requesters:await purchaseRequesterOptions(getRuntimeD1())},{headers:{'Cache-Control':'private, no-store'}});
     }
 
     if(new URL(request.url).searchParams.get('smsDiagnostics')==='1') {
@@ -434,6 +441,14 @@ export async function POST(request: Request) {
         const previousItems=current?readItems(current.items):[];
         if(raw.some((item,index)=>{const prior=item?.lineId?previousItems.find(row=>row.lineId===item.lineId):previousItems[index];return !item?.catalogItemId&&(action==='create'||!prior||prior.freeTextVersion===1)&&(!String(item?.itemName??'').trim()||!String(item?.unit??'').trim());}))return Response.json({error:'نام و واحد کالا را صریح وارد کنید.'},{status:400});
         const items=restoreOmittedItemAttachments(readItems(JSON.stringify(raw),action==='create'),previousItems);
+        // A line from a goods request keeps that request's requester unless the form names someone else.
+        let requesterDefaults:Record<string,string>=action==='create'?{defaultUserId:user.id,defaultUserName:user.displayName}:{};
+        const goodsRequestId=action==='create'?text(payload,'goodsRequestId'):'';
+        if(goodsRequestId){
+          const goodsRequester=await d1.prepare('SELECT requester_id AS requesterUserId,requester_name AS requesterName FROM goods_requests WHERE id=?').bind(goodsRequestId).first<{requesterUserId:string;requesterName:string}>();
+          if(goodsRequester?.requesterUserId)requesterDefaults={defaultUserId:goodsRequester.requesterUserId,defaultUserName:goodsRequester.requesterName||''};
+        }
+        await resolvePurchaseLineRequesters(d1,items,{...requesterDefaults,previousItems});
         if(!items.length||items.length!==raw.length||items.some(item=>!item.warehouseId||!Number.isFinite(item.quantity)))return Response.json({error:'برای همه اقلام، کالا و مقدار معتبر و انبار مقصد را ثبت کنید.'},{status:400});
         statements.push(...await canonicalPurchaseItems(d1,items,previousItems));
         if(action==='edit-request')await validateGoodsPurchaseEdit(d1,id,items,previousItems);
@@ -593,7 +608,7 @@ export async function POST(request: Request) {
           quantities.set(itemId,nextQuantity);
           statements.push(d1.prepare('UPDATE inventory_items SET current_qty=?,last_movement_at=? WHERE id=?').bind(nextQuantity,date,itemId));
           const movementId=`MOV-${crypto.randomUUID()}`,receiptLineId=`PRRL-${crypto.randomUUID()}`;
-          statements.push(d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,supplier,lot_number,movement_date,requester_user_id,requester_name,deliverer_user_id,deliverer_name,keeper_user_id,keeper_name,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(movementId,warehouse.id,itemId,item.itemName,item.unit,quantity,supplier,lot,date,current!.requestedByUserId,current!.requestedByName,current!.buyerUserId,current!.buyerName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,requestNo,item.description||current!.notes||'رسید خرید',user.id,user.displayName));
+          statements.push(d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,supplier,lot_number,movement_date,requester_user_id,requester_name,deliverer_user_id,deliverer_name,keeper_user_id,keeper_name,reference_no,notes,created_by_user_id,created_by_name${invoiceNo?',invoice_no':''}) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${invoiceNo?',?':''})`).bind(movementId,warehouse.id,itemId,item.itemName,item.unit,quantity,supplier,lot,date,item.requesterUserId||current!.requestedByUserId,item.requesterName||current!.requestedByName,current!.buyerUserId,current!.buyerName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,requestNo,item.description||current!.notes||'رسید خرید',user.id,user.displayName,...(invoiceNo?[invoiceNo]:[])));
           statements.push(d1.prepare(`INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,overage_quantity_text,inventory_item_id,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(receiptLineId,receiptId,id,item.lineId,item.catalogItemId||'',item.itemCode||'',item.itemName,item.unit,destinationId,supplier,lot,quantity,quantityText,overageQuantityText,itemId,movementId));
           if(!lot){
             const exemption=purchaseReceiptLotExemptionEvidence({lineId:receiptLineId,requestLineId:item.lineId,receiptId,requestId:id,warehouseId:destinationId,inventoryItemId:itemId,movementId,quantityText});

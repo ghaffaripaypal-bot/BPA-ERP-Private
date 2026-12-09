@@ -92,8 +92,8 @@ test('actual warehouse cardex shows production refunds as incoming and exports t
  await cardex.getByRole('heading',{name:'قطعه آزمون · CT'}).waitFor();
  const refunds=cardex.locator('tbody tr').filter({hasText:'برگشت مصرف تولید'});
  assert.equal(await refunds.count(),3);
- assert.deepEqual((await refunds.first().getByRole('cell').allTextContents()).slice(4,7),['۹','—','۱۹۳']);
- assert.match(await refunds.first().getByRole('cell').nth(1).innerText(),/۰۳:۳۰:۰۰/);
+ assert.deepEqual((await refunds.first().getByRole('cell').allTextContents()).slice(5,8),['۹','—','۱۹۳']);
+ assert.match(await refunds.first().getByRole('cell').nth(2).innerText(),/۰۳:۳۰:۰۰/);
  assert.equal(await cardex.getByRole('alert').count(),0);
  assert.equal(await cardex.getByText('مانده فعلی',{exact:true}).locator('..').getByText('۱۹۳',{exact:true}).count(),1);
  const output='output/warehouse-cardex-refunds';

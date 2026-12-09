@@ -67,6 +67,7 @@ type PurchaseItem = {
     actualPurchaseVersion?:number;purchasedQuantity?:number;purchasedOrderQuantities?:{orderId:string;quantity:number}[];purchasedUnallocatedQuantity?:number;
     minimumSource?:{warehouseId:string;basis:string};purchaseGlobalUncoveredQuantity?:number;
     catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
+    requesterUserId?: string; requesterName?: string;
     sourceType?: string; orderQuantities?: {orderId:string;quantity:number|string}[]; orderCoverage?: {orderId:string;remainingQuantity:number}[]; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
     itemName: string;
     quantity: string;
@@ -158,6 +159,8 @@ export function PurchaseView({
     description: "",
     warehouseId: "",
     supplierName: "",
+    requesterUserId: currentUser.id,
+    requesterName: currentUser.displayName,
     attachmentUrl: "",
     attachmentName: "",
     attachmentType: "",
@@ -211,7 +214,7 @@ export function PurchaseView({
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
   );
-  const initialEditRows:PurchaseItem[]=(()=>{try{return editingRequest?JSON.parse(editingRequest.items).map((row:PurchaseItem)=>({...emptyItem,...row,warehouseId:row.warehouseId||editingRequest.warehouseId,supplierName:row.supplierName||editingRequest.supplierName,attachmentUrl:row.attachmentUrl||editingRequest.attachmentUrl})):[{...emptyItem}];}catch{return [{...emptyItem}];}})();
+  const initialEditRows:PurchaseItem[]=(()=>{try{return editingRequest?JSON.parse(editingRequest.items).map((row:PurchaseItem)=>({...emptyItem,...row,warehouseId:row.warehouseId||editingRequest.warehouseId,supplierName:row.supplierName||editingRequest.supplierName,attachmentUrl:row.attachmentUrl||editingRequest.attachmentUrl,requesterUserId:row.requesterUserId||'',requesterName:row.requesterName||''})):[{...emptyItem}];}catch{return [{...emptyItem}];}})();
   const [editRows, setEditRows] = usePurchaseDraftRows(`purchase:request:edit:${editingRequest?.id||"none"}`,initialEditRows);
   const editingRequestIdRef=useRef<string|null>(null);
   // eslint-disable-next-line react-hooks/refs -- ref is intentionally synchronized during render so stable callbacks see the latest value; deferring it to an effect would change update timing
@@ -250,6 +253,17 @@ export function PurchaseView({
   const isAuditOwner = isQaOwner(currentUser);
   const isBuyer = purchaseStageAllows(currentUser,'buy');
   const isWarehouseReceiver = purchaseStageAllows(currentUser,'receive');
+  // Active accounts for the per-line requester picker; the same list the API validates against.
+  const [requesters,setRequesters]=useState<{id:string;name:string}[]>([]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void fetch('/api/purchase-requests?requesters=1',{cache:'no-store',signal:controller.signal}).then(async response=>{
+      const data=await response.json() as {requesters?:{id:string;name:string}[]};
+      if(response.ok&&!controller.signal.aborted&&Array.isArray(data.requesters))setRequesters(data.requesters);
+    }).catch(()=>{/* the current account stays available as the fallback option */});
+    return ()=>controller.abort();
+  },[]);
+  const requesterChoices=requesters.length?requesters:[{id:currentUser.id,name:currentUser.displayName}];
   const ownsPurchaseAction=(request:PurchaseRequest)=>isBuyer&&(!request.buyerUserId||request.buyerUserId===currentUser.id);
   // The API already applies the actor's private row scope. Archive membership
   // depends only on lifecycle state, never on the viewer or request owner.
@@ -950,6 +964,7 @@ export function PurchaseView({
     const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
     const catalogPicker=<PurchaseCatalogPicker freeName={inlineName?{value:row.itemName,onChange:name=>setField('itemName',name)}:undefined}
       onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>;
+    const rowRequesters=row.requesterUserId&&!requesterChoices.some(choice=>choice.id===row.requesterUserId)?[{id:row.requesterUserId,name:row.requesterName||row.requesterUserId},...requesterChoices]:requesterChoices;
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
       <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
       {Number.isFinite(row.purchaseGlobalUncoveredQuantity)&&<p className="info-note">سقف خرید سراسری پس از پوشش خریدهای باز: {formatStockQuantity(row.purchaseGlobalUncoveredQuantity||0)} {row.unit}؛ سهم هر دستور جداگانه حفظ شده است.</p>}
@@ -962,7 +977,8 @@ export function PurchaseView({
       <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} data-review-target={creating?`purchase-quantity-${index}`:undefined} aria-invalid={quantityError?true:undefined} aria-describedby={quantityError?`purchase-create-quantity-error-${index}`:undefined} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/>{quantityError&&<small id={`purchase-create-quantity-error-${index}`} className="feedback error" role="alert">{quantityError}</small>}</label>
       {creating&&row.catalogItemId&&canChooseCatalog&&<button type="button" className="secondary small-action" onClick={()=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:'',itemCode:'',snapshotVersion:undefined,freeTextVersion:1}:item))}>کالای تعریف‌نشده</button>}
       <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span>{row.catalogItemId?<select disabled value={row.unit}>{[row.unit].map(unit=><option key={unit}>{unit}</option>)}</select>:<><input className="purchase-item-unit" aria-label={`واحد قلم ${index+1}`} list={`purchase-units-${creating?'new':'edit'}-${index}`} readOnly={!freeEditable} value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required placeholder="واحد کالا"/><datalist id={`purchase-units-${creating?'new':'edit'}-${index}`}>{purchaseUnits.map(unit=><option key={unit} value={unit}/>)}</datalist></>}</label>
-      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.minimumSource)} value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
+      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select aria-label={`انبار مقصد قلم ${index+1}`} disabled={Boolean(row.minimumSource)} value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
+      <label><span>درخواست‌کننده</span><select aria-label={`درخواست‌کنندهٔ قلم ${index+1}`} value={row.requesterUserId||''} onChange={event=>{const id=event.currentTarget.value,name=rowRequesters.find(choice=>choice.id===id)?.name||'';update(all=>all.map((item,i)=>i===index?{...item,requesterUserId:id,requesterName:name}:item));}}><option value="">{row.requesterUserId?'انتخاب درخواست‌کننده':'ثبت‌نشده (ردیف قدیمی)'}</option>{rowRequesters.map(choice=><option key={choice.id} value={choice.id}>{choice.name}</option>)}</select><small>کالا برای این شخص خریداری و تحویل می‌شود.</small></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
       <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" name={`purchaseAttachment_${index}`} disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
       {(row.attachmentData||row.attachmentUrl||row.attachmentName)&&<div className="purchase-line-attachment"><PurchaseAttachment data={row.attachmentData} url={row.attachmentUrl} name={row.attachmentName}/><button type="button" className="secondary small-action" onClick={event=>{update(all=>all.map((item,i)=>i===index?{...item,attachmentData:'',attachmentName:'',attachmentType:'',attachmentUrl:''}:item));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>برداشتن پیوست این قلم</button></div>}
@@ -1369,7 +1385,7 @@ export function PurchaseView({
               <tbody>
                 {detailLines.map((line, index) => (
                   <tr key={index}>
-                    <td>{line.itemCode&&<b>{line.itemCode} · </b>}{line.itemName}{!line.catalogItemId&&<small> · بدون پیوند</small>}</td>
+                    <td>{line.itemCode&&<b>{line.itemCode} · </b>}{line.itemName}{!line.catalogItemId&&<small> · بدون پیوند</small>}<small className="table-subline">درخواست‌کننده: {line.requesterName||'—'}</small></td>
                     <td>{formatNumber(Number(line.quantity))}{line.actualPurchaseVersion===1&&<><small className="table-subline">خرید واقعی: {formatNumber(Number(line.purchasedQuantity))}</small><small className="table-subline">کسری خرید: {formatNumber(purchaseActualSummary(line).shortage??0)} · مازاد: {formatNumber(purchaseActualSummary(line).extra??0)}</small></>}</td>
                     <td>{line.unit}</td>
                     <td>
