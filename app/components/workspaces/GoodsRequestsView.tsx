@@ -9,7 +9,7 @@ import {formatNotificationDateTime} from '../../lib/notification-time.mjs';
 import './goods-requests.css';
 
 type Catalog={id:string;code:string;name:string;baseUnit:string};
-type Goods={id:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;createdAt?:string;approvalStatus?:'legacy'|'pending'|'approved'|'rejected';decidedName?:string;decidedAt?:string;decisionReason?:string;purchaseId?:string;purchaseStatus?:string;purchaseAction?:'buy'|'deliver'|'open'|'complete';purchaseNo?:string};
+type Goods={id:string;requesterId:string;requesterName:string;itemName:string;unit:string;quantity:number;delivered:number;revision:number;catalogItemId:string;notes:string;createdAt?:string;approvalStatus?:'legacy'|'pending'|'approved'|'rejected';decidedName?:string;decidedAt?:string;decisionReason?:string;purchaseId?:string;purchaseStatus?:string;purchaseAction?:'buy'|'deliver'|'open'|'complete';purchaseNo?:string};
 type Stock={id:string;warehouseId:string;catalogItemId:string;itemName:string;unit:string;lotNumber:string;currentQty:number;outboundAvailability?:{status:'known'|'unknown';maxOutboundQty:number|null;reason?:string};outboundLot?:{blocked:boolean;reason:string}};
 type Warehouse={id:string;name:string;code:string;isActive:number};
 type Inventory={items:Stock[];warehouses:Warehouse[]};
@@ -104,7 +104,7 @@ function RequestDetails({row:listedRow,keeper,reviewer,canPurchase,onSaved}:{row
      quantity:qty,unit:row.unit,movementDate:date,confirmCatalogId:!row.catalogItemId&&confirmed?selected.catalogItemId:''},key({common,itemId,qty,date}));
    }else{
     if(!canBuy)throw Error('وضعیت خرید تغییر کرده است. درخواست را تازه‌سازی کنید.');
-    const body={...common,action:'create',confirmShortage:short,notes:row.notes,items:[{catalogItemId:row.catalogItemId,itemName:row.itemName,unit:row.unit,quantity:remaining,warehouseId:warehouse}]};
+    const body={...common,action:'create',confirmShortage:short,notes:row.notes,items:[{catalogItemId:row.catalogItemId,itemName:row.itemName,unit:row.unit,quantity:remaining,warehouseId:warehouse,requesterUserId:row.requesterId}]};
     await post('/api/purchase-requests',body,key(body));
    }
    onSaved();
