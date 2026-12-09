@@ -151,10 +151,30 @@ test('stock fully assigned to an earlier order does not widen a later plan’s t
   assert.equal(line(withRemainder,'CONFLICT').shortage,null);
   assert.equal(line(await scenario(),'SAFE').shortage,null);
 
+  const assertInvalidStageStock=async({checkPrior=true}={})=>{
+   const snapshot=await read();
+   const priorPlan=snapshot.plans.find(plan=>plan.planId==='PRIOR-PLAN');
+   const opticalPlan=snapshot.plans.find(plan=>plan.planId==='OPTICAL-PLAN');
+   if(checkPrior){
+    assert.equal(stockIssue(priorPlan),true);
+    assert.equal(line(priorPlan,'C').shortage,null);
+   }
+   assert.equal(stockIssue(opticalPlan),true);
+   assert.equal(line(opticalPlan,'SAFE').shortage,null);
+   assert.equal(line(await scenario(),'SAFE').shortage,null);
+  };
+
   f.sql.exec("UPDATE inventory_items SET lot_number='نامشخص' WHERE id='PRESS-STOCK'");
-  const withInvalidLot=(await read()).plans.find(plan=>plan.planId==='PRIOR-PLAN');
-  assert.equal(stockIssue(withInvalidLot),true);
-  assert.equal(line(withInvalidLot,'C').shortage,null);
+  await assertInvalidStageStock();
+
+  f.sql.exec("UPDATE inventory_items SET lot_number='PRESS-LOT',current_qty=1,unit='گرم' WHERE id='PRESS-STOCK'");
+  await assertInvalidStageStock();
+
+  f.sql.exec(`INSERT INTO stock_reservations(id,warehouse_id,item_name,source_type,source_id,source_line_id,quantity,created_by_user_id,created_by_name)
+   VALUES('press-hold','assembly','پرس کانولا سایز 12','production_order','other-order','press-hold',1,'test','آزمون');
+   INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,entity_key,unit)
+   VALUES('press-hold','PRESS-STOCK','PRIOR-BOM','module','trocar:پرس کانولا سایز 12','گرم');`);
+  await assertInvalidStageStock({checkPrior:false});
  }finally{f.close();}
 });
 
