@@ -48,7 +48,8 @@ export async function productionPlanShortageResponse(request:Request,selection?:
   // warehouse or lot records. The projection only returns documented totals.
   const verifyPlanIdentity=Boolean(selection);
   const before=await captureProductionPlanShortageState(db,verifyPlanIdentity);
-  if(!Number.isInteger(before?.revision))return Response.json({error:'مبنای موجودی قابل تأیید نیست؛ دوباره تلاش کنید.'},{status:409});
+  if(!Number.isInteger(before?.revision)||!Number.isInteger(before?.operationRevision))
+   return Response.json({error:'مبنای موجودی قابل تأیید نیست؛ دوباره تلاش کنید.'},{status:409});
   const data=preview
    ? {scenario:await readProductionOrderShortagePreview(db,{planId,bomRevisionId,targetCount:Number(quantity)})}
    : selection ? {summary:await readSelectedProductionPlanShortages(db,selection)} : await readProductionPlanShortages(db);

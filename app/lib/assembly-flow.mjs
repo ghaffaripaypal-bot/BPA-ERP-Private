@@ -23,7 +23,7 @@ const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
 const familyOf=name=>/استپلر/.test(name)?'stapler':/کلیپس/.test(name)?'clips':/تروکار/.test(name)?'trocar':'';
 const stockGuard=(db)=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END");
-import {assemblyRawStockSql} from './assembly-stock-stage.mjs';
+import {assemblyRawStockSql,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
 export {assemblyRawStockSql} from './assembly-stock-stage.mjs';
 
 export async function importAssemblyFlow(db,input,user){
@@ -158,8 +158,8 @@ const assemblyInputRows = `SELECT e.*,i.quantity,i.source_row FROM assembly_flow
  WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key`;
 
 /** Project the same approved inputs as a new assembly form, before any stock reads. */
-export async function readAssemblyOperationalDefinitionTree(db, productName) {
- const flow=await assemblyRouteOptions(db,productName,{operationalRecipe:true});
+export async function readAssemblyOperationalDefinitionTree(db, productName, planning) {
+ const flow=planning?.flow||await assemblyRouteOptions(db,productName,{operationalRecipe:true});
  if(!flow.routes.length)return {revisionId:null,roots:[],stages:[]};
  const [entities,edges,catalog,assembly,nail]=await Promise.all([
   db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=?').bind(flow.versionId).all(),
@@ -177,7 +177,7 @@ export async function readAssemblyOperationalDefinitionTree(db, productName) {
   if(!inputByStage.has(row.parent_key))inputByStage.set(row.parent_key,[]);
   inputByStage.get(row.parent_key).push(row);
  }
- const context={flow,entityById,inputByStage,catalog:catalog.results,assembly,nail};
+ const context={flow,entityById,inputByStage,catalog:catalog.results,assembly,nail,planning};
  const stages=await Promise.all(flow.routes.map(async route=>{
   const stage={id:route.entityKey,name:route.title||route.label,
    kind:route.group==='packaging'?'ready':'module'};
@@ -186,7 +186,7 @@ export async function readAssemblyOperationalDefinitionTree(db, productName) {
    return {...stage,...definition,issue:''};
   }catch(cause){
    // Keep the installed source visible even when an operational identity is blocked.
-   return {...stage,inputs:(inputByStage.get(stage.id)||[]).map(row=>definitionTreeInput(row)),
+   return {...stage,inputs:(inputByStage.get(stage.id)||[]).map(row=>definitionTreeInput(row,false,planning)),
     issue:cause?.status===422||cause?.status===409||cause instanceof AssemblyInputAuthorityError?cause.message:
      'اعتبارسنجی مصرف این مرحله کامل نشد؛ ردیف‌های مرجع نصب‌شده نمایش داده می‌شوند.'};
   }
@@ -204,9 +204,10 @@ export async function readAssemblyOperationalDefinitionTree(db, productName) {
  return {revisionId:flow.versionId,roots:roots.length?roots:stages.filter(stage=>!nested.has(stage.id)).map(stage=>stage.id),stages};
 }
 
-function definitionTreeInput(input,deferred=false){
+function definitionTreeInput(input,deferred=false,planning){
  return {id:input.entity_key,childId:input.kind==='raw'?null:input.entity_key,name:input.name,code:input.catalog_code||'',
   quantity:input.quantity*(input.unitApproval?.factor||1),unit:input.unit||'',deferred,
+  ...(planning?{kind:input.kind,catalogItemId:input.catalog_id||''}:{}),
   review:input.stock_status!=='linked'||(input.kind==='raw'&&!input.catalog_id)};
 }
 
@@ -257,7 +258,7 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  const priorTyvek=priorDetails.trocarTyvekApproval;
  const tyvekPolicy=trocarTyvekRoute(route.entity_key);
  const tyvekPlan=!p.captureInputs&&route.kind==='ready'&&tyvekPolicy&&(!p.restored||priorTyvek)
-   ?await planTrocarTyvek(db,p.productName,tyvekPolicy,{catalog,warehouseId:assembly.id,prior:priorTyvek,restored:p.restored}):null;
+   ?await planTrocarTyvek(db,p.productName,tyvekPolicy,{catalog,warehouseId:assembly.id,prior:priorTyvek,restored:p.restored,bomRevisionId:definitionTree?.planning?.bomRevisionId}):null;
  if(priorTyvek&&!tyvekPlan)throw Object.assign(Error('محصول و مرحلهٔ سند دارای مصرف تایوک قابل تغییر نیست.'),{status:409});
  const tyvek=tyvekPlan?.item;
  const priorSilicone=priorDetails.trocarSiliconeApproval;
@@ -309,7 +310,8 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
  const deferred=labelHandoff?moduleDeferredInputs(inputs):null;
- if(definitionTree)return {inputs:inputs.map(row=>definitionTreeInput(row,Boolean(deferred?.deferred.includes(row))))};
+ if(definitionTree)return {inputs:inputs.map(row=>definitionTreeInput(row,Boolean(deferred?.deferred.includes(row)),definitionTree.planning)),
+  ...(definitionTree.planning?{unit:route.unit,catalogItemId:route.catalog_id,linked:route.stock_status==='linked'}:{})};
  if(deferred)inputs=deferred.kept;
  // Only revisions of previously approved records retain the packing source.
  // New registrations consume every input from the assembly warehouse.
@@ -333,12 +335,7 @@ export async function assemblyConversionStatements(db,p,definitionTree){
   FROM inventory_items i
   LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id
   LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
-   AND e.version_id=? AND e.kind='module'
-   AND ((e.entity_key LIKE 'count-baseline:%' AND e.stock_status='approved_count_baseline' AND i.item_category='assembly_count_baseline')
-    OR (e.entity_key LIKE 'count-addendum:%' AND e.stock_status='approved_count_addendum' AND i.item_category='assembly_stock_addendum'))
-   AND e.catalog_id=i.catalog_item_id AND e.unit=i.unit
-   AND EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=e.catalog_id
-    AND c.code=e.catalog_code AND c.base_unit=e.unit AND c.is_active=1)
+   AND e.version_id=? AND ${countedWipMatchSqlFor('i','e')}
   WHERE i.warehouse_id IN (?,?) ORDER BY i.created_at,i.id
  `).bind(options.versionId,assembly.id,packing?.id||assembly.id).all()).results;
  const reservationState=await reservationStock(db,{...(packIndicator?{stockScope:'all-active'}:{})});

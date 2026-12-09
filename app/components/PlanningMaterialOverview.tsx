@@ -40,6 +40,21 @@ function CoverageNotes({summary}:{summary?:PlanShortage}) {
   return <small>{names.join('، ')} · پوشش این پیش‌تولید نامشخص است و در عدد ردیف‌ها فرض نشده</small>;
 }
 function Quantity({value,unit}:{value:unknown;unit:string}) {return <>{valid(value)?<><bdi>{number(value)}</bdi> <small>{unit}</small></>:'نامشخص'}</>;}
+export function PlanningMaterialLine({line,complete}:{line:PlanShortage['lines'][number];complete:boolean}) {
+  const {shortageMin:min,shortageMax:max}=line;
+  const shortage=complete?line.shortage:min===max?min:null;
+  const known=valid(shortage);
+  return <section className="planning-material-line"><h3>{line.itemName} <small>· {line.unit}</small></h3>
+    <div className="planning-material-metrics">
+      <div><small>نیاز باقیماندهٔ کل برنامه</small><strong><Quantity value={line.required} unit={line.unit}/></strong></div>
+      <div><small>سهم پوشش موجودی مشترک</small><strong><Quantity value={known?line.allocated:null} unit={line.unit}/></strong></div>
+      <div className={known&&shortage>0?'shortage':''}><small>کسری فیزیکی این برنامه</small><strong><Quantity value={shortage} unit={line.unit}/></strong></div>
+    </div>
+    <p className="muted">موجودی فیزیکی در دامنهٔ محاسبه: <Quantity value={line.stock} unit={line.unit}/></p>
+    <p className="muted">پوشش ماژول و آماده: <Quantity value={known?line.moduleOffset:null} unit={line.unit}/></p>
+    {!known&&valid(min)&&valid(max)&&min<max&&<p>بازهٔ کسری مستند: از <Quantity value={min} unit={line.unit}/> تا <Quantity value={max} unit={line.unit}/></p>}
+  </section>;
+}
 export function PlanningMaterialOverview({plans,summaries,loading,error,today,loadingPlans=false,planError='',onRetry,renderActions,progress,onPreview,Table}:{
   plans:ProductionPlanRecord[];summaries:Map<string,PlanShortage>;loading:boolean;error:string;today:string;loadingPlans?:boolean;planError?:string;onRetry:()=>void;renderActions?:(plan:ProductionPlanRecord)=>ReactNode;progress?:(plan:ProductionPlanRecord)=>ReactNode;onPreview?:(plan:ProductionPlanRecord)=>void;Table:ComponentType<{children:ReactNode;label:string;searchable:boolean}>;
 }) {
@@ -74,11 +89,7 @@ export function PlanningMaterialOverview({plans,summaries,loading,error,today,lo
       {unavailable&&<p role="status">{error||planError||'محاسبه هنوز کامل نشده است؛ اعداد قبلی مبنای تصمیم تازه نیستند.'}</p>}
       {detail.state==='unknown'&&<section><h3>علت‌های نیازمند بررسی</h3><ul className="planning-material-reasons">{[...new Set((error||planError)?[error||planError]:Array.isArray(detail.summary?.issues)?detail.summary.issues.map(issue=>issue?.reason).filter(reason=>typeof reason==='string'&&Boolean(reason.trim())):[])].map(reason=><li key={reason}>{reason}</li>)}</ul>{!detail.summary?.issues?.length&&!error&&!planError&&<p>منبع کامل و معتبر کسری قطعات دریافت نشده است؛ نامشخص به معنی صفر نیست.</p>}</section>}
       {detail.state!=='unknown'&&<CoverageNotes summary={detail.summary}/>}
-      {!unavailable&&detail.summary?.lines.filter(line=>line&&typeof line.itemName==='string'&&typeof line.unit==='string'&&line.itemName&&line.unit).filter((line,index,lines)=>lines.findIndex(other=>(other.catalogItemId||other.itemName)+'|'+other.unit===(line.catalogItemId||line.itemName)+'|'+line.unit)===index).map((line,index)=><section className="planning-material-line" key={line.catalogItemId+'|'+line.unit+'|'+index}><h3>{line.itemName} <small>· {line.unit}</small></h3><div className="planning-material-metrics">
-        <div><small>نیاز باقیماندهٔ کل برنامه</small><strong><Quantity value={line.required} unit={line.unit}/></strong></div>
-        <div><small>سهم پوشش موجودی مشترک</small><strong><Quantity value={detail.summary?.complete?line.allocated:null} unit={line.unit}/></strong></div>
-        <div className={detail.state==='shortage'?'shortage':''}><small>کسری فیزیکی این برنامه</small><strong><Quantity value={detail.summary?.complete?line.shortage:null} unit={line.unit}/></strong></div>
-      </div><p className="muted">موجودی فیزیکی در دامنهٔ محاسبه: <Quantity value={line.stock} unit={line.unit}/></p><p className="muted">پوشش ماژول و آماده: <Quantity value={detail.summary?.complete?line.moduleOffset:null} unit={line.unit}/></p>{!detail.summary?.complete&&valid(line.shortageMin)&&valid(line.shortageMax)&&line.shortageMin!==line.shortageMax&&<p>بازهٔ کسری مستند: از <Quantity value={line.shortageMin} unit={line.unit}/> تا <Quantity value={line.shortageMax} unit={line.unit}/></p>}</section>)}
+      {!unavailable&&detail.summary?.lines.filter(line=>line&&typeof line.itemName==='string'&&typeof line.unit==='string'&&line.itemName&&line.unit).filter((line,index,lines)=>lines.findIndex(other=>(other.catalogItemId||other.itemName)+'|'+other.unit===(line.catalogItemId||line.itemName)+'|'+line.unit)===index).map((line,index)=><PlanningMaterialLine line={line} complete={detail.summary?.complete===true} key={line.catalogItemId+'|'+line.unit+'|'+index}/>)}
       <div className="planning-material-context"><strong>خرید باز و اقدام بعدی</strong><p>خرید باز موجودی فیزیکی نیست. پوشش خرید این برنامه در پاسخ ماهانه تفکیک نشده؛ برای بررسی پوشش معتبر و ماندهٔ قابل درخواست، بخش کسری مواد را ببینید.</p><small>سهم پوشش به معنی رزرو یا برداشت نیست؛ فیلتر و بازکردن جزئیات ترتیب محاسبه را تغییر نمی‌دهد.</small></div>
     </PlanningMaterialDialog>}
   </div>;

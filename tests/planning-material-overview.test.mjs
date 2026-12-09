@@ -7,7 +7,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const file=new URL('../app/components/PlanningMaterialOverview.tsx',import.meta.url),fixtureModule={exports:{}};
 new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(createRequire(file),fixtureModule,fixtureModule.exports);
-const {planningMaterialState,planningMaterialDate,PlanningMaterialOverview}=fixtureModule.exports;
+const {planningMaterialState,planningMaterialDate,PlanningMaterialOverview,PlanningMaterialLine}=fixtureModule.exports;
 test('dialog dates normalize ISO and Persian input to the same Jalali business date',()=>{
  assert.equal(planningMaterialDate('2026-10-23','1405/08/27'),'۱۴۰۵/۰۸/۰۱');
  assert.equal(planningMaterialDate('۱۴۰۵/۰۸/۰۱','1405/08/27'),'۱۴۰۵/۰۸/۰۱');
@@ -41,4 +41,13 @@ test('loading, read errors and no data render explicit states without a false su
 test('read-only consumers receive details without edit controls; optional actions retain their permission boundary',()=>{
  assert.doesNotMatch(render(),/ویرایش مجاز/);
  assert.match(render({renderActions:()=>React.createElement('button',null,'ویرایش مجاز')}),/ویرایش مجاز/);
+});
+test('a known material row retains its shortage and stage coverage in an incomplete plan',()=>{
+ const renderLine=patch=>renderToStaticMarkup(React.createElement(PlanningMaterialLine,{line:{...line,...patch},complete:false}));
+ const exact=renderLine({shortageMin:50,shortageMax:50});
+ assert.match(exact,/کسری فیزیکی این برنامه<\/small><strong><bdi>۵۰<\/bdi>/);
+ assert.match(exact,/پوشش ماژول و آماده: <bdi>۳۰<\/bdi>/);
+ const unknown=renderLine({shortage:null,shortageMin:null,shortageMax:null,allocated:null,moduleOffset:null});
+ assert.match(unknown,/کسری فیزیکی این برنامه<\/small><strong>نامشخص<\/strong>/);
+ assert.match(unknown,/پوشش ماژول و آماده: نامشخص/);
 });

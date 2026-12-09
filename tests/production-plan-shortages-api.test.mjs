@@ -16,6 +16,69 @@ test('limited planner sees factory aggregate but no hidden warehouse identities 
   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
  }finally{f.close();}
 });
+
+test('monthly and announcement GET net counted stock at its own tree stage before rolling down to parts',async()=>{
+ const f=shortageFixture();
+ try{
+  f.sql.exec(`DELETE FROM production_orders;
+   UPDATE bom_lines SET quantity='7' WHERE id='L2';
+   UPDATE production_plans SET target_count=10,bom_revision_id='R2',bom_revision_no=2 WHERE id='PLAN';
+   UPDATE inventory_items SET current_qty=0 WHERE id='S';
+   INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+   VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0)
+   ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1;
+   INSERT INTO factory_users(id,username,display_name,role_title,is_active)
+   VALUES('synthetic-manager','synthetic-manager','مدیر آزمایشی','مدیر کارخانه',1);
+   INSERT INTO app_sessions(id,user_id,expires_at) VALUES('SYN-manager','synthetic-manager','2099-01-01');
+   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('TREE','HASH','1405/08/01','fixture','test','test');
+   INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+    ('TREE','pack','trocar','بسته بندی دوقلو سایز 10','ready','','','عدد','linked'),
+    ('TREE','top','trocar','پیش تولید نمونه سایز 10','module','','','عدد','linked'),
+    ('TREE','inner','trocar','مونتاژ نمونه سایز 10','module','','','عدد','linked'),
+    ('TREE','part','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','linked');
+   INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+    ('TREE','pack','top',1,1),('TREE','pack','part',1,2),('TREE','top','inner',2,3),('TREE','inner','part',3,4);
+   INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty,lot_number)
+   VALUES('TREE-STOCK','assembly','پیش تولید نمونه سایز 10','assembly_module','عدد',12,'TREE-LOT');
+   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('TREE-STOCK','TREE','top');`);
+  const before=f.sql.prepare('SELECT total_changes() n').get().n;
+  const path='/api/production-plan-shortages?previewPlanId=PLAN&previewBomRevisionId=R2&previewTargetCount=10';
+  const preview=await f.route.GET(f.request(path,'SYN-planner'));
+  const manager=await f.get('SYN-manager');
+  const monthly=await f.get('SYN-planner');
+  for(const [response,key] of [[monthly,'plans'],[manager,'plans'],[preview,'scenario']]){
+   assert.equal(response.status,200,await response.clone().text());
+   const data=await response.json(),result=key==='plans'?data.plans[0]:data.scenario;
+   assert.equal(result.complete,true,JSON.stringify(result.issues));
+   const line=result.lines.find(row=>row.catalogItemId==='C');
+   assert.deepEqual([line.required,line.moduleOffset,line.shortage,line.shortageMin,line.shortageMax],[70,60,10,10,10],key);
+   assert.doesNotMatch(JSON.stringify(data),/TREE-STOCK|TREE-LOT/);
+  }
+  assert.equal((await f.route.GET(f.request(path,'SYN-manager'))).status,403);
+  assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
+
+  f.sql.exec(`UPDATE inventory_items SET unit='گرم' WHERE id='TREE-STOCK';
+   UPDATE inventory_items SET current_qty=15 WHERE id='S';
+   INSERT INTO products(id,code,name) VALUES('COMP','SYN-COMP','محصول دوم آزمایشی');
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('RC','COMP',1,'active');
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('SAFE','SYN-SAFE','قطعه مستقل','عدد');
+   INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES
+    ('LC','RC','قطعه واقعی','ET-REAL','عدد','1'),('LS','RC','قطعه مستقل','SYN-SAFE','عدد','1');
+   INSERT INTO production_plans(id,plan_code,plan_month,product_id,product_name,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_at,created_by_user_id,created_by_name)
+   VALUES('COMP-PLAN','SYN-COMP-PLAN','آبان 1405','COMP','محصول دوم آزمایشی','RC',1,5,'1405/08/01','1405/08/02','2099-01-01','test','test');`);
+  const beforeInvalid=f.sql.prepare('SELECT total_changes() n').get().n;
+  const invalid=await f.get('SYN-planner');
+  assert.equal(invalid.status,200,await invalid.clone().text());
+  const invalidData=await invalid.json();
+  const [first,second]=['PLAN','COMP-PLAN'].map(id=>invalidData.plans.find(plan=>plan.planId===id));
+  assert.equal(first.complete,false);
+  assert.equal(first.lines.find(row=>row.catalogItemId==='C').shortage,null);
+  assert.equal(second.lines.find(row=>row.catalogItemId==='C').shortage,null);
+  assert.equal(second.lines.find(row=>row.catalogItemId==='SAFE').shortage,5);
+  assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,beforeInvalid);
+ }finally{f.close();}
+});
 test('hidden stock unit problems are reported generically without its name, lot, or warehouse',async()=>{
  const f=shortageFixture();try{
   f.sql.exec("INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('SECRET-WH','SECRET-CODE','نام محرمانه انبار','other');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('SECRET-ITEM','SECRET-WH','C','نام محرمانه ردیف','گرم',1,'SECRET-LOT')");
@@ -32,8 +95,13 @@ test('stock and authority changes during projection prevent a stale aggregate re
   }finally{f.close();}
  }
 });
-test('stock or BOM changing after projection but during permission recheck rejects the response',async()=>{
- for(const sql of ["UPDATE inventory_items SET current_qty=1 WHERE id='S'","UPDATE bom_lines SET quantity='5' WHERE id='L2'"]){
+test('stock, BOM, plan priority inputs or receipt details changing during permission recheck reject the response',async()=>{
+ for(const sql of [
+  "UPDATE inventory_items SET current_qty=1 WHERE id='S'",
+  "UPDATE bom_lines SET quantity='5' WHERE id='L2'",
+  "UPDATE production_plans SET due_date='1405/08/15' WHERE id='PLAN'",
+  "INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('SYN-MODULE','module','{}')",
+ ]){
   const f=shortageFixture();try{
    f.sql.exec("UPDATE production_plans SET target_count=90 WHERE id='PLAN';INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve) VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0) ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1");
    let injected=false;f.beforeRecheck(()=>{injected=true;f.sql.exec(sql)});
@@ -47,7 +115,17 @@ test('Abdoli reads actual plan shortages with all warehouse grants and revocatio
 test('missing session, disallowed monthly identity and denied plan/material permission fail before planning or stock data',async()=>{const f=shortageFixture();try{for(const [session,want] of [['',401],['SYN-other',403]]){f.queries.length=0;assert.equal((await f.get(session)).status,want);assert.equal(f.queries.some(q=>/FROM\s+(?:production_plans|inventory_items|warehouses)/i.test(q)),false);}for(const view of ['plan:monthly','plan','material-needs']){f.sql.prepare("UPDATE role_permissions SET can_view=0 WHERE view_id=? AND role_title='ممیز جامع سامانه'").run(view);f.queries.length=0;assert.equal((await f.get()).status,403);assert.equal(f.queries.some(q=>/FROM\s+(?:production_plans|inventory_items|warehouses)/i.test(q)),false);f.sql.prepare("UPDATE role_permissions SET can_view=1 WHERE view_id=? AND role_title='ممیز جامع سامانه'").run(view);}}finally{f.close();}});
 test('warehouse grant changes do not alter authorized aggregate or expose private stock details',async()=>{const f=shortageFixture();try{f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-abdoli';INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('SECRET-WH','PRIVATE-CODE','نام انبار خصوصی','other');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('PRIVATE-STOCK','SECRET-WH','C','نام قطعه خصوصی','عدد',987654321,'PRIVATE-LOT')");const read=async()=>{const r=await f.get('SYN-planner'),d=await r.json();assert.equal(r.status,200);assert.equal(d.scopeComplete,true);assert.equal(d.plans[0].complete,true);assert.equal(d.plans[0].lines[0].stock,987654421);assert.doesNotMatch(JSON.stringify(d),/SECRET-WH|PRIVATE|نام انبار خصوصی|نام قطعه خصوصی|987654321/);return d};const initial=await read();f.sql.exec("INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,updated_by_user_id) VALUES('SYN-GRANT','SECRET-WH','usr-abdoli',1,'test')");assert.deepEqual(await read(),initial);f.sql.exec("DELETE FROM warehouse_user_access WHERE id='SYN-GRANT'");assert.deepEqual(await read(),initial);}finally{f.close();}});
 test('missing schema fails closed with readiness error and no initialization writes',async()=>{const f=shortageFixture();try{f.sql.exec('DROP TABLE production_plans');const before=f.sql.prepare('SELECT total_changes() n').get().n,r=await f.get();assert.equal(r.status,503);assert.match((await r.json()).error,/RUNTIME_SCHEMA_MISSING/);assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);assert.equal(f.sql.prepare("SELECT name FROM sqlite_master WHERE name='production_plans'").get(),undefined);}finally{f.close();}});
-test('absent supply revision fails closed rather than certifying a stale aggregate',async()=>{const f=shortageFixture();try{f.sql.exec('DELETE FROM production_supply_revision WHERE id=1');const r=await f.get('SYN-planner');assert.equal(r.status,409);assert.equal((await r.json()).plans,undefined);}finally{f.close();}});
+test('an absent stock or operation revision fails closed',async()=>{
+ for(const table of ['production_supply_revision','operation_revision']){
+  const f=shortageFixture();
+  try{
+   f.sql.exec(`DELETE FROM ${table} WHERE id=1`);
+   const r=await f.get('SYN-planner');
+   assert.equal(r.status,409);
+   assert.equal((await r.json()).plans,undefined);
+  }finally{f.close();}
+ }
+});
 
 test('selected-BOM preview is scoped to authorized planners and rejects stale form inputs without writes',async()=>{
  const f=shortageFixture();

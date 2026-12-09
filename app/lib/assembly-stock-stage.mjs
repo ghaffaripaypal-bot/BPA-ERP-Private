@@ -6,6 +6,17 @@ const rawStockSql = stock => `COALESCE((
 ), ${stock}.id NOT LIKE 'ASMOUT-%' AND ${stock}.item_category NOT IN ('assembly_module','WIP استپلر 60P'))`;
 export const assemblyRawStockSql = rawStockSql('i');
 
+// Counted WIP is an approved identity in the same flow version as the
+// operation. The counted label is descriptive; the stored link owns identity.
+export const countedWipMatchSqlFor = (item,entity) => `${entity}.kind='module'
+ AND ((${entity}.entity_key LIKE 'count-baseline:%' AND ${entity}.stock_status='approved_count_baseline'
+       AND ${item}.item_category='assembly_count_baseline')
+  OR (${entity}.entity_key LIKE 'count-addendum:%' AND ${entity}.stock_status='approved_count_addendum'
+       AND ${item}.item_category='assembly_stock_addendum'))
+ AND ${entity}.catalog_id=${item}.catalog_item_id AND ${entity}.unit=${item}.unit
+ AND EXISTS(SELECT 1 FROM inventory_catalog c WHERE c.id=${entity}.catalog_id
+  AND c.code=${entity}.catalog_code AND c.base_unit=${entity}.unit AND c.is_active=1)`;
+
 // A stock summary is physical on-hand. Reservations and operation eligibility are separate.
 export const sideRivetStockStageSqlFor = stock => `(SELECT CASE
  WHEN modern.item_id IS NOT NULL THEN CASE WHEN modern.family='stapler' AND modern.output_name='پرچ بغل'

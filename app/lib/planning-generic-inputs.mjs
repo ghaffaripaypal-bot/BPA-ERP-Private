@@ -61,7 +61,11 @@ function resolveStaplerRaw(rule,line,catalog,flow){
    &&entity?.family==='stapler'&&entity.stock_status==='linked'&&entity.unit==='عدد'&&links.length===1&&Number(links[0].quantity)===qty
    &&(childCode?entity.kind==='raw'&&entity.catalog_code===childCode&&catalog.some(item=>item.id===entity.catalog_id&&item.code===childCode&&item.baseUnit==='عدد'):entity.kind==='module');
  }))return line;
- return {...line,catalogItemId:code.id,itemCode:code.code};
+ // These source-specific proofs identify a manufacturing root for an exact
+ // per-product BOM amount even in older flows that have no packaging route.
+ const components=new Set(rule.edges.map(([,child])=>child));
+ const [root]=rule.edges.find(([parent])=>!components.has(parent));
+ return {...line,catalogItemId:code.id,itemCode:code.code,planningTreeRoot:'stapler:'+root};
 }
 
 export function applyPlanningColorPool({source,members,stocks,orphaned,allocations,remainingTarget,readyCount,issues}){

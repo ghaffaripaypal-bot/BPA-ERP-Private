@@ -3,7 +3,10 @@ import {steelMandrelContents,steelMandrelFlow} from './steel-mandrel-pin.mjs';
 import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 import {traceableLot} from './factory-integrity.mjs';
-import {assemblyRouteOptions} from './assembly-flow.mjs';
+import {assemblyRouteOptions,readAssemblyOperationalDefinitionTree} from './assembly-flow.mjs';
+import {assemblyRawStockSql,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
+import {activeModuleRecordSql} from './module-cancellation-state.mjs';
+import {applyPlanningTree} from './production-planning-tree.mjs';
 import {operationalSupplyWarehouseCodes,summarizeSupply} from './production-supply-summary.mjs';
 import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
@@ -21,7 +24,7 @@ export async function supplyOrder(db,value){
 }
 export function createSupplyReadCache(){
  return {rawStock:new Map(),orphanedStock:undefined,installed:undefined,catalog:undefined,colorMembers:undefined,allCatalog:undefined,bomLinked:undefined,washes:undefined,
-  assemblyOptions:new Map(),assemblyEntities:new Map(),assemblyEdges:new Map(),bomLines:new Map(),bomRevisionNo:new Map(),mandrelContents:new Map()};
+  assemblyOptions:new Map(),assemblyEntities:new Map(),assemblyEdges:new Map(),bomLines:new Map(),bomRevisionNo:new Map(),mandrelContents:new Map(),planningTrees:new Map()};
 }
 async function cachedInstalled(db,cache){
  if(!cache)return supplyInstalled(db);
@@ -63,11 +66,12 @@ function applyReservationStock(raw,excludeOrderId,exactStockCatalogId){
   return{...s,reserved,ownReserved:mine+ownRestored,available:Math.max(0,Number(s.current_qty)-reserved)};
  });
 }
-export async function reservationStock(db,{excludeOrderId='',restoredRecordId='',stockScope='operational',cache,exactStockCatalogId}={}){
- const key=stockScope+'|'+restoredRecordId;
+export async function reservationStock(db,{excludeOrderId='',restoredRecordId='',stockScope='operational',cache,exactStockCatalogId,planningStock=false}={}){
+ const key=stockScope+'|'+restoredRecordId+'|'+planningStock;
  let raw=cache?.rawStock.get(key);
  if(!raw){
-  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON m.id=CASE WHEN substr(i.id,1,7)='ASMOUT-' THEN substr(i.id,8) END WHERE w.is_active=1 ${stockScope==='all-active'?"AND w.code <> 'WH-FP'":operationalStockFilter} AND (m.id IS NULL OR m.record_mode='operational') ORDER BY i.created_at,i.id`);
+  const stocks=await all(db,`SELECT i.*,w.code warehouse_code,s.entity_key,s.version_id,e.kind flow_kind,m.work_order source_work_order,m.product_name source_product${planningStock?`,m.id source_record_id, ${assemblyRawStockSql} raw_eligible, (${countedWipMatchSqlFor('i','e')}) counted_wip,
+  CASE WHEN json_valid(d.details_json) THEN COALESCE(json_extract(d.details_json,'$.assemblyRecipeRevisionId'),'') WHEN d.record_id IS NOT NULL THEN 1 ELSE '' END source_recipe_revision`:''} FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key LEFT JOIN module_records m ON m.id=CASE WHEN substr(i.id,1,7)='ASMOUT-' THEN substr(i.id,8) END ${planningStock?"LEFT JOIN record_operation_details d ON d.record_id=m.id AND d.record_type='module'":''} WHERE w.is_active=1 ${stockScope==='all-active'?"AND w.code <> 'WH-FP'":operationalStockFilter} AND (m.id IS NULL OR m.record_mode='operational') ${planningStock?'AND '+activeModuleRecordSql('m.id'):''} ORDER BY i.created_at,i.id`);
   if(!await cachedInstalled(db,cache)) raw={simple:true,stocks:stocks.map(s=>({...s,available:Number(s.current_qty),reserved:0,ownReserved:0}))};
   else{
    const holds=await all(db,`SELECT r.*,a.item_id,a.unit FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE r.status='active'`);
@@ -110,9 +114,9 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  }
  for(const id of ambiguous)grouped.delete(id);
  if(!source.length)issues.push({lineId:'',itemName:order.productName,reason:'BOM ابلاغ‌شده ردیف مصرف ندارد.'});
- const stocks=(await reservationStock(db,{excludeOrderId:monthlyDemand?'':order.id,stockScope,cache})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
+ const stocks=(await reservationStock(db,{excludeOrderId:monthlyDemand?'':order.id,stockScope,cache,planningStock:planningInputs})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
  if(stockScope==='all-active'){
-  const names=new Map(),lotRows=new Set(),stockIssueKeys=new Set();
+  const names=new Map(),lotRows=new Map(),stockIssueKeys=new Set();
   const nameKey=value=>String(value||'').normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').trim().replace(/\s+/g,' ');
   for(const line of grouped.values()){
    const key=nameKey(line.itemName);
@@ -127,7 +131,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    issues.push({lineId:line.lineIds[0]||'',itemName:line.itemName,reason});
   };
   for(const s of stocks){
-   if((s.flow_kind&&s.flow_kind!=='raw')||Number(s.current_qty)===0)continue;
+   if((planningInputs?!s.raw_eligible:s.flow_kind&&s.flow_kind!=='raw')||Number(s.current_qty)===0)continue;
    if(!String(s.catalog_item_id||'').trim())for(const line of names.get(nameKey(s.item_name))||[]){
     uncertain(line,'یک ردیف موجودی هم‌نام، شناسهٔ کالای قطعی ندارد؛ کسری این قطعه نامشخص است.');
    }
@@ -135,6 +139,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    if(!line)continue;
    if(Number(s.current_qty)<0){s.supplyIneligible=true;uncertain(line,'موجودی منفی این قطعه نیازمند بررسی است؛ کسری قطعی نیست.');continue;}
    if(!Number.isFinite(Number(s.current_qty))||s.unit!==line.unit){
+    if(planningInputs)s.supplyIneligible=true;
     uncertain(line,'مقدار یا واحد موجودی قطعه با واحد پایهٔ BOM تطبیق ندارد؛ کسری این قطعه نامشخص است.');
     continue;
    }
@@ -143,8 +148,15 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    // but unresolved Lot or duplicate named Lot in the same physical scope is ambiguous.
    if(lot){
     const key=JSON.stringify([s.warehouse_id,line.catalogItemId,s.unit,lot,s.supplier||'']);
-    if(!traceableLot(lot)||lotRows.has(key))uncertain(line,'ردیابی Lot موجودی این قطعه در انبار قطعی نیست؛ کسری این قطعه نامشخص است.');
-    lotRows.add(key);
+    const previous=lotRows.get(key);
+    if(!traceableLot(lot)||previous){
+     if(planningInputs){
+      s.supplyIneligible=true;
+      if(previous)previous.supplyIneligible=true;
+     }
+     uncertain(line,'ردیابی Lot موجودی این قطعه در انبار قطعی نیست؛ کسری این قطعه نامشخص است.');
+    }
+    lotRows.set(key,s);
    }
   }
   if(!warehouseIds){
@@ -170,9 +182,53 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   const ceiling=preproductionCeilings.get(catalogItemId)||new Map();
   ceiling.set(itemId,quantity);preproductionCeilings.set(catalogItemId,ceiling);
  }
- let readyCount=0,unresolvedPreproduction=false;
+ const allowed=new Set(options.routes.map(r=>r.entityKey));
+ const byKey=new Map(entities.map(e=>[e.entity_key,e]));
+ const clipPress=options.clipPress;
+ const allowedNames=new Map();
+ if(planningInputs){
+  for(const entity of entities){
+   if(!allowed.has(entity.entity_key)||entity.kind!=='module')continue;
+   const key=JSON.stringify([entity.family,entity.name,entity.unit]);
+   allowedNames.set(key,allowedNames.has(key)?null:entity.entity_key);
+  }
+ }
+ const canonicalKey=s=>{
+  const entity=byKey.get(s.entity_key);
+  if(clipPress&&entity?.family==='clips'&&entity.name===clipPress.press.name
+   &&(s.entity_key===clipPress.press.entity_key||s.counted_wip))return clipPress.press.entity_key;
+  if(!entity||!s.counted_wip||(entity.family==='clips'&&/^ماژول مونتاژ/.test(entity.name)))return s.entity_key;
+  return allowedNames.get(JSON.stringify([entity.family,entity.name,entity.unit]))||s.entity_key;
+ };
+ const ownStageStock=s=>!s.source_work_order||(!monthlyDemand&&[order.id,order.orderCode].includes(s.source_work_order));
+ const treeKey=order.productName+'|'+order.bomRevisionId;
+ const packaging=options.routes.some(route=>route.group==='packaging');
+ const anchored=[...new Set(resolvedSource.map(line=>line.planningTreeRoot).filter(key=>allowed.has(key)))];
+ let tree=null;
+ if(planningInputs&&remainingTarget>0&&(packaging||anchored.length)){
+  tree=cache?.planningTrees.get(treeKey);
+  if(!tree){
+   // Both issued demand and an announcement preview use the work-order recipe,
+   // which is the base route with approved overlays and the selected exact BOM.
+   tree=await readAssemblyOperationalDefinitionTree(db,order.productName,{flow:options,bomRevisionId:order.bomRevisionId});
+   if(!packaging)tree={...tree,roots:anchored,anchored:true};
+   cache?.planningTrees.set(treeKey,tree);
+  }
+ }
+ if(planningInputs&&!tree&&remainingTarget>0){
+  const nestedStageKeys=new Set(edges.filter(edge=>allowed.has(edge.parent_key)&&allowed.has(edge.component_key)
+   &&byKey.get(edge.component_key)?.kind==='module'&&Number(edge.quantity)>0)
+   .flatMap(edge=>[edge.parent_key,edge.component_key]));
+  if(stocks.some(s=>s.available>0&&s.version_id===options.versionId&&s.warehouse_code==='WH-ASSEMBLY'
+    &&nestedStageKeys.has(canonicalKey(s))&&ownStageStock(s))){
+   // A flattened substitute could cover the wrong branch when the BOM does
+   // not show how many units of this nested stage the product requires.
+   tree={roots:[],stages:[]};
+  }
+ }
+ let readyCount=0,unresolvedPreproduction=false,unresolvedTreeDemand=false;
  const readyStocks=stocks.filter(s=>!monthlyDemand&&s.flow_kind==='ready'&&[order.id,order.orderCode].includes(s.source_work_order)&&s.source_product===order.productName);
- for(const s of readyStocks){
+ for(const s of tree?[]:readyStocks){
   if(remainingTarget>0&&Number(s.current_qty)>0)for(const line of grouped.values()){
    recordPreproduction(line.catalogItemId,s.id,line.required*Math.min(1,Math.floor(Number(s.current_qty))/remainingTarget));
   }
@@ -180,14 +236,11 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   if(explainCoverage)for(const line of grouped.values())explain(line.catalogItemId,s.warehouse_code,'ready',line.required*q/remainingTarget);
  }
  if(readyCount)for(const line of grouped.values())line.moduleOffset=line.required*readyCount/remainingTarget;
- const allowed=new Set(options.routes.map(r=>r.entityKey));
  if(options.active){
-  const byKey=new Map(entities.map(e=>[e.entity_key,e]));
-  const clipPress=options.clipPress;
   function contents(key,seen=new Set()){if(seen.has(key))return null;if(clipPress&&key===clipPress.press.entity_key)return contents(clipPress.assembly.entity_key,new Set([...seen,key]));const e=byKey.get(key);if(!e||e.stock_status!=='linked')return null;if(e.kind==='qc')return new Map();if(e.kind==='raw')return (e.unit==='عدد'||e.unitApproval)&&e.catalog_id?new Map([[e.catalog_id,e.unitApproval?.factor||1]]):null;const children=edges.filter(r=>r.parent_key===key);if(!children.length)return null;const out=new Map();for(const r of children){const sub=contents(r.component_key,new Set([...seen,key]));if(!sub)return null;for(const[c,q]of sub)out.set(c,(out.get(c)||0)+q*Number(r.quantity));}return out;}
   const washed=new Set((cache?(cache.washes??=await all(db,'SELECT item_id FROM assembly_module_washes')):await all(db,'SELECT item_id FROM assembly_module_washes')).map(r=>r.item_id));
   const eligibleModules=stocks.filter(s=>{
-   if((stockScope!=='all-active'&&s.warehouse_code!=='WH-ASSEMBLY')||(s.source_work_order&&(monthlyDemand||![order.id,order.orderCode].includes(s.source_work_order))))return false;
+   if(((stockScope!=='all-active'||tree)&&s.warehouse_code!=='WH-ASSEMBLY')||(tree&&s.version_id!==options.versionId)||!ownStageStock(s))return false;
    const entity=byKey.get(s.entity_key);
    if(entity?.kind!=='module')return false;
    if(clipPress&&entity.name===clipPress.press.name&&entity.family==='clips'){
@@ -197,7 +250,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
      ||(entity.stock_status==='approved_count_addendum'&&entity.entity_key.startsWith('count-addendum:')&&s.item_category==='assembly_stock_addendum');
     return approved&&entity.catalog_id===s.catalog_item_id&&catalog.some(c=>c.id===entity.catalog_id&&c.code===entity.catalog_code&&c.baseUnit===s.unit);
    }
-   if(!allowed.has(s.entity_key))return false;
+   if(!allowed.has(tree?canonicalKey(s):s.entity_key))return false;
    if(clipPress&&s.entity_key===clipPress.assembly.entity_key)return !washed.has(s.id);
    return !(entity.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id);
   });
@@ -208,11 +261,17 @@ export async function supplyForOrder(db,value,supplyOptions={}){
       WHERE d.record_type='module' AND r.entity_key LIKE 'trocar:ماندرن استیل سایز %'
        AND json_valid(d.details_json) AND json_type(d.details_json,'$.steelMandrelPin')='object'`,options.versionId):[];
   const pinMarkers=new Map(pinOrders.map(r=>[r.item_id,JSON.parse(r.details_json).steelMandrelPin]));
-  const candidateStock=eligibleModules.filter(s=>s.available>0||(stockScope==='all-active'&&Number(s.current_qty)>0));
+  const candidateStock=eligibleModules.filter(s=>tree?Number(s.current_qty)!==0:s.available>0||(stockScope==='all-active'&&Number(s.current_qty)>0));
   const receiptStock=stockScope==='all-active'?candidateStock.filter(receiptBackedMandrel):[];
   const byReceipt=receiptStock.length?await readMandrelReceiptContents(db,receiptStock,rawCatalog,cache?.mandrelContents):new Map();
   const documentedModules=candidateStock.map(s=>({...s,contents:byReceipt.has(s.id)?byReceipt.get(s.id)
    :steelMandrelContents(contents(clipPress&&byKey.get(s.entity_key)?.name===clipPress.press.name?clipPress.press.entity_key:s.entity_key),s.entity_key,pinMarkers.get(s.id))}));
+  if(tree){
+   const graphStock=[...documentedModules,...readyStocks.filter(s=>s.version_id===options.versionId)]
+    .map(s=>({...s,recipeRevisionMismatch:Boolean(s.source_recipe_revision)||(s.id.startsWith('ASMOUT-')&&!s.source_record_id)}));
+   ({unresolvedTreeDemand}=applyPlanningTree({tree,catalog,grouped,stock:graphStock,remainingTarget,canonicalKey,
+    allocations,issues,explain,recordPreproduction}));
+  }else{
   const moduleCandidates=documentedModules.filter(s=>s.available>0);
   if(stockScope==='all-active')for(const s of documentedModules){
    if(s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))&&s.unit===byKey.get(s.entity_key)?.unit){
@@ -229,11 +288,12 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;
    allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents){grouped.get(c).moduleOffset+=q*qty;explain(c,s.warehouse_code,'module',q*qty);}
   }
+  }
  }
  for(const line of grouped.values()){
   line.rawRequired=Math.max(0,line.required-line.moduleOffset);
   let left=line.rawRequired,physicalStockCeiling=0,sharedAvailable=0;
-  for(const s of stocks.filter(s=>!s.supplyIneligible&&s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(!s.flow_kind||s.flow_kind==='raw'))){
+  for(const s of stocks.filter(s=>!s.supplyIneligible&&s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(planningInputs?s.raw_eligible:!s.flow_kind||s.flow_kind==='raw'))){
    line.stock+=Number(s.current_qty);physicalStockCeiling+=Math.max(0,Number(s.current_qty));line.reserved+=s.reserved;sharedAvailable+=s.available;const q=Math.min(left,s.available);if(q>tolerance){allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:line.catalogItemId,itemName:s.item_name,unit:s.unit,quantity:q,kind:'raw',entityKey:'',available:s.available});line.allocated+=q;left-=q;explain(line.catalogItemId,s.warehouse_code,'raw',q);}
   }
   // Free shared stock that stays available to this demand after its own draw.
@@ -258,12 +318,12 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   }
   const orphaned=warehouseIds?[]:cache?.orphanedStock??await all(db,`SELECT i.catalog_item_id,i.item_name FROM inventory_items i
    LEFT JOIN warehouses w ON w.id=i.warehouse_id WHERE w.id IS NULL AND i.current_qty<>0`);
-  const pool=applyPlanningColorPool({source:colorSource,members,stocks,orphaned,allocations,remainingTarget,readyCount,issues});
+  const pool=applyPlanningColorPool({source:colorSource,members,stocks:stocks.filter(s=>s.raw_eligible),orphaned,allocations,remainingTarget,readyCount,issues});
   if(pool)grouped.set('',pool);
  }
  if(revisionRow&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==readRevision)throw Error('PRODUCTION_RESERVATION_CONFLICT');
  const ownReservedByItemId=new Map(stocks.map(s=>[s.id,s.ownReserved]));
- return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,...(stockScope==='all-active'?{unresolvedPreproduction}:{}),complete:issues.length===0,ownReservedByItemId};
+ return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,...(stockScope==='all-active'?{unresolvedPreproduction,unresolvedTreeDemand}:{}),complete:issues.length===0,ownReservedByItemId};
 }
 /** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} options */
 export async function productionSupplyProjection(db,options={}){

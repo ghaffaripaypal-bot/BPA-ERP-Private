@@ -10,20 +10,22 @@ const problem=(status,message)=>Object.assign(Error(message),{status});
 const changed=()=>problem(409,'مبنای محاسبه هم‌زمان تغییر کرد؛ پیش‌نمایش را تازه کنید.');
 const conflict=error=>error instanceof Error&&error.message==='PRODUCTION_RESERVATION_CONFLICT';
 
-// Inventory, orders, actuals, catalog and reservations already have revision triggers.
-// Include independent plan, warehouse and BOM inputs which can change without those triggers.
+// The operation revision also covers posted movement and module receipt details
+// used to verify whether a physical stage can supply this tree.
 const projectionState=(db,withPlanIdentity=false)=>db.prepare(`SELECT
  (SELECT revision FROM production_supply_revision WHERE id=1) revision,
- (SELECT json_group_array(json_array(id,status,product_id,product_name,bom_revision_id,bom_revision_no,target_count${withPlanIdentity?",plan_code,plan_batch_code,plan_month":""})) FROM (SELECT * FROM production_plans ORDER BY created_at,id)) plans,
+ (SELECT revision FROM operation_revision WHERE id=1) operationRevision,
+ (SELECT json_group_array(json_array(id,status,product_id,product_name,bom_revision_id,bom_revision_no,target_count,due_date${withPlanIdentity?",plan_code,plan_batch_code,plan_month":""})) FROM (SELECT * FROM production_plans ORDER BY created_at,id)) plans,
  (SELECT json_group_array(json_array(id,code,is_active)) FROM (SELECT * FROM warehouses ORDER BY id)) warehouses,
  (SELECT json_group_array(json_array(id,name,code,is_active)) FROM (SELECT * FROM products ORDER BY id)) products,
  (SELECT json_group_array(json_array(id,product_id,revision_no,status)) FROM (SELECT * FROM bom_revisions ORDER BY id)) revisions,
  (SELECT json_group_array(json_array(id,bom_revision_id,section,item_name,item_code,unit,quantity,catalog_item_id,
    CASE WHEN bom_revision_id IN (SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.code='STP-60P') THEN notes END)) FROM (SELECT * FROM bom_lines ORDER BY id)) bom,
- (SELECT json_group_array(id) FROM (SELECT id FROM assembly_flow_versions ORDER BY id)) flowVersions,
+ (SELECT json_group_array(json_array(id,manifest_hash,cutoff)) FROM (SELECT * FROM assembly_flow_versions ORDER BY id)) flowVersions,
  (SELECT json_group_array(json_array(version_id,entity_key,name,family,kind,catalog_id,catalog_code,unit,stock_status)) FROM (SELECT * FROM assembly_flow_entities ORDER BY version_id,entity_key)) flowEntities,
- (SELECT json_group_array(json_array(version_id,parent_key,component_key,quantity)) FROM (SELECT * FROM assembly_flow_inputs ORDER BY version_id,parent_key,component_key)) flowInputs,
+ (SELECT json_group_array(json_array(version_id,parent_key,component_key,quantity,source_row)) FROM (SELECT * FROM assembly_flow_inputs ORDER BY version_id,parent_key,component_key)) flowInputs,
  (SELECT json_group_array(json_array(item_id,version_id,entity_key)) FROM (SELECT * FROM assembly_flow_stock_entities ORDER BY item_id)) flowStock,
+ (SELECT json_group_array(json_array(record_id,version_id,entity_key)) FROM (SELECT r.* FROM assembly_record_routes r JOIN inventory_items i ON i.id='ASMOUT-'||r.record_id ORDER BY r.record_id)) moduleRoutes,
  (SELECT json_group_array(json_array(id,work_order,product_name,record_mode)) FROM (SELECT m.id,m.work_order,m.product_name,m.record_mode FROM module_records m JOIN inventory_items i ON i.id='ASMOUT-'||m.id ORDER BY m.id)) moduleOrigins,
  (SELECT json_group_array(catalog_item_id) FROM (SELECT DISTINCT i.catalog_item_id FROM injection_material_requests r
    JOIN inventory_items i ON i.id=r.delivered_color_item_id WHERE r.delivered_color_grams>0
@@ -38,7 +40,7 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
  const basis=new Map();
  for(const part of parts)for(const line of part.lines){
   const key=line.catalogItemId+'|'+line.unit;
-  const row=basis.get(key)||{raw:0,stock:0,preproduction:new Map(),projected:0,allocated:0,moduleOffset:0,reserved:0,unresolved:false,stockUncertain:false,poolAfter:Infinity};
+  const row=basis.get(key)||{raw:0,stock:0,preproduction:new Map(),projected:0,allocated:0,moduleOffset:0,reserved:0,unresolved:false,stockUncertain:false,treeUncertain:false,poolAfter:Infinity};
   row.projected+=line.shortage;
   row.allocated+=Number(line.allocated)||0;
   // The last part of a plan sees the smallest remainder, so the minimum is the
@@ -49,6 +51,7 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
   row.stock=Math.max(row.stock,line.stock);
   row.unresolved ||= part.unresolvedPreproduction;
   row.stockUncertain ||= line.stockUncertain;
+  row.treeUncertain ||= line.treeUncertain;
   row.raw=Math.max(row.raw,line.physicalStockCeiling);
   for(const [itemId,quantity] of line.preproductionCeiling||[]){
    row.preproduction.set(itemId,Math.max(quantity,row.preproduction.get(itemId)||0));
@@ -57,24 +60,25 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
  }
  return summarizeSupply(parts).map(line=>{
   const row=basis.get(line.catalogItemId+'|'+line.unit);
-  const {raw,stock,preproduction,projected,unresolved,stockUncertain,poolAfter}=row;
+  const {raw,stock,preproduction,projected,unresolved,stockUncertain,treeUncertain,poolAfter}=row;
+  const uncertain=stockUncertain||treeUncertain;
   const capacity=[...preproduction.values()].reduce((total,quantity)=>total+quantity,raw);
   // summarizeSupply blanks every figure when pre-production contents are
   // undocumented. The allocated shortage above is still the raw number.
-  const upper=stockUncertain?null:exact?projected:line.required;
+  const upper=uncertain?null:exact?projected:line.required;
   // A competing demand can reduce raw coverage but cannot increase it above
   // the matching physical stock plus documented substitution. The optimistic
   // bound assumes other demand leaves all of this capacity to this SKU.
-  const lower=stockUncertain?null:exact?projected:unresolved||!Number.isFinite(capacity)?0:Math.max(0,line.required-capacity);
+  const lower=uncertain?null:exact?projected:unresolved||!Number.isFinite(capacity)?0:Math.max(0,line.required-capacity);
   // Equal bounds are one real shortage, including a single active BOM that is
   // only estimated because the plan has not pinned a revision yet.
   // This plan's share of the shared balance: what its own demand drew plus the
   // pre-production coverage it was told about plus the free remainder after its
   // draw. Issued orders and earlier plans already lowered that remainder once.
-  const share=stockUncertain||!exact?null:row.allocated+row.moduleOffset+(Number.isFinite(poolAfter)?poolAfter:0);
+  const share=uncertain||!exact?null:row.allocated+row.moduleOffset+(Number.isFinite(poolAfter)?poolAfter:0);
   return {catalogItemId:line.catalogItemId,itemCode:line.itemCode,itemName:line.itemName,unit:line.unit,
-   required:line.required,stock:stockUncertain?null:stock,share:Number.isFinite(share)&&share>=0?share:null,reserved:stockUncertain?null:(exact?row.reserved:line.reserved),moduleOffset:exact&&!stockUncertain?row.moduleOffset:null,allocated:exact&&!stockUncertain?row.allocated:null,
-   ...(includePlanningEstimate?{estimatedShortage:stockUncertain?null:projected}:{}),
+   required:line.required,stock:stockUncertain?null:stock,share:Number.isFinite(share)&&share>=0?share:null,reserved:stockUncertain?null:(exact?row.reserved:line.reserved),moduleOffset:exact&&!uncertain?row.moduleOffset:null,allocated:exact&&!uncertain?row.allocated:null,
+   ...(includePlanningEstimate?{estimatedShortage:uncertain?null:projected}:{}),
    shortage:lower===upper?lower:null,shortageMin:lower,shortageMax:upper};
  });
 }
@@ -96,14 +100,15 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
  }
  // Same shared stock as the monthly account: issued orders and other plans
  // already consumed their free balance. This preview is only the new quantity.
- const {sharedUnsafe,virtualUsed}=await readPlanProjection(db,false,planId);
+ const {sharedUnsafe,virtualUsed,uncertainTreeLines,cache}=await readPlanProjection(db,false,planId);
  let part;
  try{
   part=await supplyForOrder(db,{...plan,orderCode:plan.planCode,planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,status:'active'},
-   {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,virtualUsed,cache:createSupplyReadCache()});
+   {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,virtualUsed,cache});
  }catch(error){if(conflict(error))throw changed();throw error;}
+ markSharedTreeUncertainty(part,uncertainTreeLines);
  await assertProjectionState(db,before);
- const demandGap=unquantifiedDemand(part.issues);
+ const demandGap=part.unresolvedTreeDemand||unquantifiedDemand(part.issues);
  const exact=!sharedUnsafe&&!demandGap;
  const lines=documentedLines([part],exact);
  const issues=sharedUnsafe?[...part.issues,{reason:planIssueLabels['shared-supply-uncertain']}]:part.issues;
@@ -128,6 +133,18 @@ const planIssueLabels = {
 };
 const planIssueCodes = new Map(Object.entries(planIssueLabels).map(([code,label])=>[label,code]));
 const planSummaryLimit = 20;
+function markSharedTreeUncertainty(part,uncertainTreeLines){
+ let affected=false;
+ for(const line of part.lines){
+  const key=line.catalogItemId+'|'+line.unit;
+  if(line.treeUncertain)uncertainTreeLines.add(key);
+  else if(line.required>0&&line.stock>0&&uncertainTreeLines.has(key)){
+   line.treeUncertain=true;
+   affected=true;
+  }
+ }
+ if(affected)part.issues.push({reason:planIssueLabels['shared-supply-uncertain']});
+}
 // Only a demand quantity that was never calculated widens every shared row.
 // Undocumented pre-production and one sourceless line do not.
 function unquantifiedDemand(issues){
@@ -149,7 +166,7 @@ function selectedPlanSummary(entries,selection,sharedUnsafe){
   truncated:selected.length>planSummaryLimit,
   plans:selected.slice(0,planSummaryLimit).map(entry=>{
    const {plan,parts,issues}=entry;
-   const demandGap=unquantifiedDemand(issues);
+   const demandGap=parts.some(part=>part.unresolvedTreeDemand)||unquantifiedDemand(issues);
    const documentedOnly=demandGap,exact=!sharedUnsafe&&!demandGap;
    const lines=documentedLines(parts,exact);
    const codes=new Set(issues.map(({reason})=>planIssueCodes.get(reason)||'source-review-required'));
@@ -182,9 +199,11 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
  const orders=await all(db,`SELECT o.id,o.order_code orderCode,o.plan_id planId,o.target_count targetCount,o.status,
   COALESCE((SELECT SUM(w.total_count) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code IN (o.id,o.order_code)),0) produced
   FROM production_orders o WHERE o.status<>'cancelled' ORDER BY o.created_at,o.id`);
- const byPlan=new Map(plans.map(p=>[p.id,{plan:p,parts:[],issues:[]}])),virtualUsed=new Map();let sharedUnsafe=false;
+ const byPlan=new Map(plans.map(p=>[p.id,{plan:p,parts:[],issues:[]}])),virtualUsed=new Map(),uncertainTreeLines=new Set();let sharedUnsafe=false;
  async function append(value,monthlyDemand=false){
   const p=await supplyForOrder(db,value,{stockScope:'all-active',planSourceReview:true,virtualUsed,monthlyDemand,cache});
+  if(p.unresolvedTreeDemand)sharedUnsafe=true;
+  markSharedTreeUncertainty(p,uncertainTreeLines);
   // Identical netting to the issued-order projection: own reservations are already
   // excluded from everyone else's free balance; free stock is assigned only once.
   // ownReserved comes from the same stock snapshot already loaded inside supplyForOrder.
@@ -233,13 +252,13 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
   try{await append({...plan,bomRevisionId:revision.id,bomRevisionNo:revision.revisionNo,targetCount:unissued,orderCode:plan.planCode,planId:plan.id,status:'active'},true);}catch(error){if(conflict(error))throw changed();if(schemaFailure(error))throw error;issues.push({reason:planIssueLabels['unissued-need-unverified']});}
  }
  await assertProjectionState(db,before,withPlanIdentity);
- return {entries:[...byPlan.values()],sharedUnsafe,virtualUsed};
+ return {entries:[...byPlan.values()],sharedUnsafe,virtualUsed,uncertainTreeLines,cache};
 }
 
 export async function readProductionPlanShortages(db){
  const {entries,sharedUnsafe}=await readPlanProjection(db);
  return {plans:entries.map(({plan,parts,issues,estimatedBomRevisionNo})=>{
-  const demandGap=unquantifiedDemand(issues);
+  const demandGap=parts.some(part=>part.unresolvedTreeDemand)||unquantifiedDemand(issues);
   const exact=!sharedUnsafe&&!demandGap;
   const lines=documentedLines(parts,exact,{includePlanningEstimate:true});
   return {planId:plan.id,complete:exact&&lines.every(line=>line.shortage!==null),documentedOnly:demandGap,...(estimatedBomRevisionNo?{estimatedBomRevisionNo}:{}),

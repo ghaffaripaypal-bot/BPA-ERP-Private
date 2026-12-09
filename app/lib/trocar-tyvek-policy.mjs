@@ -49,20 +49,20 @@ const doublePolicies=doubleRoutes.flatMap(({size,code,catalogId,catalogName,sour
 const policies=[trocarTyvekFive,...rollPolicies,...doublePolicies];
 export const trocarTyvekRoute=parentKey=>policies.find(p=>p.parentKey===parentKey);
 // A changed active BOM must never silently use the old paper quantity.
-const activePackingRevision=`SELECT r.id FROM bom_revisions r
- WHERE r.product_id=? AND r.status='active'
- AND (SELECT COUNT(*) FROM bom_revisions WHERE product_id=r.product_id AND status='active')=1
+const packingRevision=(pinned=false)=>`SELECT r.id FROM bom_revisions r
+ WHERE r.product_id=? ${pinned?'AND r.id=?':`AND r.status='active'
+ AND (SELECT COUNT(*) FROM bom_revisions WHERE product_id=r.product_id AND status='active')=1`}
  AND (SELECT COUNT(*) FROM bom_lines l WHERE l.bom_revision_id=r.id AND (l.item_code=? OR l.catalog_item_id=?))=1
  AND EXISTS(SELECT 1 FROM bom_lines l WHERE l.bom_revision_id=r.id AND l.item_code=? AND l.catalog_item_id=? AND l.unit=?
   AND CASE WHEN json_valid(trim(l.quantity)) THEN json_type(trim(l.quantity)) IN ('integer','real') AND CAST(l.quantity AS REAL)=? ELSE 0 END)`;
-const bomBindings=(product,item,policy)=>[product.id,policy.code,item.id,policy.code,item.id,policy.unit,policy.quantity];
-export async function planTrocarTyvek(db,productName,policy,{catalog,warehouseId,prior,restored}){
+const bomBindings=(product,item,policy,bomRevisionId)=>[product.id,...(bomRevisionId?[bomRevisionId]:[]),policy.code,item.id,policy.code,item.id,policy.unit,policy.quantity];
+export async function planTrocarTyvek(db,productName,policy,{catalog,warehouseId,prior,restored,bomRevisionId}){
  const product=await db.prepare('SELECT id,name FROM products WHERE code=? AND name=? AND is_active=1')
   .bind(policy.productCode,productName).first();
  if(!product)return null;
  const item=trocarTyvekCatalog(catalog,warehouseId,prior,policy);
  if(!policy.requiresActiveBom||restored)return {product,item};
- const revision=await db.prepare(activePackingRevision).bind(...bomBindings(product,item,policy)).first();
+ const revision=await db.prepare(packingRevision(Boolean(bomRevisionId))).bind(...bomBindings(product,item,policy,bomRevisionId)).first();
  if(!revision)throw Object.assign(Error('ردیف '+policy.code+'، تعداد و واحد آن را در BOM فعال بسته‌بندی تروکار دوقلو بررسی کنید.'),{status:422});
  return {product:{...product,packingRevisionId:revision.id},item};
 }
@@ -86,7 +86,7 @@ export function trocarTyvekFence(db,product,warehouseId,item,policy){
    AND EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='WH-ASSEMBLY' AND is_active=1)
    AND EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND name=? AND base_unit=? AND is_active=1)
    AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1
-   ${bom?'AND ('+activePackingRevision+')=?':''}
+   ${bom?'AND ('+packingRevision()+')=?':''}
    THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END`)
   .bind(product.id,policy.productCode,product.name,warehouseId,item.id,item.code,item.name,item.base_unit,item.code,...(bom?[...bomBindings(product,item,policy),bom]:[]));
 }
