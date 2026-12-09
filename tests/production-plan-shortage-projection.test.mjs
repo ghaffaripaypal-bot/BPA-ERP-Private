@@ -357,3 +357,94 @@ test('reviewed assembly count identities supply their approved stage without adm
   assert.deepEqual(preview.lines.map(line=>[line.moduleOffset,line.allocated,line.shortage]),[[40,4,7]]);
  }finally{sql.close();}
 });
+
+test('the documented twin trocar cannula stages net both stock levels against the pinned work-order recipe',async()=>{
+ const {sql,db}=setup();
+ const productName='تروکار 10 دوقلو';
+ const valved='کانولا شیرخورده سایز 10',preproduction='پیش تولید کانولا سایز 10';
+ const key=name=>'trocar:'+name;
+ try{
+  sql.exec(`DELETE FROM production_orders;
+   DELETE FROM bom_lines WHERE id='L2';
+   UPDATE bom_revisions SET status='available' WHERE id='R2';
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('NEXT','P',3,'active');
+   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('TWIN-FIXTURE','TWIN-HASH','1405/07/29','آزمون','test','آزمون');`);
+  const entity=sql.prepare(`INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status)
+   VALUES('TWIN-FIXTURE',?,'trocar',?,?,?,?,'عدد','linked')`);
+  const ready='بسته بندی 10 دوقلو - ولو یک تکه';
+  for(const [name,kind] of [[ready,'ready'],[preproduction,'module'],[valved,'module']])entity.run(key(name),name,kind,'','');
+  for(const [id,name,quantity] of [['CAN','کانولا سایز 10',1],['VALVE','شیر',0],['CORE','مغزی',2]]){
+   const code='FIXTURE-'+id;
+   sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(id,code,name);
+   sql.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES(?,'assembly',?,?,'عدد',?)")
+    .run('RAW-'+id,id,name,quantity);
+   sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES(?,'R2',?,?,?,'عدد','2')")
+    .run('BASE-'+id,name,code,id);
+   sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES(?,'NEXT',?,?,?,'عدد',?)")
+    .run('NEXT-'+id,name,code,id,id==='VALVE'?'4':'2');
+   entity.run(key(name),name,'raw',id,code);
+  }
+  const edge=sql.prepare(`INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row)
+   VALUES('TWIN-FIXTURE',?,?,?,?)`);
+  // The fixture isolates the documented cannula branch and its packing input.
+  // All stock balances are synthetic.
+  for(const [i,[parent,child,quantity]] of [[ready,preproduction,2],[preproduction,valved,1],[preproduction,'مغزی',1],
+   [valved,'کانولا سایز 10',1],[valved,'شیر',1]].entries())edge.run(key(parent),key(child),quantity,i+1);
+  sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('POUCH','ET057','تایوک چاپدار تروکار سایز 10','عدد');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty)
+    VALUES('RAW-POUCH','assembly','POUCH','تایوک چاپدار تروکار سایز 10','عدد',4);
+   INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES
+    ('BASE-POUCH','R2','تایوک چاپدار تروکار سایز 10','ET057','POUCH','عدد','1'),
+    ('NEXT-POUCH','NEXT','تایوک چاپدار تروکار سایز 10','ET057','POUCH','عدد','1');
+   INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,stock_status)
+    VALUES('TWIN-FIXTURE','trocar:تایوک 10','trocar','تایوک 10','raw','unit_or_code_missing');`);
+  edge.run(key(ready),key('تایوک 10'),0.04,175);
+  for(const [id,name,quantity] of [['PREP',preproduction,2],['VALVED',valved,3]]){
+   sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty) VALUES(?,'assembly',?,'assembly_module','عدد',?)")
+    .run(id,name,quantity);
+   sql.prepare("INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES(?,'TWIN-FIXTURE',?)")
+    .run(id,key(name));
+  }
+  plan(sql,"UPDATE production_plans SET target_count=4,bom_revision_id='R2',bom_revision_no=2 WHERE id='PLAN'");
+  const {saveOperationalRecipes}=await import('../app/lib/assembly-operational-recipes.mjs');
+  const {assemblyConversionStatements,readAssemblyOperationalDefinitionTree}=await import('../app/lib/assembly-flow.mjs');
+  const {supplyForOrder}=await import('../app/lib/production-supply.mjs');
+  const expected={CAN:[8,5,1,2],VALVE:[8,5,0,3],CORE:[8,2,2,4],POUCH:[4,0,4,0]};
+  function assertLines(result){
+   assert.equal(result.complete,true,JSON.stringify(result.issues));
+   assert.deepEqual(Object.fromEntries(result.lines.map(line=>[line.catalogItemId,
+    [line.required,line.moduleOffset,line.allocated,line.shortage]])),expected);
+  }
+  async function assertPlanning(){
+   const before=sql.prepare('SELECT total_changes() n').get().n;
+   const monthly=(await projection.readProductionPlanShortages(db)).plans[0];
+   const preview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:4});
+   assertLines(monthly);
+   assertLines(preview);
+   const supply=await supplyForOrder(db,{id:'PLAN',planId:'PLAN',orderCode:'AP-TEST',productName,bomRevisionId:'R2',bomRevisionNo:2,targetCount:4},
+    {stockScope:'all-active',monthlyDemand:true,planSourceReview:true});
+   assert.deepEqual(Object.fromEntries(supply.allocations.filter(row=>row.kind==='module').map(row=>[row.itemId,row.quantity])),
+    {PREP:2,VALVED:3});
+   assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
+  }
+  await assertPlanning();
+  const published=await saveOperationalRecipes(db,{id:'test',displayName:'آزمون'},{
+   flowVersionId:'TWIN-FIXTURE',baseRevisionId:'',reason:'آزمون نسخهٔ جدید',
+   changes:[{parentKey:key(valved),inputs:[{componentKey:key('شیر'),quantity:2},{componentKey:key('کانولا سایز 10'),quantity:1}]}],
+  },'TWIN-FIXTURE',[key(valved)]);
+  const tree=await readAssemblyOperationalDefinitionTree(db,productName);
+  assert.equal(tree.stages.find(stage=>stage.id===key(valved)).inputs.find(input=>input.id===key('شیر')).quantity,2);
+  await assertPlanning();
+  sql.exec(`INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,
+   target_count,responsible_name,created_by_user_id,created_by_name)
+   VALUES('ISSUED','ORDER-FIXTURE','PLAN','AP-TEST','تروکار 10 دوقلو','R2',2,'1405/08/01',4,'آزمون','test','آزمون')`);
+  for(const [workOrder,valveQty] of [['',2],['ORDER-FIXTURE',1]]){
+   const preview={inputs:[],issues:[]};
+   await assemblyConversionStatements(db,{productName,moduleName:valved,totalCount:1,healthyCount:1,workOrder,operationalRecipe:true,preview});
+   assert.equal(preview.inputs.find(input=>input.name==='شیر').requiredQty,valveQty);
+   if(!workOrder)assert.equal(preview.operationalRecipeRevisionId,published.revisionId);
+  }
+  assertLines((await projection.readProductionPlanShortages(db)).plans[0]);
+ }finally{sql.close();}
+});
