@@ -99,7 +99,7 @@ test('real cookie and effective grants enforce current production-statistics rul
   const stockDenial=await f.post(id,'module',operationalModule);
   assert.equal(stockDenial.status,400,await stockDenial.clone().text());
   assert.equal((await stockDenial.json()).error,
-   'موجودی قابل مصرف «ربات پوشر» در انبار مونتاژ 0 عدد است؛ نیاز این ثبت 2 عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.');
+   'موجودی قابل مصرف «ربات پوشر» در انبار مونتاژ 0 عدد است؛ نیاز این ثبت 2 عدد، کسری ۲ عدد. ابتدا تحویل به مونتاژ یا تولید مرحله قبل را ثبت کنید.');
   assert.deepEqual(moduleWriteState(),beforeModuleWrites);
 
   const moduleKey=randomUUID();
