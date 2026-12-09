@@ -18,7 +18,7 @@ const providers = [
 test('the signed-in workspace hides the assistant launcher and profile controls on mobile and desktop', {timeout:60_000}, async t => {
   const server = await createServer({
     configFile:fileURLToPath(new URL('./fixtures/operation-vite.config.mjs',import.meta.url)),
-    server:{host:'127.0.0.1',port:0},
+    server:{host:'127.0.0.1',port:0,watch:{ignored:['**/output/**','**/.git/**']}},
   });
   t.after(() => server.close());
   await server.listen();
@@ -26,18 +26,18 @@ test('the signed-in workspace hides the assistant launcher and profile controls 
   const {chromium} = await import(process.env.BPA_PLAYWRIGHT_MODULE || 'playwright');
   const browser = await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL || 'chrome',headless:true});
   t.after(() => browser.close());
-  for (const [role, width] of [['manager',390],['keeper',1280]]) {
+  for (const [role, width, owner] of [['manager',390,true],['keeper',1280,false]]) {
     const page = await browser.newPage({viewport:{width,height:844}});
     await page.goto(`${origin}/tests/fixtures/root-stability.html?view=profile&role=${role}`,{waitUntil:'domcontentloaded'});
     const navigation = page.getByRole('navigation',{name:'بخش‌های حساب کاربری'});
     await navigation.waitFor();
-    assert.equal(await navigation.getByRole('button',{name:'بازکردن دستیار ERP'}).count(),0);
-    assert.equal(await page.locator('#profile-assistant').count(),0);
+    assert.equal(await navigation.getByRole('button',{name:'بازکردن دستیار ERP'}).count(), owner?1:0);
+    assert.equal(await page.locator('#profile-assistant').count(), owner?1:0);
     await navigation.getByRole('button',{name:'بازکردن امنیت ورود'}).click();
     await page.locator('#profile-security[open]').waitFor();
     await page.waitForLoadState('networkidle');
-    assert.equal(await page.getByRole('button',{name:'دستیار ERP',exact:true}).count(),0);
-    assert.equal(await page.locator('body').getAttribute('data-assistant-reads'),null);
+    assert.equal(await page.getByRole('button',{name:'دستیار ERP',exact:true}).count(), owner?1:0);
+    assert.equal(await page.locator('body').getAttribute('data-assistant-reads'), '1');
     await page.close();
   }
 });

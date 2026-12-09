@@ -187,8 +187,9 @@ export async function startErpAssistantPreview({ provider, withHistory = false, 
         await buildLiaraApplicationBundles({root, stage:exportStage});
         const { env } = await import(pathToFileURL(environmentFile).href);
         Object.assign(env, environment, { DB: fixture.db });
-        const { routes: bundledRoutes } = await import(pathToFileURL(join(exportStage, 'routes.mjs')).href);
-        routes.set(chatPath + '/export', bundledRoutes[chatPath + '/export']);
+        globalThis.__bpaSyntheticAssistantAccounts = new Set(['other', 'usr-abdoli']);
+        const bundled = await import(pathToFileURL(join(exportStage, 'routes.mjs')).href);
+        routes.set(chatPath + '/export', bundled.routes[chatPath + '/export']);
       } else {
         routes.set(chatPath + '/export', fixture.load(new URL('../../app/api/erp-assistant/export/route.ts', import.meta.url)));
       }

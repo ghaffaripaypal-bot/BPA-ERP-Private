@@ -59,6 +59,8 @@ window.fetch=async(input,options)=>{
   if(url.pathname==='/api/push')return response({preferences:{action:true,purchase:true,ncr:true,approval:true},devices:[],configured:false,publicKey:''});
   if(url.pathname==='/api/erp-assistant'||url.pathname==='/api/erp-assistant/settings'){
     document.body.dataset.assistantReads=String(Number(document.body.dataset.assistantReads||0)+1);
+    const open=actor.id==='usr-milad-zamani';
+    if(!open)return response({available:false,history:false,providers:[]}, url.pathname.endsWith('/settings')?403:200);
     return response({available:true,history:true,provider:'deepseek',providers:[]});
   }
   if(url.pathname==='/api/workbench')return offline?response({error:'خطای نمونهٔ اتصال'},503):response(workbench(url));

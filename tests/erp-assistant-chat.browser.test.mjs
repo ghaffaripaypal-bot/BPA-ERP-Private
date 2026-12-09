@@ -147,7 +147,7 @@ test('global assistant preview serves the same verified content on desktop and m
     await page.waitForURL(server.origin+'/?view=warehouse&section=stock');
     await page.getByRole('heading',{name:'ماندهٔ انبار',exact:true}).waitFor();
     assert.deepEqual(await page.getByRole('table').getByRole('cell').allTextContents(),[
-      'انبار محصول نهایی نمونه','۱۰ عدد','انبار بسته‌بندی نمونه','۱۶ عدد',
+      'انبار','ماندهٔ فیزیکی','انبار محصول نهایی نمونه','۱۰ عدد','انبار بسته‌بندی نمونه','۱۶ عدد',
     ]);
   }
   assert.deepEqual(result[0],result[1]);
@@ -486,6 +486,8 @@ test('authorized workspace, operational and sensitive citations survive history 
   };
   const seed=value=>{
     fixture=value;
+    fixture.load(new URL('../app/server/erp-assistant-account.ts', import.meta.url))
+      .registerSyntheticAssistantAccount(factoryManagerAccountId);
     const grant=fixture.sql.prepare(`INSERT INTO role_permissions(id,role_title,view_id,can_view) VALUES(?,?,?,1)
       ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=1`);
     for(const scope of ['dashboard','dashboard:tasks','bom','chat']){
