@@ -207,6 +207,19 @@ for(const color of ['light','dark'])for(const width of [1440,390]){
   });
 }
 
+test('only Milad sees the assistant button and can open a conversation', {timeout:90000}, async t=>{
+  const {server,page,launcher}=await browserFixture(t,{width:1440,height:900});
+  const blocked=page.waitForResponse(response=>response.url().endsWith('/api/erp-assistant')&&response.request().method()==='GET');
+  await page.goto(server.origin+'/?demo=blocked&mode=chat');
+  assert.deepEqual(await (await blocked).json(),{available:false});
+  await launcher.waitFor({state:'hidden'});
+  assert.equal(await page.getByRole('dialog',{name:'دستیار ERP',exact:true}).count(),0);
+  await page.goto(server.origin+'/?demo=owner&mode=chat');
+  const {panel,question}=await open(launcher,page);
+  await submit(panel,question,'علت توقف تزریق در تاریخ ۱۴۰۵/۰۹/۱۴ چیست؟');
+  await panel.getByText(/قالب فعال و تطبیق‌یافته/).waitFor();
+});
+
 test('mobile users can stop and resend, and expired actors see no chat entry', {timeout:90000}, async t=>{
   const {server,page,launcher}=await browserFixture(t,{width:390,height:844});
   const result=page.waitForResponse(response=>response.url().endsWith('/api/erp-assistant'));

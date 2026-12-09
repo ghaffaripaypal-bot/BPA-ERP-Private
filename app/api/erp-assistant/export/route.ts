@@ -1,4 +1,5 @@
 import { requireSessionUser } from '../../../../db/auth';
+import { assistantAccountOpen } from '../../../server/erp-assistant-account';
 import { assistantAccessFingerprint } from '../../../server/erp-assistant-access';
 import { assistantFileMime, isAssistantReportIndex } from '../../../lib/erp-assistant-protocol';
 import { assistantArtifactRef, assistantOutputAction, assistantReportWorkbook,
@@ -15,6 +16,7 @@ import { AssistantGlobalReadError } from '../../../server/erp-assistant-global-r
 async function selectedFile(request: Request) {
   requireAssistantOrigin(request);
   const user = await requireSessionUser(request);
+  if (!assistantAccountOpen(user.id)) throw new AssistantPrivateIssue('ACCESS_DENIED', 403);
   const params = new URL(request.url).searchParams;
   const keys = [...params.keys()];
   const id = assistantUuid(params.get('turn'));

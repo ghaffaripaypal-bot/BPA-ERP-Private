@@ -12,6 +12,7 @@ const output = await build({stdin:{contents:`export * from './erp-assistant-glob
   export * from './erp-assistant-response.ts';
   export * from './erp-assistant-history.ts';
   export * from './erp-assistant-access.ts';
+  export * from './erp-assistant-account.ts';
   export {requireSessionUser} from '../../db/auth';`,resolveDir:dirname(fileURLToPath(route))},bundle:true,write:false,platform:'node',format:'cjs',
   external:['cloudflare:workers']});
 
@@ -75,6 +76,8 @@ function fixture(t) {
     sql.exec('PRAGMA query_only=OFF');
     try { sql.exec(statement); } finally { sql.exec('PRAGMA query_only=ON'); }
   }
+  loaded.exports.registerSyntheticAssistantAccount('A');
+  loaded.exports.registerSyntheticAssistantAccount('B');
   return { api:loaded.exports, request, change, sql };
 }
 

@@ -32,6 +32,7 @@ import { OperationalReportError } from './erp-operational-registry';
 import { assistantReadBudget, incompleteReportNotice, reportFileUnavailable, type AssistantPriorReport } from './erp-assistant-history';
 import { assistantGlobalEvidenceKind, assistantSearchTool, assistantStockSummaryTool, AssistantGlobalReadError, readAssistantGlobalTool, resolveAssistantNamedStock } from './erp-assistant-global-read';
 
+import { assistantAccountOpen } from './erp-assistant-account';
 import { assistantReadableSavedTaskIds, monthlyAssistantTool as monthly, resolveAssistantAccess, weeklyAssistantTool as weekly } from './erp-assistant-access';
 const noArguments = { type: 'object', properties: {}, additionalProperties: false };
 const toolDefinitions = [
@@ -1329,6 +1330,7 @@ export function createErpAssistantRoutes(
       if (source && usage) {
         try {
           const user = await requireSessionUser(request);
+          if (!assistantAccountOpen(user.id)) return Response.json({ available: false }, { headers });
           const provider = typeof source === 'function' ? await source(user.id) : source;
           if (provider) return Response.json({ available: true, ...(history && { history: true }), ...(provider.identity && { provider: provider.identity }) }, { headers });
         } catch { /* unavailable for this session or scope */ }
@@ -1351,6 +1353,7 @@ export function createErpAssistantRoutes(
       const reports: AssistantSavedReport[] = [];
       try {
         const user = await abortable(requireSessionUser(request), signal);
+        if (!assistantAccountOpen(user.id)) return refusal('ACCESS_DENIED');
         const provider = typeof source === 'function' ? await abortable(source(user.id),signal) : source;
         if (!provider) return refusal('ASSISTANT_UNAVAILABLE');
         const input = await readQuestion(request, signal);

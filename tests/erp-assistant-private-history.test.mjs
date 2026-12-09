@@ -94,6 +94,9 @@ async function fixture(t) {
     const {assistantAccessFingerprint}=load(new URL('../app/server/erp-assistant-access.ts',import.meta.url));
     return assistantAccessFingerprint(await auth.requireSessionUser(request('/assistant')));
   };
+  const accounts = load(new URL('../app/server/erp-assistant-account.ts', import.meta.url));
+  accounts.registerSyntheticAssistantAccount('U1');
+  accounts.registerSyntheticAssistantAccount('U2');
   return {sql,bucket,environment,load,history,historyGet,upload,seedPreviousAttachment,imageGet,request,historyRoute,imageRoute,fingerprint};
 }
 

@@ -14,7 +14,7 @@ export function shortageFixture(options){
  const db={
   prepare(query){
    queries.push(query);
-   const readCte=/^\s*WITH (?:candidates AS|catalog AS|stock AS|request\(product_id,)\b/i.test(query)&&
+   const readCte=/^\s*WITH (?:candidates AS|catalog AS|stock AS|output_document AS|request\(product_id,)\b/i.test(query)&&
     !/\b(?:INSERT\s+INTO|REPLACE\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:ALTER|DROP|CREATE)\s+TABLE)\b/i.test(query);
    const readonly=/^\s*(?:SELECT|PRAGMA)\b/i.test(query)||readCte||/^\s*WITH RECURSIVE kids AS \([\s\S]*\)\s*SELECT id FROM kids\s*$/i.test(query);
    const ownAssistantWrite=assistantEnvironment&&(
@@ -44,6 +44,8 @@ export function shortageFixture(options){
   }
  };
  function load(file){const absolute=typeof file==='string'?file:fileURLToPath(file);if(cache.has(absolute))return cache.get(absolute).exports;const mod={exports:{}};cache.set(absolute,mod);const native=createRequire(absolute),req=name=>{if(name==='cloudflare:workers')return {env:assistantEnvironment||{}};const target=resolve(dirname(absolute),name);if(name.startsWith('.')&&target===fileURLToPath(new URL('db',root)))return {getD1:()=>db};if(name.startsWith('.')&&existsSync(target+'.ts'))return load(target+'.ts');return native(name);};new Function('require','module','exports',ts.transpileModule(readFileSync(absolute,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(req,mod,mod.exports);return mod.exports;}
+ load(new URL('app/server/erp-assistant-account.ts',root)).registerSyntheticAssistantAccount('usr-abdoli');
+ load(new URL('app/server/erp-assistant-account.ts',root)).registerSyntheticAssistantAccount('other');
  const route=load(new URL('app/api/production-plan-shortages/route.ts',root));
  const request=(pathname,session='SYN-owner')=>new Request('http://synthetic.invalid'+pathname,{headers:session?{Cookie:'bpa_session='+session}:{}});
  return {sql,db,queries,route,load,request,get:(session='SYN-owner')=>route.GET(request('/api/production-plan-shortages',session)),afterStockRead:hook=>{afterStockRead=hook;},beforeRecheck:hook=>{sessionReads=0;beforeRecheck=hook;},getPlans:()=>load(new URL('app/api/production-plans/route.ts',root)).GET(request('/api/production-plans')),close:()=>sql.close()};

@@ -1,4 +1,5 @@
 import { requireSessionUser } from '../../../../db/auth';
+import { assistantAccountOpen } from '../../../server/erp-assistant-account';
 import { assistantAccessFingerprint } from '../../../server/erp-assistant-access';
 import { readAssistantHistory } from '../../../server/erp-assistant-history';
 import { AssistantPrivateIssue, assistantPrivateError, assistantPrivateJson, assistantUuid, conversationKey, requireAssistantOrigin } from '../../../server/erp-assistant-private-http';
@@ -7,6 +8,7 @@ export async function GET(request: Request) {
   try {
     requireAssistantOrigin(request);
     const user = await requireSessionUser(request);
+    if (!assistantAccountOpen(user.id)) throw new AssistantPrivateIssue('ACCESS_DENIED', 403);
     const params = new URL(request.url).searchParams;
     const keys = [...params.keys()];
     if (new Set(keys).size !== keys.length || keys.some(key => !['conversationId', 'before', 'conversationBefore'].includes(key))) {

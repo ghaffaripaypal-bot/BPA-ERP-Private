@@ -5,6 +5,8 @@ export const assistantDemoActors = {
   limited: 'SYN-other',
   stock: 'SYN-other',
   expired: 'SYN-preview-expired',
+  owner: 'SYN-owner',
+  blocked: 'SYN-blocked',
 };
 
 export const finishedGoodsAssistantRole = 'نقش بدون مجوز برنامه';
@@ -59,8 +61,15 @@ export function erpAssistantFixture(assistantEnvironment) {
       ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=excluded.can_view,can_record=excluded.can_record;
     INSERT INTO user_permission_overrides(user_id,view_id,can_view,can_record,can_edit,can_approve,updated_by_user_id)
       VALUES('usr-abdoli','purchase',0,0,0,0,'usr-milad-zamani'),('other','purchase',0,0,0,0,'usr-milad-zamani');
+    INSERT INTO factory_users(id,username,display_name,role_title,is_active)
+      VALUES('usr-blocked','synthetic-blocked','کاربر بسته‌شده','نقش بدون مجوز برنامه',1);
     INSERT INTO app_sessions(id,user_id,expires_at)
-      VALUES('SYN-preview-expired','usr-abdoli',datetime('now','-1 minute'));
+      VALUES('SYN-preview-expired','usr-abdoli',datetime('now','-1 minute')),
+        ('SYN-blocked','usr-blocked','2099-01-01');
+    INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+      VALUES('DEMO-INJ-ROOT-OWNER','ممیز جامع سامانه','injection-plan',1,1,0,0),
+        ('DEMO-INJ-STAGE-OWNER','ممیز جامع سامانه','injection-plan:shortage',1,0,0,0)
+      ON CONFLICT(role_title,view_id) DO UPDATE SET can_view=excluded.can_view,can_record=excluded.can_record;
   `);
   return fixture;
 }

@@ -1,4 +1,5 @@
 import { requireSessionUser } from '../../../../db/auth';
+import { assistantAccountOpen } from '../../../server/erp-assistant-account';
 import { readAssistantImage } from '../../../server/erp-assistant-images';
 import { AssistantPrivateIssue, assistantPrivateError, assistantUuid, requireAssistantOrigin } from '../../../server/erp-assistant-private-http';
 
@@ -6,6 +7,7 @@ export async function GET(request: Request) {
   try {
     requireAssistantOrigin(request);
     const user = await requireSessionUser(request);
+    if (!assistantAccountOpen(user.id)) throw new AssistantPrivateIssue('ACCESS_DENIED', 403);
     const params = new URL(request.url).searchParams;
     const id = assistantUuid(params.get('imageId'));
     if (!id || [...params].length !== 1) throw new AssistantPrivateIssue('INVALID_ARGUMENTS', 400);
@@ -27,7 +29,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     requireAssistantOrigin(request, true);
-    await requireSessionUser(request);
+    const user = await requireSessionUser(request);
+    if (!assistantAccountOpen(user.id)) throw new AssistantPrivateIssue('ACCESS_DENIED', 403);
     throw new AssistantPrivateIssue('EXTERNAL_FILE_DISABLED',400);
   } catch (error) {
     return assistantPrivateError(error);
