@@ -48,6 +48,7 @@ test('exact selected and frozen BOM consumption is visible at1440/390, with rese
  assert.match(await monthlySection.innerText(),/فقط اقلام و نیازِ بخش محاسبه‌شده/);
  assert.match(await monthly.innerText(),/موجودی فعلی/);
  assert.match(await monthly.getByRole('row',{name:/کارتن کوچک آزمایشی/}).innerText(),/۰\s+تا\s+۱۸/);
+ assert.equal(await monthly.getByRole('row',{name:/بسته محافظ/}).locator('td').nth(4).innerText(),'۴۸');
  assert.match(await monthly.getByRole('row',{name:/مستربچ/}).innerText(),/نامشخص/);
  const bounds=monthly.getByRole('row',{name:/برچسب محصول آزمایشی/}).locator('.production-preview-range');
  assert.equal((await bounds.innerText()).replace(/\s+/g,' '),'از ۹۱ تا ۴۰۰');
@@ -69,6 +70,7 @@ test('exact selected and frozen BOM consumption is visible at1440/390, with rese
  assert.match(await draftSection.innerText(),/برای ۵ عدد/);
  assert.match(await draftSection.getByRole('table').innerText(),/جعبه جایگزین آزمایشی/);
  assert.match(await draftSection.getByRole('row',{name:/جعبه جایگزین/}).innerText(),/۰\s+تا\s+۱۰/);
+ assert.equal(await draftSection.getByRole('row',{name:/مستربچ/}).locator('td').nth(4).innerText(),'۰');
  await new Promise(resolve=>setTimeout(resolve,850));
  assert.match(await draftSection.getByRole('row',{name:/جعبه جایگزین/}).innerText(),/۰\s+تا\s+۱۰/);
  assert.doesNotMatch(await draftSection.innerText(),/برای ۷ عدد|۰\s+تا\s+۱۴/);
@@ -88,8 +90,22 @@ test('exact selected and frozen BOM consumption is visible at1440/390, with rese
  assert.match(await draftSection.innerText(),/برای ۲ عدد/);
  assert.deepEqual(scenarios.at(-1),{planId:'SYN-PLAN0',bomRevisionId:'SYN-R2',targetCount:2});
 
- const overflow=await page.locator('.production-preview-table-wrap').evaluateAll(elems=>elems.map(e=>e.scrollWidth-e.clientWidth));
- assert.deepEqual(overflow,[0,0,0]);
+ const wrappers=page.locator('.production-preview-table-wrap');
+ assert.equal(await wrappers.count(),3);
+ const scrolling=await wrappers.evaluateAll(elems=>elems.map(element=>{
+  const overflow=element.scrollWidth-element.clientWidth;
+  const initial=element.scrollLeft;
+  element.scrollLeft=-element.scrollWidth;
+  const reachesEnd=Math.abs(element.scrollLeft+overflow)<=1;
+  element.scrollLeft=initial;
+  return {overflow,reachesEnd,scrollable:['auto','scroll'].includes(getComputedStyle(element).overflowX)};
+ }));
+ if(width<600){
+  // The inventory table intentionally scrolls inside its wrapper on phones,
+  // so the separate quantity columns and RTL shortage range stay readable.
+  assert.ok(scrolling.every(result=>result.overflow>0&&result.reachesEnd&&result.scrollable));
+ }else assert.deepEqual(scrolling.map(result=>result.overflow),[0,0,0]);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.evaluate(()=>document.fonts.ready);
  assert.equal(await page.evaluate(()=>Array.from(document.fonts).some(font=>font.family==='BPA-Vazir'&&font.status==='loaded')),true);
  await page.screenshot({path:`${out}/selected-${width}.png`,fullPage:true});

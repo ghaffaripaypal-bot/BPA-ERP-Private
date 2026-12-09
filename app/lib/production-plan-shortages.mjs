@@ -108,12 +108,12 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
  }catch(error){if(conflict(error))throw changed();throw error;}
  markSharedTreeUncertainty(part,uncertainTreeLines);
  await assertProjectionState(db,before);
- const demandGap=part.unresolvedTreeDemand||unquantifiedDemand(part.issues);
+ const demandGap=unquantifiedDemand(part.issues);
  const exact=!sharedUnsafe&&!demandGap;
  const lines=documentedLines([part],exact);
  const issues=sharedUnsafe?[...part.issues,{reason:planIssueLabels['shared-supply-uncertain']}]:part.issues;
- return {planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,complete:exact&&lines.every(l=>l.shortage!==null),
-  documentedOnly:demandGap,issues,lines};
+ return {planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,complete:exact&&!part.unresolvedTreeDemand&&lines.every(l=>l.shortage!==null),
+  documentedOnly:demandGap||part.unresolvedTreeDemand,issues,lines};
 }
 
 
@@ -138,7 +138,7 @@ function markSharedTreeUncertainty(part,uncertainTreeLines){
  for(const line of part.lines){
   const key=line.catalogItemId+'|'+line.unit;
   if(line.treeUncertain)uncertainTreeLines.add(key);
-  else if(line.required>0&&line.stock>0&&uncertainTreeLines.has(key)){
+  else if(line.required>0&&(line.stock>0||line.preproductionCeiling?.size)&&uncertainTreeLines.has(key)){
    line.treeUncertain=true;
    affected=true;
   }
@@ -166,8 +166,8 @@ function selectedPlanSummary(entries,selection,sharedUnsafe){
   truncated:selected.length>planSummaryLimit,
   plans:selected.slice(0,planSummaryLimit).map(entry=>{
    const {plan,parts,issues}=entry;
-   const demandGap=parts.some(part=>part.unresolvedTreeDemand)||unquantifiedDemand(issues);
-   const documentedOnly=demandGap,exact=!sharedUnsafe&&!demandGap;
+   const demandGap=unquantifiedDemand(issues);
+   const documentedOnly=demandGap||parts.some(part=>part.unresolvedTreeDemand),exact=!sharedUnsafe&&!demandGap;
    const lines=documentedLines(parts,exact);
    const codes=new Set(issues.map(({reason})=>planIssueCodes.get(reason)||'source-review-required'));
    if(entry.estimatedBomRevisionNo)codes.add('current-bom-estimate');
@@ -177,7 +177,7 @@ function selectedPlanSummary(entries,selection,sharedUnsafe){
     batchCode:plan.batchCode.length<=64 ? plan.batchCode : null,
     month:monthKey(entry),productName:plan.productName.slice(0,160),
     targetCount:Number.isSafeInteger(plan.targetCount)&&plan.targetCount>=0 ? plan.targetCount : null,
-    complete:exact&&lines.every(line=>line.shortage!==null)&&!entry.estimatedBomRevisionNo,documentedOnly,
+    complete:exact&&!documentedOnly&&lines.every(line=>line.shortage!==null)&&!entry.estimatedBomRevisionNo,documentedOnly,
     shortageItems:lines.filter(line=>line.shortage!==null&&line.shortage>0).length,
     uncertainItems:lines.filter(line=>line.shortage===null).length,
     reasons:[...codes].map(code=>({code,label:planIssueLabels[code]})),
@@ -202,7 +202,6 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
  const byPlan=new Map(plans.map(p=>[p.id,{plan:p,parts:[],issues:[]}])),virtualUsed=new Map(),uncertainTreeLines=new Set();let sharedUnsafe=false;
  async function append(value,monthlyDemand=false){
   const p=await supplyForOrder(db,value,{stockScope:'all-active',planSourceReview:true,virtualUsed,monthlyDemand,cache});
-  if(p.unresolvedTreeDemand)sharedUnsafe=true;
   markSharedTreeUncertainty(p,uncertainTreeLines);
   // Identical netting to the issued-order projection: own reservations are already
   // excluded from everyone else's free balance; free stock is assigned only once.
@@ -258,10 +257,11 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
 export async function readProductionPlanShortages(db){
  const {entries,sharedUnsafe}=await readPlanProjection(db);
  return {plans:entries.map(({plan,parts,issues,estimatedBomRevisionNo})=>{
-  const demandGap=parts.some(part=>part.unresolvedTreeDemand)||unquantifiedDemand(issues);
+  const demandGap=unquantifiedDemand(issues);
+  const documentedOnly=demandGap||parts.some(part=>part.unresolvedTreeDemand);
   const exact=!sharedUnsafe&&!demandGap;
   const lines=documentedLines(parts,exact,{includePlanningEstimate:true});
-  return {planId:plan.id,complete:exact&&lines.every(line=>line.shortage!==null),documentedOnly:demandGap,...(estimatedBomRevisionNo?{estimatedBomRevisionNo}:{}),
+  return {planId:plan.id,complete:exact&&!documentedOnly&&lines.every(line=>line.shortage!==null),documentedOnly,...(estimatedBomRevisionNo?{estimatedBomRevisionNo}:{}),
    issues:sharedUnsafe?[...issues,{reason:planIssueLabels['shared-supply-uncertain']}]:issues,
    sources:parts.map(p=>({id:p.id,bomRevisionId:p.bomRevisionId,bomRevisionNo:p.bomRevisionNo})),
    lines};

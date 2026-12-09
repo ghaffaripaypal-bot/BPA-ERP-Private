@@ -170,12 +170,17 @@ test('a shared named Lot in physically distinct active warehouses retains both e
  }finally{sql.close();}
 });
 
-function multilevelPlan(sql,{rootSize=10,deferred=false}={}){
+function multilevelPlan(sql,{rootSize=10,deferred=false,independent=false}={}){
  plan(sql,`DELETE FROM production_orders;
   UPDATE bom_lines SET quantity='17' WHERE id='L2';
   ${deferred?`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('LABEL','FIXTURE-LABEL','برچسب آزمایشی','عدد');
   INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity)
   VALUES('LABEL-LINE','R2','برچسب آزمایشی','FIXTURE-LABEL','عدد','1');`:''}
+  ${independent?`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('SAFE','FIXTURE-SAFE','قطعه مستقل آزمایشی','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty)
+  VALUES('SAFE-STOCK','assembly','SAFE','قطعه مستقل آزمایشی','عدد',4);
+  INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity)
+  VALUES('SAFE-LINE','R2','قطعه مستقل آزمایشی','FIXTURE-SAFE','عدد','1');`:''}
   UPDATE production_plans SET target_count=3,bom_revision_id='R2',bom_revision_no=2 WHERE id='PLAN';
   UPDATE inventory_items SET current_qty=4 WHERE id='S';
   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
@@ -446,5 +451,85 @@ test('the documented twin trocar cannula stages net both stock levels against th
    if(!workOrder)assert.equal(preview.operationalRecipeRevisionId,published.revisionId);
   }
   assertLines((await projection.readProductionPlanShortages(db)).plans[0]);
+ }finally{sql.close();}
+});
+
+function alternatePackagingRoot(sql,sameCoverage){
+ sql.exec(`INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status)
+  VALUES('TREE','other-root','trocar','بسته بندی سایز 10 دوقلو دیگر','ready','عدد','linked');`);
+ if(sameCoverage){
+  sql.exec(`INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row)
+   SELECT version_id,'other-root',component_key,quantity,source_row FROM assembly_flow_inputs WHERE parent_key='root';`);
+ }else{
+  sql.exec("INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('TREE','other-root','raw',17,8)");
+ }
+}
+
+test('compatible packaging roots with the same physical allocation have one exact shortage',async()=>{
+ const {sql,db}=setup();
+ try{
+  multilevelPlan(sql);
+  alternatePackagingRoot(sql,true);
+  const [monthly]=(await projection.readProductionPlanShortages(db)).plans;
+  const preview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:3});
+  for(const result of [monthly,preview]){
+   assert.equal(result.complete,true,JSON.stringify(result.issues));
+   assert.deepEqual(result.lines.map(line=>[line.moduleOffset,line.allocated,line.shortage]),[[40,4,7]]);
+  }
+ }finally{sql.close();}
+});
+
+for(const root of ['multiple','unanchored']){
+ test(`${root} packaging leaves independent BOM parts and plans exact`,async()=>{
+  const {sql,db}=setup();
+  try{
+   multilevelPlan(sql,{rootSize:root==='unanchored'?12:10,independent:true});
+   if(root==='multiple')alternatePackagingRoot(sql,false);
+   sql.exec(`UPDATE production_plans SET created_at='2026-01-01' WHERE id='PLAN';
+    INSERT INTO products(id,code,name) VALUES('P-SAFE','P-SAFE','محصول مستقل آزمایشی'),('P-SHARED','P-SHARED','محصول مشترک آزمایشی');
+    INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R-SAFE','P-SAFE',1,'active'),('R-SHARED','P-SHARED',1,'active');
+    INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity) VALUES
+    ('OTHER-SAFE','R-SAFE','قطعه مستقل آزمایشی','FIXTURE-SAFE','عدد','2'),
+    ('OTHER-SHARED','R-SHARED','قطعه واقعی','ET-REAL','عدد','1');
+    INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,
+     start_date,due_date,created_by_user_id,created_by_name,created_at) VALUES
+    ('PLAN-SAFE','PLAN-SAFE','آبان 1405','محصول مستقل آزمایشی','P-SAFE','R-SAFE',1,1,'1405/08/01','1405/08/02','test','آزمون','2026-01-02'),
+    ('PLAN-SHARED','PLAN-SHARED','آبان 1405','محصول مشترک آزمایشی','P-SHARED','R-SHARED',1,1,'1405/08/01','1405/08/02','test','آزمون','2026-01-03');`);
+   const [affected,independent,shared]=(await projection.readProductionPlanShortages(db)).plans;
+   const shortages=({lines})=>Object.fromEntries(lines.map(line=>[line.catalogItemId,line.shortage]));
+   assert.equal(affected.complete,false,root);
+   assert.deepEqual(shortages(affected),{C:null,SAFE:0},root);
+   assert.equal(independent.complete,true,root);
+   assert.deepEqual(shortages(independent),{SAFE:1},root);
+   assert.equal(shared.complete,false,root);
+   assert.deepEqual(shortages(shared),{C:null},root);
+   const independentPreview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN-SAFE',bomRevisionId:'R-SAFE',targetCount:1});
+   assert.equal(independentPreview.complete,true,root);
+   assert.deepEqual(shortages(independentPreview),{SAFE:1},root);
+  }finally{sql.close();}
+ });
+}
+
+test('equal packaging totals do not select between different physical module Lots',async()=>{
+ const {sql,db}=setup();
+ try{
+  multilevelPlan(sql,{independent:true});
+  sql.exec(`INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES
+   ('TREE','other-root','trocar','بسته بندی سایز 10 دوقلو دیگر','ready','عدد','linked'),
+   ('TREE','other-parent-a','trocar','ماژول جایگزین سایز 10','module','عدد','linked');
+   INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+   ('TREE','other-root','other-parent-a',2,8),('TREE','other-root','parent-b',1,9),('TREE','other-root','raw',1,10),
+   ('TREE','other-parent-a','sub',3,11);
+   INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty,lot_number)
+   VALUES('OTHER-TREE-A','assembly','ماژول جایگزین سایز 10','assembly_module','عدد',10,'OTHER-TREE-LOT-A');
+   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('OTHER-TREE-A','TREE','other-parent-a');`);
+  const [monthly]=(await projection.readProductionPlanShortages(db)).plans;
+  assert.equal(monthly.complete,false);
+  assert.deepEqual(Object.fromEntries(monthly.lines.map(line=>[line.catalogItemId,line.shortage])),{C:null,SAFE:0});
+  const {supplyForOrder}=await import('../app/lib/production-supply.mjs');
+  const part=await supplyForOrder(db,{id:'PLAN',planId:'PLAN',orderCode:'AP-TEST',productName:'تروکار 10 دوقلو',
+   bomRevisionId:'R2',bomRevisionNo:2,targetCount:3},
+   {stockScope:'all-active',monthlyDemand:true,planSourceReview:true});
+  assert.deepEqual(part.allocations.filter(row=>row.kind==='module').map(row=>[row.itemId,row.quantity]),[['TREE-SUB',2]]);
  }finally{sql.close();}
 });

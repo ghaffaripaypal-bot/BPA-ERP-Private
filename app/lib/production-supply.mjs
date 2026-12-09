@@ -219,11 +219,13 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   const nestedStageKeys=new Set(edges.filter(edge=>allowed.has(edge.parent_key)&&allowed.has(edge.component_key)
    &&byKey.get(edge.component_key)?.kind==='module'&&Number(edge.quantity)>0)
    .flatMap(edge=>[edge.parent_key,edge.component_key]));
-  if(stocks.some(s=>s.available>0&&s.version_id===options.versionId&&s.warehouse_code==='WH-ASSEMBLY'
-    &&nestedStageKeys.has(canonicalKey(s))&&ownStageStock(s))){
-   // A flattened substitute could cover the wrong branch when the BOM does
-   // not show how many units of this nested stage the product requires.
-   tree={roots:[],stages:[]};
+  const unanchoredKeys=[...new Set(stocks.filter(s=>s.available>0&&s.version_id===options.versionId&&s.warehouse_code==='WH-ASSEMBLY'
+   &&nestedStageKeys.has(canonicalKey(s))&&ownStageStock(s)).map(canonicalKey))];
+  if(unanchoredKeys.length){
+   // The stage links can document which BOM items are affected, even when
+   // nothing establishes how many units the product needs from these stages.
+   const definition=await readAssemblyOperationalDefinitionTree(db,order.productName,{flow:options,bomRevisionId:order.bomRevisionId});
+   tree={...definition,roots:[],unanchoredKeys};
   }
  }
  let readyCount=0,unresolvedPreproduction=false,unresolvedTreeDemand=false;
