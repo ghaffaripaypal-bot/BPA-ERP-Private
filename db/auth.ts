@@ -38,7 +38,7 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve" | "delete" | "export" | "print";
 
-const permissionViews = ["dashboard", "daily-reports", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "leave", "shift-definitions", "system-alerts", "admin", "backup"] as const;
+const permissionViews = ["dashboard", "daily-reports", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "exit-permits", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "leave", "shift-definitions", "system-alerts", "admin", "backup"] as const;
 
 const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, 0 as mustChangePin`;
 
@@ -138,7 +138,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
       ...(row.viewId==="chat" ? {canRecordDirectChat:Boolean(effective.canView && effective.canRecord)} : {}),
       canView:hidden?0:effective.canView,
       canRecord:['leave','daily-reports'].includes(row.viewId)?effective.canRecord:0,
-      canApprove:['leave','purchase'].includes(row.viewId)?effective.canApprove:0,
+      canApprove:['leave','purchase','exit-permits'].includes(row.viewId)?effective.canApprove:0,
       canEdit:0,canDelete:0,canExport:0,canPrint:0};
   });
   return useAccountDefaults && includeOverrides ? injectionSubstitutePermissions(getRuntimeD1(),user.id,protectedPermissions) : protectedPermissions;

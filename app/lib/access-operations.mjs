@@ -5,7 +5,7 @@ export const tehranPaymentsExportScope='finance:tehran-payments';
 export const officialInvoicesExportScope='finance:official-invoices';
 export const warehouseInventoryOutputScope='warehouse:inventory-output';
 export const deleteScopes=new Set(['chat','bom','master-definitions','plan','module','forms','work-orders','injection-plan','cleanroom-requests','finance','payroll','leave','shift-definitions','qc-inspections','warehouse','warehouse:define','warehouse:access','warehouse:catalog','admin','admin:users','backup']);
-export const outputScopes=new Set(['daily-reports','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup','warehouse:stock','warehouse:history','warehouse:catalog','packaging:batches','packaging:authenticity','admin:roles','admin:users']);
+export const outputScopes=new Set(['daily-reports','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','exit-permits','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup','warehouse:stock','warehouse:history','warehouse:catalog','packaging:batches','packaging:authenticity','admin:roles','admin:users']);
 export function supportedOperation(scope,action){
  if(scope===warehouseInventoryOutputScope)return action==='export'||action==='print';
  return scope==='reports:flow'||scope===pettyCashLedgerExportScope||scope===tehranPaymentsExportScope||scope===officialInvoicesExportScope?action==='export':action==='delete'?deleteScopes.has(scope):['export','print'].includes(action)&&outputScopes.has(scope);
@@ -18,17 +18,18 @@ export const approvalDescriptions={
  'qc-inspections':'ثبت نظر کیفیت اطلاعاتی است؛ تأیید، مجوز تغییر موجودی نیست.',
  backup:'بازیابی با نسخهٔ ایمنی و تأییدهای موجود؛ مجوز چاپ یا خروجی محسوب نمی‌شود.',
  'inventory-counts':'نهایی‌کردن سند شمارش طبق کنترل‌های موجود انبار.',
+ 'exit-permits':'امضای نهایی مدیریت برای صدور مجوز خروج کالا؛ مراحل انبار و نگهبانی مجوزهای مستقل دارند.',
 };
 export function approvalDescription(scope){return approvalDescriptions[scope]||'مجوز تصمیم نهایی همین بخش؛ کنترل مسئول گردش و محدودیت رکورد همچنان اعمال می‌شود.';}
 
 // Each destructive action is mapped to its actual owning scope; no role-name bypass.
 export const apiScopes={
- catalog:'bom','master-definitions':'master-definitions','injection-weight-standards':'master-definitions',chat:'chat','cleanroom-material-requests':'cleanroom-requests',
+ catalog:'bom','master-definitions':'master-definitions','exit-permit-types':'master-definitions','injection-weight-standards':'master-definitions',chat:'chat','cleanroom-material-requests':'cleanroom-requests',
  'injection-weekly-plans':'injection-plan','injection-changeovers':'injection-plan','module-records':'module','workflow-records':'forms','production-plans':'plan','production-supply':'work-orders',
  finance:'finance','tehran-payments':tehranPaymentsExportScope,'finance-counterparties':'finance','bank-reconciliation':'finance',payroll:'payroll','payroll-attendance':'payroll','personnel-summary':'payroll',
  'leave-entitlement':'leave','manual-attendance':'leave','qc-inspections':'qc-inspections','qc-product-reports':'qc-inspections','qc-trace-forms':'qc-inspections',
  warehouses:'warehouse','inventory-counts':'inventory-counts','inventory-adjustments':'inventory-counts','assembly-count-baseline':'inventory-counts','assembly-stock-addendum':'inventory-counts','warehouse-transfers':'transfer','injection-material-requests':'warehouse:injection',
- 'purchase-requests':'purchase','purchase-catalog':'purchase','purchase-minimum':'purchase','purchase-cleanroom-custody':'purchase',
+ 'purchase-requests':'purchase','purchase-catalog':'purchase','purchase-minimum':'purchase','purchase-cleanroom-custody':'purchase','exit-permits':'exit-permits',
  'packaging-batches':'packaging','physical-packaging':'packaging','ready-product-packaging':'packaging','sterile-dispatches':'sterile-dispatch',
  'flow-report':'reports:flow','audit-log':'reports','production-progress':'progress','production-kpis':'reports','tehran-monthly-cardex':'reports',
  'material-needs':'material-needs','consumption-variance':'consumption-variance','lot-traceability':'lot-traceability','monthly-closing':'monthly-closing',

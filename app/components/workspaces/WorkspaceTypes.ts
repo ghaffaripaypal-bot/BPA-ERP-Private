@@ -47,6 +47,7 @@ export type View =
   | "packaging"
   | "sterile-dispatch"
   | "transfer"
+  | "exit-permits"
   | "goods-requests"
   | "purchase"
   | "finance"

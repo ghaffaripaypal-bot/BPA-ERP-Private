@@ -6,12 +6,13 @@ import {dailyReportReceiveAllScope,dailyReportReceiveAllLabel,warehouseManageSet
 import {legacyLeaveManagerId,systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,systemOwnerLabel,cleanroomCustodyLabel,materialsCustodyLabel,assemblyCustodyLabel,dailyReportCopyAuthorLabel,dailyReportCopyRecipientLabel,leaveManageAllLabel,leaveWorkforceLabel,leaveRegistrationWorkforceLabel,leaveDirectTeamLabel,assemblyWashLabel,bomOwnerLabel} from './jk4-access-names.mjs';
 
 export const accessFields = ['canView','canRecord','canEdit','canApprove','canDelete','canExport','canPrint'];
-export const mainAccessViews = ['dashboard','daily-reports','chat','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup'];
+export const mainAccessViews = ['dashboard','daily-reports','chat','ppc','module','plan','work-orders','production-dossier','progress','injection-plan','qc-inspections','nonconformities','bom','master-definitions','material-needs','warehouse','inventory-counts','cleanroom-requests','packaging','sterile-dispatch','transfer','exit-permits','purchase','finance','forms','reports','monthly-closing','consumption-variance','lot-traceability','performance','payroll','leave','shift-definitions','system-alerts','admin','backup'];
 export const extraAccessViews = [factoryManagerScope,'org-chart'];
 export const accessSections = {
  warehouse: [['stock','موجودی انبار'],['inventory-output','اکسل و PDF موجودی در دستیار'],['in','ورود به انبار'],['out','خروج و تحویل'],['return','برگشت به انبار'],['injection','درخواست مواد تزریق'],['history','گردش و سوابق'],['suggestions','پیشنهادهای تولید و QC'],['catalog','کالاها و لیبل‌ها'],['define','تعریف انبارها'],['import','ورود اولیه اکسل'],['access','دسترسی انبارها'],['custody-cleanroom',cleanroomCustodyLabel],['custody-materials',materialsCustodyLabel],['custody-assembly',assemblyCustodyLabel],['manage-settings',warehouseManageSettingsLabel],['existing-network-read',warehouseExistingNetworkReadLabel],['packing-legacy-movement',warehousePackingLegacyMovementLabel],['packing-access-admin',warehousePackingAccessAdminLabel],['catalog-identity-legacy-edit',warehouseCatalogIdentityEditLabel],['historical-operations',warehouseHistoricalOperationsLabel]],
  packaging: [['batches','ثبت بسته‌بندی محصول نهایی'],['authenticity','درخواست و چاپ برچسب اصالت'],['physical-custody','مسئولیت دریافت بسته‌بندی']],
  purchase: [['decision','تصمیم درخواست خرید'],['buy','انجام خرید'],['receive','دریافت خرید']],
+ 'exit-permits': [['warehouse','تأیید انبار و ثبت برگشت مجوز خروج'],['security','تأیید نگهبانی و خروج در درب'],['management','امضای نهایی مدیریت مجوز خروج']],
  finance: [['petty-cash-ledger','خروجی دفتر تنخواه خود کاربر'],['tehran-payments','خروجی اکسل پرداخت تهران']],
  plan: [['monthly','برنامهٔ ماهانه مادر']],
  'injection-plan': [['manual','ثبت برنامهٔ تزریق'],['shortage','پیش‌نویس کسری تزریق'],['review','تأیید برنامهٔ تزریق'],['review-shortage','تأیید برنامهٔ متصل به کسری'],['manage-others','مدیریت برنامهٔ دیگران'],['execute','اجرای برنامهٔ تزریق']],
@@ -28,6 +29,8 @@ export const monthlyPlanScope='plan:monthly';
 export const managerDailyLogScope='admin:daily-log';
 export const purchaseStageScopes={decision:'purchase:decision',buy:'purchase:buy',receive:'purchase:receive'};
 const purchaseWorkflowScopes=new Set(Object.values(purchaseStageScopes));
+export const exitPermitStageScopes={warehouse:'exit-permits:warehouse',security:'exit-permits:security',management:'exit-permits:management'};
+const exitPermitWorkflowScopes=new Set(Object.values(exitPermitStageScopes));
 /* Retired hardcoded account map. Purchase stages come only from role or user grants. */
 export const legacyPurchaseStages=_user=>[];
 export function purchaseStageAssigned(user,stage){
@@ -39,7 +42,7 @@ const roleOnlyAccessScopes=new Set([warehouseManageSettingsScope,warehouseExisti
 export const isRoleOnlyAccessScope=id=>roleOnlyAccessScopes.has(id);
 // A personal denial can narrow this role grant, but a personal grant cannot create it.
 const jk4ExplicitScopes=new Set([...roleOnlyAccessScopes,systemOwnerScope,factoryManagerScope,cleanroomCustodyScope,materialsCustodyScope,assemblyCustodyScope,dailyReportCopyAuthorScope,dailyReportCopyRecipientScope,dailyReportReceiveAllScope,leaveManageAllScope,leaveWorkforceScope,leaveRegistrationWorkforceScope,leaveDirectTeamScope,assemblyWashScope,bomOwnerScope,'packaging:physical-custody']);
-export const isProtectedAccessScope=id=>id===warehouseInventoryOutputScope||id===tehranPaymentsExportScope||id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id);
+export const isProtectedAccessScope=id=>id===warehouseInventoryOutputScope||id===tehranPaymentsExportScope||id===flowReportScope||id===managerDailyLogScope||id===monthlyPlanScope||purchaseWorkflowScopes.has(id)||exitPermitWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id);
 export const accessScopeIds = [...mainAccessViews,...extraAccessViews,...Object.entries(accessSections).flatMap(([parent,rows])=>rows.map(([id])=>parent+':'+id))];
 export const emptyAccess = {canView:0,canRecord:0,canEdit:0,canApprove:0,canDelete:0,canExport:0,canPrint:0};
 export function accessParent(id) {return String(id).split(':')[0];}
@@ -69,7 +72,7 @@ export function scopeFields(id) {
  if(id===warehouseHistoricalOperationsScope)return ['canView','canRecord','canEdit','canApprove'];
  if(id===warehousePackingLegacyMovementScope)return ['canView','canRecord'];
  if(id===warehousePackingAccessAdminScope||id===warehouseCatalogIdentityEditScope)return ['canView','canEdit'];
- if(id===managerDailyLogScope||purchaseWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id))return id===cleanroomCustodyScope||id===materialsCustodyScope||id===assemblyCustodyScope||id==='packaging:physical-custody'||id===assemblyWashScope?['canView','canRecord']:['canView'];
+ if(id===managerDailyLogScope||purchaseWorkflowScopes.has(id)||exitPermitWorkflowScopes.has(id)||injectionWorkflowScopes.has(id)||jk4ExplicitScopes.has(id))return id===cleanroomCustodyScope||id===materialsCustodyScope||id===assemblyCustodyScope||id==='packaging:physical-custody'||id===assemblyWashScope?['canView','canRecord']:['canView'];
  const supported={
  'dashboard':['canView'],'chat':['canView','canRecord','canEdit'],'daily-reports':['canView','canRecord','canApprove'],
  'leave':['canView','canRecord','canEdit','canApprove'],'shift-definitions':['canView','canRecord','canEdit'],

@@ -1737,6 +1737,7 @@ export const NonconformitiesView = lazy(() => import('./components/workspaces/No
 export const TransfersView = lazy(() => import('./components/workspaces/TransfersView').then(module => ({default: module.TransfersView})));
 
 const GoodsRequestsView = lazy(() => import('./components/workspaces/GoodsRequestsView'));
+const ExitPermitsView = lazy(() => import('./components/workspaces/ExitPermitsView'));
 export const PurchaseView = lazy(() => import('./components/workspaces/PurchaseView').then(module => ({default: module.PurchaseView})));
 
 
@@ -3716,6 +3717,7 @@ export default function Home() {
         }}
       />
     ),
+    "exit-permits": <ExitPermitsView key={currentUser.id} currentUser={currentUser} onStockChanged={() => void refreshWarehouses()} />,
     "goods-requests": <GoodsRequestsView key={currentUser.id} focus={workbenchFocus.view==="goods-requests"?workbenchFocus:undefined} canPurchase={userCan(currentUser,"purchase","record")} />,
     purchase: (
       <div className={`purchase-workspace purchase-mode-${purchaseSection}`}>
