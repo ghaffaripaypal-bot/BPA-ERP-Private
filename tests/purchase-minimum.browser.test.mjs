@@ -3,7 +3,7 @@ import {createServer} from 'vite';import {fileURLToPath} from 'node:url';import 
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
 test('minimum selection transfers exact canonical identity, warehouse, coverage basis and editable quantity at 1440/390',{timeout:180000},async t=>{
  await mkdir('output/purchase-20261029/ui',{recursive:true});
- const server=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:'output/purchase-20261029/ui/cache',configFile:fileURLToPath(new URL('fixtures/operation-vite.config.mjs',import.meta.url)),appType:'spa',logLevel:'error',css:{postcss:{plugins:[]}},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,hmr:false}});
+ const server=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:'output/purchase-20261029/ui/cache',configFile:fileURLToPath(new URL('fixtures/operation-vite.config.mjs',import.meta.url)),appType:'spa',logLevel:'error',css:{postcss:{plugins:[]}},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,hmr:false,watch:null}});
  await server.listen();t.after(()=>server.close());const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',error=>errors.push(error.message));

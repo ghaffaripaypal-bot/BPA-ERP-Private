@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {createServer} from 'vite';import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
 test('PUR06 exact tooltip, count draft, measured display, issue-row filter and RTL label toggles at 1440/390',{timeout:120000},async t=>{
- const server=await createServer({configFile:fileURLToPath(new URL('fixtures/operation-vite.config.mjs',import.meta.url)),css:{postcss:{plugins:[]}},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,hmr:false}});await server.listen();t.after(()=>server.close());
+ const server=await createServer({configFile:fileURLToPath(new URL('fixtures/operation-vite.config.mjs',import.meta.url)),css:{postcss:{plugins:[]}},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,hmr:false,watch:null}});await server.listen();t.after(()=>server.close());
  const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));

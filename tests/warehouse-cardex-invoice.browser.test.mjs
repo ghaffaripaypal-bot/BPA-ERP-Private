@@ -11,7 +11,7 @@ const out=path.join(root,'output/purchase-request-requester-20261209');
 
 test('the item cardex shows the invoice number on desktop and mobile',{timeout:180000},async t=>{
  await mkdir(out,{recursive:true});
- const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),css:{postcss:{plugins:[]}},appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0,hmr:false},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']}});
+ const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),css:{postcss:{plugins:[]}},appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0,hmr:false,watch:null},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']}});
  t.after(()=>server.close());await server.listen();
  const url='http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/warehouse-cardex-invoice.html';
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());

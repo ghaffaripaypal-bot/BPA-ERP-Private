@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';import {createServer} from 'vite';import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
 test('module source filter preserves one shared shortage and exact purchase drafts at 1440/390',{timeout:120000},async t=>{
- const server=await createServer({cacheDir:'output/purchase-shortage-modules-20261103/vite-cache-'+process.pid,configFile:fileURLToPath(new URL('fixtures/operation-vite.config.mjs',import.meta.url)),css:{postcss:{plugins:[]}},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,hmr:false}});await server.listen();t.after(()=>server.close());
+ const server=await createServer({cacheDir:'output/purchase-shortage-modules-20261103/vite-cache-'+process.pid,configFile:fileURLToPath(new URL('fixtures/operation-vite.config.mjs',import.meta.url)),css:{postcss:{plugins:[]}},optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,hmr:false,watch:null}});await server.listen();t.after(()=>server.close());
  const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());await mkdir('output/purchase-shortage-modules-20261103',{recursive:true});
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(30000);
