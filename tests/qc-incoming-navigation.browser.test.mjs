@@ -6,6 +6,16 @@ import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const qcViews=['قطعات تزریقی','قطعات وارداتی','حین تولید','محصول نهایی',
   'شناسایی ردیابی محصول','تعیین تکلیف بچ','تعریف و تأیید قالب‌ها'];
+const savedHistory={
+  injection:{inspectionNo:'QC-TEST-INJECTION',invoiceNo:'0001-QC'},
+  imported:{inspectionNo:'QC-TEST-IMPORTED',invoiceNo:'0002-QC'},
+  in_process:{inspectionNo:'QC-TEST-PROCESS',invoiceNo:'0003-QC'},
+};
+const inspectionRow=(stage,{inspectionNo,invoiceNo})=>({
+  id:inspectionNo,stage,inspectionNo,invoiceNo,lotNumber:'LOT-TEST',receivedQty:20,sampleSize:2,acceptedQty:2,
+  productName:'قطعهٔ آزمایشی',moduleName:'',results:[],visits:[],inspectedAt:'2026-12-10 08:00:00',
+});
+const legacyInspection=inspectionRow('incoming',{inspectionNo:'QC-OLD-INCOMING',invoiceNo:''});
 const permission=(viewId)=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1});
 const inspector={
   id:'QC-NAV-FIXTURE',displayName:'کارشناس QC آزمایشی',roleTitle:'مسئول QC',
@@ -16,7 +26,7 @@ const auditor={
   permissions:['dashboard','qc-inspections','admin','admin:system-owner'].map(permission),
 };
 
-test('standalone incoming QC is absent from the real menus and old links at both viewport widths',{timeout:90000},async t=>{
+test('real QC menus retire incoming navigation and show saved invoices in the remaining stages at both widths',{timeout:90000},async t=>{
   const server=await startPushFixtureServer({
     dependencyEntries:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','xlsx-js-style','qrcode'],
   });
@@ -39,11 +49,13 @@ test('standalone incoming QC is absent from the real menus and old links at both
       if(!url.pathname.startsWith('/api/'))return route.continue();
       if(url.pathname==='/api/qc-inspections'){
         if(url.searchParams.get('history')==='1'){
-          historyReads.push(url.searchParams.get('stage'));
-          return route.fulfill({json:{inspections:[]}});
+          const stage=url.searchParams.get('stage');
+          historyReads.push(stage);
+          const row=savedHistory[stage];
+          return route.fulfill({json:{inspections:row?[inspectionRow(stage,row)]:[]}});
         }
         return route.fulfill({json:{
-          templates:[],releases:[],inspections:[],moduleSources:[],personnel:[],
+          templates:[],releases:[],inspections:[legacyInspection],moduleSources:[],personnel:[],
           permissions:{canInspect:true,canManage:user===auditor},
           lookups:{catalog:[],stock:[],products:[],modules:[],parts:[],definitions:[]},
         }});
@@ -75,6 +87,16 @@ test('standalone incoming QC is absent from the real menus and old links at both
       }
       const menu=page.getByRole('navigation',{name:'منوی اصلی سامانه'});
       const group=menu.locator('.nav-group.active-group');
+      const readSavedInvoice=async(stage)=>{
+        const {inspectionNo,invoiceNo}=savedHistory[stage];
+        const record=page.locator('.qc-entity-workspace details').filter({hasText:inspectionNo});
+        const value=record.getByText(invoiceNo,{exact:true});
+        await record.locator('summary').waitFor();
+        assert.equal(await value.isVisible(),false);
+        await record.locator('summary').click();
+        await value.waitFor();
+        assert.equal(await value.textContent(),invoiceNo);
+      };
       await group.getByRole('link',{name:'حین تولید',exact:true}).waitFor();
       assert.equal(await menu.getByRole('link',{name:'اقلام ورودی',exact:true}).count(),0);
       assert.equal(await menu.locator('a[href*="qc=incoming"]').count(),0);
@@ -98,10 +120,16 @@ test('standalone incoming QC is absent from the real menus and old links at both
         });
         await page.screenshot({path:`${previewDir}/qc-imported-${width}.png`,animations:'disabled'});
       }
+      await readSavedInvoice('imported');
       await page.goBack();
       await page.getByRole('heading',{name:'حین تولید',exact:true}).waitFor();
-      assert.ok(historyReads.includes('in_process'));
-      assert.ok(historyReads.includes('imported'));
+      for(const [stage,label] of [['injection','قطعات تزریقی'],['in_process','حین تولید']]){
+        if(width===390)await page.getByRole('button',{name:'باز و بسته کردن منوی اصلی'}).click();
+        await group.getByRole('link',{name:label,exact:true}).click();
+        await page.getByRole('heading',{name:label,exact:true}).waitFor();
+        await readSavedInvoice(stage);
+      }
+      for(const stage of Object.keys(savedHistory))assert.ok(historyReads.includes(stage),stage);
       assert.ok(!historyReads.includes('incoming'));
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       assert.deepEqual([...errors],[]);
@@ -114,9 +142,16 @@ test('standalone incoming QC is absent from the real menus and old links at both
   try{
     await page.getByText('فهرست کامل مسیرهای ممیزی',{exact:true}).click();
     const routes=page.getByRole('region',{name:'همهٔ فرم‌ها و مسیرهای قابل بررسی'});
-    await routes.getByRole('button',{name:'تعیین تکلیف بچ',exact:true}).waitFor();
+    const release=routes.getByRole('button',{name:'تعیین تکلیف بچ',exact:true});
+    await release.waitFor();
     assert.equal(await routes.getByRole('button',{name:'اقلام ورودی',exact:true}).count(),0);
     for(const name of qcViews)assert.equal(await routes.getByRole('button',{name,exact:true}).count(),1,name);
+    await release.click();
+    await page.getByRole('heading',{name:'کنترل کیفیت و ترخیص بچ',exact:true}).waitFor();
+    await page.getByRole('row').filter({hasText:'QC-OLD-INCOMING'}).waitFor();
+    await page.getByText('مدیریت قالب‌ها و مشخصه‌های QC',{exact:true}).click();
+    const incomingOption=page.getByRole('combobox',{name:'مرحله',exact:true}).locator('option[value="incoming"]');
+    assert.equal(await incomingOption.textContent(),'اقلام ورودی');
     assert.deepEqual([...errors],[]);
   }finally{
     await page.close();
