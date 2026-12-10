@@ -16,9 +16,20 @@ import {isTrocarSiliconeTwelveInput,trocarSiliconeTwelve,trocarSiliconeTwelveCat
 import {ModuleInventoryPlanError,ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {formatStockQuantity} from './stock-quantity.mjs';
 import {isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
+import installedSource from '../data/assembly-module-source.json' with {type:'json'};
 import {commonOpticalCannulaAssembly,commonTrocarAssembly} from './production-activity.mjs';
 import {operationalRecipeStageIsSupported,readOperationalRecipeState,operationalRecipeHeadGuard,overlayOperationalRecipeInputs} from './assembly-operational-recipes.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
+// Project out only the 28 reviewed, source-backed authenticity edges. The
+// installed recipe, its entities, and the original source remain historical evidence.
+const authenticityRule='omit-authenticity-bom-edges-v1';
+const authenticityEdgeKey=(parent,component,row,quantity)=>JSON.stringify([parent,component,row,quantity]);
+const authenticityEdges=new Set(installedSource.sources.flatMap(source=>source.rows
+ .filter(row=>/^برچسب اصالت /.test(row.ComponentItemCode)&&row.QtyPer===1)
+ .map(row=>authenticityEdgeKey(key(source.family,row.ParentItemCode),key(source.family,row.ComponentItemCode),row.row,row.QtyPer))));
+function isSourceAuthenticityEdge(parent,line){
+ return authenticityEdges.has(authenticityEdgeKey(parent,line.component_key??line.entity_key,line.source_row,line.quantity));
+}
 const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
 const familyOf=name=>/استپلر/.test(name)?'stapler':/کلیپس/.test(name)?'clips':/تروکار/.test(name)?'trocar':'';
@@ -234,7 +245,7 @@ export async function readAssemblyOperationalDefinitionTree(db, productName, pla
    return {...stage,...definition,issue:''};
   }catch(cause){
    // Keep the installed source visible even when an operational identity is blocked.
-   return {...stage,inputs:(inputByStage.get(stage.id)||[]).map(row=>definitionTreeInput(row,false,planning)),
+   return {...stage,inputs:(inputByStage.get(stage.id)||[]).filter(row=>!isSourceAuthenticityEdge(stage.id,row)).map(row=>definitionTreeInput(row,false,planning)),
     issue:cause?.status===422||cause?.status===409||cause instanceof AssemblyInputAuthorityError?cause.message:
      'اعتبارسنجی مصرف این مرحله کامل نشد؛ ردیف‌های مرجع نصب‌شده نمایش داده می‌شوند.'};
   }
@@ -359,6 +370,10 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  if(useClipGlue)inputs=inputs.map(input=>input.entity_key===clipPress.assembly.entity_key?{...clipPress.press,quantity:1}:input);
  if(isClipPress)inputs=[{...clipPress.assembly,quantity:1}];
  if(useNail)inputs=nailInputs(nailContext,route,inputs);
+ const omitAuthenticity=!p.restored||priorDetails.assemblyAuthenticityPolicy===authenticityRule;
+ const inputCount=inputs.length;
+ if(omitAuthenticity)inputs=inputs.filter(input=>!isSourceAuthenticityEdge(route.entity_key,input));
+ const removedAuthenticity=inputs.length!==inputCount;
  const labelHandoff=route.kind==='ready'&&(!p.restored||Boolean(readLabelHandoff(priorDetails)));
  const deferred=labelHandoff?moduleDeferredInputs(inputs):null;
  if(definitionTree)return {inputs:inputs.map(row=>definitionTreeInput(row,Boolean(deferred?.deferred.includes(row)),definitionTree.planning)),
@@ -527,6 +542,7 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  if(!p.restored&&inputs.some(e=>e.ownerBladeApproval)){const identities=Object.fromEntries(inputs.filter(e=>e.ownerBladeApproval).map(e=>[e.entity_key,e.catalog_id]));statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.bladeFiveApproval',json(?)) WHERE record_id=? AND record_type='module'").bind(JSON.stringify(identities),p.recordId));}
  if(labelHandoff){const marker={rule:DANESH_LABEL_HANDOFF_RULE,source:DANESH_LABEL_HANDOFF_SOURCE,sourceModuleId:p.recordId,deferredInputs:deferred.deferred.map(e=>({entityKey:e.entity_key,name:e.name,catalogCode:e.catalog_code,quantityPerUnit:e.quantity,unit:e.unit}))};
   statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.labelsDeferred',json(?))").bind(p.recordId,JSON.stringify({labelsDeferred:marker}),JSON.stringify(marker)));
+  if(removedAuthenticity&&!p.restored)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.assemblyAuthenticityPolicy',?) WHERE record_id=? AND record_type='module'").bind(authenticityRule,p.recordId),stockGuard(db));
  }
  if(!recordOnly&&!p.suppressOutput&&p.healthyCount>0){const item='ASMOUT-'+p.recordId,lot='ASM-'+p.recordId;
   const existing=stock.find(s=>s.id===item);

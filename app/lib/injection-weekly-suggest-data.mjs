@@ -99,7 +99,7 @@ function rateForObservation(row, itemCode) {
   let consumption;
   try { consumption = JSON.parse(row.details || '{}').injection?.consumption; } catch { return null; }
   const recorded = consumption?.version === 1;
-  const standard = findInjectionWorkbookReference(itemCode,row.moldCode);
+  const standard = findInjectionWorkbookReference(itemCode,row.moldCode,row.partId);
   const cavities = recorded ? consumption.cavities : standard?.cavities;
   if (!Number.isSafeInteger(cavities) || cavities <= 0 || !Number.isSafeInteger(row.totalCount)
     || !Number.isSafeInteger(row.goodCount) || row.totalCount < row.goodCount || row.totalCount % cavities !== 0) return null;

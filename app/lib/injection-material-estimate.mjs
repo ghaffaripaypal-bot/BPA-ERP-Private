@@ -70,7 +70,7 @@ export async function readInjectionMaterialEstimates(db,projection,eligibility,r
  const demands=projection.orders.flatMap(order=>order.lines.filter(line=>eligibility.get(line.catalogItemId)?.status==='eligible'&&line.shortage>0)
   .map(line=>{
    const {catalogCode,molds}=eligibility.get(line.catalogItemId);
-   const workbookReferences=molds.map(mold=>findInjectionWorkbookReference(catalogCode,mold.code)).filter(Boolean);
+   const workbookReferences=molds.map(mold=>findInjectionWorkbookReference(catalogCode,mold.code,line.catalogItemId)).filter(Boolean);
    return {orderId:order.id,orderCode:order.orderCode,partId:line.catalogItemId,partName:line.itemName,shortage:line.shortage,
     stockUncertain:Boolean(line.stockUncertain||order.unresolvedPreproduction),...(workbookReferences.length?{workbookReferences}:{})};
   }));

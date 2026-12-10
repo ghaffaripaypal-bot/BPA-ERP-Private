@@ -10,4 +10,4 @@ export type InjectionWorkbookReference={
  readonly runnerConflict?:boolean;
 };
 export const injectionWorkbookSource:Readonly<{sourceName:string;sourceSha256:string;sourceSheet:string;unit:'g'}>;
-export function findInjectionWorkbookReference(partCode:string,moldCode:string):InjectionWorkbookReference|null;
+export function findInjectionWorkbookReference(partCode:string,moldCode:string,catalogItemId?:string):InjectionWorkbookReference|null;

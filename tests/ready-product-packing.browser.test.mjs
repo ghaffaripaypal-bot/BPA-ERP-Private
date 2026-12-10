@@ -4,6 +4,7 @@ import{readyPackingData,recordReadyPacking}from'../app/lib/ready-product-packagi
 import ts from'typescript';import vm from'node:vm';import * as bomPolicy from'../app/lib/bom-revision-policy.mjs';import * as readiness from'../app/lib/definition-readiness.mjs';import * as bomAmount from'../app/lib/bom-amount.mjs';
 import {readFileSync,readdirSync} from 'node:fs';
 import * as bomAmendments from '../app/lib/bom-amendments.mjs';
+import * as bomAuthenticity from '../app/lib/bom-authenticity-policy.mjs';
 import * as injectionMoldCatalog from '../app/lib/injection-mold-catalog.mjs';
 import * as injectionWorkbookReference from '../app/lib/injection-mold-workbook-reference.mjs';
 import * as el009Provenance from '../app/lib/el009-provenance.mjs';
@@ -58,6 +59,7 @@ async function exerciseBomEditor(t,outputDirectory,openDatabase) {
     const mod={exports:{}};
     const imports={
       '../../lib/bom-amendments.mjs':bomAmendments,
+      '../../lib/bom-authenticity-policy.mjs':bomAuthenticity,
       '../../lib/system-alerts-read.mjs':alertRead,
       '../../lib/injection-mold-catalog.mjs':injectionMoldCatalog,
       '../../lib/injection-mold-workbook-reference.mjs':injectionWorkbookReference,

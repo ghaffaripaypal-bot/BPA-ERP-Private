@@ -790,7 +790,7 @@ export async function POST(request: Request) {
         )`).bind(productionOrderId, actualWorkOrderCode));
     }
     if(formType==='injection'){
-      statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,programId:injectionProgramId,itemName:injectionOutputName,catalogId:injectionOutputCatalogId,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
+      statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,programId:injectionProgramId,moldCode:text('moldCode'),itemName:injectionOutputName,catalogId:injectionOutputCatalogId,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
       if(injectionProgramId)statements.push(d1.prepare('INSERT INTO injection_workflow_program_links(workflow_record_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').bind(id,injectionProgramId,user.id,user.displayName));
     }
     if (formType==='production' && productionOrderId) {

@@ -4,8 +4,8 @@ import {markFormCommitted} from "../../lib/form-draft-events.mjs";
 import {NumericInput} from '../NumericInput';
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 
-import {isDaneshDeferredLine} from '../../lib/assembly-label-handoff.mjs';
-import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from '../../lib/physical-packaging-policy.mjs';
+import {isAuthenticityBomLine} from '../../lib/bom-authenticity-policy.mjs';
+import {PHYSICAL_PACKAGING_VERSION,newPhysicalPackagingRequirements} from '../../lib/physical-packaging-policy.mjs';
 import {readLabelHandoff,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from '../../components/PackagingReceiptPanel';
 import {calculatePackagingConsumption,packagingMaterialKind} from '../../lib/packaging-consumption.mjs';
@@ -35,7 +35,7 @@ import {
 
 import type {FactoryUser,Warehouse,InventoryItem,PackagingStockItem,BomLine,PackagingSource,PackagingBatch} from './WorkspaceTypes';
 import {userCan,formatNumber,toJalaliString,JalaliDatePicker} from "./WorkspaceShared";
-import {PhysicalPackagingPanel,ReadyProductPackaging,parseBomQuantity,isPackagingBomLine} from './WorkspacePrivate';
+import {PhysicalPackagingPanel,ReadyProductPackaging,parseBomQuantity} from './WorkspacePrivate';
 
 
 export function PackagingView({
@@ -87,9 +87,13 @@ export function PackagingView({
   const selectedSource = availableSources.find(
     (source) => source.id === sourceId,
   );
-  const packagingRequirements=(()=>{try{return {lines:splitPhysicalPackaging(bomLines.filter(line=>line.bomRevisionId===selectedSource?.bomRevisionId).filter(isDaneshDeferredLine)).product.map(line=>({...line,ruleSource:undefined as string | undefined,allowedCatalogIds:undefined as string[] | undefined})),error:''};}catch(e){return {lines:[],error:e instanceof Error?e.message:'ضریب بسته‌بندی معتبر نیست.'};}})();
-  const packagingLines=packagingRequirements.lines.map(line=>({...line,bomRevisionId:selectedSource?.bomRevisionId||'',notes:'notes' in line?String(line.notes||''):''})).filter(isPackagingBomLine);
-  const automaticConsumption=(()=>{try{if(packagingRequirements.error)throw new Error(packagingRequirements.error);const result=calculatePackagingConsumption(packagingLines,packedQty);
+  const packagingRequirements = newPhysicalPackagingRequirements(
+    bomLines.filter(line => line.bomRevisionId === selectedSource?.bomRevisionId),
+  );
+  const packagingLines = packagingRequirements.product;
+  const cartonOnly = !packagingLines.length && packagingRequirements.authenticityExcludedBomLineIds.length > 0
+    && packagingRequirements.carton.some(line => packagingMaterialKind(line) === "carton");
+  const automaticConsumption=(()=>{try{const result=calculatePackagingConsumption(packagingLines,packedQty);
  if(packedQty>0)for(const line of packagingLines)if(!packagingMaterialKind(line))result.quantities[line.id]=calculateHandoffLabelQuantity(line,packedQty,(packagingStockItems||[]).map(i=>({id:i.catalogItemId,code:i.catalogCode||'',baseUnit:i.unit})),selectedSource?.productName).quantity;
  return {...result,error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
   const packagingWarehouse = warehouses.find(
@@ -98,7 +102,8 @@ export function PackagingView({
   const packagingItems = (packagingStockItems ?? inventoryItems.filter(item=>item.warehouseId===packagingWarehouse?.id)).filter(
     (item) =>
       item.id !== selectedSource?.sourceInventoryItemId &&
-      Number(item.currentQty) > 0,
+      Number(item.currentQty) > 0 &&
+      !isAuthenticityBomLine(item),
   );
   const canCreate =
     canRecordInWarehouse && userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
@@ -362,7 +367,7 @@ export function PackagingView({
                           <td data-label="قلم بسته‌بندی">
                             <b>{line.itemName}</b>
                             <small className="table-subline">
-                              {line.ruleSource ? "نوع واقعی را از موجودی انتخاب کنید" : line.itemCode || "بدون کد"}
+                              {line.itemCode || "بدون کد"}
                             </small>
                           </td>
                           <td data-label="مصرف استاندارد">
@@ -383,7 +388,7 @@ export function PackagingView({
                               required
                             >
                               <option value="">انتخاب موجودی</option>
-                              {packagingItems.filter(item=>!line.allowedCatalogIds || line.allowedCatalogIds.includes(item.catalogItemId)).map((item) => (
+                              {packagingItems.map((item) => (
                                 <option key={item.id} value={item.id}>
                                   {item.itemName} · Lot {item.lotNumber || "—"}{" "}
                                   · مانده {formatNumber(item.currentQty)}{" "}
@@ -418,7 +423,7 @@ export function PackagingView({
                   ) : (
                     <tr>
                       <td colSpan={5} className="empty-cell">
-                        در BOM این محصول اقلام بسته‌بندی تعریف نشده است.
+                        {cartonOnly ? "برای این ثبت، اقلام مصرفی در مرحله کارتن ثبت می‌شوند." : "در BOM این محصول اقلام بسته‌بندی تعریف نشده است."}
                       </td>
                     </tr>
                   )}
@@ -442,7 +447,7 @@ export function PackagingView({
                 saving ||
                 !selectedSource ||
                 !packedQty ||
-                !packagingLines.length ||
+                (!packagingLines.length && !cartonOnly) ||
                 selectedSource.receivedQty == null
               }
             >

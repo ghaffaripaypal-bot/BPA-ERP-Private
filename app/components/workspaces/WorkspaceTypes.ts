@@ -706,6 +706,8 @@ export type BomLine = {
   itemName: string;
   itemCode: string;
   catalogItemId: string;
+  catalogCode?: string;
+  catalogName?: string;
   quantity: string;
   unit: string;
   notes: string;

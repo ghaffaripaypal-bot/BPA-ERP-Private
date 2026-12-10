@@ -99,7 +99,7 @@ test('Stapler packaging fallback also takes exact EO863 and ignores available si
  for(const [index,input] of stage.inputs.entries()){
   if(input.name==='اندیکاتور')continue;
   const code=STAPLER_WIP_ITEMS.find(([,name])=>name===input.name)?.[0]||'SYN-PART-'+index;
-  item.run(code,code,input.name,'عدد');stock.run(code,'TEST-AM',input.name,'عدد',code,20);
+  item.run(code,code,input.name,'عدد');stock.run(code,'TEST-AM',input.name,'عدد',code,input.name==='برچسب اصالت'?0:20);
  }
  item.run('ADHESIVE','EO863','اندیکاتور چسب دار طرح جدید','عدد');
  item.run('LEGACY','EO864','اندیکاتور غیرچسب دار طرح جدید','بسته');
@@ -116,6 +116,53 @@ test('Stapler packaging fallback also takes exact EO863 and ignores available si
  const {record}=await response.json();
  assert.equal(f.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ADH-AM'").get().current_qty,6);
  assert.deepEqual(f.sql.prepare("SELECT item_id AS itemId,warehouse_id AS warehouseId,quantity FROM inventory_movements WHERE reference_no=? AND item_id LIKE 'ADH-%'").all(record.id).map(row=>({...row})),[{itemId:'ADH-AM',warehouseId:'TEST-AM',quantity:-4}]);
+});
+
+test('fallback Stapler corrections retain their recorded standard and explicit waste after a graph is installed',async t=>{
+ const f=assemblyRuntimeFixture();t.after(()=>f.close());
+ const stage=STAPLER_STAGES.find(candidate=>candidate.id==='packaging');
+ const authenticity='برچسب اصالت';
+ for(const [index,input] of stage.inputs.entries()){
+  const code=input.name===authenticity?'EL004':STAPLER_WIP_ITEMS.find(([,name])=>name===input.name)?.[0]||'TEST-PACK-PART-'+index;
+  f.sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)').run(code,code,input.name,'عدد');
+  f.sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty,lot_number) VALUES(?,'TEST-AM',?,'عدد',?,100,'TEST-LOT-'||?)").run(code,input.name,code,code);
+ }
+ const create=await f.payload({moduleName:'بسته بندی',workDate:todayInTehran(),totalCount:4,healthyCount:4});
+ delete create.definitionRevisionId;delete create.recordMode;
+ const net=id=>f.sql.prepare("SELECT COALESCE(SUM(quantity),0) qty FROM inventory_movements WHERE reference_no=? AND item_id='EL004'").get(id).qty;
+ const ordinary=await f.post(create);
+ assert.equal(ordinary.status,201,await ordinary.clone().text());
+ const current=(await ordinary.json()).record.id;
+ assert.equal(net(current),0);
+ const detail=id=>JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(id).details_json);
+ assert.equal(detail(current).staplerFallbackAuthenticityOmitted,true);
+ const explicit=[{part:authenticity,count:4,reason:'ضایعات ثبت‌شده',detail:''}];
+ const waste=await f.post({...create,wasteRows:explicit});
+ assert.equal(waste.status,201,await waste.clone().text());
+ const historic=(await waste.json()).record.id;
+ assert.equal(net(historic),-4);
+ // Convert the exact synthetic movement into a receipt from the preceding policy.
+ f.sql.prepare("UPDATE record_operation_details SET details_json=json_remove(details_json,'$.staplerFallbackAuthenticityOmitted') WHERE record_id=?").run(historic);
+ f.sql.prepare("UPDATE module_records SET scrap_details='[]',scrap_count=0 WHERE id=?").run(historic);
+ f.sql.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+  VALUES('AUTH-NEW-V','HASH','1405/07/29','مرجع تازه آزمون','manager','مدیر');
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+   ('AUTH-NEW-V','stapler:بسته بندی','stapler','بسته بندی','ready','','','عدد','linked'),
+   ('AUTH-NEW-V','stapler:ربات پوشر','stapler','ربات پوشر','module','','','عدد','linked'),
+   ('AUTH-NEW-V','stapler:اندیکاتور','stapler','اندیکاتور','raw','','','عدد','unlinked'),
+   ('AUTH-NEW-V','stapler:برچسب اصالت 10001','stapler','برچسب اصالت 10001','raw','EL004','EL004','عدد','linked');
+  INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+   ('AUTH-NEW-V','stapler:بسته بندی','stapler:برچسب اصالت 10001',1,48),
+   ('AUTH-NEW-V','stapler:ربات پوشر','stapler:اندیکاتور',1,1);`);
+ for(const [id,qty] of [[current,0],[historic,-7]]){
+  const response=await f.post({...create,action:'update',id,expectedRevision:0,totalCount:7,healthyCount:7,reason:'اصلاح شمارش آزمایشی'});
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal(net(id),qty);
+ }
+ const before=f.snapshot();
+ const changed=await f.post({...create,action:'update',id:historic,expectedRevision:1,moduleName:'ربات پوشر',reason:'تغییر هویت آزمایشی',totalCount:7,healthyCount:7});
+ assert.equal(changed.status,409,await changed.clone().text());
+ assert.equal(f.snapshot(),before);
 });
 
 test('stapler fallback preview excludes cleanroom stock and failed registration leaves it intact',async t=>{

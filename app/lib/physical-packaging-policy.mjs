@@ -1,5 +1,6 @@
 import {packagingMaterialKind,packagingUnit,calculatePackagingConsumption,PackagingInputError} from './packaging-consumption.mjs';
-import {calculateHandoffLabelQuantity} from './assembly-label-handoff.mjs';
+import {calculateHandoffLabelQuantity,isDaneshDeferredLine} from './assembly-label-handoff.mjs';
+import {isAuthenticityBomLine} from './bom-authenticity-policy.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 export const PHYSICAL_PACKAGING_VERSION='physical-packaging-14050806-v1';
 // An explicit BOM annotation takes precedence; carton labels stay with cartons.
@@ -12,6 +13,18 @@ export function physicalPackagingStage(line){
 }
 /** @template T @param {T[]} lines @returns {{product:T[],carton:T[]}} */
 export const splitPhysicalPackaging=lines=>({product:lines.filter(l=>physicalPackagingStage(l)==='product'),carton:lines.filter(l=>physicalPackagingStage(l)==='carton')});
+
+/** @template {{id:string,itemName:string,itemCode?:string,catalogItemId?:string,catalogCode?:string,catalogName?:string,notes?:string}} T
+ * @param {T[]} lines
+ */
+export function newPhysicalPackagingRequirements(lines){
+ const included=[],authenticityExcludedBomLineIds=[];
+ for(const line of lines){
+  if(isAuthenticityBomLine(line))authenticityExcludedBomLineIds.push(line.id);
+  else if(isDaneshDeferredLine(line))included.push(line);
+ }
+ return {...splitPhysicalPackaging(included),authenticityExcludedBomLineIds};
+}
 
 // The immutable recipe must be executable before the first custody deduction.
 // Availability belongs to the later warehouse; definitions cannot wait for it.

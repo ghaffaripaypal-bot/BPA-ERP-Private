@@ -14,7 +14,7 @@ async function fixture(t){
  // Load the real route and real local pure helpers. No site, authentication, or SMS is used.
  const source=ts.transpileModule(readFileSync(new URL('app/api/stapler-pilot/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  vm.runInNewContext(source,{module:mod,exports:mod.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id]},Request,Response,Date,Intl,crypto,console,Error,URL,Set,Map});
- const api=mod.exports,post=payload=>api.POST(new Request('http://localhost/api/stapler-pilot',{method:'POST',body:JSON.stringify({action:'record',...payload})}));
+ const api=mod.exports,get=()=>api.GET(new Request('http://localhost/api/stapler-pilot')),post=payload=>api.POST(new Request('http://localhost/api/stapler-pilot',{method:'POST',body:JSON.stringify({action:'record',...payload})}));
  await post({stageId:'invalid'}); // Create only the route's test schema before taking business snapshots.
  sql.exec("INSERT INTO warehouses(id,code,name) VALUES('A','WH-ASSEMBLY','مونتاژ'),('C','WH-CLEAN','کلین‌روم'),('F','WH-FP','نهایی');INSERT INTO stapler_pilot_stages(id,product_id,bom_revision_id,stage_order,stage_name) VALUES('STP-60P-packaging','TEST','TEST',130,'بسته‌بندی')");
  const inputItemIds={};for(const [index,input] of policy.stageById('packaging').inputs.entries()){
@@ -23,7 +23,7 @@ async function fixture(t){
   sql.prepare('INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES(?,?,?,?,?,?,?)').run(id,input.kind==='wip'?'A':'C',catalogId,input.name,'عدد',input.kind==='wip'?'ASSEMBLY-LOT':'MATERIAL-'+index,10);inputItemIds[input.name]=id;
  }
  const snapshot=()=>JSON.stringify(['inventory_items','inventory_movements','quality_releases','stapler_pilot_records'].map(t=>sql.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()));
- return {sql,post,snapshot,inputItemIds,race:fn=>hook=fn};
+ return {sql,get,post,snapshot,inputItemIds,race:fn=>hook=fn};
 }
 const body=f=>({stageId:'packaging',totalQty:1,acceptedQty:1,scrapQty:0,inputItemIds:f.inputItemIds});
 
@@ -38,6 +38,26 @@ test('AUD04 pilot rejects a nonfinite primary count even in a quality-only stage
 });
 test('pilot packaging inherits the assembly WIP lot instead of material lots or a generated lot',async t=>{
  const f=await fixture(t),r=await f.post(body(f));assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).lot,'ASSEMBLY-LOT');assert.equal(f.sql.prepare('SELECT output_lot_number FROM stapler_pilot_records').get().output_lot_number,'ASSEMBLY-LOT');assert.equal(f.sql.prepare('SELECT lot_number FROM quality_releases').get().lot_number,'ASSEMBLY-LOT');
+});
+test('pilot shows and consumes ordinary packing inputs when authenticity has no stock',async t=>{
+ const f=await fixture(t),name='برچسب اصالت',label='لیبل محصول';
+ const authenticityItemId=f.inputItemIds[name];
+ f.sql.prepare('UPDATE inventory_items SET current_qty=0 WHERE id=?').run(authenticityItemId);
+ const inputs=Object.fromEntries(Object.entries(f.inputItemIds).filter(([input])=>input!==name));
+ const response=await f.get();
+ assert.equal(response.status,200,await response.clone().text());
+ const current=await response.json();
+ const stage=current.stages.find(item=>item.id==='packaging');
+ assert.equal(stage.inputs.some(item=>item.name===name),false);
+ assert.ok(stage.inputs.some(item=>item.name===label));
+ assert.equal(current.mappings.some(item=>item.stageId===stage.id&&item.input===name),false);
+ const r=await f.post({...body(f),inputItemIds:inputs});
+ assert.equal(r.status,200,await r.clone().text());
+ assert.equal((await r.json()).lot,'ASSEMBLY-LOT');
+ const trace=JSON.parse(f.sql.prepare('SELECT input_trace_json FROM stapler_pilot_records').get().input_trace_json);
+ assert.equal(trace.some(item=>item.itemId===authenticityItemId),false);
+ assert.ok(trace.some(item=>item.itemId===f.inputItemIds[label]&&item.qty===1));
+ assert.ok(policy.stageById('packaging').inputs.some(item=>item.name===name));
 });
 test('pilot packaging rejects a fresh or missing source lot without any business mutation',async t=>{
  for(const mode of ['mismatch','blank-source']){const f=await fixture(t),input=body(f);if(mode==='mismatch')input.outputLotNumber='NEW-LOT';else f.sql.exec("UPDATE inventory_items SET lot_number='' WHERE id='INPUT-0'");const before=f.snapshot(),r=await f.post(input);assert.equal(r.status,400,await r.clone().text());assert.match((await r.json()).error,/لات|Lot/);assert.equal(f.snapshot(),before);}

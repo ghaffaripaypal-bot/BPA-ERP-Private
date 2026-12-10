@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {injectionMoldCatalog} from '../lib/injection-mold-catalog.mjs';
+import {isMoldedCatalogItem} from '../lib/injection-mold-catalog.mjs';
 import type {InjectionWorkbookReference} from '../lib/injection-mold-workbook-reference.mjs';
 import {InjectionWorkbookReferenceSummary} from './InjectionWorkbookReferenceSummary';
 
@@ -8,7 +8,7 @@ export function BomInjectionWorkbookReference({catalogItemId,partCode}:{catalogI
  const [open,setOpen]=useState(false);
  const [references,setReferences]=useState<InjectionWorkbookReference[]|null>(null);
  const [error,setError]=useState('');
- const matched=injectionMoldCatalog.some(mold=>mold.catalogCodes.includes(partCode));
+ const matched=isMoldedCatalogItem({id:catalogItemId,code:partCode});
  useEffect(()=>{
   if(!open||!matched)return;
   const controller=new AbortController();

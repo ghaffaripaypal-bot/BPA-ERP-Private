@@ -18,3 +18,39 @@ test('matching physical custody gives a delegated account the same packaging for
   }
  } finally {await browser.close();}
 });
+
+test('fresh packing of a pinned old BOM submits ordinary materials while independent printing still selects the old Lot',{timeout:180000},async t=>{
+ const server=await startPushFixtureServer({dependencyEntries:entries,stableRun:true});t.after(()=>server.close());
+ const browser=await chromium.launch({headless:true});
+ const output=process.env.BPA_BROWSER_ARTIFACT_ROOT||'output/qc-authenticity-packaging-apply';
+ await mkdir(output,{recursive:true});
+ try{
+  for(const width of [1440,390]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   page.setDefaultTimeout(10_000);
+   const errors=[];page.on('pageerror',error=>errors.push(String(error)));
+   await page.goto(server.url+'/tests/fixtures/warehouse-qc-packaging.html?auth-policy');
+   const form=page.locator('form[data-draft-id="packaging:batch:new"]');
+   await form.getByLabel('محصول مونتاژشده تحویل‌گرفته‌شده برای بسته‌بندی',{exact:true}).selectOption('Q1');
+   await form.getByLabel('تعداد تحویلی از مونتاژ',{exact:true}).fill('20');
+   await form.getByLabel('تعداد بسته‌بندی‌شده',{exact:true}).fill('20');
+   assert.equal(await form.getByLabel('نسخه BOM',{exact:true}).inputValue(),'BOM 1');
+   assert.equal(await form.locator('input[name=finalLot]').inputValue(),'TEST-LOT');
+   assert.equal(await form.getByText('لیبل اصالت کالا',{exact:true}).count(),0);
+   assert.equal(await form.getByRole('option',{name:/AUTH-LOT/}).count(),0);
+   await form.locator('tbody tr').filter({has:page.locator('td b').filter({hasText:/^لیبل عادی محصول$/})}).locator('select').selectOption('IL');
+   await form.locator('tbody tr').filter({has:page.locator('td b').filter({hasText:/^جعبه$/})}).locator('select').selectOption('IB');
+   await page.locator('.authenticity-action select').selectOption('PRINT');
+   assert.equal(await page.getByRole('button',{name:'چاپ درخواست اصالت',exact:true}).isEnabled(),true);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   await form.screenshot({path:output+'/archived-packaging-'+width+'.png'});
+   await form.getByRole('button',{name:'ثبت لیبل و جعبه؛ آماده تحویل به قوام‌زاده',exact:true}).click();
+   await page.getByText('لیبل و جعبه ثبت شد؛ بچ آماده دریافت شمارش‌شده قوام‌زاده است.',{exact:true}).waitFor();
+   const [write]=await page.evaluate(()=>window.packagingWrites);
+   assert.deepEqual([write.sourceReleaseId,write.finalLot,write.packedQty],['Q1','TEST-LOT',20]);
+   assert.deepEqual(write.consumptions.map(line=>[line.bomLineId,line.inventoryItemId]),[['BOX','IB'],['NORMAL-LABEL','IL']]);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  }
+ }finally{await browser.close();}
+});

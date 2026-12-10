@@ -155,7 +155,7 @@ const settings = ["settings/general", "settings/master-definitions", "settings/s
 async function phase3Fixture(options = {}) {
   const f = await fixture(options);
   f.db.exec("PRAGMA query_only=OFF");
-  const additions = { inventory_items: "warehouses", inventory_movements: "warehouses", inventory_catalog:"catalog", bom_lines: "catalog", el009_order_policy:"catalog",el009_line_policy:"catalog",el009_policy_cutover:"catalog",cleanroom_material_requests: "cleanroom-material-requests", cleanroom_material_request_lines: "cleanroom-material-requests", assembly_consumptions: "workflow-records", packaging_consumptions: "packaging-batches", master_definitions: "master-definitions", work_shifts: "payroll" };
+  const additions = { inventory_items: "warehouses", inventory_movements: "warehouses", inventory_catalog:"catalog", bom_lines: "catalog", el009_order_policy:"catalog",el009_line_policy:"catalog",el009_policy_cutover:"catalog",cleanroom_material_requests: "cleanroom-material-requests", cleanroom_material_request_lines: "cleanroom-material-requests", assembly_consumptions: "workflow-records", packaging_consumptions: "packaging-batches", packaging_carton_stages: "packaging-batches", master_definitions: "master-definitions", work_shifts: "payroll" };
   for (const [table, owner] of Object.entries(additions)) {
     const sql = sourceSql(owner);
     const create = sql.find((statement) => new RegExp(`EXISTS ${table}\\s*\\(`).test(statement));
@@ -316,6 +316,25 @@ test("consumption variance uses the explicit order, its BOM and recorded quantit
   assert.equal(unknown.standardQty, null); assert.equal(unknown.varianceQty, null);
   assert.equal((await f.request("reports/consumption-variance")).status, 400);
   assert.deepEqual((await (await f.request("reports/consumption-variance?orderId=missing")).json()).data, []);
+});
+test('v1 variance retains old label actuals and excludes only a persisted matching label and BOM',async t=>{
+ const f=await phase3Fixture();t.after(()=>f.db.close());
+ f.db.exec('PRAGMA query_only=OFF');
+ f.insert('bom_lines',{id:'AUTH-L',bom_revision_id:'bom1',section:'بسته‌بندی',item_name:'برچسب اصالت',item_code:'EL006',quantity:'1',unit:'عدد'});
+ for(const [id,bomRevisionId,packedQty] of [['PACK-NEW','bom1',13],['PACK-OTHER','other-revision',3]]){
+  f.insert('packaging_batches',{id,source_workflow_record_id:'flow1',bom_revision_id:bomRevisionId,packed_qty:packedQty});
+  f.insert('packaging_carton_stages',{packaging_batch_id:id,recipe_json:JSON.stringify({authenticityExcludedBomLineIds:['AUTH-L','AUTH-L']}),declared_qty:packedQty});
+ }
+ f.insert('packaging_consumptions',{id:'AUTH-OLD',bom_line_id:'AUTH-L',item_name:'برچسب اصالت',unit:'عدد',quantity:8,packaging_batch_id:'pack1'});
+ f.db.exec('PRAGMA query_only=ON');
+ const before=f.snapshot();
+ const response=await f.request(reports[4]);
+ assert.equal(response.status,200,await response.clone().text());
+ const {data}=await response.json();
+ const auth=data.find(row=>row.bomLineId==='AUTH-L'),regular=data.find(row=>row.bomLineId==='line2');
+ assert.deepEqual([auth.basisQty,auth.standardQty,auth.actualQty,auth.varianceQty],[11,11,8,-3]);
+ assert.deepEqual([regular.basisQty,regular.standardQty,regular.actualQty,regular.varianceQty],[24,6,3,-3]);
+ assert.equal(f.snapshot(),before);
 });
 test('EL009 v1 variance applies the evidenced era and refuses mixed activity',()=>{
  const resource=load(resolve(root,'app/api/v1/_phase3-consumption.ts'),{}).consumptionReport;

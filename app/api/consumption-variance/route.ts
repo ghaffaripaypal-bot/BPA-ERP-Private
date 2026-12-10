@@ -7,7 +7,7 @@ import { el009VarianceAmount } from "../../lib/el009-variance-policy.mjs";
 import { isFactoryManager } from "../../lib/system-access.mjs";
 import { permissionAllows } from "../../lib/access-policy.mjs";
 import { existingWarehouseReadIds } from '../../lib/warehouse-settings.mjs';
-import { mergeAssemblyVarianceActuals, readModuleReceiptVarianceActuals } from '../../lib/consumption-variance-actuals.mjs';
+import { mergeAssemblyVarianceActuals, packagingStandardApplies, readModuleReceiptVarianceActuals } from '../../lib/consumption-variance-actuals.mjs';
 
 function canView(user: AuthUser) {
   return isProductionManager(user) || ((isFactoryManager(user)||existingWarehouseReadIds(user).length>0)&&permissionAllows(user,'consumption-variance','view')) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle);
@@ -67,11 +67,14 @@ export async function GET(request: Request) {
       .bind(selectedId).first<{ id: string; orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; workDate: string; targetCount: number; responsibleName: string; status: string; planMonth: string }>();
     if (!order) return Response.json({ error: "دستور تولید پیدا نشد." }, { status: 404 });
 
-    const hasCutoverSchema=await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bom_plan_cutovers'").first();
+    const [hasCutoverSchema,hasCartonSchema]=await Promise.all([
+      d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bom_plan_cutovers'").first(),
+      d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='packaging_carton_stages'").first(),
+    ]);
     const amended=hasCutoverSchema && Boolean(await d1.prepare("SELECT 1 FROM bom_plan_cutovers WHERE scope='order' AND entity_id=? LIMIT 1").bind(order.id).first());
     const basisColumns=amended?'s.accepted AS segmentAccepted,s.packed AS segmentPacked,(SELECT revision_no FROM bom_revisions WHERE id=s.revision_id) AS segmentRevisionNo':'NULL AS segmentAccepted,NULL AS segmentPacked,NULL AS segmentRevisionNo';
     const lineSource=amended?'bom_order_segment_quantities s JOIN bom_lines b ON b.bom_revision_id=s.revision_id':'bom_lines b';
-    const [bomLines, production, assemblyActual, packaging, packagingActual] = await Promise.all([
+    const [bomLines, production, assemblyActual, packaging, packagingActual, packagingOmissions] = await Promise.all([
       d1.prepare(`SELECT b.id,b.bom_revision_id as bomRevisionId,b.section,b.item_name as itemName,b.item_code as itemCode,b.quantity,b.unit,b.notes,${basisColumns},
         b.catalog_item_id as catalogItemId,c.code as catalogCode,c.base_unit as baseUnit,p.policy as el009LinePolicy
         FROM ${lineSource} LEFT JOIN inventory_catalog c ON c.id=b.catalog_item_id LEFT JOIN el009_line_policy p ON p.line_id=b.id WHERE ${amended?'s.order_id':'b.bom_revision_id'}=? ORDER BY b.section,b.item_name,b.bom_revision_id`).bind(amended?order.id:order.bomRevisionId)
@@ -96,10 +99,17 @@ export async function GET(request: Request) {
         JOIN workflow_records w ON w.id = b.source_workflow_record_id
         WHERE w.work_order_code = ? AND COALESCE(w.result,'') <> 'cancelled' GROUP BY c.bom_line_id`).bind(order.orderCode)
         .all<{ bomLineId: string; itemName: string; minUnit:string; unit: string; actualQty: number }>(),
+      hasCartonSchema?d1.prepare(`SELECT l.id as bomLineId,SUM(b.packed_qty) as omittedQty FROM packaging_batches b
+        JOIN workflow_records w ON w.id=b.source_workflow_record_id JOIN bom_lines l ON l.bom_revision_id=b.bom_revision_id
+        WHERE w.work_order_code IN (?,?) AND COALESCE(w.result,'')<>'cancelled' AND NOT (${packagingStandardApplies('b','l')})
+        ${amended?`AND EXISTS(SELECT 1 FROM bom_order_revision_segments s WHERE s.order_id=? AND s.revision_id=l.bom_revision_id
+          AND (s.unchanged OR w.bom_revision_id=s.revision_id OR (s.accepts_legacy AND COALESCE(w.bom_revision_id,'')='')))`:''}
+        GROUP BY l.id`).bind(...(amended?[order.id,order.orderCode,order.id]:[order.orderCode,order.orderCode])).all<{bomLineId:string;omittedQty:number}>():{results:[]},
     ]);
     const receiptActual = await readModuleReceiptVarianceActuals(d1, order,Boolean(amended));
     const assemblyByLine = mergeAssemblyVarianceActuals(assemblyActual.results, receiptActual);
     const packagingByLine = new Map(packagingActual.results.map((row) => [row.bomLineId, row]));
+    const omittedByLine = new Map(packagingOmissions.results.map(row=>[row.bomLineId,row.omittedQty]));
     const el009Rows=bomLines.results.filter(line=>line.catalogCode?.toUpperCase()==='EL009'||line.itemCode?.toUpperCase()==='EL009');
     const policy=el009Rows.length?await d1.prepare("SELECT p.policy,c.applied_at as cutover FROM el009_order_policy p CROSS JOIN el009_policy_cutover c WHERE p.order_id=? AND c.id='owner-500-v1'").bind(order.id).first<{policy:string;cutover:string}>():null;
     const activities=el009Rows.length?await d1.prepare(`SELECT l.bom_line_id as lineId,a.created_at FROM assembly_consumptions a JOIN cleanroom_material_request_lines l ON l.id=a.request_line_id WHERE a.production_order_id=?
@@ -110,7 +120,8 @@ export async function GET(request: Request) {
     const rows = bomLines.results.filter((line) => stageFor(line) !== "excluded").map((line) => {
       const stage = stageFor(line) as "assembly" | "packaging";
       const actual = (stage === "assembly" ? assemblyByLine : packagingByLine).get(line.id);
-      const basisQty = stage === "assembly" ? Number(line.segmentAccepted ?? production?.accepted ?? 0) : Number(line.segmentPacked ?? packaging?.packed ?? 0);
+      const basisQty = stage === "assembly" ? Number(line.segmentAccepted ?? production?.accepted ?? 0)
+        : Math.max(0,Number(line.segmentPacked ?? packaging?.packed ?? 0)-(omittedByLine.get(line.id)??0));
       const isEl009=line.catalogCode?.toUpperCase()==='EL009'||line.itemCode?.toUpperCase()==='EL009';
       const verified=isEl009&&line.catalogCode?.toUpperCase()==='EL009'&&line.catalogItemId&&line.baseUnit?el009VarianceAmount({line:{...line,productName:order.productName},catalog:{id:line.catalogItemId,code:line.catalogCode,baseUnit:line.baseUnit},policy:policy?.policy,cutover:policy?.cutover,activity:[...activities.results.filter(a=>a.lineId===line.id),...bases.results.filter(a=>a.stage===stage&&(!amended||a.revisionId===line.bomRevisionId))]}):null;
       const unitMismatch=Boolean(actual&&(actual.unit!==line.baseUnit||actual.minUnit!==line.baseUnit));

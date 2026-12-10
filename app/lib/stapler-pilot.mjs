@@ -1,3 +1,5 @@
+import {isAuthenticityBomLine} from './bom-authenticity-policy.mjs';
+
 export const STAPLER_PRODUCT = {
   code: "STP-60P",
   name: "استپلر 60P",
@@ -50,6 +52,12 @@ export const STAPLER_STAGES = [
 
 export function stageById(id) {
   return STAPLER_STAGES.find((stage) => stage.id === id) || null;
+}
+
+/** @param {(typeof STAPLER_STAGES)[number]} stage */
+export function staplerStandardStageInputs(stage) {
+  if (stage.id !== "packaging") return stage.inputs;
+  return stage.inputs.filter(input => !isAuthenticityBomLine({itemName:input.name}));
 }
 
 export function stageOutputCode(name) {

@@ -1,3 +1,5 @@
+import {injectionClipByCode,matchesInjectionClip} from './injection-clip-identities.mjs';
+
 // Approved corrected washing worksheet + owner's 30 Mehr printing/laser and
 // valve rulings. Exact existing master codes only; no broad silicone exemption.
 export const processingRuleVersion='owner-14050903-v2';
@@ -25,7 +27,7 @@ rules.get('ET035').wash.reason='طبق تأیید مدیر، سیلیکون نا
 set('ET046 ET047 ET048',21,'conditional',[step('RO2',30,80,'مرحله اول'),step('RO3',30,80,'مرحله دوم')],'nonInjected');
 set('ET019 ET020 ET022 ET030',22,'required',[step('RO2',20,80,'بدون محلول')]);
 set('ET001 ET002 ET003',23,'required',[step('RO3',20,60,'با محلول')]);
-set('EC004 EC005 EC006',24,'exempt');set('EC007 EC008 EC009',25,'exempt');set('HPA-M HPA-L HPA-XL',26,'exempt');
+set('EC004 EC005 EC006',24,'exempt');set('EC007 EC008 EC009',25,'exempt');
 set('EC010 EC011 EC012',27,'required',[step('RO3',30,null,'بدون محلول')]);
 set('EC016 EC017 EC018 ET056 ET057 ET058 EP045',12,'exempt');
 set('ET032 ET033 ET034 ET036 ET037 ET038 ET049 ET078',20,'exempt');
@@ -33,9 +35,14 @@ for(const code of ['ET032','ET033','ET034','ET036','ET037','ET038','ET049','ET07
 for(const code of ['ET014','ET015','ET050','ET028','ET043','ET045','ES016','ES017','ES008']){if(!rules.has(code))rules.set(code,{code,wash:{mode:'not_specified',steps:[],condition:''},print:false,laser:false});rules.get(code).print=true;}
 for(const code of ['ES021','ES009'])rules.get(code).laser=true;
 export const processingRules=[...rules.values()];
-export function processingRule(code){return rules.get(String(code).toUpperCase())||{code,wash:{mode:'not_specified',steps:[],condition:''},print:false,laser:false};}
-export function requiredProcessing(code,context={}){
- const rule=processingRule(code),stages=[];let wash=rule.wash.mode==='required';
+export function processingRule(code,catalogItemId=''){
+ const clip=injectionClipByCode(code);
+ if(clip&&matchesInjectionClip(clip,{id:catalogItemId,code}))
+  return {code,sourceRow:26,wash:{mode:'exempt',steps:[],condition:''},print:false,laser:false};
+ return rules.get(String(code).toUpperCase())||{code,wash:{mode:'not_specified',steps:[],condition:''},print:false,laser:false};
+}
+export function requiredProcessing(code,context={},catalogItemId=''){
+ const rule=processingRule(code,catalogItemId),stages=[];let wash=rule.wash.mode==='required';
  if(rule.wash.mode==='conditional'){
   if(rule.wash.condition==='deburred'){if(typeof context.deburred!=='boolean')throw Error('انجام یا عدم انجام پلیسه‌گیری را مشخص کنید.');wash=context.deburred;}
   if(rule.wash.condition==='nonInjected'){if(typeof context.injected!=='boolean')throw Error('تزریقی بودن هولدر را مشخص کنید.');wash=!context.injected;}

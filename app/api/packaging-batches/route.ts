@@ -3,18 +3,24 @@ import {physicalPackagingCustody,physicalPackagingCustodyFence} from '../../lib/
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {inheritedPackagingLot} from '../../lib/packaging-lot.mjs';
 import {warehouseActionScope} from "../../../db/warehouse-access";
-import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging,packagingFreeStockGuard,validateDeferredPackagingLines} from '../../lib/physical-packaging-policy.mjs';
+import {PHYSICAL_PACKAGING_VERSION,newPhysicalPackagingRequirements,packagingFreeStockGuard,validateDeferredPackagingLines} from '../../lib/physical-packaging-policy.mjs';
 import {cartonStageInsert} from '../../lib/physical-packaging.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { calculatePackagingConsumption, PackagingInputError, packagingUnit, packagingMaterialKind } from "../../lib/packaging-consumption.mjs";
 import {qcStockMovementGuard,qcMovementErrorResponse,ensureQcReceiptSchema,qcReceiptAllowedSql,effectiveQcStatusSql} from '../../lib/qc-receipt-policy.mjs';
 import {STAPLER_PACKAGING_RULE_SOURCE} from '../../lib/stapler-packaging-rules.mjs';
-import {readLabelHandoff,isDaneshDeferredLine,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
+import {readLabelHandoff,calculateHandoffLabelQuantity} from '../../lib/assembly-label-handoff.mjs';
+import {isAuthenticityBomLine} from '../../lib/bom-authenticity-policy.mjs';
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import { requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 
 type ConsumptionInput = { bomLineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
+type PackagingBomLine = {
+  id: string; bomRevisionId: string; section: string; itemName: string; itemCode: string;
+  catalogItemId: string; catalogCode: string; catalogName: string; quantity: string; unit: string;
+  notes: string; el009LinePolicy?: string; allowedCatalogIds?: string[]; ruleSource?: string;
+};
 
 function amount(value: unknown) {
   return Math.round((Number(value) || 0) * 1000) / 1000;
@@ -102,11 +108,11 @@ async function loadData(d1: D1Database, canReceive=false) {
   // warehouse operation or visibility outside the active packaging warehouse.
   const packagingItems=await d1.prepare(`SELECT i.id,i.warehouse_id as warehouseId,i.catalog_item_id as catalogItemId,
     i.item_name as itemName,i.unit,i.lot_number as lotNumber,i.current_qty as currentQty,
-    w.code as warehouseCode,w.name as warehouseName,COALESCE(c.code,'') as catalogCode
+    w.code as warehouseCode,w.name as warehouseName,COALESCE(c.code,'') as catalogCode,COALESCE(c.name,'') as catalogName
     FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id
     LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id
     WHERE w.code='WH-PACK' AND w.is_active=1 AND (COALESCE(i.catalog_item_id,'')='' OR c.is_active=1)
-    ORDER BY i.item_name,i.lot_number,i.id`).all();
+    ORDER BY i.item_name,i.lot_number,i.id`).all<{itemName:string;catalogItemId:string;catalogCode:string;catalogName:string}>();
   const sources = await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_record_id as sourceWorkflowRecordId,
     q.item_name as productName, q.quantity, q.quantity as declaredQty, (SELECT received_qty FROM packaging_receipts WHERE source_release_id=q.id) as receivedQty, (SELECT discrepancy_reason FROM packaging_receipts WHERE source_release_id=q.id) as discrepancyReason, q.received_by_name as receivedByName, q.lot_number as lotNumber, q.received_at as receivedAt,
     w.id as warehouseId, w.name as warehouseName,
@@ -143,7 +149,7 @@ async function loadData(d1: D1Database, canReceive=false) {
   const grouped = new Map<string, Record<string, unknown>[]>();
   for (const row of consumptions.results) grouped.set(String(row.packagingBatchId), [...(grouped.get(String(row.packagingBatchId)) || []), row]);
   const pendingReceipts=await d1.prepare(`SELECT q.id,q.release_no as releaseNo,q.item_name as productName,q.quantity as declaredQty,q.lot_number as lotNumber,q.created_at as createdAt,wf.bom_revision_id as bomRevisionId,wf.bom_revision_no as bomRevisionNo,${effectiveQcStatusSql('q')} as qcStatus,CASE WHEN ${qcReceiptAllowedSql('q')} OR q.status='received' THEN 1 ELSE 0 END as canReceive FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id JOIN workflow_records wf ON wf.id=q.source_record_id WHERE q.source_type='production' AND w.code IN ('WH-PACK','PACKING') AND w.is_active=1 AND NOT EXISTS(SELECT 1 FROM packaging_receipts r WHERE r.source_release_id=q.id) AND (${qcReceiptAllowedSql('q')} OR q.status='received') ORDER BY q.created_at DESC`).all();
-  return { flowVersion:PHYSICAL_PACKAGING_VERSION,canRecord:canReceive,pendingReceipts:pendingReceipts.results.map((row:Record<string,unknown>)=>({...row,canReceive:canReceive && Boolean(row.canReceive)})), packagingItems:packagingItems.results, sources: sources.results.map((source:Record<string,unknown>)=>{const {operationDetails,...row}=source;return {...row,labelHandoff:readLabelHandoff(operationDetails)};}), batches: batches.results.map((batch) => ({ ...batch, consumptions: grouped.get(String(batch.id)) || [] })), authenticityBatches: authenticityBatches.results };
+  return { flowVersion:PHYSICAL_PACKAGING_VERSION,canRecord:canReceive,pendingReceipts:pendingReceipts.results.map((row:Record<string,unknown>)=>({...row,canReceive:canReceive && Boolean(row.canReceive)})), packagingItems:packagingItems.results.filter(item=>!isAuthenticityBomLine(item)), sources: sources.results.map((source:Record<string,unknown>)=>{const {operationDetails,...row}=source;return {...row,labelHandoff:readLabelHandoff(operationDetails)};}), batches: batches.results.map((batch) => ({ ...batch, consumptions: grouped.get(String(batch.id)) || [] })), authenticityBatches: authenticityBatches.results };
 }
 
 export async function GET(request: Request) {
@@ -183,7 +189,7 @@ export async function POST(request: Request) {
     if([payload.boxScrapQty,payload.cartonScrapQty].some(value=>typeof value==='boolean') || !Number.isSafeInteger(boxScrapQty) || boxScrapQty<0 || !Number.isSafeInteger(cartonScrapQty) || cartonScrapQty<0)
       return Response.json({error:'تعداد ضایعات جعبه و کارتن باید عدد صحیح نامنفی باشد.'},{status:400});
     const inputConsumptions = Array.isArray(payload.consumptions) ? payload.consumptions as ConsumptionInput[] : [];
-    if (!sourceReleaseId || !packagingDate || packedQty <= 0 || !inputConsumptions.length) return Response.json({ error: "بچ مونتاژ، تاریخ، Lot نهایی، تعداد بسته‌بندی و اقلام مصرفی الزامی است." }, { status: 400 });
+    if (!sourceReleaseId || !packagingDate || packedQty <= 0) return Response.json({ error: "بچ مونتاژ، تاریخ، Lot نهایی و تعداد بسته‌بندی الزامی است." }, { status: 400 });
     if(payload.flowVersion!==PHYSICAL_PACKAGING_VERSION)return Response.json({error:"فرم بسته‌بندی تغییر کرده است؛ صفحه را تازه کنید."},{status:409});
     if(cartonScrapQty)return Response.json({error:"مصرف و ضایعات کارتن در مرحله قوام‌زاده ثبت می‌شود."},{status:400});
     const source = await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_record_id as sourceWorkflowRecordId,
@@ -226,18 +232,26 @@ export async function POST(request: Request) {
     const assemblyWarehouse = returnedToAssemblyQty > 0 ? await d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1 LIMIT 1").first<{ id: string }>() : null;
     if (returnedToAssemblyQty > 0 && !assemblyWarehouse) return Response.json({error:"انبار مونتاژ فعال برای دریافت مرجوعی تعریف نشده است."},{status:400});
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
-    const catalogColumn = bomColumns.results.some(row=>row.name==='catalog_item_id') ? 'catalog_item_id' : "''";
-    const bomLines = await d1.prepare(`SELECT b.id, b.bom_revision_id as bomRevisionId, b.section, b.item_name as itemName, b.item_code as itemCode, ${catalogColumn==='catalog_item_id'?'b.catalog_item_id':catalogColumn} as catalogItemId, b.quantity, b.unit, b.notes, lp.policy as el009LinePolicy FROM bom_lines b LEFT JOIN el009_line_policy lp ON lp.line_id=b.id WHERE b.bom_revision_id = ?`).bind(source.bomRevisionId).all<{ id: string; bomRevisionId:string; section: string; itemName: string; itemCode: string; catalogItemId: string; quantity: string; unit: string }>();
-    const split=splitPhysicalPackaging(bomLines.results.filter(isDaneshDeferredLine));
+    const catalogColumn = bomColumns.results.some(row=>row.name==='catalog_item_id') ? 'b.catalog_item_id' : "''";
+    const bomSnapshotSql = `SELECT json_group_array(json_object(
+      'id',id,'bomRevisionId',bomRevisionId,'section',section,'itemName',itemName,'itemCode',itemCode,'catalogItemId',catalogItemId,
+      'catalogCode',catalogCode,'catalogName',catalogName,'quantity',quantity,'unit',unit,'notes',notes,'el009LinePolicy',el009LinePolicy))
+      FROM (SELECT b.id,b.bom_revision_id AS bomRevisionId,b.section,b.item_name AS itemName,b.item_code AS itemCode,
+        ${catalogColumn} AS catalogItemId,c.code AS catalogCode,c.name AS catalogName,b.quantity,b.unit,b.notes,lp.policy AS el009LinePolicy
+        FROM bom_lines b LEFT JOIN inventory_catalog c ON c.id=${catalogColumn}
+        LEFT JOIN el009_line_policy lp ON lp.line_id=b.id WHERE b.bom_revision_id=? ORDER BY b.id)`;
+    const bomSnapshot = (await d1.prepare(`SELECT (${bomSnapshotSql}) AS snapshot`).bind(source.bomRevisionId).first<{snapshot:string}>())?.snapshot || '[]';
+    const split = newPhysicalPackagingRequirements(JSON.parse(bomSnapshot) as PackagingBomLine[]);
+    if(inputConsumptions.some(input=>split.authenticityExcludedBomLineIds.includes(String(input.bomLineId || ''))))
+      return Response.json({error:'برچسب اصالت از ثبت تازهٔ بسته‌بندی برداشته شده است؛ فرم را تازه کنید.'},{status:409});
     if(!split.carton.some(line=>packagingMaterialKind(line)==='carton'))return Response.json({error:'ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.'},{status:409});
-    const effectiveBomLines: Array<{id:string;section:string;itemName:string;itemCode:string;catalogItemId:string;quantity:string;unit:string;el009LinePolicy?:string;allowedCatalogIds?:string[];ruleSource?:string}>=split.product;
-    const requiredPackagingLines = effectiveBomLines;
-    if (!requiredPackagingLines.length) return Response.json({ error: "برای BOM این محصول هیچ قلم بسته‌بندی تعریف نشده است." }, { status: 400 });
+    const requiredPackagingLines = split.product;
+    if (!requiredPackagingLines.length && !split.authenticityExcludedBomLineIds.length) return Response.json({ error: "برای BOM این محصول هیچ قلم بسته‌بندی تعریف نشده است." }, { status: 400 });
     const calculated = calculatePackagingConsumption(requiredPackagingLines, packedQty);
     const handoffCatalog=await d1.prepare('SELECT id,code,name,base_unit as baseUnit,is_active as isActive FROM inventory_catalog WHERE is_active=1').all<{id:string;code:string;baseUnit:string}>();
     try{split.carton=validateDeferredPackagingLines(split.carton,packedQty,handoffCatalog.results,source.productName);}catch(error){return Response.json({error:error instanceof Error?error.message:'تعریف مرحله کارتن معتبر نیست.'},{status:409});}
-    const bomById = new Map(effectiveBomLines.map((line) => [line.id, line]));
-    const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string; quantity:string; el009LinePolicy?:string; allowedCatalogIds?:string[] }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogItemId:string;catalogCode:string }; quantity: number; basis?:unknown }> = [];
+    const bomById = new Map(requiredPackagingLines.map((line) => [line.id, line]));
+    const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string; quantity:string; el009LinePolicy?:string; allowedCatalogIds?:string[] }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogItemId:string; catalogCode:string; catalogName:string }; quantity: number; basis?:unknown }> = [];
     const seenLines = new Set<string>();
     for (const input of inputConsumptions) {
       const bom = bomById.get(String(input.bomLineId || ""));
@@ -251,15 +265,16 @@ export async function POST(request: Request) {
         WHERE i.id = ? AND i.warehouse_id = ? AND w.code = 'WH-PACK'`).bind(String(input.inventoryItemId || ""), materialsWarehouse.id)
         .first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
       if (!item || item.id === source.sourceInventoryItemId || quantity > Number(item.currentQty)) return Response.json({ error: `موجودی قلم بسته‌بندی «${bom.itemName}» کافی یا معتبر نیست.` }, { status: 400 });
-      const identity = await d1.prepare(`SELECT i.catalog_item_id as catalogItemId, c.code as itemCode,c.is_active as catalogActive FROM inventory_items i LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE i.id=?`).bind(item.id).first<{catalogItemId:string;itemCode:string;catalogActive:number}>();
+      const identity = await d1.prepare(`SELECT i.catalog_item_id as catalogItemId, c.code as itemCode,c.name as catalogName,c.is_active as catalogActive FROM inventory_items i LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id WHERE i.id=?`).bind(item.id).first<{catalogItemId:string;itemCode:string;catalogName:string;catalogActive:number}>();
+      if(identity&&isAuthenticityBomLine({...identity,itemName:item.itemName}))return Response.json({error:'برچسب اصالت برای مصرف تازهٔ بسته‌بندی قابل انتخاب نیست.'},{status:400});
       const identityMatches = bom.allowedCatalogIds ? Boolean(identity?.catalogActive && bom.allowedCatalogIds.includes(identity.catalogItemId)) : bom.catalogItemId ? identity?.catalogItemId === bom.catalogItemId : bom.itemCode ? identity?.itemCode === bom.itemCode : item.itemName.trim() === bom.itemName.trim();
       const declaredCode=String(bom.itemCode||'').trim().toUpperCase();
       const codeMatches=!declaredCode||declaredCode==='/'||(identity?.itemCode?.toUpperCase()===declaredCode&&handoffCatalog.results.filter(c=>c.code.toUpperCase()===declaredCode).length===1);
       const expectedUnit=labelRequirement?.unit||bom.unit;
       if (!identityMatches || !codeMatches || !identity?.catalogActive || (packagingUnit(expectedUnit) && packagingUnit(item.unit) !== packagingUnit(expectedUnit))) return Response.json({error:`هویت یا واحد موجودی «${bom.itemName}» با BOM تطبیق ندارد؛ تبدیل واحد تأییدشده لازم است.`},{status:400});
-      selected.push({ bom, item:{...item,catalogItemId:identity?.catalogItemId||'',catalogCode:identity?.itemCode||''}, quantity, ...(labelRequirement?.conversion?{basis:{bomRevisionId:source.bomRevisionId,bomLineId:bom.id,originalQuantity:bom.quantity,originalUnit:bom.unit,conversion:labelRequirement.conversion,amountApproval:labelRequirement.amountApproval||null}}:{}) });
+      selected.push({ bom, item:{...item,catalogItemId:identity?.catalogItemId||'',catalogCode:identity?.itemCode||'',catalogName:identity?.catalogName||''}, quantity, ...(labelRequirement?.conversion?{basis:{bomRevisionId:source.bomRevisionId,bomLineId:bom.id,originalQuantity:bom.quantity,originalUnit:bom.unit,conversion:labelRequirement.conversion,amountApproval:labelRequirement.amountApproval||null}}:{}) });
     }
-    if (!selected.length) return Response.json({ error: "حداقل یک قلم بسته‌بندی معتبر ثبت کنید." }, { status: 400 });
+    if (!selected.length && requiredPackagingLines.length) return Response.json({ error: "حداقل یک قلم بسته‌بندی معتبر ثبت کنید." }, { status: 400 });
     const selectedIds = new Set(selected.map((row) => row.bom.id));
     const missingLines = requiredPackagingLines.filter((line) => !selectedIds.has(line.id));
     if (missingLines.length) return Response.json({ error: `قلم بسته‌بندی «${missingLines[0].itemName}» باید به موجودی واقعی متصل و مقدار مصرف آن ثبت شود.` }, { status: 400 });
@@ -283,6 +298,7 @@ export async function POST(request: Request) {
       d1.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND lot_number=? AND (item_name=? OR catalog_item_id=?))=1 AND EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND catalog_item_id=? AND unit='عدد' AND warehouse_id=? AND item_name=? AND lot_number=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(source.warehouseId,source.sourceLot,source.productName,output.id,source.sourceInventoryItemId,output.id,source.warehouseId,source.productName,source.sourceLot),
       d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND is_active=1 AND (code IN ('WH-FP','WH-FIN') OR warehouse_type='finished')) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(finalWarehouse.id),
       await qcStockMovementGuard(d1,source.productName,source.sourceLot),
+      d1.prepare(`SELECT CASE WHEN (${bomSnapshotSql})=? THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(source.bomRevisionId,bomSnapshot),
       ...([d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM workflow_records wf JOIN bom_revisions b ON b.id=wf.bom_revision_id JOIN products p ON p.id=b.product_id
         WHERE wf.id=? AND wf.bom_revision_id=? AND wf.bom_revision_no=? AND p.id=? AND p.code=?
         AND COALESCE((SELECT details_json FROM record_operation_details WHERE record_id=wf.id AND record_type='production'),'{}')=?)
@@ -323,9 +339,9 @@ export async function POST(request: Request) {
         ...(row.item.catalogCode.toUpperCase()==='EL009'?[d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM el009_line_policy WHERE line_id=? AND policy=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(row.bom.id,row.bom.el009LinePolicy)]:[]),
         await qcStockMovementGuard(d1,row.item.itemName,row.item.lotNumber),
         ...([d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id JOIN warehouses w ON w.id=i.warehouse_id
-          WHERE i.id=? AND i.warehouse_id=? AND i.item_name=? AND i.lot_number=? AND i.unit=? AND i.catalog_item_id=? AND c.code=? AND c.base_unit=? AND c.is_active=1 AND w.code='WH-PACK' AND w.is_active=1)
+          WHERE i.id=? AND i.warehouse_id=? AND i.item_name=? AND i.lot_number=? AND i.unit=? AND i.catalog_item_id=? AND c.code=? AND c.name=? AND c.base_unit=? AND c.is_active=1 AND w.code='WH-PACK' AND w.is_active=1)
           AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1
-          THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(row.item.id,materialsWarehouse.id,row.item.itemName,row.item.lotNumber,row.item.unit,row.item.catalogItemId,row.item.catalogCode,row.item.unit,row.item.catalogCode)]),
+          THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(row.item.id,materialsWarehouse.id,row.item.itemName,row.item.lotNumber,row.item.unit,row.item.catalogItemId,row.item.catalogCode,row.item.catalogName,row.item.unit,row.item.catalogCode)]),
         ...(row.bom.allowedCatalogIds?[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id JOIN warehouses w ON w.id=i.warehouse_id
           WHERE i.id=? AND i.warehouse_id=? AND i.item_name=? AND i.lot_number=? AND i.unit=? AND i.catalog_item_id=? AND c.base_unit='عدد' AND c.is_active=1 AND w.code='WH-PACK' AND w.is_active=1 AND i.catalog_item_id IN (${row.bom.allowedCatalogIds.map(()=>'?').join(',')})) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`)
           .bind(row.item.id,materialsWarehouse.id,row.item.itemName,row.item.lotNumber,row.item.unit,row.item.catalogItemId,...row.bom.allowedCatalogIds)]:[]),
@@ -364,7 +380,8 @@ export async function POST(request: Request) {
     if(source.warehouseId===materialsWarehouse.id)aggregate.set(source.productName,(aggregate.get(source.productName)||0)+inputQty);
     for(const line of split.carton){const catalog=handoffCatalog.results.find(c=>c.id===line.catalogItemId)!;statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1 THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(catalog.id,catalog.code,catalog.baseUnit,catalog.code));}
     statements.unshift(...(source.warehouseId===materialsWarehouse.id?[]:[packagingFreeStockGuard(d1,source.warehouseId,source.productName,inputQty)]),...[...aggregate].map(([name,qty])=>packagingFreeStockGuard(d1,materialsWarehouse.id,name,qty)));
-    statements.push(cartonStageInsert(d1,id,packedQty,{lines:split.carton,output,productCode:source.productCode,bomRevisionId:source.bomRevisionId,bomRevisionNo:source.bomRevisionNo}));
+    statements.push(cartonStageInsert(d1,id,packedQty,{lines:split.carton,output,productCode:source.productCode,bomRevisionId:source.bomRevisionId,bomRevisionNo:source.bomRevisionNo,
+      ...(split.authenticityExcludedBomLineIds.length?{authenticityExcludedBomLineIds:split.authenticityExcludedBomLineIds}:{})}));
     statements.push(d1.prepare("UPDATE packaging_batches SET status='ready_carton' WHERE id=?").bind(id),d1.prepare("UPDATE quality_releases SET status='pending_carton' WHERE source_type='packaging' AND source_record_id=?").bind(id));
     await operation.commit(statements, { id });
     return Response.json(await loadData(d1,Boolean(await physicalPackagingCustody(d1,user.id))), { status: 201 });

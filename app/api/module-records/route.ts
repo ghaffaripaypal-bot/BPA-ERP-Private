@@ -33,7 +33,7 @@ import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { approvedModulePrintContext, buildModuleContext, displayModuleOperations, isRecordOnlyModule, isRetiredNewModuleOption, moduleReturnParts, moduleWasteParts, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
-import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
+import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageById, stageOutputCode, staplerStandardStageInputs } from "../../lib/stapler-pilot.mjs";
 import {staplerIndicatorCatalog,staplerIndicatorEvidence,staplerIndicatorFence,staplerIndicatorInput,staplerIndicatorProduct} from '../../lib/stapler-indicator-policy.mjs';
 import { modulesForProduct } from "../../data/factory-source-data";
 import {finalHolderName} from '../../lib/operational-holder-custody.mjs';
@@ -104,8 +104,9 @@ type InventoryPreview = { inputs: Array<{ name: string; unit?: string; catalogCo
 async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
   workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean; operationalHolderItemId?: string; workOrder?: string; operationalRecipe?: boolean; expectedOperationalRecipeRevisionId?: unknown;
+  fallbackPackingRevision?: boolean; newOperationDetails?: Record<string,unknown>;
 }) {
-  const flow=await assemblyConversionStatements(d1,params);
+  const flow=params.fallbackPackingRevision?null:await assemblyConversionStatements(d1,params);
   if(flow!==null){
     if(!Array.isArray(flow))throw new Error('ASSEMBLY_STATEMENT_PLAN_REQUIRED');
     return flow;
@@ -138,7 +139,11 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   ]);
   if (!assembly) throw new Error("انبار مونتاژ فعال پیدا نشد.");
   const priorDetails=params.restored?await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(params.recordId).first<{details_json:string}>():null;
-  const priorIndicator=JSON.parse(priorDetails?.details_json||'{}').staplerIndicatorApproval;
+  const priorPolicy=JSON.parse(priorDetails?.details_json||'{}');
+  const priorIndicator=priorPolicy.staplerIndicatorApproval;
+  const omitAuthenticity=stage.id==='packaging'&&(!params.restored||priorPolicy.staplerFallbackAuthenticityOmitted===true);
+  if(omitAuthenticity&&params.newOperationDetails)params.newOperationDetails.staplerFallbackAuthenticityOmitted=true;
+  const requiredInputs=omitAuthenticity?staplerStandardStageInputs(stage):stage.inputs;
   const indicatorProduct=stage.id==='packaging'&&(!params.restored||priorIndicator)?await staplerIndicatorProduct(d1,params.productName):null;
   if(priorIndicator&&!indicatorProduct)throw Object.assign(Error('مسیر ثبت قبلی اندیکاتور EO863 قابل تغییر نیست.'),{status:409});
   const indicator=indicatorProduct?staplerIndicatorCatalog(catalogResult.results,assembly.id,priorIndicator):null;
@@ -158,7 +163,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   const traceLots: string[] = [];
 
   const inputs = [
-    ...stage.inputs.filter(line => line.kind !== "reusable").map(line => ({ ...line, requiredQty: params.totalCount * line.quantity })),
+    ...requiredInputs.filter(line => line.kind !== "reusable").map(line => ({ ...line, requiredQty: params.totalCount * line.quantity })),
     ...params.wasteRows.filter(row => row.count > 0).map(row => ({name: row.part, aliases: STAPLER_STAGES.flatMap(stage=>stage.inputs).find(input=>normalizeFa(input.name)===normalizeFa(row.part))?.aliases||[] as string[], kind: "raw", quantity: 0, requiredQty: row.count})),
   ];
   for (const input of inputs) {
@@ -614,9 +619,15 @@ export async function POST(request: Request) {
         const id=await editModuleRecord(d1,user,payload,async(before,after,restored,hasOutput)=>{
           const stage=STAPLER_STAGES.find(row=>normalizeFa(row.name)===normalizeFa(after.module_name));
           const identityChanged=before.module_name!==after.module_name||before.product_name!==after.product_name||before.activity_type!==after.activity_type;
-          if(after.activity_type==='support')return [];
           const routedWaste=await d1.prepare("SELECT 1 FROM record_operation_details d JOIN assembly_flow_versions v ON v.id=json_extract(d.details_json,'$.assemblyFlowWasteVersion') WHERE d.record_id=?").bind(before.id).first();
           const routed=await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_record_routes'").first()&&await d1.prepare('SELECT 1 FROM assembly_record_routes WHERE record_id=?').bind(before.id).first();
+          // Keep the source of a physical fallback receipt if a graph is installed later.
+          const fallbackPackingRevision=!routed&&!routedWaste&&restored.size>0
+            &&normalizeFa(before.product_name)===normalizeFa(STAPLER_PRODUCT.name)
+            &&normalizeFa(before.module_name)===stageById('packaging')?.name;
+          if(fallbackPackingRevision&&(identityChanged||before.work_order!==after.work_order))
+            throw new ProductionRevisionError('محصول، مرحله و دستور مصرف ثبت‌شدهٔ بسته‌بندی استپلر قابل تغییر نیست.',409);
+          if(after.activity_type==='support')return [];
           if(!routed&&!routedWaste&&/کلیپس/.test(before.product_name)&&JSON.stringify(decodeModuleDetails(before.scrap_details).waste)!==JSON.stringify(decodeModuleDetails(after.scrap_details).waste))throw new ProductionRevisionError('این ثبت قدیمی سند مصرف قابل تطبیق ندارد؛ ابتدا مصرف ضایعات آن تعیین تکلیف شود. موجودی یا ضایعات تاریخی خودکار بازنویسی نشد.',409);
           // Legacy activity-only records remain editable. Never manufacture a
           // historical input consumption that the original document did not have.
@@ -624,7 +635,7 @@ export async function POST(request: Request) {
           if(routed||routedWaste)return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
           if(!identityChanged&&!stage)return [];
           if(restored.size&&!identityChanged&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
-          return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
+          return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged,fallbackPackingRevision});
         }, (statements,result)=>operation.commit(statements,result), (before,input)=>moduleRevisionContext(d1,before,input,user));
         return Response.json({id});
       },async result=>Response.json({...result,replayed:true}));
@@ -884,7 +895,7 @@ export async function POST(request: Request) {
     let inventoryStatements: D1PreparedStatement[];
     try { inventoryStatements = isSupportActivity || statistics || operationalObservation ? [] : await staplerInventoryStatements(d1, {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
-      workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, operationalHolderItemId:text('operationalHolderItemId'),wasteRows,operationalRecipe:true,workOrder:text('workOrder'),expectedOperationalRecipeRevisionId:payload.operationalRecipeRevisionId,
+      workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, operationalHolderItemId:text('operationalHolderItemId'),wasteRows,operationalRecipe:true,workOrder:text('workOrder'),expectedOperationalRecipeRevisionId:payload.operationalRecipeRevisionId,newOperationDetails:operationDetails,
     }); } catch (error) {
       // The plan has not run. A known shortage is safe to correct; unexpected
       // errors and failures during commit keep the operation's uncertain state.

@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {safeBomAmount} from '../app/lib/bom-amount.mjs';
+import {isAuthenticityBomLine} from '../app/lib/bom-authenticity-policy.mjs';
 export const norm=v=>String(v??'').normalize('NFKC').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,'').toLowerCase();
 export const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export function databaseBasis(db){return {products:db.prepare('SELECT * FROM products ORDER BY id').all(),catalog:db.prepare('SELECT * FROM inventory_catalog ORDER BY id').all(),revisions:db.prepare('SELECT * FROM bom_revisions ORDER BY id').all(),lines:db.prepare('SELECT * FROM bom_lines ORDER BY id').all()};}
@@ -69,6 +70,10 @@ export function prepareSourcePlan(basis,source,{sourceHashes={}}={}){
 
    // Exact zero means a removed ingredient, never a negative or blank amount.
    if(row.finalTotal===0||/^0(?:\.0+)?$/.test(String(row.finalTotal).trim())){excluded.push({row:row.row,reason:'explicit_zero_consumption',raw:sourceRow});continue;}
+   if(isAuthenticityBomLine({itemName:row.name,itemCode:norm(row.sourceCode)})){
+    excluded.push({row:row.row,reason:'authenticity_bom_requirement_retired',raw:sourceRow});
+    continue;
+   }
    if(!product)continue;
    let quantity=row.finalTotal,unit=row.unit||'';let approval=null;
    if(code.startsWith('PA-BF-')&&norm(row.name)==='جعبهمحصول'){quantity=0.1;unit='عدد';approval='bpa_erp-apk.8.18';}
@@ -76,6 +81,10 @@ export function prepareSourcePlan(basis,source,{sourceHashes={}}={}){
    if(approval)sourceChanges.push({row:row.row,raw:row.finalTotal,approvedQuantity:quantity,unit,approval});
    const link=central(row,product,basis);
    if(!link.item){problems.push({row:row.row,name:row.name,reason:link.reason,approvedQuantity:approval?quantity:null,approval});continue;}
+   if(isAuthenticityBomLine({catalogItemId:link.item.id,catalogCode:link.item.code,catalogName:link.item.name})){
+    excluded.push({row:row.row,reason:'authenticity_bom_requirement_retired',raw:sourceRow});
+    continue;
+   }
    if(norm(row.section)==='مواداولیه'&&link.item.base_unit==='عدد'){problems.push({row:row.row,name:row.name,reason:'material_weight_not_component_count',catalogItemId:link.item.id,itemCode:link.item.code,identityBasis:link.basis,rawFinalTotal:row.finalTotal});continue;}
    // Excel numeric values are component counts only when base and final are
    // numeric. Polymer group totals must be resolved explicitly, not repeated.
@@ -118,9 +127,16 @@ export function applySourcePlan(db,plan,expectedPlanHash,actor){
  return db.transaction(()=>{
   const receiptExists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bom_source_import_receipts'").get();
   if(receiptExists&&db.prepare('SELECT 1 FROM bom_source_import_receipts WHERE plan_hash=?').get(plan.planHash))throw Error('BOM_IMPORT_ALREADY_APPLIED');
-  if(digest(databaseBasis(db))!==plan.basisHash)throw Error('BOM_IMPORT_BASIS_CONFLICT');
-  db.exec('CREATE TABLE IF NOT EXISTS bom_source_import_receipts(plan_hash TEXT PRIMARY KEY,basis_hash TEXT NOT NULL,actor_id TEXT NOT NULL,actor_name TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+  const basis=databaseBasis(db);
+  if(digest(basis)!==plan.basisHash)throw Error('BOM_IMPORT_BASIS_CONFLICT');
   const prepared=plan.alternatives.filter(x=>x.productId),products=[...new Set(prepared.map(x=>x.productId))];
+  const catalog=new Map(basis.catalog.map(item=>[item.id,item]));
+  for(const variant of prepared)for(const line of [...variant.lines,...variant.draftLines]){
+   const item=catalog.get(line.catalogItemId);
+   if(isAuthenticityBomLine({...line,catalogCode:item?.code,catalogName:item?.name}))
+    throw Error('BOM_IMPORT_AUTHENTICITY_POLICY_STALE');
+  }
+  db.exec('CREATE TABLE IF NOT EXISTS bom_source_import_receipts(plan_hash TEXT PRIMARY KEY,basis_hash TEXT NOT NULL,actor_id TEXT NOT NULL,actor_name TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
   const applied=[],drafts=[],replacedProducts=[],updatedDrafts=[];
   for(const productId of products){
    const alternatives=prepared.filter(x=>x.productId===productId),complete=alternatives.every(x=>x.ready),seed=alternatives.find(x=>x.createProduct)?.createProduct;

@@ -53,7 +53,7 @@ export function validateInjectionOutputSnapshot(data,invalid,baselineData={}){
   const processing=(data.component_processing_receipts||[]).find(c=>c.release_id===q.id);
   if(processing&&(processing.declared_quantity!==r.quantity||processing.received_quantity!==h.received_quantity||processing.scrap_quantity!==h.scrap_quantity)||h.scrap_quantity>0&&!processing)bad();
   const batch=(data.component_processing_batches||[]).find(b=>b.release_id===q.id);
-  let context={},stages=[];try{context=batch?JSON.parse(batch.context_json):{};stages=requiredProcessing(catalog.get(r.catalog_item_id).code,context);if(batch&&JSON.stringify(JSON.parse(batch.stages_json))!==JSON.stringify(stages))bad();}catch{bad();}
+  let context={},stages=[];try{context=batch?JSON.parse(batch.context_json):{};stages=requiredProcessing(catalog.get(r.catalog_item_id).code,context,r.catalog_item_id);if(batch&&JSON.stringify(JSON.parse(batch.stages_json))!==JSON.stringify(stages))bad();}catch{bad();}
   if(stages.length&&!batch||batch&&(batch.source_quantity!==r.quantity||batch.item_name!==q.item_name||batch.unit!==q.unit||batch.lot_number!==q.lot_number))bad();
   let capacity=r.quantity;
   for(const stage of stages){const events=(data.component_processing_events||[]).filter(e=>e.release_id===q.id&&e.stage===stage).sort((a,b)=>a.expected_version-b.expected_version);let good=0,scrap=0;

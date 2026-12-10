@@ -4,6 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {safeBomAmount} from '../app/lib/bom-amount.mjs';
+import {isAuthenticityBomLine} from '../app/lib/bom-authenticity-policy.mjs';
 const root=new URL('../',import.meta.url),url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let sql,user,audit,editPermission=true,recordPermission=true,beforeBatch;
 const adapter={prepare(q){let args=[];return{bind(...v){args=v;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return{results:sql.prepare(q).all(...args)}},async run(){return{meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(ss){if(beforeBatch){const fn=beforeBatch;beforeBatch=null;fn();}sql.exec('BEGIN');try{const result=[];for(const s of ss)result.push(await s.run());sql.exec('COMMIT');return result}catch(e){sql.exec('ROLLBACK');throw e}}};
@@ -193,6 +194,34 @@ test('inactive product permits a private editable owner draft with no publicatio
  assert.equal((await post({action:'publish-planned-bom-edit',revisionId:id,expectedVersion})).status,409);
  assert.equal(sql.prepare('SELECT is_active FROM products WHERE id=?').get('P').is_active,0);
  assert.equal(sql.prepare('SELECT status FROM bom_revisions WHERE id=?').get(id).status,'draft');
+});
+
+test('archive copies retire exact authenticity rows and retain ordinary labels and historical source',async()=>{
+ setup(false);
+ sql.exec(`UPDATE bom_revisions SET status='archived' WHERE id='R';
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CLIP','EC001','کلیپس مدیوم','عدد'),('LABEL','EL022','لیبل محصول کلیپس','رول');
+  UPDATE bom_lines SET item_name='کلیپس مدیوم',item_code='EC001',catalog_item_id='CLIP',quantity='6' WHERE id='L';
+  INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit) VALUES
+   ('LABEL-LINE','R','بسته‌بندی','لیبل محصول کلیپس','EL022','LABEL','1','رول'),
+   ('AUTH-LINE','R','بسته‌بندی','ليبل اصالت کالا','/','','1 عدد','');`);
+ const original=sql.prepare("SELECT * FROM bom_lines WHERE bom_revision_id='R' ORDER BY id").all();
+ const create={action:'create-revision',productId:'P',sourceRevisionId:'R',plannedAmendment:true,changeReason:'تأیید حذف مصرف اصالت'};
+ const response=await post(create);assert.equal(response.status,201,await response.clone().text());
+ const result=await response.json(),id=result.createdRevisionId;
+ assert.equal((await (await post(create)).json()).createdRevisionId,id);
+ assert.deepEqual(result.lines.filter(line=>line.bomRevisionId===id).map(line=>[line.itemCode,line.quantity]).sort(),[['EC001','6'],['EL022','1']]);
+ const auditRow=sql.prepare("SELECT after_data FROM audit_events WHERE entity_id=? AND action='create-revision'").get(id);
+ assert.deepEqual(JSON.parse(auditRow.after_data).excludedAuthenticityLines,['AUTH-LINE']);
+ const add={action:'add-line',bomRevisionId:id,section:'بسته‌بندی',itemName:'برچسب اصالت',quantity:'1',unit:'عدد'};
+ assert.equal((await post(add)).status,422);
+ const copiedLabel=result.lines.find(line=>line.bomRevisionId===id&&line.itemCode==='EL022');
+ assert.equal((await post({...add,action:'update-line',lineId:copiedLabel.id})).status,422);
+ assert.equal((await post({action:'publish-planned-bom-edit',revisionId:id,expectedVersion:0,archiveStatus:'active'})).status,201);
+ assert.deepEqual(sql.prepare("SELECT * FROM bom_lines WHERE bom_revision_id='R' ORDER BY id").all(),original);
+ assert.equal(sql.prepare("SELECT status FROM bom_revisions WHERE id='R'").get().status,'archived');
+ assert.equal(isAuthenticityBomLine({itemName:'برچسب اصالت',catalogCode:'EL022'}),false);
+ assert.equal(isAuthenticityBomLine({itemName:'نام ثبت شده انبار',catalogItemId:'CAT-AO-EL006'}),true);
+ assert.equal(isAuthenticityBomLine({itemName:'نصب برچسب اصالت/ برچسب جعبه'}),false);
 });
 
 for (const archived of [true,false]) test(`owner can repair uncertain EL009 in an isolated amendment, archived=${archived}`,async()=>{

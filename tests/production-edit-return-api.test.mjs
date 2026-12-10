@@ -5,6 +5,29 @@ import {editReturnFixture} from './fixtures/production-edit-return-api.mjs';
 const endpoint='/api/cleanroom-material-requests';
 const edit=(revision=2)=>({action:'update',requestId:'REQ',expectedRevision:revision,neededDate:'1405/08/02',notes:'اصلاح توضیح آزمون',keepLineIds:['delivered','pending'],addInventoryItemIds:[],reason:'اصلاح محلی درخواست'});
 const returned=(id='ASM-FREE',quantity=4)=>({action:'return',sourceItemId:id,quantity,returnDate:'1405/08/03',reason:'برگشت قطعه سالم آزمون'});
+test('new BOM-linked cleanroom requests omit an archived authenticity input without hiding manually selected inventory',async t=>{
+ const f=await editReturnFixture();t.after(()=>f.sql.close());
+ f.sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('AUTH-C','EL006','نام انبار آزمون','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
+   VALUES('AUTH-STOCK','CLEAN','AUTH-C','نام انبار آزمون','عدد','ASL-TEST',20);
+  INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,quantity,unit)
+   VALUES('B-AUTH','BOM','شرح قدیمی','/','AUTH-C','1','عدد');
+  UPDATE bom_revisions SET status='archived' WHERE id='BOM';
+  INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
+   VALUES('O-AUTH','DT-AUTH','PLAN','PLAN','استپلر 60P','BOM',1,'1405/08/01',30,'یزدان','usr-abdoli','عبدلی');`);
+ const before=f.snapshot();
+ const make={action:'create',productionOrderId:'O-AUTH',neededDate:'1405/08/02'};
+ const explicit=await f.dispatch(endpoint,'POST',{...make,lines:[{bomLineId:'B-AUTH',inventoryItemId:'AUTH-STOCK'}]});
+ assert.equal(explicit.status,422,await explicit.clone().text());
+ assert.equal((await f.dispatch(endpoint,'POST',{...make,lines:[{inventoryItemId:'AUTH-STOCK'}]})).status,400);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM cleanroom_material_requests WHERE production_order_id='O-AUTH'").get().n,0);
+ const linked=await f.dispatch(endpoint,'POST',{...make,lines:[{inventoryItemId:'CLEAN-PART'}]});
+ assert.equal(linked.status,200,await linked.clone().text());
+ assert.equal(f.sql.prepare("SELECT bom_revision_id FROM cleanroom_material_requests WHERE production_order_id='O-AUTH'").get().bom_revision_id,'BOM');
+ const manual=await f.dispatch(endpoint,'POST',{...make,productionOrderId:'',lines:[{inventoryItemId:'AUTH-STOCK'}]});
+ assert.equal(manual.status,200,await manual.clone().text());
+ assert.deepEqual(f.snapshot(),before);
+});
 test('existing module and daily revision APIs honor edit-only grants independently of record grants',async()=>{const f=await editReturnFixture();try{
  // usr-azizi can only create operational module records; usr-yazdan is the other statistics-capable account.
  f.sql.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES('usr-yazdan','local-yazdan','آزمون تولید ۲','کمک‌سرپرست تولید')");f.state.user={...f.state.user,id:'usr-yazdan'};

@@ -3,12 +3,11 @@ import {purchaseGlobalCoverageState,purchaseCoverageSnapshotGuard,validatePurcha
 import {OperationError} from './operation-state.mjs';
 import {productionSupplyProjection} from './production-supply.mjs';
 import {minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
-import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
+import {isMoldedCatalogItem} from './injection-mold-catalog.mjs';
 import {purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
 import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
 const failure=(message,status=409)=>{throw new OperationError(message,status)};
-const isMolded=code=>moldedCodes.has(String(code||'').trim().toUpperCase());
-const moldedCodes=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
+const isMolded=line=>isMoldedCatalogItem({id:line.catalogItemId,code:line.itemCode});
 const all=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
 async function minimumProductionLimits(db,excludeRequest=''){
  const {snapshot}=await db.prepare(minimumCommitmentSnapshotSql).first(),data=JSON.parse(snapshot),keys=new Map();
@@ -37,7 +36,7 @@ export async function decoratePurchaseSupply(db,orders,purchaseScope={sql:'0',ar
  const minimumLimits=await minimumProductionLimits(db);
  const uncertainItems=new Set((coverage||[]).filter(c=>c.relocationUncertain).map(c=>JSON.stringify([c.catalog_item_id,c.unit])));
  return orders.map(order=>({...order,lines:order.lines.map(line=>{
-  const positive=Number(line.shortage)>0,known=Boolean(line.catalogItemId&&line.itemCode&&line.unit)&&!line.stockUncertain&&!order.unresolvedPreproduction,mold=isMolded(line.itemCode);
+  const positive=Number(line.shortage)>0,known=Boolean(line.catalogItemId&&line.itemCode&&line.unit)&&!line.stockUncertain&&!order.unresolvedPreproduction,mold=isMolded(line);
   const matches=claims.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id&&(c.active===1||coverage?.some(q=>q.request_id===c.id&&q.line_id===c.line_id&&q.order_id===c.order_id&&q.quantity_text!=null&&compareExactQuantity(remainingPurchaseCoverage(q.quantity_text,q.eligible_received_quantity_text??q.received_quantity_text),0)>0)));
   const available=coverage?uncoveredPurchaseQuantity(line.shortage,coverage.filter(c=>c.catalog_item_id===line.catalogItemId&&c.unit===line.unit&&c.order_id===order.id)):{remaining:matches.length?'0':String(line.shortage),legacyBlocked:matches.length>0};
   const key=JSON.stringify([line.catalogItemId,line.unit]),uncertain=Boolean(available.relocationUncertain||uncertainItems.has(key)||minimumLimits.get(key)===null);
@@ -73,7 +72,7 @@ export async function purchaseSourceStatements(db,{id,items,sourceType,user,mana
   let shortage=0;const orderReferences=[],slots=[];
   for(const orderId of [...item.workOrderIds].sort()){
    const order=projection.orders.find(o=>o.id===orderId),line=order?.lines.find(l=>l.catalogItemId===item.catalogItemId&&l.unit===item.unit);
-   if(!order||!line||line.stockUncertain||order.unresolvedPreproduction||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور یا مسیر خرید کسری معتبر نیست؛ تازه‌سازی کنید.');
+   if(!order||!line||line.stockUncertain||order.unresolvedPreproduction||!(line.shortage>0)||isMolded(line))failure('دستور یا مسیر خرید کسری معتبر نیست؛ تازه‌سازی کنید.');
    shortage+=line.shortage;orderReferences.push({id:order.id,orderCode:order.orderCode});
    const relevant=coverage.filter(c=>c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.order_id===order.id);
    const available=uncoveredPurchaseQuantity(line.shortage,relevant);
@@ -151,7 +150,7 @@ export async function refreshPurchaseSourceDraft(db,request,user,manager,lineIds
   let shortage=0;const refs=[],orderCoverage=[];
   for(const orderId of [...item.workOrderIds].sort()){
    const claim=claims.find(c=>c.line_id===item.lineId&&c.order_id===orderId&&c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.active===1),order=projection.orders.find(o=>o.id===orderId),line=order?.lines.find(l=>l.catalogItemId===item.catalogItemId&&l.unit===item.unit);
-   if(!claim||!order||order.bomRevisionId!==claim.bom_revision_id||!line||line.stockUncertain||order.unresolvedPreproduction||!(line.shortage>0)||isMolded(line.itemCode))failure('دستور، نسخهٔ BOM، واحد یا کسری مثبت این ارجاع تغییر کرده است؛ ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
+   if(!claim||!order||order.bomRevisionId!==claim.bom_revision_id||!line||line.stockUncertain||order.unresolvedPreproduction||!(line.shortage>0)||isMolded(line))failure('دستور، نسخهٔ BOM، واحد یا کسری مثبت این ارجاع تغییر کرده است؛ ردیف نامعتبر را حذف یا درخواست را تعیین تکلیف کنید.');
 
    const available=uncoveredPurchaseQuantity(line.shortage,otherCoverage.filter(c=>c.catalog_item_id===item.catalogItemId&&c.unit===item.unit&&c.order_id===orderId));
    if(available.relocationUncertain)failure('ردیابی انتقال رسید از انبار خارج از محدوده نامشخص است؛ پوشش خرید باید بررسی شود.');

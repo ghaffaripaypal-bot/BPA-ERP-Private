@@ -4,6 +4,32 @@ import {setup} from './helpers/production-supply-db.mjs';
 import {assemblyConversionStatements} from '../app/lib/assembly-flow.mjs';
 const engine=await import('../app/lib/production-supply.mjs').catch(()=>null);
 const owner={id:'usr-abdoli',displayName:'عبدلی'};
+test('an issued archived BOM omits future authenticity demand and preserves its previous hold when ordinary demand is reserved again',async t=>{
+ const {sql,db}=setup();t.after(()=>sql.close());
+ sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('AUTH-C','EL002','نام انبار برچسب','عدد'),('LABEL-C','EL022','لیبل عادی','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES
+   ('AUTH-S','clean','AUTH-C','نام انبار برچسب','عدد','AUTH-LOT',10),('LABEL-S','clean','LABEL-C','لیبل عادی','عدد','LABEL-LOT',100);
+  INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('R3','P',3,'archived');
+  INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES
+   ('A','R3','شرح قدیمی','/','AUTH-C','عدد','1'),('U','R3','ليبل اصالت کالا','/','','','1 عدد'),('N','R3','لیبل عادی','EL022','LABEL-C','عدد','1');
+  INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
+   VALUES('O3','DT3','PLAN','PLAN','تروکار 10 دوقلو','R3',3,'1405/08/01',30,'یزدان','usr-abdoli','عبدلی');
+  INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,source_type,source_id,source_line_id,quantity,fulfilled_qty,created_by_user_id,created_by_name)
+   VALUES('AUTH-HOLD','clean','AUTH-C','نام انبار برچسب','production_order','O3','AUTH-HOLD',8,3,'usr-abdoli','عبدلی');
+  INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,entity_key,created_record_id,unit)
+   VALUES('AUTH-HOLD','AUTH-S','R3','raw','','','عدد');`);
+ const source=sql.prepare("SELECT * FROM bom_lines WHERE bom_revision_id='R3' ORDER BY id").all();
+ const old=sql.prepare("SELECT * FROM stock_reservations WHERE id='AUTH-HOLD'").get();
+ const result=await engine.reserveOrderStatements(db,'O3',owner);
+ assert.equal(result.projection.bomRevisionId,'R3');
+ assert.deepEqual(result.projection.lines.map(line=>[line.itemCode,line.required]),[['EL022',30]]);
+ assert.deepEqual(result.projection.issues,[]);
+ await db.batch(result.statements);
+ assert.deepEqual(sql.prepare("SELECT * FROM stock_reservations WHERE id='AUTH-HOLD'").get(),old);
+ assert.deepEqual(sql.prepare("SELECT * FROM bom_lines WHERE bom_revision_id='R3' ORDER BY id").all(),source);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='AUTH-S'").get().current_qty,10);
+ assert.equal(sql.prepare("SELECT quantity FROM stock_reservations WHERE source_id='O3' AND catalog_item_id='LABEL-C'").get().quantity,30);
+});
 test('issued exact BOM reserves stock once without physical deduction; a second order only gets free balance',async()=>{
  assert.ok(engine,'Production supply engine must exist');const{sql,db}=setup();
  const p=await engine.reserveOrderStatements(db,'O1',owner);await db.batch(p.statements);

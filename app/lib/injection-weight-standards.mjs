@@ -144,7 +144,7 @@ export async function readWeightEntryOptions(db,user){
  }
  for(const part of state.catalog){
   if(Number(part.active)!==1||part.unit!=='عدد'||counts.get(storedCode(part.code))!==1)continue;
-  const value=injectionEligibility({code:part.code,isActive:part.active,baseUnit:part.unit},molds);
+  const value=injectionEligibility({id:part.id,code:part.code,isActive:part.active,baseUnit:part.unit},molds);
   if(value.status!=='unmapped')
    partsById.set(part.id,{code:part.code,name:part.name,molds:value.molds.map(mold=>({code:mold.code,name:mold.name}))});
  }
@@ -159,8 +159,8 @@ export async function readWeightEntryOptions(db,user){
   note:standard.note||'',
  }));
  const parts=[...partsById.values()];
- const workbookReferences=parts.flatMap(part=>part.molds.flatMap(mold=>{
-  const source=findInjectionWorkbookReference(part.code,mold.code);
+ const workbookReferences=[...partsById].flatMap(([id,part])=>part.molds.flatMap(mold=>{
+  const source=findInjectionWorkbookReference(part.code,mold.code,id);
   if(!source||source.gramsPerPiece===null)return [];
   return [{partCode:source.partCode,moldCode:source.moldCode,sourceRow:source.sourceRow,gramsPerPiece:source.gramsPerPiece}];
  }));
@@ -176,7 +176,7 @@ async function prepare(db,raw,user){
   const parts=catalog.filter(c=>String(c.code).trim().toUpperCase()===row.partCode&&Number(c.active)===1);
   const materials=catalog.filter(c=>String(c.name).trim()===row.materialName&&Number(c.active)===1&&(!input.sourceType||c.id===row.materialId));
   if(parts.length!==1||materials.length!==1||parts[0].id===materials[0].id||!massUnit(materials[0].unit))fail('INJECTION_WEIGHT_INVALID');
-  const part=parts[0],material=materials[0],eligibility=injectionEligibility({code:part.code,isActive:part.active,baseUnit:part.unit},molds);
+  const part=parts[0],material=materials[0],eligibility=injectionEligibility({id:part.id,code:part.code,isActive:part.active,baseUnit:part.unit},molds);
   if(eligibility.status!=='eligible'||!eligibility.molds.some(m=>m.code===row.moldCode))fail('INJECTION_WEIGHT_INVALID');
   const prior=state.standards.filter(s=>s.part===part.id).sort((a,b)=>b.revision-a.revision)[0]||null;
   if(prior&&(!prior.date||input.effectiveDate<prior.date))fail('INJECTION_WEIGHT_INVALID');

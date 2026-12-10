@@ -16,7 +16,7 @@ const injector={id:'usr-arefnia',displayName:'عارف‌نیا',roleTitle:'سر
 let ctx;
 let host;try{host={...await import('../deployment/node-host/sqlite.mjs'),...await import('../deployment/node-host/backup.mjs')};}catch(e){if(e.code!=='ERR_MODULE_NOT_FOUND')throw e;}
 async function temporary(t){const prefix=path.resolve(os.tmpdir(),'bpa-injection-output-'),folder=await fs.mkdtemp(prefix);t.after(async()=>{assert.ok(path.resolve(folder).startsWith(prefix));await fs.rm(folder,{recursive:true,force:true});});return folder;}
-async function fixture(code='ET053'){
+async function fixture(code='ET053',partId='PART'){
  ctx?.sql.close();let sql=new DatabaseSync(':memory:');
  for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
  let hook;
@@ -24,7 +24,7 @@ async function fixture(code='ET053'){
  ctx={sql,db,user:injector,hook:f=>hook=f,deny:false,replaceSql(next){sql.close();sql=next;ctx.sql=next;}};globalThis.__injectionOutput=ctx;
  sql.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-arefnia','out-arefnia','عارف‌نیا','سرپرست تزریق'),('usr-vahedi','out-vahedi','واحدی','انبار کلین‌روم');
  INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name) VALUES('RAW','WH-RAW','مواد','RAW-KEEPER','مواد'),('CLEAN','WH-CLEAN','کلین‌روم','usr-vahedi','واحدی'),('INJ','WH-INJECTION','تزریق','usr-vahedi','واحدی'),('MILL','WH-MILL','آسیاب','','');
- INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('PART','${code}','قطعه آزمون','عدد','test','آزمون');
+ INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('${partId}','${code}','قطعه آزمون','عدد','test','آزمون');
  INSERT INTO work_shifts(id,code,name,start_time,end_time) VALUES('OUT-S','OUT-S','روز','08:00','17:00');
  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('MAT','RAW','مواد','کیلوگرم',100,'RAW-LOT');
  INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,delivered_kg,status,requested_by_user_id,requested_by_name) VALUES('REQ','REQ','${todayInTehran()}','M','MAT','مواد',20,20,'delivered','usr-arefnia','عارف‌نیا');`);
@@ -510,4 +510,80 @@ test('only active designated variance reviewers can close once with a reason wit
  ctx.user=keeper;await post(f.quality,{action:'receive',id:q.id,countedQuantity:6,varianceReason:'کسری در شمارش',receiptDate:todayInTehran()});
  ctx.user={id:'usr-milad-zamani',displayName:'مالک',roleTitle:'نقش تست'};
  assert.equal((await post(f.quality,{action:'close-injection-receipt-variance',id:q.id,reason:'بررسی مالک'})).status,200);
+});
+
+
+test('each clip mold pins the existing clip ID and Lot through code cutover and never records finished HPA stock',async()=>{
+ for(const [mold,size,oldCode,code,id] of [
+  ['CM01','M','HPA-M','EC001','CAT-6F8CE2D3-F'],
+  ['CM04','L','HPA-L','EC002','CAT-1C49E196-B'],
+  ['CM07','XL','HPA-XL','EC003','CAT-34145F52-F'],
+ ]){
+  const f=await fixture(oldCode,id),declared=`کلیپس ${size}`,clipName=`کلیپس سایز ${size}`,finishedName=`هموکلیپس ${size}`;
+  f.sql.prepare('UPDATE inventory_catalog SET name=? WHERE id=?').run(clipName,id);
+  f.sql.prepare("UPDATE injection_material_requests SET part_name=?,mold_code=? WHERE id='REQ'").run(declared,mold);
+  f.sql.prepare("INSERT INTO master_definitions(id,category,code,name,is_active) VALUES(?,'mold',?,?,1)").run(mold,mold,declared);
+  const input={...payload(),moldCode:mold,outputItemName:clipName,outputCatalogId:id};
+  const materialsApi=await api('injection-material-requests');
+  const entry=async()=>{
+   const response=await materialsApi.GET(new Request('http://local.test/api/injection-material-requests',{headers:{'X-BPA-Injection-Workbook':'entry'}}));
+   assert.equal(response.status,200,await response.clone().text());
+   return response.json();
+  };
+  const assertChoice=async expectedCode=>{
+   const options=(await entry()).outputCatalogByMold[mold];
+   assert.deepEqual(options.map(row=>[row.id,row.code,row.workbookReference?.cavities]),[[id,expectedCode,4]]);
+  };
+  await assertChoice(oldCode);
+  const old=await create(f,{...input,outputLotNumber:`LOT-BEFORE-${size}`});
+  const oldRelease=good(old.id);
+  ctx.user={id:'usr-azizi',displayName:'آزمون'};
+  await recordProcessing(f.db,{id:`CONTEXT-${size}`,releaseId:oldRelease.id,stage:'context',good:0,scrap:0,expectedVersion:0,reason:'تأیید شرایط آزمایشی',workDate:todayInTehran()},ctx.user);
+  const prior={...f.sql.prepare('SELECT * FROM component_processing_batches WHERE release_id=?').get(oldRelease.id)};
+  assert.equal(prior.catalog_code,oldCode);
+  ctx.user=injector;
+  f.sql.prepare('UPDATE inventory_catalog SET code=? WHERE id=?').run(code,id);
+  f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('FINISHED',?,?,'عدد')").run(oldCode,finishedName);
+  await assertChoice(code);
+  const before=f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n;
+  for(const attempt of [
+   {outputCatalogId:'FINISHED',outputItemName:finishedName},
+   {outputCatalogId:'',outputItemName:finishedName},
+   {outputCatalogId:'',outputItemName:finishedName,moldCode:'نامشخص'},
+  ]){
+   const rejected=await post(f.workflow,{...input,...attempt});
+   assert.equal(rejected.status,409,await rejected.clone().text());
+  }
+  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,before);
+  const key=crypto.randomUUID(),created=await create(f,{...input,outputCatalogId:'',outputItemName:declared},key);
+  assert.equal((await create(f,{...input,outputCatalogId:'',outputItemName:declared},key)).id,created.id);
+  const received=await receive(f,good(created.id).id);
+  assert.equal(received.status,200,await received.clone().text());
+  const moves=f.sql.prepare('SELECT movement_type,quantity,unit,lot_number FROM inventory_movements WHERE lot_number=? ORDER BY rowid').all(input.outputLotNumber);
+  assert.deepEqual(moves.map(row=>[row.movement_type,row.quantity,row.unit,row.lot_number]),[['in',8,'عدد','OUT-LOT'],['out',8,'عدد','OUT-LOT'],['in',8,'عدد','OUT-LOT']]);
+  assert.equal(f.sql.prepare("SELECT catalog_item_id FROM inventory_items WHERE warehouse_id='CLEAN' AND lot_number='OUT-LOT'").get().catalog_item_id,id);
+  f.sql.exec('DROP INDEX inventory_catalog_name_unique');
+  f.sql.prepare("UPDATE inventory_catalog SET name=? WHERE id='FINISHED'").run(clipName);
+  const oldReceipt=await receive(f,oldRelease.id);
+  assert.equal(oldReceipt.status,200,await oldReceipt.clone().text());
+  assert.deepEqual({...f.sql.prepare('SELECT * FROM component_processing_batches WHERE release_id=?').get(oldRelease.id)},prior);
+  ctx.user=injector;
+  f.sql.exec(`INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
+   VALUES('SYN-ORDER','SYN-ORDER','SYN-PLAN','SYN-PLAN','محصول آزمون','SYN-BOM',1,'${todayInTehran()}',1,'آزمون','test','آزمون')`);
+  f.sql.prepare("INSERT INTO injection_weekly_plans(id,week_label,product_name,target_count,status,announced_by_user_id,announced_by_name,machine_code,mold_code,part_name,material_name) VALUES('WRONG','week',?,1,'approved','test','آزمون','M',?,?,'مواد')").run(finishedName,mold,clipName);
+  f.sql.exec(`INSERT INTO injection_supply_links(program_row_id,order_id,bom_revision_id,catalog_item_id,source_shortage,source_lines,source_snapshot,created_by_user_id,created_by_name)
+   VALUES('WRONG','SYN-ORDER','SYN-BOM','FINISHED',1,'[]','{}','test','آزمون');
+   INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES('REQ','WRONG','test','آزمون');`);
+  const afterLink=await entry();
+  assert.equal(afterLink.programOptions.some(row=>row.id==='WRONG'),false);
+  assert.equal(afterLink.requests.find(row=>row.id==='REQ').expectedOutputName,'');
+  const linked=await post(f.workflow,{...input,outputCatalogId:'',outputItemName:clipName});
+  assert.equal(linked.status,409,await linked.clone().text());
+  if(size==='L'){
+   f.sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-a9a859e2-4','ITM-4E2B5743','محصول کامل لارج','عدد')");
+   const legacyFinished=await post(f.workflow,{...input,moldCode:'نامشخص',outputCatalogId:'',outputItemName:'محصول کامل لارج'});
+   assert.equal(legacyFinished.status,409,await legacyFinished.clone().text());
+  }
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE catalog_item_id IN ('FINISHED','CAT-a9a859e2-4')").get().n,0);
+ }
 });

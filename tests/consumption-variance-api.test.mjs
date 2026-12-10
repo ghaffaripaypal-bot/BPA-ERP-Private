@@ -46,6 +46,25 @@ test('EL009 variance uses a proven current policy and marks mixed old/new activi
 test('packed output alone is eligible, while no output returns an explicit empty state',async()=>{
  const f=fixture();try{f.db.exec("DELETE FROM workflow_records WHERE id='W1'");assert.equal((await f.get('')).data.selectedId,'packed');f.db.exec('DELETE FROM packaging_batches');const {data}=await f.get('');assert.equal(data.selectedId,'');assert.equal(data.report,null);assert.equal(data.orders.length,3);}finally{f.db.close();}
 });
+test('variance keeps old authenticity consumption and counts only the batches requiring its exact BOM row',async t=>{
+ const f=fixture();t.after(()=>f.db.close());
+ f.db.exec(`ALTER TABLE packaging_batches ADD COLUMN bom_revision_id TEXT DEFAULT '';
+  CREATE TABLE packaging_carton_stages(packaging_batch_id TEXT PRIMARY KEY,recipe_json TEXT NOT NULL);
+  UPDATE packaging_batches SET bom_revision_id='B' WHERE id='PK';
+  INSERT INTO bom_lines(id,section,item_name,item_code,quantity,unit,bom_revision_id)
+   VALUES('AUTH','بسته‌بندی','برچسب اصالت','EL006','1','عدد','B'),('LABEL','بسته‌بندی','لیبل محصول','EL022','1','عدد','B');
+  INSERT INTO packaging_batches VALUES('NEW',13,0,'W2','B'),('OTHER',3,0,'W2','other-bom');
+  INSERT INTO packaging_carton_stages VALUES('PK','malformed'),('NEW','{"authenticityExcludedBomLineIds":["AUTH","AUTH"]}'),('OTHER','{"authenticityExcludedBomLineIds":["AUTH"]}');
+  INSERT INTO packaging_consumptions VALUES('AUTH','برچسب اصالت','عدد',7,'PK'),('LABEL','لیبل محصول','عدد',7,'PK'),('LABEL','لیبل محصول','عدد',13,'NEW'),('LABEL','لیبل محصول','عدد',3,'OTHER');`);
+ const before=f.db.prepare('SELECT total_changes() n').get().n;
+ const {status,data}=await f.get('?orderId=packed');
+ assert.equal(status,200,JSON.stringify(data));
+ const report=data.report,values=id=>{const row=report.rows.find(row=>row.bomLineId===id);return [row.basisQty,row.standardQty,row.actualQty,row.varianceQty];};
+ assert.equal(report.summary.packed,23);
+ assert.deepEqual(values('AUTH'),[10,10,7,-3]);
+ assert.deepEqual(values('LABEL'),[23,23,23,0]);
+ assert.equal(f.db.prepare('SELECT total_changes() n').get().n,before);
+});
 test('default output is not hidden behind the 300 most recent empty orders',async()=>{
  const f=fixture();try{for(let i=0;i<305;i++)f.db.prepare('INSERT INTO production_orders SELECT ?,?,plan_id,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_at FROM production_orders WHERE id=?').run('N'+i,'WO-N'+i,'empty');assert.equal((await f.get('')).data.selectedId,'accepted');}finally{f.db.close();}
 });

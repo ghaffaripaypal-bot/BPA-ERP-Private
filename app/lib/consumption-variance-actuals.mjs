@@ -5,6 +5,18 @@ export function mergeAssemblyVarianceActuals(requestRows=[],receiptRows=[]){
   return map;
 }
 
+// A carton recipe records omissions for its own pinned BOM, never for a newer
+// or older revision of the same product. Duplicate or malformed metadata
+// cannot make an unmarked batch disappear from the standard.
+export function packagingStandardApplies(batchAlias,lineAlias){
+  return `NOT EXISTS (
+    SELECT 1 FROM packaging_carton_stages carton,
+      json_each(CASE WHEN json_valid(carton.recipe_json) THEN carton.recipe_json ELSE '{}' END,'$.authenticityExcludedBomLineIds') omitted
+    WHERE carton.packaging_batch_id=${batchAlias}.id AND ${batchAlias}.bom_revision_id=${lineAlias}.bom_revision_id
+      AND typeof(omitted.key)='integer' AND omitted.type='text' AND omitted.value=${lineAlias}.id
+  )`;
+}
+
 export async function readModuleReceiptVarianceActuals(d1,order,amended=false){
   const tables=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('assembly_module_receipts','module_records')").bind().all();
   const names=new Set((tables.results||[]).map(row=>row.name));

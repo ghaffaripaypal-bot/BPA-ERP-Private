@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { isAuthenticityBomLine } from "../app/lib/bom-authenticity-policy.mjs";
 
 const routeUrl = new URL("../app/api/catalog/route.ts", import.meta.url);
 
@@ -116,7 +117,7 @@ async function loadCatalogBootstrap() {
   const helperSource = extractFunction(routeSource, "bootstrapCatalogIfEmpty")
     .replace("d1: D1Database", "d1")
     .replace(".first<{ total: number }>()", ".first()");
-  const bootstrapCatalogIfEmpty = Function(`${seedDeclaration}\n${pendingDeclaration}\n${helperSource}\nreturn bootstrapCatalogIfEmpty;`)();
+  const bootstrapCatalogIfEmpty = Function("isAuthenticityBomLine", `${seedDeclaration}\n${pendingDeclaration}\n${helperSource}\nreturn bootstrapCatalogIfEmpty;`)(isAuthenticityBomLine);
   return { routeSource, bootstrapCatalogIfEmpty };
 }
 
@@ -144,6 +145,8 @@ test("fresh catalog bootstrap creates only the official Optical product without 
   const opticalLines = database.tables.bom_lines.filter((line) => opticalRevisionIds.has(line.bom_revision_id));
   assert.deepEqual(opticalRevisions, []);
   assert.deepEqual(opticalLines, []);
+  assert.equal(database.tables.bom_lines.some(line=>isAuthenticityBomLine({itemName:line.item_name,itemCode:line.item_code})),false);
+  assert.ok(database.tables.bom_lines.some(line=>line.item_name.startsWith("لیبل محصول")));
 
   const seedDeclaration = routeSource.slice(
     routeSource.indexOf("const seedProducts"),

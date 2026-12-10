@@ -1,8 +1,7 @@
 import {purchaseReceiptState,exactQuantitySum,exactQuantityDifference,compareExactQuantity} from './purchase-receipts.mjs';
-import {injectionMoldCatalog} from './injection-mold-catalog.mjs';
+import {isMoldedCatalogItem} from './injection-mold-catalog.mjs';
 import {OperationError} from './operation-state.mjs';
 import {purchasedQuantity} from './purchase-actual-quantities.mjs';
-const molded=new Set(injectionMoldCatalog.flatMap(m=>m.catalogCodes));
 const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const fail=message=>{throw new OperationError(message,409)};
 
@@ -69,7 +68,7 @@ export function projectMinimumPurchases(snapshot,warehouseIds=null,excludeReques
    const shortage=exactQuantityDifference(minimum,exactQuantitySum([free,coverage.quantity]));
    row.quantity=compareExactQuantity(shortage,0)>0?Number(shortage):0;
    if(!Number.isFinite(row.quantity)||!Number.isFinite(row.availableQuantity)||!Number.isFinite(row.openPurchaseQuantity)){unknown('جمع مقدار از محدودهٔ معتبر خارج است.');continue;}
-   if(molded.has(master.code.toUpperCase())){row.eligible=false;row.reason='این قطعه مسیر قالب مرجع دارد؛ از پیشنهاد تزریق استفاده کنید.';}
+   if(isMoldedCatalogItem(master)){row.eligible=false;row.reason='این قطعه مسیر قالب مرجع دارد؛ از پیشنهاد تزریق استفاده کنید.';}
    if(!row.quantity){row.eligible=false;row.reason='کسری پس از کسر پوشش خرید باز ندارد.';}
    rows.push(row);
   }

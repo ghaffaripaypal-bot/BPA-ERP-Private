@@ -384,3 +384,56 @@ test('an intervening elapsed job cannot prove the last observed mold stayed moun
       VALUES('MOUNT-OVERLAP','هفته نمونه','','آپرکپ',20,'M3','TM01','1405/09/07','1405/09/08','in_progress','usr-abdoli','عبدلی');`);
   assert.deepEqual((await preweek()).mounted,[],'both overlapping confirmations are uncertain, even with different end dates');
 });
+
+
+test('PPC can schedule the same pinned clip component across recode from an already-issued six-unit BOM',async()=>{
+ for(const [mold,size,oldCode,code,id] of [['CM01','M','HPA-M','EC001','CAT-6F8CE2D3-F'],['CM04','L','HPA-L','EC002','CAT-1C49E196-B'],['CM07','XL','HPA-XL','EC003','CAT-34145F52-F']]){
+  fixture('SYNTH-OTHER');
+  ctx.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,'قطعه کلیپس آزمون','عدد')").run(id,oldCode);
+  ctx.sql.exec("INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('CLIP-ISSUED','P',3,'archived')");
+  ctx.sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES('CLIP-LINE','CLIP-ISSUED','قطعه کلیپس آزمون',?,?,'عدد','6')").run(oldCode,id);
+  ctx.sql.exec(`INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
+   VALUES('CLIP-ORDER','CLIP-ORDER','PLAN','PLAN','تروکار 10 دوقلو','CLIP-ISSUED',3,'1405/08/01',80,'یزدان','usr-abdoli','عبدلی')`);
+  ctx.sql.prepare("INSERT INTO master_definitions(id,category,code,name) VALUES(?,'mold',?,?)").run(mold,mold,`کلیپس ${size}`);
+  ctx.sql.exec(`INSERT INTO warehouses(id,code,name) VALUES('INJ','WH-INJECTION','تزریق'),('RAW','WH-RAW','مواد اولیه');
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('MAT','MAT','ABS','کیلوگرم');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES
+    ('CLIP-STOCK','INJ','${id}','قطعه کلیپس آزمون','عدد',0,'OLD-CLIP-LOT'),('RESIN','RAW','MAT','ABS','کیلوگرم',5,'RAW-LOT');
+   INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,mold_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name)
+    VALUES('REQ','REQ','1405/08/01','M','${mold}','RESIN','ABS',1,'usr-arefnia','عارف‌نیا');
+   INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,machine_code,mold_code,material_name,
+    injection_material_request_id,total_count,accepted_count,cycle_seconds,material_kg,end_time,created_by_user_id,created_by_name)
+    VALUES('CLIP-REPORT','injection','','','','1405/08/01','کلیپس','M','${mold}','ABS','REQ',20,20,30,.02,'15:00','usr-arefnia','عارف‌نیا');
+   INSERT INTO injection_output_receipts(workflow_record_id,warehouse_id,catalog_item_id,inventory_item_id,quantity,created_by_user_id,created_by_name)
+    VALUES('CLIP-REPORT','INJ','${id}','CLIP-STOCK',20,'usr-arefnia','عارف‌نیا');`);
+  // The Large source sheet has cavities but no verified grams-per-piece; the
+  // isolated fixture gives it recorded inputs rather than borrowing a size.
+  if(size==='L')ctx.sql.exec(`INSERT INTO record_operation_details(record_id,record_type,details_json)
+   VALUES('CLIP-REPORT','production','{"injection":{"consumption":{"version":1,"cavities":4,"shots":5,"pieceWeightGrams":0.3,"materialUsedKg":0.02}}}');`);
+  const week=weeklyInjectionDays(isoToJalali(addIsoDays(jalaliToIso(todayInTehran()),7)),todayInTehran());
+  const handler=await api();
+  const suggest=async()=>{
+   const response=await handler.GET(new Request('http://test/api/injection-weekly-plans?suggestion='+week.days[0].date));
+   assert.equal(response.status,200,await response.clone().text());
+   const data=await response.json(),row=data.rows.find(row=>row.sourceOrderId==='CLIP-ORDER');
+   assert.ok(row,JSON.stringify(data.held));
+   assert.deepEqual([row.sourceCatalogItemId,row.moldCode,row.cavities,row.expectedShortage],[id,mold,4,480]);
+   return {...body(),suggestion:{weekStart:data.weekStart,revision:data.revision},lines:[{...row,targetCount:8}]};
+  };
+  const oldProposal=await suggest();
+  const input={...body().lines[0],sourceOrderId:'CLIP-ORDER',expectedBomRevisionId:'CLIP-ISSUED',sourceCatalogItemId:id,expectedShortage:480,targetCount:480,moldCode:mold};
+  await ctx.db.batch(await injectionSupplyStatements(ctx.db,[input],ctx.user));
+  ctx.sql.prepare('UPDATE inventory_catalog SET code=? WHERE id=?').run(code,id);
+  ctx.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('FINISHED',?,'محصول نهایی','عدد')").run(oldCode);
+  await ctx.db.batch(await injectionSupplyStatements(ctx.db,[input],ctx.user));
+  await assert.rejects(()=>injectionSupplyStatements(ctx.db,[{...input,sourceCatalogItemId:'FINISHED'}],ctx.user),/کسری/);
+  const freshProposal=await suggest(),stale=await post(handler,oldProposal);
+  assert.equal(stale.status,409,await stale.clone().text());
+  const saved=await post(handler,freshProposal);
+  assert.equal(saved.status,201,await saved.clone().text());
+  const link=ctx.sql.prepare('SELECT catalog_item_id,bom_revision_id FROM injection_supply_links').get();
+  assert.deepEqual({...link},{catalog_item_id:id,bom_revision_id:'CLIP-ISSUED'});
+  const historical=ctx.sql.prepare("SELECT item_code,catalog_item_id,quantity FROM bom_lines WHERE id='CLIP-LINE'").get();
+  assert.deepEqual({...historical},{item_code:oldCode,catalog_item_id:id,quantity:'6'});
+ }
+});

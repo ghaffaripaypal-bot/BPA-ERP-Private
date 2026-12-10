@@ -34,6 +34,24 @@ test('older carton recipe loads EL009 cutover policy before future consumption',
  assert.equal(result.status,201,await result.clone().text());assert.equal(f.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='I-EL009'").get().current_qty,999.798);
  const evidence=f.sql.prepare("SELECT after_data FROM audit_events WHERE action='complete_carton' AND entity_id='B'").get();assert.match(evidence.after_data,/۵۰۰/);assert.match(evidence.after_data,/0\.002/);
 });
+test('continuation of an already saved carton stage uses its historical authenticity line and Lot',async t=>{
+ const f=await setup(t);
+ f.sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-AO-EL002','EL002','لیبل اصالت کالا','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
+  VALUES('AUTH-CARTON','RAW','CAT-AO-EL002','لیبل اصالت کالا','عدد','OLD-AUTH-LOT',101);`);
+ // The previous first-stage save could freeze an explicitly carton-assigned label.
+ const historical=JSON.parse(f.sql.prepare("SELECT recipe_json FROM packaging_carton_stages WHERE packaging_batch_id='B'").get().recipe_json);
+ historical.lines.push({id:'OLD-AUTH',itemName:'لیبل اصالت کالا',catalogItemId:'CAT-AO-EL002',itemCode:'EL002',quantity:'1',unit:'عدد'});
+ const frozen=JSON.stringify(historical);
+ f.sql.prepare("UPDATE packaging_carton_stages SET recipe_json=? WHERE packaging_batch_id='B'").run(frozen);
+ assert.equal((await recordPhysicalPackaging(f.db,user,receive(),req(),options)).status,201);
+ const incomplete=await recordPhysicalPackaging(f.db,user,complete(),req(),options);
+ assert.equal(incomplete.status,400);
+ const done=await recordPhysicalPackaging(f.db,user,{...complete(),materials:{...complete().materials,'OLD-AUTH':'AUTH-CARTON'}},req(),options);
+ assert.equal(done.status,201,await done.clone().text());
+ assert.deepEqual({...f.sql.prepare("SELECT movement_type,quantity,lot_number FROM inventory_movements WHERE item_id='AUTH-CARTON'").get()},{movement_type:'out',quantity:101,lot_number:'OLD-AUTH-LOT'});
+ assert.equal(f.sql.prepare("SELECT recipe_json FROM packaging_carton_stages WHERE packaging_batch_id='B'").get().recipe_json,frozen);
+});
 test('carton completion rolls back when label policy disappears after preflight',async t=>{
  const f=await setup(t);f.sql.exec("UPDATE inventory_items SET warehouse_id='RAW' WHERE id='I-EL009'");
  const recipe=JSON.parse(f.sql.prepare("SELECT recipe_json FROM packaging_carton_stages WHERE packaging_batch_id='B'").get().recipe_json);

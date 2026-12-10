@@ -7,7 +7,8 @@ import {injectionMoldCatalog,injectionEligibility} from '../app/lib/injection-mo
 const text=readFileSync(new URL('../app/data/factory-source-data.ts',import.meta.url),'utf8');
 const source=await import('data:text/javascript;base64,'+Buffer.from(ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText).toString('base64'));
 const definitions=source.authoritativeInjectionMolds.map(m=>({...m,id:m.code,category:'mold',isActive:1}));
-const item=code=>({id:code,code,baseUnit:'عدد',isActive:1});
+const clipIds={'HPA-M':'CAT-6F8CE2D3-F','HPA-L':'CAT-1C49E196-B','HPA-XL':'CAT-34145F52-F'};
+const item=code=>({id:clipIds[code]||code,code,baseUnit:'عدد',isActive:1});
 
 test('all reconciled molds retain their authoritative identity, never invented codes',()=>{
  const codes=[];

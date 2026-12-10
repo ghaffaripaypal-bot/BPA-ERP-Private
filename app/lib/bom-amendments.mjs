@@ -1,3 +1,4 @@
+import {isAuthenticityBomLine,retiredAuthenticityBomMessage} from './bom-authenticity-policy.mjs';
 import {bomReadiness} from './definition-readiness.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
 
@@ -21,8 +22,8 @@ export async function targetsOpenBomAmendment(db,action,payload){
 const archiveInputsSql=`SELECT json_group_array(json_object(
   'id',id,'catalogItemId',catalog_item_id,'itemCode',item_code,'itemName',item_name,'section',section,
   'quantity',quantity,'unit',unit,'notes',notes,'el009LinePolicy',policy,
-  'activeCatalogId',active_id,'code',code,'baseUnit',base_unit)) AS snapshot
-  FROM (SELECT l.*,p.policy,i.id AS active_id,i.code,i.base_unit FROM bom_lines l
+  'activeCatalogId',active_id,'code',code,'catalogName',catalog_name,'baseUnit',base_unit)) AS snapshot
+  FROM (SELECT l.*,p.policy,i.id AS active_id,i.code,i.name AS catalog_name,i.base_unit FROM bom_lines l
     LEFT JOIN inventory_catalog i ON i.id=l.catalog_item_id AND i.is_active=1
     LEFT JOIN el009_line_policy p ON p.line_id=l.id WHERE l.bom_revision_id=? ORDER BY l.id)`;
 
@@ -43,6 +44,8 @@ export async function publishBomAmendment(db,actor,{revisionId,expectedVersion,a
   if(archived&&(archiveStatus!==publishedStatus||draft.activeCount>1))throw Error('BOM_AMENDMENT_STALE');
   const {snapshot}=await db.prepare(archiveInputsSql).bind(revisionId).first();
   const allLines=JSON.parse(snapshot);
+  if(allLines.some(row=>isAuthenticityBomLine({...row,catalogCode:row.code})))
+    throw Error('BOM_ARCHIVE_NOT_READY:'+retiredAuthenticityBomMessage+' ردیف را از همین پیش‌نویس بردارید.');
   // Archived copies need a full readiness review. A planned edit must also
   // resolve uncertain label quantities before it becomes an operational BOM.
   const lines=archived?allLines:allLines.filter(row=>[row.itemCode,row.code].some(code=>String(code).toUpperCase()==='EL009'));

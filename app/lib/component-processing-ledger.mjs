@@ -1,4 +1,5 @@
 import {processingRule,requiredProcessing,processingRuleVersion} from './component-processing.mjs';
+import {injectionClipByCatalogId,matchesInjectionClip} from './injection-clip-identities.mjs';
 import {releaseCanReceive} from './qc-receipt-policy.mjs';
 import {actualDateError} from './factory-integrity.mjs';
 const actors=new Set(['usr-milad-zamani','usr-yazdan','usr-azizi']);
@@ -10,16 +11,27 @@ export async function readProcessingBatch(db,id){
  FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id CROSS JOIN component_processing_policy p WHERE q.id=? AND p.id=1`).bind(id).first();
  if(!source)problem('بچ پیدا نشد.');
  if(source.historical||source.warehouse_code!=='WH-CLEAN')return {source,grandfathered:true};
- const matches=(await db.prepare('SELECT code FROM inventory_catalog WHERE name=? AND base_unit=? AND is_active=1').bind(source.item_name,source.unit).all()).results;
+ const receiptInstalled=source.source_type==='injection'&&await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_output_receipts'").first();
+ const receipt=receiptInstalled&&await db.prepare(`SELECT r.catalog_item_id AS id,c.code,r.quantity,i.catalog_item_id AS stock_catalog_item_id,
+  i.item_name,i.unit,i.lot_number,i.warehouse_id,r.warehouse_id AS receipt_warehouse_id
+  FROM injection_output_receipts r LEFT JOIN inventory_items i ON i.id=r.inventory_item_id
+  LEFT JOIN inventory_catalog c ON c.id=r.catalog_item_id AND c.is_active=1 AND c.base_unit=? WHERE r.workflow_record_id=?`)
+  .bind(source.unit,source.source_record_id).first();
+ const clip=injectionClipByCatalogId(receipt?.id),pinned=clip?receipt:null;
+ if(pinned&&(!matchesInjectionClip(clip,pinned)||pinned.id!==pinned.stock_catalog_item_id||pinned.item_name!==source.item_name||pinned.unit!==source.unit
+    ||pinned.lot_number!==source.lot_number||pinned.quantity!==source.quantity||pinned.warehouse_id!==pinned.receipt_warehouse_id))
+  problem('هویت بچ برای عملیات با رسید انبار تزریق تطابق ندارد.');
+ const matches=pinned?[pinned]:(await db.prepare('SELECT id,code FROM inventory_catalog WHERE name=? AND base_unit=? AND is_active=1').bind(source.item_name,source.unit).all()).results;
  if(matches.length!==1)problem('کد قطعهٔ این بچ در کاتالوگ باید یکتا و مشخص باشد؛ نگاشت نام یا واحد را اصلاح کنید.');
- const code=matches[0].code,rule=processingRule(code);
+ const {id:catalogItemId,code}=matches[0],rule=processingRule(code,catalogItemId);
  const batch=await db.prepare('SELECT * FROM component_processing_batches WHERE release_id=?').bind(id).first();
- if(batch&&(batch.item_name!==source.item_name||batch.unit!==source.unit||batch.lot_number!==source.lot_number||batch.source_quantity!==source.quantity||batch.catalog_code!==code))problem('مشخصات بچ پس از عملیات تغییر کرده است؛ مغایرت را تعیین تکلیف کنید.');
+ const sameHistoricalClip=Boolean(pinned&&batch?.catalog_code===clip.legacyCode&&code===clip.partCode);
+ if(batch&&(batch.item_name!==source.item_name||batch.unit!==source.unit||batch.lot_number!==source.lot_number||batch.source_quantity!==source.quantity||(!sameHistoricalClip&&batch.catalog_code!==code)))problem('مشخصات بچ پس از عملیات تغییر کرده است؛ مغایرت را تعیین تکلیف کنید.');
  const events=(await db.prepare('SELECT * FROM component_processing_events WHERE release_id=? ORDER BY created_at,id').bind(id).all()).results;
- return {source,code,rule,batch,events,context:batch?JSON.parse(batch.context_json):{},stages:batch?JSON.parse(batch.stages_json):null};
+ return {source,catalogItemId,code,rule,batch,events,context:batch?JSON.parse(batch.context_json):{},stages:batch?JSON.parse(batch.stages_json):null};
 }
 function stageState(state,context){
- const stages=state.stages||requiredProcessing(state.code,context),progress=[];let capacity=state.source.quantity;
+ const stages=state.stages||requiredProcessing(state.code,context,state.catalogItemId),progress=[];let capacity=state.source.quantity;
  for(const stage of stages){const events=state.events.filter(e=>e.stage===stage),good=events.reduce((n,e)=>n+e.good,0),scrap=events.reduce((n,e)=>n+e.scrap,0);
   progress.push({stage,capacity,good,scrap,completed:Math.abs(good+scrap-capacity)<1e-7,version:events.length});capacity=good;
  }return progress;
@@ -45,7 +57,7 @@ export async function recordProcessing(db,input,user){
  const sourceDate=hasWorkflow?await db.prepare('SELECT work_date FROM workflow_records WHERE id=?').bind(state.source.source_record_id||'').first():null;
  if(sourceDate&&input.workDate<sourceDate.work_date)problem('تاریخ عملیات نمی‌تواند قبل از تولید باشد.');
  if(state.batch&&JSON.stringify(state.context)!==JSON.stringify(context))problem('شرایط ثبت‌شدهٔ بچ قابل تغییر نیست.');
- const stages=state.stages||requiredProcessing(state.code,context),progress=stageState(state,context),index=stages.indexOf(input.stage);
+ const stages=state.stages||requiredProcessing(state.code,context,state.catalogItemId),progress=stageState(state,context),index=stages.indexOf(input.stage);
  const statements=[];
  if(!state.batch)statements.push(db.prepare(`INSERT INTO component_processing_batches(release_id,catalog_code,item_name,unit,lot_number,source_quantity,context_json,stages_json,rule_version,created_by_id,created_by_name,reason,work_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(input.releaseId,state.code,state.source.item_name,state.source.unit,state.source.lot_number,state.source.quantity,JSON.stringify(context),JSON.stringify(stages),processingRuleVersion,user.id,user.displayName,input.reason.trim(),input.workDate));
  if(input.stage==='context'){

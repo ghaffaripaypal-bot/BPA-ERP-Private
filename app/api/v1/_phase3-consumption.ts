@@ -3,6 +3,7 @@ import { phase2Resources } from "./_phase2-resources";
 import { bomSource, manager, sourceRows, stockSource } from "./_report-sources";
 import { managesWarehouses } from "./_source-policy";
 import { el009VarianceAmount } from '../../lib/el009-variance-policy.mjs';
+import { packagingStandardApplies } from '../../lib/consumption-variance-actuals.mjs';
 
 function perUnit(value: unknown, unit: string) {
   const text = String(value ?? "").replace(/[۰-۹٠-٩]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".includes(digit) ? "۰۱۲۳۴۵۶۷۸۹".indexOf(digit) : "٠١٢٣٤٥٦٧٨٩".indexOf(digit))).replace(/٫/g, ".").trim();
@@ -23,7 +24,7 @@ export const consumptionReport: Resource = {
     const orders = sourceRows(phase2Resources["production-orders"], ["id", "order_code", "product_name", "bom_revision_id"], user, values);
     const workflows = sourceRows(phase2Resources["workflow-records"], ["id", "form_type", "work_order_code", "bom_revision_id", "accepted_count", "repaired_count", "result", "created_at"], user, values);
     const inSegment = "(s.unchanged OR w.bom_revision_id=s.revision_id OR (s.accepts_legacy AND COALESCE(w.bom_revision_id,'')=''))";
-    const batches = sourceRows(phase2Resources["packaging-batches"], ["id", "source_workflow_record_id", "packed_qty", "created_at"], user, values);
+    const batches = sourceRows(phase2Resources["packaging-batches"], ["id", "source_workflow_record_id", "bom_revision_id", "packed_qty", "created_at"], user, values);
     const stock = sourceRows(stockSource, ["id"], user, values);
     const assemblyVisible = managesWarehouses(user) ? "1 = 1" : "EXISTS (SELECT 1 FROM visible_stock s WHERE s.id = l.inventory_item_id)";
     const packingVisible = managesWarehouses(user) ? "1 = 1" : "EXISTS (SELECT 1 FROM visible_stock s WHERE s.id = c.inventory_item_id)";
@@ -50,7 +51,7 @@ export const consumptionReport: Resource = {
       SELECT o.id || ':' || l.id AS id, o.id AS order_id, l.id AS bom_line_id, l.section, l.item_name, l.item_code, l.quantity, l.unit,
         o.product_name,l.bom_revision_id,l.notes,l.catalog_item_id,ic.code AS catalog_code,ic.base_unit AS catalog_unit,op.policy AS el009_policy,lp.policy AS el009_line_policy,cut.applied_at AS el009_cutover,
         (SELECT COALESCE(SUM(w.accepted_count + w.repaired_count),0) FROM workflows w WHERE w.form_type = 'production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment}) AS assembly_basis,
-        (SELECT COALESCE(SUM(b.packed_qty),0) FROM batches b JOIN workflows w ON w.id = b.source_workflow_record_id WHERE w.work_order_code IN(o.order_code,o.id) AND ${inSegment}) AS packaging_basis,
+        (SELECT COALESCE(SUM(b.packed_qty),0) FROM batches b JOIN workflows w ON w.id = b.source_workflow_record_id WHERE w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND ${packagingStandardApplies('b','l')}) AS packaging_basis,
         (SELECT MIN(w.created_at) FROM workflows w WHERE w.form_type='production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND w.accepted_count+w.repaired_count>0) AS assembly_basis_min_created,
         (SELECT MAX(w.created_at) FROM workflows w WHERE w.form_type='production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND w.accepted_count+w.repaired_count>0) AS assembly_basis_max_created,
         (SELECT COUNT(*) FROM workflows w WHERE w.form_type='production' AND w.work_order_code IN(o.order_code,o.id) AND ${inSegment} AND w.accepted_count+w.repaired_count>0 AND (w.created_at IS NULL OR w.created_at='')) AS assembly_basis_missing_created,

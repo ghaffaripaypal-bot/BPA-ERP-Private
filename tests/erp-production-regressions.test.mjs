@@ -596,7 +596,8 @@ test('stapler packaging records consume parts once and wait for a production dec
     assert.equal(response.status,201,await response.text());
     assert.equal(database.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,0);
     assert.equal(database.prepare('SELECT remaining_quantity n FROM stapler_output_sources').get().n,10);
-    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,stage.inputs.length);
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,stage.inputs.length-1);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE item_name='برچسب اصالت'").get().n,0);
     const monthly=await route('monthly-closing');
     const monthlyRequest=()=>new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405'));
     assert.equal((await monthly.GET(monthlyRequest())).status,403,'no monthly-plan grant must deny the report');
@@ -606,7 +607,7 @@ test('stapler packaging records consume parts once and wait for a production dec
     const report=await monthlyResponse.json();
     delete user.permissions;
     assert.equal(report.report.blockers.pendingOutput,1);
-    assert.equal(report.report.materials.length,stage.inputs.length,'imported assembly stock still appears in monthly consumption without a cleanroom request');
+    assert.equal(report.report.materials.length,stage.inputs.length-1,'imported assembly stock still appears in monthly consumption without a cleanroom request');
     const used=database.prepare("SELECT -SUM(quantity) n FROM inventory_movements WHERE movement_type='production_consume'").get().n;
     assert.equal(report.report.materials.reduce((sum,r)=>sum+r.quantity,0),used);
   }finally{delete user.permissions;database.close();}
@@ -1486,8 +1487,15 @@ test('stapler module edits compensate real inputs and WIP without duplicate net 
   assert.equal(monthly.report.materials.find(row=>row.itemName===stage.inputs[0].name).quantity,300,'monthly report uses net corrected consumption');
   const lot=database.prepare("SELECT lot_number FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().lot_number;
   const traceResponse=await(await route('lot-traceability')).GET(new Request('http://test.invalid?lot='+encodeURIComponent(lot)));assert.equal(traceResponse.status,200,await traceResponse.clone().text());const trace=await traceResponse.json();assert.equal(trace.trace.inputs.assemblyParts.find(row=>row.itemName===stage.inputs[0].name).quantity,300);
-  const before=database.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n;
-  const bad=await post(api,{...edit,expectedRevision:1,totalCount:1000,healthyCount:1000,repairPendingCount:0});assert.equal(bad.status,500);assert.equal(database.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,before);assert.equal(database.prepare('SELECT COUNT(*) n FROM production_record_revisions').get().n,1);
+  const snapshot=()=>Object.fromEntries(['inventory_items','inventory_movements','module_records','production_record_revisions']
+    .map(table=>[table,database.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]));
+  const before=snapshot();
+  const bad=await post(api,{...edit,expectedRevision:1,totalCount:1000,healthyCount:1000,repairPendingCount:0});
+  assert.equal(bad.status,400,await bad.clone().text());
+  const {issues}=await bad.json();
+  assert.deepEqual(issues.map(issue=>issue.match(/«([^»]+)»/)?.[1]),['پوشر سه دندانه چپ','پوشر سه دندانه راست']);
+  assert.ok(issues.every(issue=>issue.includes('کسری')));
+  assert.deepEqual(snapshot(),before);
  }finally{delete user.permissions;database.close();}
 });
 

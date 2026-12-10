@@ -1,3 +1,5 @@
+import {injectionClipByCode,injectionClipByMold,matchesInjectionClip} from './injection-clip-identities.mjs';
+
 // Reviewed crosswalk, not name/fuzzy matching at runtime.
 // Mold identities: factory-source-data.ts, «لیست کل قالب‌ها» (1405/06/03).
 // Part identities: existing AnbarOnline-derived inventory_catalog, checked against
@@ -47,9 +49,20 @@ export const injectionMoldCatalog = [
  ['TOM02','U اپتیکال',['EOT001']], ['TOM03','کانولا اپتیکال',['EOT002']],
 ].map(([code,name,catalogCodes])=>({code,name,catalogCodes}));
 
+export function matchesInjectionCatalogItem(mold,item){
+ const clip=injectionClipByMold(mold.code);
+ return clip?matchesInjectionClip(clip,item):mold.catalogCodes.includes(item.code);
+}
+
+export function isMoldedCatalogItem(item){
+ const code=String(item.code||'').trim().toUpperCase();
+ const clip=injectionClipByCode(code);
+ return clip?matchesInjectionClip(clip,{...item,code}):injectionMoldCatalog.some(mold=>mold.catalogCodes.includes(code));
+}
+
 /** Only active, exact master identities can supply an exact catalog identity. */
 export function injectionEligibility(item, definitions){
- const references=injectionMoldCatalog.filter(m=>m.catalogCodes.includes(item.code));
+ const references=injectionMoldCatalog.filter(m=>matchesInjectionCatalogItem(m,item));
  if(!references.length)return {status:'unmapped',molds:[],reason:'اتصال قطعی این کد به قالب در مرجع تطبیق ندارد؛ کسری در فهرست نیاز مواد باقی است.'};
  if(Number(item.isActive)!==1||item.baseUnit!=='عدد')return {status:'unavailable',molds:[],reason:'کالا باید فعال و واحد پایهٔ آن عدد باشد.'};
  const molds=references.flatMap(ref=>{
@@ -64,5 +77,12 @@ export async function readInjectionEligibility(db){
   db.prepare('SELECT id,code,name,base_unit AS baseUnit,is_active AS isActive FROM inventory_catalog').all(),
   db.prepare("SELECT id,category,code,name,is_active AS isActive FROM master_definitions WHERE category='mold'").all(),
  ]);
- return new Map(catalog.results.map(item=>[item.id,{...injectionEligibility(item,definitions.results),catalogCode:item.code}]));
+ const activeCountedCodes=new Map();
+ for(const row of catalog.results)if(Number(row.isActive)===1&&row.baseUnit==='عدد')
+  activeCountedCodes.set(row.code,(activeCountedCodes.get(row.code)||0)+1);
+ return new Map(catalog.results.map(item=>{
+  const value=injectionEligibility(item,definitions.results);
+  return [item.id,{...value,...(value.status==='eligible'&&injectionClipByCode(item.code)&&activeCountedCodes.get(item.code)!==1
+   ?{status:'unavailable',molds:[],reason:'کد فعال قطعهٔ کلیپس در کاتالوگ یکتا نیست.'}:{}),catalogCode:item.code}];
+ }));
 }

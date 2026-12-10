@@ -168,6 +168,46 @@ test('clip standard packing consumption and extra blister waste are added exactl
  assert.equal(clipStock('B'),3);assert.equal(clipStock('T'),7);
 });
 
+test('the installed clip source retains its authenticity edge while new demand and handoff omit it',async()=>{
+ const manifest=clipFixture();
+ const stage='بسته بندی ایکس لارج',product='هموکلیپس XLarge';
+ const auth='برچسب اصالت ایکس لارج',label='لیبل عادی محصول';
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('AUTH','EL008','برچسب اصالت ایکس لارج','عدد'),('LABEL','EL022','لیبل عادی محصول','عدد')");
+ for(const [name,code,row] of [[auth,'EL008',27],[label,'EL022',28]]){
+  manifest.rows.push({name,family:'clips',quantity:5});
+  manifest.codeMap['clips:'+name]=code;
+  manifest.recipes.push({parent:stage,component:name,family:'clips',quantity:1,sourceRow:row});
+ }
+ await importAssemblyFlow(db,manifest,owner);
+ const savedEdges=()=>sql.prepare('SELECT * FROM assembly_flow_inputs ORDER BY parent_key,component_key').all();
+ const archivedEdges=savedEdges();
+ assert.ok(archivedEdges.some(row=>row.component_key==='clips:'+auth&&row.source_row===27));
+ const tree=await readAssemblyOperationalDefinitionTree(db,product,{});
+ const inputs=tree.stages.find(row=>row.id==='clips:'+stage).inputs;
+ assert.equal(inputs.some(row=>row.name===auth),false);
+ assert.ok(inputs.some(row=>row.name===label&&row.deferred));
+ const route=(await assemblyRouteOptions(db,product)).routes.find(row=>row.label===stage);
+ assert.ok(route.parts.includes(auth),'Explicit scrap selection must still offer the real part');
+ const physical={...clipParams,moduleName:stage,totalCount:1,healthyCount:1,suppressOutput:true};
+ makeModuleDetails(physical.recordId);
+ await db.batch(await assemblyConversionStatements(db,{...physical,wasteRows:[{part:auth,count:1}]}));
+ const priorDetails=moduleDetails(physical.recordId);
+ assert.deepEqual(priorDetails.labelsDeferred.deferredInputs.filter(row=>[auth,label].includes(row.name)).map(row=>row.name),[label]);
+ assert.equal(clipStock('AUTH'),4);
+ assert.equal(clipStock('LABEL'),5);
+ const restored=new Map();
+ const matchingStock=sql.prepare("SELECT id FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id IN('AUTH','LABEL')").all();
+ assert.equal(matchingStock.length,2);
+ const preview={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...physical,preview,restored});
+ assert.equal(preview.inputs.some(row=>row.name===auth),false);
+ makeModuleDetails('MOD-LEGACY-AUTH');
+ const legacyPreview={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...physical,recordId:'MOD-LEGACY-AUTH',preview:legacyPreview,restored});
+ assert.equal(legacyPreview.inputs.find(row=>row.name===auth)?.requiredQty,1);
+ assert.deepEqual(savedEdges(),archivedEdges);
+});
+
 test('record-only clip QC can record packaging waste without manufacturing a new module',async()=>{
  await importAssemblyFlow(db,clipFixture(),owner);
  await db.batch(await assemblyConversionStatements(db,{...clipParams,moduleName:'QC کلیپس',wasteRows:[{part:'تایوک گرید پیپر',count:1}]}));

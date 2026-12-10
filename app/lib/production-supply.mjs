@@ -2,6 +2,7 @@ import {applyPlanningColorPool,isCatalogProductionColor,isGenericPlanningColor,p
 import {steelMandrelContents,steelMandrelFlow} from './steel-mandrel-pin.mjs';
 import {productionSupplyQueue} from './production-supply-priority.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
+import {isAuthenticityBomLine} from './bom-authenticity-policy.mjs';
 import {traceableLot} from './factory-integrity.mjs';
 import {assemblyRouteOptions,readAssemblyOperationalDefinitionTree} from './assembly-flow.mjs';
 import {assemblyRawStockSql,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
@@ -141,7 +142,12 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const options=await assemblyRouteOptions(db,order.productName),rawCatalog=options.active?await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog'):[];
  const entities=options.active?(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)):[],edges=options.active?await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId):[];
  const flow={entities,edges};
- const resolvedSource=planningInputs?planningStaplerSources(revision.product_code,source,catalog,flow):source;
+ const catalogById=new Map(catalog.map(item=>[item.id,item]));
+ const currentSource=source.filter(line=>{
+  const identity=catalogById.get(line.catalogItemId);
+  return !isAuthenticityBomLine({...line,catalogCode:identity?.code,catalogName:identity?.name});
+ });
+ const resolvedSource=planningInputs?planningStaplerSources(revision.product_code,currentSource,catalog,flow):currentSource;
  const approved=approvedBomSource(order,resolvedSource,catalog,flow);
  const colorSource=planningInputs?approved.lines.filter(isGenericPlanningColor):[];
  const remainingTarget=Math.max(0,order.targetCount-Number(produced?.qty||0)),issues=[...approved.issues],grouped=new Map(),ambiguous=new Set();
@@ -152,7 +158,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   const r=grouped.get(c.id)||{catalogItemId:c.id,itemCode:c.code,itemName:c.name,unit:c.baseUnit,required:0,moduleOffset:0,rawRequired:0,allocated:0,stock:0,reserved:0,shortage:0,lineIds:[]};r.required+=checked.amount*line.stageMultiplier*remainingTarget;r.lineIds.push(line.id);grouped.set(c.id,r);
  }
  for(const id of ambiguous)grouped.delete(id);
- if(!source.length)issues.push({lineId:'',itemName:order.productName,reason:'BOM ابلاغ‌شده ردیف مصرف ندارد.'});
+ if(!currentSource.length)issues.push({lineId:'',itemName:order.productName,reason:'BOM ابلاغ‌شده ردیف مصرف ندارد.'});
  const stocks=(await reservationStock(db,{excludeOrderId:monthlyDemand?'':order.id,stockScope,cache,planningStock:planningInputs})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
  if(stockScope==='all-active'){
   const names=new Map(),lotRows=new Map(),stockIssueKeys=new Set();
@@ -396,7 +402,11 @@ function insertHold(db,order,user,a,createdRecordId='',idOverride=''){
 export async function reserveOrderStatements(db,value,user,{revisionDelta=0}={}){
  const p=await supplyForOrder(db,value);if(p.status!=='released')throw Error('فقط دستور باز قابل رزرو است.');
  const isNew=typeof value==='object'&&!await db.prepare('SELECT id FROM production_orders WHERE id=?').bind(p.id).first();
- const statements=[db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? AND EXISTS(SELECT 1 FROM production_orders WHERE id=? AND bom_revision_id=? AND status='released') THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END").bind(p.readRevision+(isNew?1:0)+revisionDelta,p.id,p.bomRevisionId),...await releaseOrderStatements(db,p.id,user,'بازمحاسبهٔ رزرو دستور',false)];
+ const existingHolds=isNew?[]:await all(db,`SELECT r.id,r.item_name itemName,r.catalog_item_id catalogItemId,c.code catalogCode,c.name catalogName
+  FROM stock_reservations r LEFT JOIN inventory_catalog c ON c.id=r.catalog_item_id
+  WHERE r.source_type='production_order' AND r.source_id=? AND r.status='active'`,p.id);
+ const retainedHolds=existingHolds.filter(isAuthenticityBomLine).map(row=>row.id);
+ const statements=[db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? AND EXISTS(SELECT 1 FROM production_orders WHERE id=? AND bom_revision_id=? AND status='released') THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END").bind(p.readRevision+(isNew?1:0)+revisionDelta,p.id,p.bomRevisionId),...await releaseOrderStatements(db,p.id,user,'بازمحاسبهٔ رزرو دستور',false,retainedHolds)];
  for(const line of p.lines.filter(line=>String(line.itemCode||'').toUpperCase()==='EL009'))for(const lineId of line.lineIds){
   const policy=await db.prepare('SELECT policy FROM el009_line_policy WHERE line_id=?').bind(lineId).first();if(!policy)throw Error('PRODUCTION_RESERVATION_CONFLICT');
   statements.unshift(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM el009_line_policy WHERE line_id=? AND policy=?) THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END").bind(lineId,policy.policy));
@@ -404,9 +414,10 @@ export async function reserveOrderStatements(db,value,user,{revisionDelta=0}={})
  for(const a of p.allocations){statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i WHERE i.id=? AND i.unit=? AND i.catalog_item_id=? AND i.current_qty-COALESCE((SELECT SUM(MAX(0,r.quantity-r.fulfilled_qty)) FROM production_stock_allocations pa JOIN stock_reservations r ON r.id=pa.reservation_id WHERE pa.item_id=i.id AND r.status='active'),0)>=?-0.0000001) THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END`).bind(a.itemId,a.unit,a.catalogItemId||'',a.quantity),...insertHold(db,p,user,a));}
  statements.push(audit(db,user,'reserve_order',p.id,'رزرو دستور؛ موجودی فیزیکی تغییر نکرد',p));return{statements,projection:p};
 }
-export async function releaseOrderStatements(db,orderId,user,reason,withAudit=true){
+export async function releaseOrderStatements(db,orderId,user,reason,withAudit=true,retainedHolds=[]){
  if(!await supplyInstalled(db))return[];
- return[db.prepare("UPDATE stock_reservations SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE source_type='production_order' AND source_id=? AND status='active'").bind(orderId),...(withAudit?[audit(db,user,'release_order',orderId,reason,{released:true})]:[])];
+ const retained=retainedHolds.length?' AND id NOT IN (SELECT value FROM json_each(?))':'';
+ return[db.prepare("UPDATE stock_reservations SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE source_type='production_order' AND source_id=? AND status='active'"+retained).bind(orderId,...(retained?[JSON.stringify(retainedHolds)]:[])),...(withAudit?[audit(db,user,'release_order',orderId,reason,{released:true})]:[])];
 }
 export async function takeReservedStockStatements(db,{itemId,orderId='',quantity,recordId,user,budget=new Map(),restoredRecordId=''}){
  if(!await supplyInstalled(db))return[];if(!Number.isFinite(quantity)||quantity<=0)throw Error('تعداد مصرف معتبر نیست.');

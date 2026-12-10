@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {injectionMoldCatalog} from '../app/lib/injection-mold-catalog.mjs';
 import {summarizeSupply} from '../app/lib/production-supply-summary.mjs';
 const minimum=await import('../app/lib/purchase-minimum.mjs').catch(()=>({}));
 const fixture=()=>({warehouses:[{id:'W',is_active:1}],catalog:[{id:'C',code:'EC1',name:'قطعه',base_unit:'عدد',is_active:1}],items:[{id:'A',warehouse_id:'W',catalog_item_id:'C',item_name:'قطعه',unit:'عدد',current_qty:4,min_qty:10},{id:'B',warehouse_id:'W',catalog_item_id:'C',item_name:'قطعه',unit:'عدد',current_qty:3,min_qty:10}],reservations:[{id:'R',warehouse_id:'W',catalog_item_id:'C',item_name:'قطعه',quantity:5,fulfilled_qty:1,status:'active'}],allocations:[],purchases:[],receipts:[],receiptLines:[]});
@@ -20,7 +19,7 @@ test('open purchase coverage reduces suggested quantity and unknown text is neve
 });
 test('no unit or catalog guessing, no injection-route direct purchase and no legacy-name reservation matching',()=>{
  assert.equal(typeof minimum.projectMinimumPurchases,'function');
- for(const change of [s=>s.items[1].unit='کیلوگرم',s=>s.reservations[0].catalog_item_id='',s=>s.catalog[0].is_active=0,s=>s.catalog[0].code=injectionMoldCatalog.flatMap(m=>m.catalogCodes)[0]]){
+ for(const change of [s=>s.items[1].unit='کیلوگرم',s=>s.reservations[0].catalog_item_id='',s=>s.catalog[0].is_active=0,s=>s.catalog[0].code='ET023']){
   const data=fixture();change(data);const rows=minimum.projectMinimumPurchases(data,['W']);assert.ok(!rows.length||rows.every(row=>!row.eligible));
  }
 });
@@ -46,4 +45,23 @@ test('summary preserves uncertainty across orders without spreading it to other 
  const rows=summarizeSupply(orders),blocked=rows.find(r=>r.catalogItemId==='C'&&r.unit==='عدد');
  assert.equal(blocked.shortage,4);assert.equal(blocked.expectedShortage,null);assert.equal(blocked.purchaseUncoveredQuantity,null);assert.equal(blocked.orderCoverage,null);assert.equal(blocked.purchaseEligible,false);
  for(const row of rows.filter(r=>r!==blocked)){assert.equal(row.purchaseUncoveredQuantity,2);assert.equal(row.purchaseEligible,true);}
+});
+
+
+test('minimum purchase leaves the stable clip in production rather than inferring a route from the code',()=>{
+ for(const [id,before,after] of [['CAT-6F8CE2D3-F','HPA-M','EC001'],['CAT-1C49E196-B','HPA-L','EC002'],['CAT-34145F52-F','HPA-XL','EC003']]){
+  const data=fixture();
+  data.catalog[0].id=id;
+  for(const row of [...data.items,...data.reservations])row.catalog_item_id=id;
+  for(const code of [before,after]){
+   data.catalog[0].code=code;
+   const [row]=minimum.projectMinimumPurchases(data,['W']);
+   assert.equal(row.eligible,false);
+   assert.match(row.reason,/مسیر قالب/);
+  }
+  data.catalog[0].code=before;
+  data.catalog[0].id='FINISHED';
+  for(const row of [...data.items,...data.reservations])row.catalog_item_id='FINISHED';
+  assert.equal(minimum.projectMinimumPurchases(data,['W'])[0].eligible,true);
+ }
 });

@@ -6,6 +6,7 @@ import {inputNumber} from '../../lib/locale-format.mjs';
 import { deliverInjectionMaterial, isInjectionMassUnit, stockQuantity, shiftMass, softenerCatalogPredicate, rawAssignedCatalog, unassignedOpeningLotSql } from "../../lib/injection-material-delivery.mjs";
 import {injectionSourceOrderGuards} from '../../lib/injection-supply.mjs';
 import {injectionRequestColor} from '../../lib/injection-request-color.mjs';
+import {injectionClipByMold} from '../../lib/injection-clip-identities.mjs';
 import {injectionOutputOptions} from '../../lib/injection-output-options.mjs';
 import {findInjectionWorkbookReference} from '../../lib/injection-mold-workbook-reference.mjs';
 import {isValidJalaliDate} from '../../lib/production-period.mjs';
@@ -37,7 +38,9 @@ const fields=(includeOrigins=false, includeCorrections=false)=>`SELECT id, reque
   (SELECT program_row_id FROM injection_material_program_links WHERE request_id=injection_material_requests.id) as programRowId,
   (SELECT p.status FROM injection_material_program_links m JOIN injection_weekly_plans p ON p.id=m.program_row_id WHERE m.request_id=injection_material_requests.id) as programStatus,
   (SELECT c.name FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id JOIN inventory_catalog c ON c.id=s.catalog_item_id WHERE m.request_id=injection_material_requests.id) as expectedOutputName
-  ${includeCorrections?`, requested_by_user_id AS requesterId, ${requestRevision} AS requestRevision`:""}
+  ${includeCorrections?`,
+  (SELECT s.catalog_item_id FROM injection_material_program_links m JOIN injection_supply_links s ON s.program_row_id=m.program_row_id WHERE m.request_id=injection_material_requests.id) AS expectedOutputCatalogId,
+  requested_by_user_id AS requesterId, ${requestRevision} AS requestRevision`:""}
   ${includeOrigins?", (SELECT return_audit_id FROM injection_return_stock_origins o WHERE o.item_id=injection_material_requests.material_item_id) AS returnOriginId":""} FROM injection_material_requests`;
 
 async function ensureSchema() { return getD1(); }
@@ -80,10 +83,12 @@ async function data(d1: D1Database,user: SessionUser) {
     (async()=>await hasRolePermission(user,'warehouse','approve')&&await hasRolePermission(user,'warehouse:injection','approve')&&await rawCustody(d1,user,'approve'))(),
     (async()=>await hasRolePermission(user,'warehouse','edit')&&await hasRolePermission(user,'warehouse:injection','edit')&&await rawCustody(d1,user,'edit'))(),
   ]);
-  const visibleRequests=requests.results.map(({requesterId,...row})=>({
-    ...row, canCorrect:canCreate&&requesterId===user.id&&row.status==='requested',
+  const outputOptions=await injectionOutputOptions(d1);
+  const allowedOutput=(moldCode:string,id:unknown)=>!id||!injectionClipByMold(moldCode)||Boolean(outputOptions.outputCatalogByMold[moldCode]?.some((item:{id:string})=>item.id===id));
+  const visibleRequests=requests.results.map(({requesterId,expectedOutputCatalogId,...row})=>({
+    ...row, expectedOutputName:allowedOutput(String(row.moldCode||''),expectedOutputCatalogId)?row.expectedOutputName:'', canCorrect:canCreate&&requesterId===user.id&&row.status==='requested',
   }));
-  return { requests: visibleRequests, materials: materials.results,assignedMaterials:assignedMaterials.results,programOptions:programs.results,...await injectionOutputOptions(d1),returnDeclarations:canApprove?await injectionReturnDeclarations(d1,includeOrigins):[],capabilities:{canCreate,canApprove,canReturn,canVoid:canApprove&&isSystemOwner(user)} };
+  return { requests: visibleRequests, materials: materials.results,assignedMaterials:assignedMaterials.results,programOptions:programs.results.filter(row=>allowedOutput(String(row.moldCode||''),row.outputCatalogId)),...outputOptions,returnDeclarations:canApprove?await injectionReturnDeclarations(d1,includeOrigins):[],capabilities:{canCreate,canApprove,canReturn,canVoid:canApprove&&isSystemOwner(user)} };
 }
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
@@ -115,7 +120,7 @@ export async function GET(request: Request) {
     const result=await data(await ensureSchema(),user);
     const includeReference=request.headers.get('X-BPA-Injection-Workbook')==='entry';
     const outputCatalogByMold=includeReference?Object.fromEntries(Object.entries(result.outputCatalogByMold).map(([mold,options])=>[mold,options.map((option:{id:string;code:string;name:string})=>({
-      ...option,workbookReference:findInjectionWorkbookReference(option.code,mold),
+      ...option,workbookReference:findInjectionWorkbookReference(option.code,mold,option.id),
     }))])):result.outputCatalogByMold;
     return Response.json({...result,outputCatalogByMold},{headers:{'Cache-Control':'private, no-store','Vary':'X-BPA-Injection-Workbook'}}); }
   catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403}); return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message==='AUTH_REQUIRED'?401:500 }); }

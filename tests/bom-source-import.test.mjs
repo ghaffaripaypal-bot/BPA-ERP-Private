@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';import {databaseBasis,prepareSourcePlan,applySourcePlan} from '../scripts/bom-source-import.mjs';
+import {digest} from '../scripts/bom-source-import.mjs';
 const actor={id:'copy',name:'آزمون'};
 function setup(){const db=new SqliteBinding(':memory:').database;db.exec(`CREATE TABLE products(id TEXT PRIMARY KEY,code TEXT,name TEXT,is_active INTEGER);CREATE TABLE inventory_catalog(id TEXT PRIMARY KEY,code TEXT,name TEXT,base_unit TEXT,is_active INTEGER);CREATE TABLE bom_revisions(id TEXT PRIMARY KEY,product_id TEXT,revision_no INTEGER,status TEXT,bom_name TEXT,source_name TEXT,notes TEXT,created_by_user_id TEXT,created_by_name TEXT);CREATE TABLE bom_lines(id TEXT PRIMARY KEY,bom_revision_id TEXT,section TEXT,item_name TEXT,item_code TEXT,catalog_item_id TEXT,quantity TEXT,unit TEXT,notes TEXT);INSERT INTO products VALUES('P','BPD-10','تروکار10',1);INSERT INTO inventory_catalog VALUES('C','ET002','تیغ تروکار سایز10','عدد',1);INSERT INTO bom_revisions VALUES('OLD','P',1,'active','نام اصلی','قدیمی','تاریخچه','old','قدیمی');INSERT INTO bom_lines VALUES('HISTORY','OLD','مونتاژ','تیغ سایز10','420J2','C','1','عدد','اصل');CREATE TABLE orders(id TEXT,bom_revision_id TEXT);INSERT INTO orders VALUES('ORDER','OLD');`);return db;}
 const row=(amount=1,extra={})=>({row:5,section:'مونتاژ',name:'تیغ سایز10',sourceCode:'420J2',baseQuantity:1,change:0,originalTotal:null,finalTotal:amount,scrap:3,...extra});
@@ -26,3 +27,36 @@ test('qualified identity never turns grouped polymer weight into a molded-compon
 test('existing approved exact owner identity retains priority over compatible qualified catalog fallback',()=>{const db=setup();db.exec("INSERT INTO inventory_catalog VALUES('SPR','ET019','فنر پین سایز5-10-12','عدد',1);INSERT INTO inventory_catalog VALUES('APP','ITM-OWNER','نام مصوب','عدد',1)");const basis=databaseBasis(db);basis.approvedAliases=[{family:'trocar',name:'فنر پین',code:'ITM-OWNER'}];const p=prepareSourcePlan(basis,{variants:[variant([row(1,{name:'فنر پین',sourceCode:'/'})])]});assert.equal(p.alternatives[0].lines[0].itemCode,'ITM-OWNER');db.close();});
 
 test('new cardex is authoritative and never borrows old assembly quantities',()=>{const db=setup();db.prepare("UPDATE bom_lines SET quantity='99' WHERE id='HISTORY'").run();const p=plan(db,[variant([row(2)])]);assert.equal(p.alternatives[0].lines[0].quantity,2);applySourcePlan(db,p,p.planHash,actor);assert.equal(db.prepare("SELECT quantity FROM bom_lines WHERE id='HISTORY'").get().quantity,'99');assert.equal(db.prepare("SELECT quantity FROM bom_lines WHERE bom_revision_id<>'OLD'").get().quantity,'2');db.close();});
+
+test('new source import retires exact authenticity requirements and retains raw source, ordinary labels and archived history',t=>{
+ const db=setup();t.after(()=>db.close());
+ db.exec("INSERT INTO inventory_catalog VALUES('AUTH','EL006','نام ثبت‌شده انبار اصالت','عدد',1),('LABEL','EL022','لیبل پنج و نیم در پنج','عدد',1); INSERT INTO bom_lines VALUES('HIST-AUTH','OLD','بسته‌بندی','برچسب اصالت','','AUTH','1','عدد','اصل')");
+ const oldLines=db.prepare("SELECT * FROM bom_lines WHERE bom_revision_id='OLD' ORDER BY id").all();
+ const sources=[row(),row(1,{row:6,section:'بسته‌بندی',name:'ليبل اصالت کالا',sourceCode:'/'}),row(1,{row:7,section:'بسته‌بندی',name:'نام ثبت‌شده انبار اصالت',sourceCode:'/'}),row(1,{row:8,section:'بسته‌بندی',name:'لیبل پنج و نیم در پنج',sourceCode:'EL022'})];
+ const next=plan(db,[variant(sources)]),alternative=next.alternatives[0];
+ assert.equal(alternative.ready,true);
+ assert.deepEqual(alternative.lines.map(line=>line.itemCode),['ET002','EL022']);
+ assert.deepEqual(alternative.draftLines.map(line=>line.itemCode),['ET002','EL022']);
+ assert.deepEqual(alternative.excluded.map(e=>[e.row,e.reason]),[[6,'authenticity_bom_requirement_retired'],[7,'authenticity_bom_requirement_retired']]);
+ const result=applySourcePlan(db,next,next.planHash,actor),revision=db.prepare('SELECT * FROM bom_revisions WHERE id=?').get(result.applied[0]);
+ assert.equal(revision.status,'active');
+ assert.deepEqual(JSON.parse(revision.notes).sourceTranscriptions[0].rows,sources);
+ assert.deepEqual(db.prepare("SELECT * FROM bom_lines WHERE bom_revision_id='OLD' ORDER BY id").all(),oldLines);
+ assert.equal(db.prepare('SELECT bom_revision_id FROM orders').get().bom_revision_id,'OLD');
+});
+
+test('old signed plans cannot reintroduce a retired authenticity row in either an operational version or a draft',t=>{
+ for(const ready of [true,false]){
+  const db=setup();t.after(()=>db.close());
+  db.exec("INSERT INTO inventory_catalog VALUES('AUTH','EL006','نام انبار','عدد',1)");
+  const old=plan(db),alternative=old.alternatives[0];
+  alternative.ready=ready;
+  (ready?alternative.lines:alternative.draftLines).push({...alternative.lines[0],itemCode:'',itemName:'نام انبار',catalogItemId:'AUTH'});
+  const {planHash,...unsigned}=old;
+  old.planHash=digest(unsigned);
+  const before=databaseBasis(db);
+  assert.throws(()=>applySourcePlan(db,old,old.planHash,actor),/BOM_IMPORT_AUTHENTICITY_POLICY_STALE/);
+  assert.deepEqual(databaseBasis(db),before);
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='bom_source_import_receipts'").get(),undefined);
+ }
+});

@@ -30,3 +30,17 @@ test('workbook reference uses the exact part and mold and preserves engineering 
  assert.equal(rows.filter(row=>row.gramsPerPiece!==null).length,64);
  assert.equal(rows.filter(row=>row.cavities!==null).length,45);
 });
+
+
+test('clip cavity and weight evidence follows the stable same-size catalog part only',()=>{
+ for(const [mold,oldCode,code,id,sourceRow] of [['CM01','HPA-M','EC001','CAT-6F8CE2D3-F',57],['CM04','HPA-L','EC002','CAT-1C49E196-B',60],['CM07','HPA-XL','EC003','CAT-34145F52-F',63]]){
+  const old=findInjectionWorkbookReference(oldCode,mold,id);
+  const current=findInjectionWorkbookReference(code,mold,id);
+  assert.equal(current.cavities,4);
+  assert.equal(current.sourceRow,sourceRow);
+  assert.deepEqual(current,{...old,partCode:code});
+  assert.equal(findInjectionWorkbookReference(oldCode,mold,'FINISHED'),null);
+  assert.equal(findInjectionWorkbookReference(code,mold,'IMPOSTOR'),null);
+  assert.equal(findInjectionWorkbookReference(code,'TM01',id),null);
+ }
+});
