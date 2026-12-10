@@ -4,6 +4,7 @@ import {formatLocalNumber} from '../lib/locale-format.mjs';
 import {readableError} from "../lib/ui-feedback.mjs";
 import {useEffect,useState} from 'react';
 import sources from '../data/qc-source-templates.json';
+import {qcPartCode} from '../lib/qc-workspace.mjs';
 import {definitionRequest} from '../lib/qc-definition-request.mjs';
 export function QcSourceImport({scope,onImported}:{scope:string;onImported:()=>Promise<void>}) {
   const [key,setKey]=useDraftState('qc-source-import', "key", ''),[productId,setProductId]=useDraftState('qc-source-import', "productId", ''),[moduleName,setModuleName]=useDraftState('qc-source-import', "moduleName", '');
@@ -14,7 +15,7 @@ export function QcSourceImport({scope,onImported}:{scope:string;onImported:()=>P
   const draftActions=useDraftActions('qc-source-import');
   const source=sources.find(row=>row.key===key);
   const part=source && ['injection','incoming','imported'].includes(source.stage);
-  const matches=data?.catalog.filter(row=>row.code===source?.entityCode) || [];
+  const matches=data?.catalog.filter(row=>qcPartCode(row.code)===qcPartCode(source?.entityCode)) || [];
   const independent=Boolean(source&&['injection','imported'].includes(source.stage)&&(!matches.length||Boolean(source.importIssues?.length))&&(!source.importIssues?.length||source.importIssues.every(issue=>issue.includes('کد مشترک'))));
   const existing=data?.templates.find(row=>JSON.parse(row.layoutJson||'{}').sourceKey===key);
   const [linkItem,setLinkItem]=useDraftState('qc-source-import', "linkItem", '');

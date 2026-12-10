@@ -2,7 +2,7 @@ import {parseIntegerInput} from './integer-input.mjs';
 import {normalizeModuleText} from './module-context.mjs';
 import {STAPLER_STAGES,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
 import {incomingQcScope,incomingSourceIsExempt} from './qc-incoming-policy.mjs';
-import {qcChangedPartStage,qcPartStageVersions} from './qc-workspace.mjs';
+import {qcPartCode,qcChangedPartStage,qcPartStageVersions} from './qc-workspace.mjs';
 import {currentHemoclipProduct} from './hemoclip-identities.mjs';
 export const qcCount=value=>{const p=parseIntegerInput(value,0);return p.valid&&!p.empty?p.value:null;};
 export function resizeQcTotal(visits,value){
@@ -55,7 +55,7 @@ export function qcProductionChoices(products,modules,sources=[]){
 }
 const referenceCode=c=>String(c).toUpperCase().replace(/^STP-/,'').replace(/^HMC-/,'HPA-').replace(/^(BP[SD]-)0+(\d)/,'$1$2');
 export function qcReferences(sources,stage,part,product,moduleName=''){
- const options=sources.filter(s=>s.stage===stage&&!s.importIssues?.length&&(part?s.entityCode===part.code:product&&(
+ const options=sources.filter(s=>s.stage===stage&&!s.importIssues?.length&&(part?qcPartCode(s.entityCode)===qcPartCode(part.code):product&&(
   /^HPA-(M|L|XL)$/.test(product.code)?qcSourceMatchesProduct(s,product):
   referenceCode(s.entityCode)===referenceCode(product.code)||stage==='in_process'&&qcSourceMatchesProduct(s,product))));
  if(stage!=='in_process')return options;
@@ -69,22 +69,22 @@ export function qcPartChoices(catalog,templates,sources,stage,policies=[],links=
  const target=stage==='imported'?'incoming':stage;
  // Keep source-coded parts visible even while their QC reference needs review.
  // Registration still requires one approved template for the selected item.
- const codes=new Set(sources.filter(s=>s.stage===stage&&s.entityCode).map(s=>s.entityCode));
+ const codes=new Set(sources.filter(s=>s.stage===stage&&s.entityCode).map(s=>qcPartCode(s.entityCode)));
  const ids=new Set(templates.filter(t=>t.stage===target&&!qcChangedPartStage(t)&&(stage==='imported'?t.sourceType==='imported':t.sourceType!=='imported')).map(t=>t.catalogItemId));
  const placements=qcPartStageVersions(templates);
  const rows=catalog.filter(p=>{
   if(stage==='incoming')return incomingQcScope(p,templates,sources,policies).status==='required';
   const placement=placements.get(p.id);
   if(placement && ['imported','injection'].includes(stage))return placement.length===1 && qcChangedPartStage(placement[0])===stage;
-  return codes.has(p.code)||ids.has(p.id);
+  return codes.has(qcPartCode(p.code))||ids.has(p.id);
  });
- if(['incoming','injection','imported'].includes(stage))for(const source of sources.filter(s=>s.stage===stage&&s.key&&(stage!=='incoming'||!incomingSourceIsExempt(s,catalog,policies,links))&&(s.importIssues?.length||!catalog.some(row=>row.code===s.entityCode))))
+ if(['incoming','injection','imported'].includes(stage))for(const source of sources.filter(s=>s.stage===stage&&s.key&&(stage!=='incoming'||!incomingSourceIsExempt(s,catalog,policies,links))&&(s.importIssues?.length||!catalog.some(row=>qcPartCode(row.code)===qcPartCode(s.entityCode)))))
   rows.push({id:`source:${source.key}`,code:source.entityCode||'بی‌کد',name:`${source.label} · مرجع ${source.key.slice(0,8)}`,sourceKey:source.key,sourceIssues:source.importIssues});
  return rows;
 }
 export function qcUnmatchedPartSources(catalog,sources,stage){
- const codes=new Set(catalog.map(p=>p.code));
- return sources.filter(s=>s.stage===stage&&(!s.entityCode||!codes.has(s.entityCode)));
+ const codes=new Set(catalog.map(p=>qcPartCode(p.code)));
+ return sources.filter(s=>s.stage===stage&&(!s.entityCode||!codes.has(qcPartCode(s.entityCode))));
 }
 export function qcAssemblyCriteria(items){
  return items.filter(item=>/مونتاژ|جاگذاری|عملکرد|حرکت|قفل|فیت|گیر/i.test(`${item.category||''} ${item.criterion||''} ${item.specification||''}`));

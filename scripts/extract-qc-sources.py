@@ -96,6 +96,27 @@ for archive_name in archives:
                     'source':{'archive':archive_name, 'file':entry.filename, 'sheet':sheet.title,
                         'sha256':hashlib.sha256(raw).hexdigest(), 'form':'FR-QC-01' if incoming else 'FR-QC-03' if final else 'FR-QC-02', 'revision':'02'},
                     'sampleMode':'visits', 'parameters':parameters, 'scrapFields':scrap})
+# The owner reviewed these original sheets in card 7. Apply the same
+# decisions when re-extracting the tracked reference from the workbooks.
+by_key = {template['key']: template for template in templates}
+shaft = by_key['2d64dbd09e2ffa354646']
+second_shaft = by_key['7ea4f60a95d367208190']
+if (shaft['source']['sha256'], second_shaft['source']['sha256']) != (
+        'cffda9d2ff96f6b7b2725d29fe49e6d93596d6876b8f324b03ce04c21d49e96d',
+        'e89ddc86ed6180feda3bc9bbbfdb2a1b54ed703ed0978b5fc470798464325f89'):
+    raise ValueError('The reviewed ET004 sources changed. Review the merged checklist before regenerating it.')
+shaft['parameters'].insert(1, second_shaft['parameters'][0])
+shaft['mergedSources'] = [second_shaft['source']]
+templates.remove(second_shaft)
+templates.remove(by_key['f78d1827eace500b5fd5'])
+by_key['c5b882d846ca046428a2']['entityCode'] = 'ET011'
+cartridge = by_key['aed4d034dc9e0958af46']
+cartridge['entityCode'] = 'ES010'
+cartridge['label'] = 'کارتریج استپلر 60P'
+for template in templates:
+    if template['stage'] == 'incoming' and template['entityCode'] in {'EC010', 'ES029', 'EHL002', 'EC015', 'ET049'}:
+        template['stage'] = 'imported'
+
 # Conflicting source codes must not become two competing official templates.
 for template in templates:
     if template['stage'] not in ['incoming','imported','injection'] or not template['entityCode']:

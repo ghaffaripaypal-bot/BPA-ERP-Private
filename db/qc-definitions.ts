@@ -1,5 +1,6 @@
 import {qcLookups} from "../app/lib/qc-workspace-data.mjs";
-import {qcPartStage,qcPartStageReviewSql,qcPartStageVersionsSql} from "../app/lib/qc-workspace.mjs";
+import {qcPartCode,qcPartStage,qcPartStageReviewSql,qcPartStageVersionsSql} from "../app/lib/qc-workspace.mjs";
+import {installQcCatalogChecklistsAction,qcCatalogChecklistInstallStatements} from "../app/lib/qc-catalog-checklists.mjs";
 import sourceTemplates from "../app/data/qc-source-templates.json";
 // Definition changes, deduplication and audit are one D1 transaction.
 type User = { id: string; displayName: string };
@@ -45,7 +46,7 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     if (!item) throw new QcDefinitionError("مشخصه QC پیدا نشد.", 404);
     templateId = String(item.template_id);
   }
-  if (action !== "create-template" && action !== "import-source-template") {
+  if (action !== "create-template" && action !== "import-source-template" && action !== installQcCatalogChecklistsAction) {
     before = await d1.prepare(`SELECT *,
       (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id=qc_templates.id) as source_template_id,
       (EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id)
@@ -61,18 +62,21 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     if (!row) throw new QcDefinitionError("محصول فعال را از فهرست انتخاب کنید.");
     return row;
   };
-  if (action === "import-source-template") {
+  if (action === installQcCatalogChecklistsAction) {
+    entityId = "qc-catalog-card7";
+    statements.push(...qcCatalogChecklistInstallStatements(d1,user,requestId));
+  } else if (action === "import-source-template") {
     const source = sourceTemplates.find(row => row.key === value(payload,"sourceKey"));
     if (!source) throw new QcDefinitionError("فرم مرجع پیدا نشد.");
     const catalogByCode=["injection","imported"].includes(source.stage) && source.entityCode
-      ? await d1.prepare("SELECT id FROM inventory_catalog WHERE code=? AND is_active=1 LIMIT 1").bind(source.entityCode).first<{id:string}>() : null;
+      ? await d1.prepare("SELECT id FROM inventory_catalog WHERE UPPER(code)=UPPER(?) AND is_active=1 LIMIT 1").bind(source.entityCode).first<{id:string}>() : null;
     const independent = ["injection","imported"].includes(source.stage) && (Boolean(source.importIssues?.length) || !catalogByCode);
     if (source.importIssues?.length && (!independent || source.importIssues.some(issue=>!issue.includes("کد مشترک")))) throw new QcDefinitionError(source.importIssues.join("؛ "));
     const partStage = ["incoming","imported","injection"].includes(source.stage);
     const selected = !partStage ? await product(value(payload,"productId")) : null;
     const catalog = partStage && !independent ? await d1.prepare("SELECT id,code,name FROM inventory_catalog WHERE id=? AND is_active=1")
       .bind(value(payload,"catalogItemId")).first<{id:string;code:string;name:string}>() : null;
-    if (partStage && !independent && (!catalog || catalog.code !== source.entityCode)) throw new QcDefinitionError("کد قلم در کاتالوگ باید دقیقاً با کد اکسل مرجع تطابق داشته باشد.");
+    if (partStage && !independent && (!catalog || qcPartCode(catalog.code) !== qcPartCode(source.entityCode))) throw new QcDefinitionError("کد قلم در کاتالوگ باید دقیقاً با کد اکسل مرجع تطابق داشته باشد.");
     const moduleName = source.stage === "in_process" ? value(payload,"moduleName") : "*";
     if (source.stage === "in_process") {
       const matchedModule = (await qcLookups(d1)).modules.some((row:{productId:string;moduleName:string})=>row.productId===selected!.id && row.moduleName===moduleName);
@@ -83,12 +87,13 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
       .bind(source.key,catalog?.id || '',selected?.id || '',moduleName,source.source.sha256,source.source.sheet).first();
     if (duplicate) throw new QcDefinitionError("این مرجع برای همین قطعه یا محصول قبلاً وارد شده است؛ قالب موجود را بررسی کنید.",409);
     entityId = `QCT-${crypto.randomUUID()}`;
-    const reference = `${source.source.archive} / ${source.source.file} / ${source.source.sheet} / SHA256 ${source.source.sha256}`;
+    const reference = [source.source, ...(source.mergedSources || [])]
+      .map(row => `${row.archive} / ${row.file} / ${row.sheet} / SHA256 ${row.sha256}`).join(" + ");
     statements.push(d1.prepare(`INSERT INTO qc_templates (id,name,stage,product_pattern,module_pattern,source_type,product_id,product_family,catalog_item_id,layout_json,governance_status,erp_ready,created_by_user_id,created_by_name)
       VALUES (?,?,?,?,?,?,?,?,?,?,'Candidate',0,?,?)`).bind(entityId,`${source.source.form} · ${source.label} · ${source.source.sheet}`,
       source.stage==='imported'?'incoming':source.stage,catalog?.name || source.label || selected!.name,moduleName,
       source.stage==='imported'?'imported':source.stage==='injection'?'injection':source.stage==='final'?'packaging':source.stage==='in_process'?'production':'',
-      selected?.id || '',selected?.family || '',catalog?.id || '',JSON.stringify({source:source.source,sourceKey:independent?source.key:undefined,sampleMode:source.sampleMode,scrapFields:source.scrapFields}),user.id,user.displayName));
+      selected?.id || '',selected?.family || '',catalog?.id || '',JSON.stringify({source:source.source,mergedSources:source.mergedSources,sourceKey:independent?source.key:undefined,sampleMode:source.sampleMode,scrapFields:source.scrapFields}),user.id,user.displayName));
     for (const [index,item] of source.parameters.entries()) statements.push(d1.prepare(`INSERT INTO qc_template_items (id,template_id,sort_order,category,criterion,specification,result_type,min_value,max_value,unit,method_tool,is_required)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,1)`).bind(`${entityId}:${index}`,entityId,index,item.category,item.criterion,item.specification,item.resultType,item.minValue,item.maxValue,item.unit,item.methodTool));
     statements.push(d1.prepare("INSERT INTO qc_template_versions (template_id,source_reference) VALUES (?,?)").bind(entityId,reference));
@@ -243,6 +248,12 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
   } catch (error) {
     const winner = await replay();
     if (winner) return winner;
+    if (error instanceof Error && error.message.includes("QC_CATALOG_ALREADY_INSTALLED"))
+      throw new QcDefinitionError("قالب‌های تطبیق کاتالوگ قبلاً ثبت شده‌اند؛ فهرست را تازه‌سازی کنید.",409);
+    if (error instanceof Error && error.message.includes("QC_CATALOG_IDENTITY_CHANGED"))
+      throw new QcDefinitionError("یکی از کدهای این تطبیق در کاتالوگ فعال پیدا نشد یا یکتا نیست؛ هیچ قالبی ثبت نشد.",409);
+    if (error instanceof Error && error.message.includes("QC_CATALOG_TEMPLATE_CHANGED"))
+      throw new QcDefinitionError("قالب جاری یکی از قطعات متوقف، چندگانه یا در گروه دیگری است؛ ابتدا تعریف آن را بازبینی کنید. هیچ قالبی ثبت نشد.",409);
     if (partStageGuarded && error instanceof Error && error.message.includes("QC_PART_STAGE_CHANGED")) throw new QcDefinitionError(stageChangedMessage, 409);
     if (error instanceof Error && error.message.includes("QC_DEFINITION_LOCKED")) throw new QcDefinitionError(lockedMessage, 409);
     if (error instanceof Error && error.message.includes("QC_APPROVAL_INCOMPLETE")) throw new QcDefinitionError("تعریف قالب هنگام تأیید کامل یا معتبر نبود؛ فهرست را تازه‌سازی و سند را دوباره تطبیق دهید.", 409);

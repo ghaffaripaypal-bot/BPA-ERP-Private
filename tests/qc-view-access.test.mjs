@@ -18,6 +18,8 @@ import * as ncrReinspection from '../app/lib/ncr-reinspection.mjs';
 import * as moduleCancellationState from '../app/lib/module-cancellation-state.mjs';
 import * as inboundInvoice from '../app/lib/inbound-invoice.mjs';
 import * as operationState from '../app/lib/operation-state.mjs';
+import * as operationGuard from '../app/lib/operation-guard.mjs';
+import * as catalogChecklists from '../app/lib/qc-catalog-checklists.mjs';
 import sources from '../app/data/qc-source-templates.json' with {type:'json'};
 
 async function fixture(view=1){
@@ -31,6 +33,8 @@ async function fixture(view=1){
  mocks['../../lib/module-cancellation-state.mjs']=moduleCancellationState;
  mocks['../../lib/inbound-invoice.mjs']=inboundInvoice;
  mocks['../../lib/operation-state.mjs']=operationState;
+ mocks['../../lib/operation-guard.mjs']=operationGuard;
+ mocks['../../lib/qc-catalog-checklists.mjs']=catalogChecklists;
  mocks['../../lib/hemoclip-identities.mjs']=hemoclipIdentities;
  const routes={};
  for(const name of ['qc-inspections','qc-trace-forms','qc-product-reports','qc-incoming-policies']){
@@ -53,7 +57,7 @@ test('technical viewer can read QC workspace, every stage history, trace forms a
 });
 test('view permission does not grant inspection, template changes, QC scope decisions, trace writes or report finalization',async()=>{
  const f=await fixture();
- for(const [route,actions] of [['qc-inspections',['inspect-entity','inspect-incoming','inspect-independent','inspect-release','create-template','approve-template']],['qc-product-reports',['create','finalize']],['qc-trace-forms',['create']],['qc-incoming-policies',['save']]])for(const action of actions){
+ for(const [route,actions] of [['qc-inspections',['inspect-entity','inspect-incoming','inspect-independent','inspect-release','create-template','approve-template','install-catalog-checklists']],['qc-product-reports',['create','finalize']],['qc-trace-forms',['create']],['qc-incoming-policies',['save']]])for(const action of actions){
   const response=await f.routes[route].POST(new Request('http://localhost/api/'+route,{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost'},body:JSON.stringify({action})}));assert.equal(response.status,403,route+':'+action);
  }
  assert.equal(f.counts().writes,0);

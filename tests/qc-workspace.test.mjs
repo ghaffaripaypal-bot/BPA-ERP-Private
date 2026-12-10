@@ -40,7 +40,7 @@ test('scrap uses linked BOM catalog identity and never fabricates percentages',(
 });
 test('Excel source catalog retains provenance, typed tolerances and no filled inspection records',()=>{
   const sources=JSON.parse(readFileSync(new URL('../app/data/qc-source-templates.json',import.meta.url)));
-  assert.equal(sources.length,147);assert.equal(sources.reduce((sum,t)=>sum+t.parameters.length,0),570);
+  assert.equal(sources.length,145);assert.equal(sources.reduce((sum,t)=>sum+t.parameters.length,0),563);
   assert.equal(new Set(sources.map(s=>s.key)).size,sources.length);
   assert.ok(sources.every(s=>s.sampleMode==='visits' && /^[a-f0-9]{64}$/.test(s.source.sha256) && !s.source.archive.includes('نمونه')));
   const weights=sources.flatMap(s=>s.parameters).filter(p=>p.resultType==='number');
@@ -55,5 +55,5 @@ test('source identities retain cell provenance and quarantine conflicting workbo
  const tyvek=sources.find(s=>s.source.file==='اقلام ورودی بسته‌بندی/تایوک استپلر.xlsx');
  assert.equal(tyvek.entityCode,'ES029');
  assert.ok(sources.filter(s=>s.stage==='injection'&&s.entityCode==='ET015').every(s=>s.importIssues.length));
- assert.ok(sources.find(s=>s.stage==='injection'&&s.source.sheet.includes('حین تولید')).importIssues.length);
+ assert.ok(!sources.some(s=>s.key.startsWith('f78d1827')));
 });

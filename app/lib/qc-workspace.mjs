@@ -5,6 +5,7 @@ export const qcSections = [
   ['in_process', 'حین تولید'], ['final', 'محصول نهایی'], ['trace_form', 'شناسایی ردیابی محصول'], ['release', 'تعیین تکلیف بچ'], ['definitions', 'تعریف و تأیید قالب‌ها'],
 ];
 export const qcSection = value => qcSections.some(([id]) => id === value) ? value : 'in_process';
+export const qcPartCode = value => String(value ?? '').toUpperCase();
 const normalize = value => normalizeSelectSearch(value).replace(/\u200c/g, ' ').replace(/\s+/g, ' ');
 
 /** @returns {'imported' | 'injection' | ''} */
@@ -35,12 +36,12 @@ export function qcPartStageVersions(templates) {
 
 // Same current-version selector in write transactions, where the database
 // must recheck the read decision before recording an inspection or approval.
-export function qcPartStageVersionsSql() {
+export function qcPartStageVersionsSql({byCatalog=true}={}) {
   const approved = alias => `${alias}.governance_status='Official Controlled Current' AND ${alias}.erp_ready=1
     AND json_extract(${alias}.layout_json, '$.partStageChange')=1 AND COALESCE(json_extract(${alias}.layout_json, '$.sourceKey'), '')=''
     AND ((${alias}.stage='incoming' AND ${alias}.source_type='imported') OR (${alias}.stage='injection' AND ${alias}.source_type='injection'))`;
-  return `SELECT q.id, q.is_active FROM qc_templates q JOIN qc_template_versions v ON v.template_id=q.id
-    WHERE q.catalog_item_id=? AND v.source_template_id<>'' AND ${approved('q')}
+  return `SELECT q.id, q.is_active, q.catalog_item_id FROM qc_templates q JOIN qc_template_versions v ON v.template_id=q.id
+    WHERE ${byCatalog ? 'q.catalog_item_id=? AND ' : ''}v.source_template_id<>'' AND ${approved('q')}
     AND NOT EXISTS (SELECT 1 FROM qc_templates n JOIN qc_template_versions nv ON nv.template_id=n.id
       WHERE n.catalog_item_id=q.catalog_item_id AND nv.source_template_id=q.id AND ${approved('n')})`;
 }

@@ -217,69 +217,6 @@
     "scrapFields": []
   },
   {
-    "key": "f78d1827eace500b5fd5",
-    "stage": "injection",
-    "label": "محافظ شفت کوچک",
-    "entityCode": "",
-    "moduleLabel": "",
-    "importIssues": [
-      "عنوان و کد قطعه از سربرگ یکتا قابل استخراج نیست",
-      "شیت حین تولید در بسته اقلام ورودی؛ مرحله و چیدمان باید بازبینی شود",
-      "کد قطعه در سربرگ مشخص نیست"
-    ],
-    "identitySourceCell": "",
-    "source": {
-      "archive": "اقلام ورودی.zip",
-      "file": "اقلام ورودی استپلر/اقلام تزریقی/محافظ شفت کوچک.xlsx",
-      "sheet": "کنترل کیفی حین تولید",
-      "sha256": "74c11befb290e664459b5071b2d41f4639fb24d0f5a4ec5668f309da83c66b79",
-      "form": "FR-QC-01",
-      "revision": "02"
-    },
-    "sampleMode": "visits",
-    "parameters": [
-      {
-        "category": "",
-        "criterion": "سوزن 1",
-        "specification": "کارتریج در خشاب ریاب چفت و جهت درست",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C7"
-      },
-      {
-        "category": "",
-        "criterion": "سوزن 2",
-        "specification": "کارتریج در خشاب ریاب چفت و جهت درست",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C8"
-      },
-      {
-        "category": "",
-        "criterion": "سوزن 3",
-        "specification": "کارتریج در خشاب ریاب چفت و جهت درست",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C9"
-      }
-    ],
-    "scrapFields": [
-      {
-        "label": "ضایعات",
-        "cell": "H11"
-      }
-    ]
-  },
-  {
     "key": "e5a5828cb96249cd0cf2",
     "stage": "injection",
     "label": "محافظ قفل",
@@ -477,8 +414,8 @@
   {
     "key": "aed4d034dc9e0958af46",
     "stage": "injection",
-    "label": "کارتریج استپلر",
-    "entityCode": "ES060",
+    "label": "کارتریج استپلر 60P",
+    "entityCode": "ES010",
     "moduleLabel": "",
     "importIssues": [],
     "identitySourceCell": "A2",
@@ -1590,7 +1527,7 @@
   },
   {
     "key": "889e4efbf5b529bc5197",
-    "stage": "incoming",
+    "stage": "imported",
     "label": "بلیستر کلیپس مدیوم",
     "entityCode": "EC010",
     "moduleLabel": "",
@@ -1666,7 +1603,7 @@
   },
   {
     "key": "fab7fe795a041c5a5970",
-    "stage": "incoming",
+    "stage": "imported",
     "label": "تایوک استپلر",
     "entityCode": "ES029",
     "moduleLabel": "",
@@ -1731,7 +1668,7 @@
   },
   {
     "key": "529c8f24409b2d5407cc",
-    "stage": "incoming",
+    "stage": "imported",
     "label": "تایوک هندل کارتریج استپلر",
     "entityCode": "EHL002",
     "moduleLabel": "",
@@ -1796,7 +1733,7 @@
   },
   {
     "key": "04ecf876891486c970f0",
-    "stage": "incoming",
+    "stage": "imported",
     "label": "گرید پیپر کلیپس",
     "entityCode": "EC015",
     "moduleLabel": "",
@@ -2605,11 +2542,9 @@
     "key": "c5b882d846ca046428a2",
     "stage": "injection",
     "label": "درب آپرکپ سایز 5",
-    "entityCode": "ET027",
+    "entityCode": "ET011",
     "moduleLabel": "",
-    "importIssues": [
-      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
-    ],
+    "importIssues": [],
     "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
@@ -3108,9 +3043,7 @@
     "label": "مغزی شیر سایز 5- 10 -12",
     "entityCode": "ET027",
     "moduleLabel": "",
-    "importIssues": [
-      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
-    ],
+    "importIssues": [],
     "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
@@ -4439,84 +4372,6 @@
     "scrapFields": []
   },
   {
-    "key": "7ea4f60a95d367208190",
-    "stage": "imported",
-    "label": "شفت سایز 5",
-    "entityCode": "ET004",
-    "moduleLabel": "",
-    "importIssues": [
-      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
-    ],
-    "identitySourceCell": "A2",
-    "source": {
-      "archive": "اقلام ورودی.zip",
-      "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون کف سایز 10- 12.xlsx",
-      "sheet": "کنترل کیفی اقلام ورودی",
-      "sha256": "e89ddc86ed6180feda3bc9bbbfdb2a1b54ed703ed0978b5fc470798464325f89",
-      "form": "FR-QC-01",
-      "revision": "02"
-    },
-    "sampleMode": "visits",
-    "parameters": [
-      {
-        "category": "",
-        "criterion": "شکل ظاهری",
-        "specification": "صاف‌بودن شفت",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C7"
-      },
-      {
-        "category": "",
-        "criterion": "ارتفاع",
-        "specification": "17.60 cm ±0.2",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C8"
-      },
-      {
-        "category": "",
-        "criterion": "ضخامت پایه شفت",
-        "specification": "1.64mm± 0.1",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C9"
-      },
-      {
-        "category": "",
-        "criterion": "ضخامت بدنه شفت",
-        "specification": "2.95 mm ± 0.2",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C10"
-      },
-      {
-        "category": "",
-        "criterion": "عملکردی",
-        "specification": "مونتاژ تیغ روی شفت",
-        "resultType": "pass_fail",
-        "minValue": null,
-        "maxValue": null,
-        "unit": "",
-        "methodTool": "",
-        "sourceCell": "C11"
-      }
-    ],
-    "scrapFields": []
-  },
-  {
     "key": "9928fff706fec1cf8635",
     "stage": "imported",
     "label": "سیلیکون کوچک سایز 5",
@@ -4663,9 +4518,7 @@
     "label": "شفت سایز 5",
     "entityCode": "ET004",
     "moduleLabel": "",
-    "importIssues": [
-      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
-    ],
+    "importIssues": [],
     "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
@@ -4681,6 +4534,17 @@
         "category": "",
         "criterion": "شکل ظاهری",
         "specification": "مطابق نمونه شاهد",
+        "resultType": "pass_fail",
+        "minValue": null,
+        "maxValue": null,
+        "unit": "",
+        "methodTool": "",
+        "sourceCell": "C7"
+      },
+      {
+        "category": "",
+        "criterion": "شکل ظاهری",
+        "specification": "صاف‌بودن شفت",
         "resultType": "pass_fail",
         "minValue": null,
         "maxValue": null,
@@ -4733,7 +4597,17 @@
         "sourceCell": "C11"
       }
     ],
-    "scrapFields": []
+    "scrapFields": [],
+    "mergedSources": [
+      {
+        "archive": "اقلام ورودی.zip",
+        "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون کف سایز 10- 12.xlsx",
+        "sheet": "کنترل کیفی اقلام ورودی",
+        "sha256": "e89ddc86ed6180feda3bc9bbbfdb2a1b54ed703ed0978b5fc470798464325f89",
+        "form": "FR-QC-01",
+        "revision": "02"
+      }
+    ]
   },
   {
     "key": "2188173b6752d3033df4",
@@ -5171,7 +5045,7 @@
   },
   {
     "key": "9c7772f8f592fe419865",
-    "stage": "incoming",
+    "stage": "imported",
     "label": "سیلیکون یک‌تکه",
     "entityCode": "ET049",
     "moduleLabel": "",

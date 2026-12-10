@@ -8,11 +8,13 @@ import { qcLookups, resolveEntityInspection,incomingTemplateSourceIsExempt } fro
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
-import { isQcInspector } from "../../lib/qa-role.mjs";
+import { isQcInspector, isQaOwner } from "../../lib/qa-role.mjs";
 import {readIncomingPolicies} from '../../lib/qc-incoming-policy.mjs';
 import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,pendingQcSql,hasQcStatusColumn} from '../../lib/qc-receipt-policy.mjs';
 import {inboundInvoiceText} from '../../lib/inbound-invoice.mjs';
+import {beginOperation} from '../../lib/operation-guard.mjs';
 import {operationErrorResponse} from '../../lib/operation-state.mjs';
+import {installQcCatalogChecklistsAction,qcCatalogChecklistInstallRecorded} from '../../lib/qc-catalog-checklists.mjs';
 
 const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";
 
@@ -174,12 +176,16 @@ export async function GET(request: Request) {
       return Response.json(await loadHistoryPage(getRuntimeD1(), stage, cursorAt, cursorId));
     }
     // Read access follows the same role permission used by navigation. Write gates remain separate.
-    const data = await loadData(getRuntimeD1());
-    return Response.json({ ...data, ...(query.get("workspace") === "1" ? {lookups:await qcLookups(getRuntimeD1())} : {}), permissions: {
+    const d1 = getRuntimeD1();
+    const data = await loadData(d1);
+    const manage = canManage(user) && await hasRolePermission(user, "qc-inspections", "edit");
+    const approve = manage && await hasRolePermission(user, "qc-inspections", "approve");
+    return Response.json({ ...data, ...(query.get("workspace") === "1" ? {lookups:await qcLookups(d1)} : {}), permissions: {
       requestScope: user.id,
       canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),
-      canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),
-      canApprove: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit") && await hasRolePermission(user, "qc-inspections", "approve"),
+      canManage: manage,
+      canApprove: approve,
+      canInstallCatalogChecklists: approve && isQaOwner(user) && !(await qcCatalogChecklistInstallRecorded(d1)),
     } });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
@@ -191,20 +197,44 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    let payload = await request.json() as Record<string, unknown>;
-    let action = text(payload, "action");
-    const templateActions = ["import-source-template", "link-source-catalog", "create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];
-    await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");
+    const payload = await request.json() as Record<string, unknown>;
+    const action = text(payload, "action");
+    const templateActions = ["import-source-template", "link-source-catalog", "create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template", installQcCatalogChecklistsAction];
+    const requiresApproval = action === "approve-template" || action === installQcCatalogChecklistsAction;
+    await requireRolePermission(user, "qc-inspections", requiresApproval ? "approve" : templateActions.includes(action) ? "edit" : "record");
     const d1 = getRuntimeD1();
     await ensureQcReceiptSchema(d1);
     if (templateActions.includes(action)) {
-      if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");
+      if (requiresApproval) await requireRolePermission(user, "qc-inspections", "edit");
+      if (action === installQcCatalogChecklistsAction && !isQaOwner(user))
+        return Response.json({error:"ثبت این مجموعه قالب فقط با حساب مالک سامانه مجاز است."},{status:403});
       if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });
       const result = await handleQcDefinition(d1, user, payload);
       return Response.json({ ...(await loadData(d1)), ...result }, { status: result.replayed ? 200 : 201 });
     }
     if (action !== "inspect-release" && action !== "inspect-incoming" && action !== "inspect-independent" && action !== "inspect-entity") return Response.json({ error: "عملیات QC شناخته نشد." }, { status: 400 });
     if (!canInspect(user)) return Response.json({ error: "ثبت نتیجه فقط برای کاربران QC فعال است." }, { status: 403 });
+    const isPartInspection = action === "inspect-entity" && ["imported", "injection"].includes(text(payload, "stage"));
+    const operation = isPartInspection && request.headers.has("Idempotency-Key")
+      ? await beginOperation(d1, request, user.id, "qc:part-inspection", payload) : null;
+    const save = () => saveInspection(d1, user, payload, action, operation);
+    return await (operation ? operation.run(save, async () => Response.json({...(await loadData(d1)),replayed:true})) : save());
+  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    const operationError=operationErrorResponse(error);if(operationError)return operationError;
+    if(error instanceof Error&&error.message.includes('QC_SOURCE_CHANGED'))return Response.json({error:'تعداد، لات یا وضعیت بچ هم‌زمان اصلاح شده است؛ فرم بازرسی را تازه کنید.'},{status:409});
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
+    if (error instanceof Error && /QC_REPORT_FINALIZED|UNIQUE constraint failed: qc_product_report_inspections/.test(error.message))
+      return Response.json({error:"فرم محصول نهایی شده یا همین عملیات هم‌زمان ثبت شده است؛ فهرست را تازه‌سازی کنید."},{status:409});
+    console.error("QC_INSPECTIONS_POST_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت کنترل کیفیت انجام نشد." }, { status });
+  }
+}
+
+async function saveInspection(
+  d1: D1Database, user: AuthUser, payload: Record<string, unknown>, action: string,
+  operation: Awaited<ReturnType<typeof beginOperation>> | null,
+) {
     const invoiceNo = inboundInvoiceText(payload.invoiceNo);
     const entityInspection = action === "inspect-entity";
     const requestedStage = entityInspection ? text(payload,"stage") : "";
@@ -235,7 +265,8 @@ export async function POST(request: Request) {
     if (!isOperationalQcTemplate(template)) {
       return Response.json({ error: "قالب Candidate/Legacy یا NOT_READY در ثبت عملیاتی QC قابل استفاده نیست؛ فقط Official Controlled Current + ERP READY مجاز است." }, { status: 400 });
     }
-    const catalogPartId = !JSON.parse(String(template.layoutJson || '{}')).sourceKey
+    const templateLayout = JSON.parse(String(template.layoutJson || '{}'));
+    const catalogPartId = !templateLayout.sourceKey
       && (template.stage === 'injection' || (template.stage === 'incoming' && template.sourceType === 'imported'))
       ? String(template.catalogItemId || '') : '';
     const partVersionError = 'نسخهٔ جاری قالب این قطعه تغییر کرده است؛ فهرست را تازه‌سازی کنید.';
@@ -385,9 +416,17 @@ export async function POST(request: Request) {
       const sourceKey=text(payload,"sourceKey");
       const linked=sourceKey?await d1.prepare('SELECT catalog_item_id as catalogItemId FROM qc_source_catalog_links WHERE source_key=?').bind(sourceKey).first<{catalogItemId:string}>():null;
       const supplierCatalogId=linked?.catalogItemId||(!sourceKey?text(payload,"catalogItemId"):"");
-      const supplier=await d1.prepare(`SELECT 1 FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
-        WHERE TRIM(i.supplier)=? AND (?='' OR i.catalog_item_id=?) LIMIT 1`)
-        .bind(supplierName,supplierCatalogId,supplierCatalogId).first();
+      const supplier=templateLayout.catalogChecklist
+        ? await d1.prepare(`WITH suppliers AS (
+            SELECT i.catalog_item_id,TRIM(i.supplier) AS name FROM inventory_items i
+            JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+            JOIN warehouses w ON w.id=i.warehouse_id AND w.is_active=1 WHERE TRIM(i.supplier)<>''
+          ) SELECT 1 FROM suppliers WHERE name=? AND (
+            catalog_item_id=? OR NOT EXISTS (SELECT 1 FROM suppliers WHERE catalog_item_id=?)
+          ) LIMIT 1`).bind(supplierName,supplierCatalogId,supplierCatalogId).first()
+        : await d1.prepare(`SELECT 1 FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+          WHERE TRIM(i.supplier)=? AND (?='' OR i.catalog_item_id=?) LIMIT 1`)
+          .bind(supplierName,supplierCatalogId,supplierCatalogId).first();
       if(!supplier)return Response.json({error:"تأمین‌کننده برای قطعهٔ انتخابی در انبار ثبت نشده است."},{status:400});
     }
     const finalizeRelease = payload.finalizeRelease === true || text(payload, "finalizeRelease") === "true";
@@ -452,21 +491,14 @@ export async function POST(request: Request) {
             `عدم انطباق جدید ${ncrNo}`, `${productName} · Lot ${lotNumber || "—"} · ${rejectedQty} ${unit}`),
       );
     }
-    try { await d1.batch(statements); }
+    try {
+      if (operation) await operation.commit(statements, {id:inspectionId});
+      else await d1.batch(statements);
+    }
     catch (error) {
       if (catalogPartId && error instanceof Error && error.message.includes('QC_PART_VERSION_CHANGED'))
         return Response.json({error:partVersionError},{status:409});
       throw error;
     }
     return Response.json(await loadData(d1), { status: 201 });
-  } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
-    const operationError=operationErrorResponse(error);if(operationError)return operationError;
-    if(error instanceof Error&&error.message.includes('QC_SOURCE_CHANGED'))return Response.json({error:'تعداد، لات یا وضعیت بچ هم‌زمان اصلاح شده است؛ فرم بازرسی را تازه کنید.'},{status:409});
-    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
-    if (error instanceof Error && /QC_REPORT_FINALIZED|UNIQUE constraint failed: qc_product_report_inspections/.test(error.message))
-      return Response.json({error:"فرم محصول نهایی شده یا همین عملیات هم‌زمان ثبت شده است؛ فهرست را تازه‌سازی کنید."},{status:409});
-    console.error("QC_INSPECTIONS_POST_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
-    const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت کنترل کیفیت انجام نشد." }, { status });
-  }
 }

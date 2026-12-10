@@ -96,6 +96,7 @@ export function QcInspectionsView({
     canInspect: false,
     canManage: false,
     canApprove: false,
+    canInstallCatalogChecklists: false,
     requestScope: "",
   });
   const [mode, setMode] = useDraftState<"release" | "incoming" | "independent">('qc-inspection', "mode",
@@ -133,7 +134,7 @@ export function QcInspectionsView({
       incomingItems?: string[];
       moduleSources?: typeof moduleSources;
       personnel?: ProductionPersonnel[];
-      permissions?: { canInspect: boolean; canManage: boolean; canApprove: boolean; requestScope: string };
+      permissions?: { canInspect: boolean; canManage: boolean; canApprove: boolean; canInstallCatalogChecklists?: boolean; requestScope: string };
       error?: string;
     };
     if (!response.ok) {
@@ -145,7 +146,7 @@ export function QcInspectionsView({
     setIncomingItems(data.incomingItems || []);
     setModuleSources(data.moduleSources || []);
     setPersonnel(sortPersonnel(data.personnel || []));
-    setPermissions(data.permissions || { canInspect: false, canManage: false, canApprove: false, requestScope: "" });
+    setPermissions({canInspect:false,canManage:false,canApprove:false,canInstallCatalogChecklists:false,requestScope:"",...data.permissions});
     } catch (error) {
       setLoadError(readableError(error,"دریافت اطلاعات QC انجام نشد."));
     } finally { setLoading(false); }
@@ -455,10 +456,20 @@ export function QcInspectionsView({
     setTemplates(data.templates || []);
     setReleases(data.releases || []);
     setInspections(data.inspections || []);
+    if (payload.action === "install-catalog-checklists")
+      setPermissions(current=>({...current,canInstallCatalogChecklists:false}));
     markFormCommitted(draft);setMessage(success);
     } catch (error) {
       setError(error instanceof Error ? error.message : "ارتباط برقرار نشد؛ فهرست قالب‌ها را تازه‌سازی کنید.");
     } finally { setSaving(false); }
+  };
+  const installCatalogChecklists = async () => {
+    const confirmed = await openDialog({
+      title: "فعال‌سازی قالب‌های تطبیق کاتالوگ",
+      description: "قالب‌های وارداتی و تزریقی طبق تصمیم کارت ۷ فعال می‌شوند. نسخه‌های پیشین در سوابق می‌مانند.",
+      confirmLabel: "تأیید و فعال‌سازی",
+    });
+    if (confirmed) await manageQc({action:"install-catalog-checklists"}, "قالب‌های تطبیق کاتالوگ فعال شدند.");
   };
   const cloneTemplate = async (template: QcTemplate) => {
     const values = await openDialog({ draftId:`qc-template-clone:${template.id}`,title: "ساخت نسخه جدید قالب", description: "مشخصه‌ها در یک پیش‌نویس مستقل کپی می‌شوند. نسخه قبلی و سوابق آن محفوظ می‌مانند.", confirmLabel: "ساخت پیش‌نویس",
@@ -1340,6 +1351,11 @@ export function QcInspectionsView({
           {error ? readableError(error) : message}
         </div>
       )}
+      {permissions.canInstallCatalogChecklists && workspaceMode === 'definitions' && <article className="panel">
+        <h3>قالب‌های تطبیق کاتالوگ</h3>
+        <p>چک‌لیست‌های ساده و مراجع اصلاح‌شدهٔ کارت ۷ را برای ثبت بازرسی فعال کنید.</p>
+        <button type="button" className="secondary" disabled={saving} onClick={() => void installCatalogChecklists()}>فعال‌سازی قالب‌های تطبیق کاتالوگ</button>
+      </article>}
       {permissions.canManage && workspaceMode === 'definitions' && <QcSourceImport scope={permissions.requestScope} onImported={load}/>}
       {permissions.canManage && (
         <LazyDetails key={workspaceMode} initiallyOpen={workspaceMode==='definitions'} className="panel qc-template-admin no-print" summary={<summary>
