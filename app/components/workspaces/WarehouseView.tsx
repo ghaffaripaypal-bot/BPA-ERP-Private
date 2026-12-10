@@ -2376,11 +2376,12 @@ export function WarehouseView({
             </select>
           </label>
           <label>
-            جست‌وجوی موجودی
+            <span id="warehouse-stock-search-label">جست‌وجوی موجودی</span>
             <input
               value={stockQuery}
               onChange={(event) => setStockQuery(event.target.value)}
               placeholder="نام کالا، محل قرارگیری، بارکد، Lot یا تأمین‌کننده"
+              aria-labelledby="warehouse-stock-search-label"
               aria-describedby="warehouse-stock-search-help"
             />
             <small id="warehouse-stock-search-help">برای جست‌وجوی دقیق از «کد:»، «بارکد:» یا «ردیف:» و مقدار آن استفاده کنید.</small>
