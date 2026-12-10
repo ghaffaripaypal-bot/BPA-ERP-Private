@@ -17,6 +17,7 @@ import {ModuleInventoryPlanError,ModuleInventoryShortageError} from './module-in
 import {formatStockQuantity} from './stock-quantity.mjs';
 import {isLabelAttachmentModule} from './ready-packaging-statistics.mjs';
 import installedSource from '../data/assembly-module-source.json' with {type:'json'};
+import {exactHemoclipComponent,hemoclipAssemblyInput,hemoclipComponentCodeMatches} from './hemoclip-identities.mjs';
 import {commonOpticalCannulaAssembly,commonTrocarAssembly} from './production-activity.mjs';
 import {operationalRecipeStageIsSupported,readOperationalRecipeState,operationalRecipeHeadGuard,overlayOperationalRecipeInputs} from './assembly-operational-recipes.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
@@ -336,6 +337,14 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  const {inputs:baseInputs,deduplicated:opticalPackingDedup}=normalizeOpticalPackingInputs(route.entity_key,rawBaseInputs,{applyDedup:applyOpticalDedup});
  const hasRecipeOverride=Boolean(recipeState?.overrides?.[route.entity_key]);
  let inputs=(await overlayOperationalRecipeInputs(db,recipeState,route.entity_key,baseInputs)).map(e=>{
+  const clip=hemoclipAssemblyInput(route.entity_key,e.entity_key);
+  if(clip&&e.source_row===clip.sourceRow){
+   const current=exactHemoclipComponent(clip,catalog);
+   if(!current||e.kind!=='raw'||e.stock_status!=='linked'||e.catalog_id!==clip.catalogItemId
+     ||!hemoclipComponentCodeMatches(clip,e.catalog_code)||e.unit!==clip.unit||e.quantity!==clip.quantity)
+    error('هویت یا ضریب شش‌عددی کلیپس در مسیر مصوب با شناسنامهٔ قطعه مطابقت ندارد.');
+   return {...e,catalog_code:current.code,identityApproval:{source:'همان شناسهٔ قطعهٔ کلیپس در مسیر مصوب مونتاژ'}};
+  }
   if(indicator&&e.entity_key===staplerIndicatorInput.componentKey&&e.kind==='raw'&&e.catalog_code===staplerIndicatorInput.legacyCode&&e.quantity===staplerIndicatorInput.quantity)
    return {...e,catalog_id:indicator.id,catalog_code:indicator.code,unit:staplerIndicatorInput.unit,stock_status:'linked',ownerStaplerIndicator:true,identityApproval:staplerIndicatorInput};
   if(tyvek&&e.entity_key===tyvekPolicy.componentKey&&e.kind==='raw'&&e.source_row===tyvekPolicy.sourceRow&&

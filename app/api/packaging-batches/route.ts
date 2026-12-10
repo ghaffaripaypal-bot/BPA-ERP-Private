@@ -14,6 +14,7 @@ import {isAuthenticityBomLine} from '../../lib/bom-authenticity-policy.mjs';
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import { requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
+import { hemoclipIdentities } from "../../lib/hemoclip-identities.mjs";
 
 type ConsumptionInput = { bomLineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
 type PackagingBomLine = {
@@ -75,25 +76,45 @@ type OutputCatalog = { id: string; code: string; name: string; base_unit: string
 
 // A production order and its frozen BOM can identify a catalogue item even when
 // the release keeps the older product display name. Competing identities fail closed.
+const clipProductPins = hemoclipIdentities.map(clip=>
+  `('${clip.productId}','${clip.legacyProductCode}','${clip.finalCode}','${clip.catalogItemId}')`).join(',');
 const outputCatalogSql = `
   WITH release AS (
     SELECT q.item_name,q.unit,q.source_record_id FROM quality_releases q
     WHERE q.id=? AND q.source_type='production' AND q.unit='عدد'
-  ), provenance AS (
-    SELECT p.code FROM release q
+  ), product_pin AS (
+    SELECT p.id,p.code,p.name,r.id AS bom_id,r.revision_no,f.work_order_code,f.plan_id
+    FROM release q
     JOIN workflow_records f ON f.id=q.source_record_id AND f.form_type='production'
       AND f.record_mode='operational' AND f.product_name=q.item_name
     JOIN bom_revisions r ON r.id=f.bom_revision_id AND r.revision_no=f.bom_revision_no
     JOIN products p ON p.id=r.product_id AND p.name=f.product_name AND p.is_active=1 AND p.code<>''
-    JOIN production_orders o ON o.order_code=f.work_order_code AND o.plan_id=f.plan_id
-      AND o.product_name=f.product_name AND (o.bom_revision_id=r.id AND o.bom_revision_no=r.revision_no
-        OR EXISTS(SELECT 1 FROM bom_plan_cutovers c WHERE c.scope='order' AND c.entity_id=o.id AND c.source_revision_id=r.id))
+  ), provenance AS (
+    SELECT p.code FROM product_pin p
+    JOIN production_orders o ON o.order_code=p.work_order_code AND o.plan_id=p.plan_id
+      AND o.product_name=p.name AND (o.bom_revision_id=p.bom_id AND o.bom_revision_no=p.revision_no
+        OR EXISTS(SELECT 1 FROM bom_plan_cutovers c WHERE c.scope='order' AND c.entity_id=o.id AND c.source_revision_id=p.bom_id))
+  ), clip_ids(product_id,legacy_code,final_code,component_id) AS (VALUES ${clipProductPins}),
+  clip_product AS (
+    SELECT h.* FROM clip_ids h JOIN product_pin p ON p.id=h.product_id AND p.code IN (h.legacy_code,h.final_code)
+  ), linked_finished_clip AS (
+    SELECT e.catalog_item_id FROM catalog_identity_events e JOIN clip_product h ON h.product_id=e.product_id
+    WHERE e.revision=(SELECT MAX(prior.revision) FROM catalog_identity_events prior WHERE prior.catalog_item_id=e.catalog_item_id)
+  ), candidates AS (
+    SELECT c.id,c.code,c.name,c.base_unit FROM inventory_catalog c JOIN release q ON c.name=q.item_name
+      WHERE c.is_active=1 AND c.base_unit=q.unit
+    UNION
+    SELECT c.id,c.code,c.name,c.base_unit FROM inventory_catalog c JOIN provenance p ON upper(c.code)=upper(p.code)
+      WHERE c.is_active=1
   )
-  SELECT c.id,c.code,c.name,c.base_unit FROM inventory_catalog c JOIN release q ON c.name=q.item_name
-    WHERE c.is_active=1 AND c.base_unit=q.unit
-  UNION
-  SELECT c.id,c.code,c.name,c.base_unit FROM inventory_catalog c JOIN provenance p ON upper(c.code)=upper(p.code)
-    WHERE c.is_active=1
+  SELECT * FROM candidates c
+  WHERE NOT EXISTS(SELECT 1 FROM clip_product h WHERE c.id=h.component_id)
+    AND (NOT EXISTS(SELECT 1 FROM linked_finished_clip)
+      OR ((SELECT COUNT(*) FROM linked_finished_clip)=1 AND EXISTS(
+        SELECT 1 FROM linked_finished_clip link JOIN candidates approved ON approved.id=link.catalog_item_id
+        JOIN release q ON q.item_name=approved.name AND q.unit=approved.base_unit
+        WHERE NOT EXISTS(SELECT 1 FROM clip_product h WHERE approved.id=h.component_id)
+      )))
 `;
 const outputCatalog = (db: D1Database, releaseId: string) =>
   db.prepare(outputCatalogSql).bind(releaseId).all<OutputCatalog>();

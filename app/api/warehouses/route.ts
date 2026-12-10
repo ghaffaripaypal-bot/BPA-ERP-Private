@@ -26,8 +26,9 @@ import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-sch
 import { writeAudit } from "../../../db/audit";
 import * as auth from "../../../db/auth";
 import {isFactoryManager} from '../../lib/system-access.mjs';
-import {mixedCatalogIdentity,initialStockExistsSql,initialImportInserts} from '../../lib/warehouse-initial-import.mjs';
+import {initialImportIdentity,initialImportBarcodeIdentities,initialImportBarcodeKey,initialImportIdentitySnapshotSql,initialImportNewIdentity,normalizedInitialCode,initialStockExistsSql,initialImportInserts} from '../../lib/warehouse-initial-import.mjs';
 import {inboundInvoiceText} from '../../lib/inbound-invoice.mjs';
+import {payloadHash} from '../../lib/operation-payload.mjs';
 
 type AuthUser = auth.AuthUser;
 const {hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser} = auth;
@@ -228,12 +229,15 @@ async function ensureSchema() {
   }
   // Older Excel imports stored the real AnbarOnline item code in `barcode` and
   // temporarily generated an ITM code for the central catalog.  The imported
-  // business code is authoritative, so restore it without touching any stock,
-  // Lot, movement, or catalog id relationship.
+  // business code can be recovered only when the label still describes a
+  // single catalog identity. A shared physical barcode is insufficient.
   await d1.prepare(`UPDATE inventory_catalog AS target SET code = target.barcode, updated_at = CURRENT_TIMESTAMP
-    WHERE target.code LIKE 'ITM-%' AND target.barcode <> ''
+    WHERE target.code LIKE 'ITM-%' AND trim(target.barcode) <> ''
       AND NOT EXISTS (SELECT 1 FROM ${activeInventoryConsolidationView} p WHERE p.source_code=upper(trim(target.barcode)))
-      AND NOT EXISTS (SELECT 1 FROM inventory_catalog AS other WHERE other.code = target.barcode AND other.id <> target.id)`).run();
+      AND NOT EXISTS (SELECT 1 FROM inventory_catalog AS other WHERE other.id <> target.id
+        AND (upper(trim(other.code))=upper(trim(target.barcode)) OR upper(trim(other.barcode))=upper(trim(target.barcode))))
+      AND NOT EXISTS (SELECT 1 FROM inventory_items AS stock WHERE COALESCE(stock.catalog_item_id,'') <> target.id
+        AND upper(trim(stock.barcode))=upper(trim(target.barcode)))`).run();
   return d1;
 }
 
@@ -587,7 +591,10 @@ export async function POST(request: Request) {
     if (action === "import-initial" && Array.isArray(payload.rows)) {
       for (const row of payload.rows) amount((row ?? {}) as Record<string, unknown>, "quantity");
     }
-    const d1 = await ensureSchema();
+    const importPreview = action === 'import-initial' && payload.mode === 'preview';
+    // Both import modes validate on the migrated database. The optional
+    // warehouse bootstrap can repair legacy identities before validation.
+    const d1 = action === 'import-initial' ? getRuntimeD1() : await ensureSchema();
     const global = isWarehouseManager(user);
 
     if(action==='record-ledger-baseline'){
@@ -941,9 +948,41 @@ export async function POST(request: Request) {
       if (await guard.first()) return Response.json({error:"برای این انبار قبلاً موجودی یا گردش ثبت شده است. ورود بعدی را از فرم ورود کالا ثبت کنید."},{status:409});
       const referenceNo = `EXCEL-INITIAL-${crypto.randomUUID()}`;
       const catalog: unknown[][] = [], items: unknown[][] = [], movements: unknown[][] = [];
-      const catalogRows = await d1.prepare("SELECT id, name, code FROM inventory_catalog").all<{ id: string; name: string; code: string }>();
-      const catalogByName = new Map(catalogRows.results.map((row) => [row.name, row.id]));
-      const catalogByCode = new Map(catalogRows.results.map((row) => [row.code, row.id]));
+      const inputs = rows.flatMap(candidate => {
+        if (!candidate || typeof candidate !== 'object') return [];
+        const row = candidate as Record<string,unknown>;
+        return [{itemName:text(row,'itemName'),itemCode:text(row,'itemCode'),barcode:text(row,'barcode')}];
+      });
+      const keys = inputs.flatMap(row=>[row.itemCode,row.barcode]).filter(Boolean);
+      const identityKeys = JSON.stringify({
+        names:[...new Set(inputs.map(row=>row.itemName).filter(Boolean))],
+        codes:[...new Set(keys.map(normalizedInitialCode).filter(Boolean))],
+        labels:[...new Set(keys.map(initialImportBarcodeKey))],
+      });
+      const identitySnapshot = await d1.prepare(`SELECT (${initialImportIdentitySnapshotSql}) AS snapshot`).bind(identityKeys).first<{snapshot:string}>();
+      if (!identitySnapshot) throw Error('INITIAL_IMPORT_IDENTITY_SNAPSHOT_UNAVAILABLE');
+      const snapshot: {catalog:{id:string,name:string,code:string}[],barcodes:{barcode:string,identity:string}[]} = JSON.parse(identitySnapshot.snapshot);
+      const catalogByName = new Map(snapshot.catalog.map(row => [row.name,row.id]));
+      const catalogByCode = new Map<string,string>();
+      const ambiguousCodes = new Set<string>();
+      for (const row of snapshot.catalog) {
+        const code = initialImportBarcodeKey(row.code);
+        if (!code) continue;
+        if (catalogByCode.has(code)) ambiguousCodes.add(code);
+        else catalogByCode.set(code,row.id);
+      }
+      const catalogNames = new Map(snapshot.catalog.map(row => [row.id,row.name]));
+      const catalogIdentityKeys = new Map<string,string>();
+      // Include assignments from the entire workbook so an earlier row cannot
+      // silently choose a barcode made ambiguous by a later row.
+      const assignedBarcodes = inputs.flatMap(({itemCode,barcode,itemName}) => {
+        const code = normalizedInitialCode(itemCode || barcode);
+        if (!code || !barcode || !itemName) return [];
+        const identity = catalogByCode.get(code) || catalogByName.get(itemName) || initialImportNewIdentity(code,itemName);
+        return [{barcode,identity}];
+      });
+      const barcodeIdentities = initialImportBarcodeIdentities([...snapshot.barcodes,...assignedBarcodes]);
+      const importIdentities:string[] = [];
       let accepted = 0;
       for (const rawRow of rows) {
         if (!rawRow || typeof rawRow !== "object") return Response.json({error:"ردیف موجودی اولیه معتبر نیست."},{status:400});
@@ -951,10 +990,12 @@ export async function POST(request: Request) {
         const itemName = text(row, "itemName");
         const quantity = amount(row, "quantity");
         if (!itemName || quantity < 0) return Response.json({error:"هر ردیف باید نام کالا و مقدار صفر یا مثبت داشته باشد."},{status:400});
-        const itemCode = (text(row, "itemCode") || text(row, "barcode")).toUpperCase().replace(/[^A-Z0-9-]/g, "");
-        if (!itemCode) return Response.json({ error: `کد کالای «${itemName}» در فایل وارد نشده است. کد انبار آنلاین را در ستون «کد کالا» انتخاب کنید.` }, { status: 400 });
-        const identity = mixedCatalogIdentity(itemCode, itemName, catalogByCode, catalogByName);
+        const identity = initialImportIdentity({
+          explicitCode:text(row,'itemCode'), barcode:text(row,'barcode'), itemName,
+          catalogByCode, catalogByName, catalogNames, ambiguousCodes, barcodeIdentities, catalogIdentityKeys,
+        });
         if (!identity.ok) return Response.json({ error: identity.error }, { status: 400 });
+        const {itemCode} = identity;
         const itemId = `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
         const unit = text(row, "unit") || "عدد";
         const supplier = text(row, "supplier");
@@ -962,17 +1003,34 @@ export async function POST(request: Request) {
         let catalogItemId = identity.catalogItemId;
         if (!catalogItemId) {
           catalogItemId = `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; catalogByName.set(itemName, catalogItemId); catalogByCode.set(itemCode, catalogItemId);
+          catalogNames.set(catalogItemId,itemName);
+          catalogIdentityKeys.set(catalogItemId,initialImportNewIdentity(itemCode,itemName));
           catalog.push([catalogItemId, itemCode, itemName, text(row, "itemCategory"), unit, text(row, "barcode"), user.id, user.displayName]);
         }
+        importIdentities.push(catalogIdentityKeys.get(catalogItemId) || catalogItemId);
         items.push([itemId,warehouseId,catalogItemId,itemName,text(row,"barcode"),text(row,"itemCategory"),unit,supplier,lot,quantity,0,movementDate]);
         if (quantity > 0) movements.push([`MOV-${crypto.randomUUID()}`, "initial_import", warehouseId,itemId,itemName,unit,quantity,supplier,lot,movementDate,
           user.id,user.displayName,user.id,user.displayName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,referenceNo,"ورود اولیه از Excel",user.id,user.displayName]);
         accepted++;
       }
+      const reviewHash = await payloadHash({actorId:user.id,warehouseId,movementDate,rows,importIdentities});
+      if (importPreview) return Response.json({accepted,reviewHash},{headers:{'Cache-Control':'private, no-store'}});
+      if (payload.mode === 'apply' && text(payload,'reviewHash') !== reviewHash)
+        return Response.json({error:'هویت یک یا چند ردیف یا محتوای فایل پس از بررسی تغییر کرده است. فایل را دوباره بررسی کنید.'},{status:409});
       const scopeFence = !global && warehouse.code !== 'WH-CLEAN' ? [warehouseSettingFence(d1,user,warehouseId,{action:'record'})] : [];
+      const identityFence = d1.prepare(
+        `SELECT CASE WHEN (${initialImportIdentitySnapshotSql})=? THEN 1 ELSE json('INITIAL_IMPORT_IDENTITY_CONFLICT') END`,
+      ).bind(identityKeys,identitySnapshot.snapshot);
+      const warehouseFence = d1.prepare(`SELECT CASE WHEN EXISTS(
+        SELECT 1 FROM warehouses w WHERE w.id=? AND w.code=? AND w.is_active=1
+          AND w.keeper_user_id=? AND w.keeper_name=?
+          AND (w.code<>'WH-CLEAN' OR EXISTS(SELECT 1 FROM factory_users u WHERE u.id=w.keeper_user_id AND u.id=? AND u.is_active=1))
+      ) THEN 1 ELSE json('WAREHOUSE_SETTINGS_CONFLICT') END`).bind(warehouseId,warehouse.code,warehouse.keeperUserId,warehouse.keeperName,user.id);
       const summary = `${accepted} ردیف موجودی اولیه از Excel ثبت شد`;
       await d1.batch([
         ...scopeFence,
+        warehouseFence,
+        identityFence,
         d1.prepare(`SELECT CASE WHEN EXISTS(${initialStockExistsSql}) THEN json('INITIAL_IMPORT_CONFLICT') ELSE 1 END`).bind(warehouseId,warehouseId,warehouseId),
         ...initialImportInserts(d1,{catalog,items,movements}),
         ...['import_initial_committed','import_initial'].map(action => d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)

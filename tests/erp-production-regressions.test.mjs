@@ -1341,6 +1341,45 @@ test('manual QC trace create, retry and correction keep distinct revisions and e
  }finally{Object.assign(user,original);database.close();}
 });
 
+test('recoded hemoclip trace revises one stable root and rejects a second root for the same Lot and counter',async()=>{
+ await setup();
+ const original={...user};
+ try {
+  Object.assign(user,{id:'QC-TEST',displayName:'بازرس آزمایشی',roleTitle:'مسئول QC'});
+  const handler=await route('qc-trace-forms');
+  const reportHandler=await route('qc-product-reports');
+  for(const [size,name] of [['M','Medium'],['L','Large'],['XL','XLarge']]){
+   const productId='PRD-HMC-'+size;
+   database.prepare("INSERT INTO products(id,code,name,family,variant) VALUES(?,?,?,'هموکلیپس',?)").run(productId,'HMC-'+size,'هموکلیپس '+name,name);
+   const input={requestId:crypto.randomUUID(),productId,sourceSheet:'هموکلیپس',invoiceNo:'00012',
+    values:{A:{value:'CLIP-LOT-'+size},B:{value:'۱۴۰۵/۰۷/۰۱'},C:{value:'PLAN-1'},D:{value:'001'}}};
+   const created=await post(handler,input);
+   assert.equal(created.status,201,await created.clone().text());
+   const first=await created.json();
+   const reportInput={action:'create',productId,workDate:'1405/07/01',lotNumber:'CLIP-LOT-'+size};
+   const oldReport=await post(reportHandler,{...reportInput,requestId:crypto.randomUUID()});
+   assert.equal(oldReport.status,201,await oldReport.clone().text());
+   const reportId=(await oldReport.json()).reportId;
+   database.prepare('UPDATE products SET code=? WHERE id=?').run('HPA-'+size,productId);
+   assert.equal((await (await post(handler,input)).json()).rootId,first.rootId);
+   const [duplicate,otherDuplicate]=await Promise.all([post(handler,{...input,requestId:crypto.randomUUID()}),post(handler,{...input,requestId:crypto.randomUUID()})]);
+   assert.deepEqual([duplicate.status,otherDuplicate.status],[409,409]);
+   const correction=await post(handler,{...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:1});
+   assert.equal(correction.status,201,await correction.clone().text());
+   const rows=database.prepare('SELECT product_id,product_code,lot_number,invoice_no FROM qc_manual_trace_forms WHERE root_id=? ORDER BY revision').all(first.rootId);
+   assert.deepEqual(rows.map(row=>[row.product_id,row.product_code,row.lot_number,row.invoice_no]),
+    [[productId,'HMC-'+size,'CLIP-LOT-'+size,'00012'],[productId,'HPA-'+size,'CLIP-LOT-'+size,'00012']]);
+   const newReport=await post(reportHandler,{...reportInput,lotNumber:'NEW-CLIP-LOT-'+size,requestId:crypto.randomUUID()});
+   assert.equal(newReport.status,201,await newReport.clone().text());
+   const next=await newReport.json(),priorReport=next.reports.find(row=>row.id===reportId),currentReport=next.reports.find(row=>row.id===next.reportId);
+   assert.deepEqual([priorReport.product_code,currentReport.product_code],['HMC-'+size,'HPA-'+size]);
+   assert.equal(priorReport.requiredOperations.length,2);
+   assert.deepEqual(currentReport.requiredOperations,priorReport.requiredOperations);
+  }
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ } finally {Object.assign(user,original);database.close();}
+});
+
 test('manual QC trace history pages all current roots and never returns superseded revisions',async()=>{
  await setup();
  try{

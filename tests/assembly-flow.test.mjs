@@ -227,6 +227,45 @@ test('clips cannot register a printing operation through the inventory engine',a
  await importAssemblyFlow(db,fixture(),owner);
  await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس XLarge',moduleName:'چاپ قطعات'}),/چاپ/);
 });
+
+test('all three clip assembly inputs retain six units and their original stock IDs and Lots after a part recode',async()=>{
+ const manifest=fixture();
+ const clips=[
+  ['M','Medium','مدیوم','CAT-6F8CE2D3-F','EC001',9],
+  ['L','Large','لارج','CAT-1C49E196-B','EC002',3],
+  ['XL','XLarge','ایکس لارج','CAT-34145F52-F','EC003',6],
+ ];
+ for(const [size,,persian,id,,row] of clips){
+  const stage='ماژول مونتاژ '+persian,component='کلیپس '+persian,code='HPA-'+size;
+  sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(id,code,component);
+  sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty,lot_number) VALUES(?,'A',?,'عدد',?,24,?)").run('CLIP-'+size,component,id,'PART-LOT-'+size);
+  sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty,lot_number) VALUES(?,'C',?,'عدد',?,50,?)").run('CLEAN-'+size,component,id,'CLEAN-LOT-'+size);
+  manifest.codeMap['clips:'+component]=code;
+  manifest.recipes.push({family:'clips',parent:stage,component,quantity:6,sourceRow:row});
+ }
+ await importAssemblyFlow(db,manifest,owner);
+ const originalSource=sql.prepare("SELECT i.*,e.catalog_id,e.catalog_code FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE e.family='clips' ORDER BY i.source_row").all();
+ for(const [size,english,persian,id,partCode] of clips){
+  const stage='ماژول مونتاژ '+persian,productName='هموکلیپس '+english;
+  const action={...params,recordId:'CLIP-REC-'+size,productName,moduleName:stage};
+  const old=await readAssemblyOperationalDefinitionTree(db,productName,{});
+  assert.equal(old.stages.find(entry=>entry.id==='clips:'+stage).inputs[0].code,'HPA-'+size);
+  sql.prepare('UPDATE inventory_catalog SET code=? WHERE id=?').run(partCode,id);
+  sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run('FINISHED-'+size,'HPA-'+size,productName);
+  sql.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty,lot_number) VALUES(?,'A',?,'عدد',?,50,?)").run('FINISHED-'+size,productName,'FINISHED-'+size,'FINISHED-LOT-'+size);
+  const tree=await readAssemblyOperationalDefinitionTree(db,productName,{});
+  const line=tree.stages.find(entry=>entry.id==='clips:'+stage).inputs[0];
+  assert.deepEqual([line.code,line.catalogItemId,line.quantity],[partCode,id,6]);
+  const strict=await assemblyConversionStatements(db,{...action,captureInputs:true});
+  assert.deepEqual(strict.allocations.map(item=>[item.catalogItemId,item.lot,item.quantity]),[[id,'PART-LOT-'+size,12]]);
+  await db.batch(await assemblyConversionStatements(db,action));
+  const movement=sql.prepare("SELECT item_id,unit,lot_number,quantity FROM inventory_movements WHERE reference_no=? AND quantity<0").all(action.recordId);
+  assert.deepEqual(movement.map(item=>[item.item_id,item.unit,item.lot_number,item.quantity]),[['CLIP-'+size,'عدد','PART-LOT-'+size,-12]]);
+  assert.equal(sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('FINISHED-'+size).current_qty,50);
+  assert.equal(sql.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('CLEAN-'+size).current_qty,50);
+ }
+ assert.deepEqual(sql.prepare("SELECT i.*,e.catalog_id,e.catalog_code FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE e.family='clips' ORDER BY i.source_row").all(),originalSource);
+});
 test('opening is reconciled once with later deltas; module conversion consumes assembly only and creates completed WIP',async()=>{
  const m=fixture();await importAssemblyFlow(db,m,owner);assert.equal((await importAssemblyFlow(db,m,owner)).replayed,true);
  assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,18);

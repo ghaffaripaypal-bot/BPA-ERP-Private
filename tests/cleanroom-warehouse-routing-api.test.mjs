@@ -44,7 +44,17 @@ test('assistant inventory files do not authorize any generic warehouse API outpu
 });
 test('warehouse GET capabilities exclude broad former keeper but include active Vahedi without writes',async()=>{fixture();actor={id:'usr-ghavamzadeh',roleTitle:'سرپرست انبارها',displayName:'قوام'};let body=await (await get(api)).json();assert.equal(body.permissions.recordWarehouseIds.includes('clean'),false);assert.equal(writes,0);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};body=await (await get(api)).json();assert.equal(body.permissions.recordWarehouseIds.includes('clean'),true);assert.equal(writes,0);});
 test('manual cleanroom movement rejects broad managers and accepts Vahedi only with role permission',async()=>{fixture();actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};assert.equal((await post(api,movement())).status,403);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};denied='warehouse:record';assert.equal((await post(api,movement())).status,403);denied='';assert.equal((await post(api,movement())).status,201);assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='stock'").get().n,103);});
-test('initial cleanroom import belongs to Vahedi; raw warehouse import remains available to its manager',async()=>{fixture();db.exec("DELETE FROM inventory_items");const payload={action:'import-initial',warehouseId:'clean',movementDate:'1405/08/01',rows:[{itemCode:'P1',itemName:'قطعه نو',quantity:4}]};actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};assert.equal((await post(api,payload)).status,403);const raw=db.prepare("SELECT id FROM warehouses WHERE code='WH-RAW'").get();assert.equal((await post(api,{...payload,warehouseId:raw.id})).status,201);actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};assert.equal((await post(api,payload)).status,201);});
+test('initial cleanroom import belongs to Vahedi; raw warehouse import remains available to its manager',async()=>{
+ fixture();
+ db.exec("DELETE FROM inventory_items; INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('raw','WH-RAW','مواد اولیه','raw')");
+ const payload={action:'import-initial',warehouseId:'clean',movementDate:'1405/08/01',rows:[{itemCode:'P1',itemName:'قطعه نو',quantity:4}]};
+ actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};
+ assert.equal((await post(api,payload)).status,403);
+ assert.equal(writes,0,'refused import does not initialize warehouses or catalog items');
+ assert.equal((await post(api,{...payload,warehouseId:'raw'})).status,201);
+ actor={id:'usr-vahedi',roleTitle:'برنامه‌ریزی',displayName:'واحدی'};
+ assert.equal((await post(api,payload)).status,201);
+});
 test('warehouse metadata cannot reassign or rename away cleanroom identity; permitted name edit remains',async()=>{fixture();actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};const payload={action:'update-warehouse',id:'clean',code:'WH-CLEAN',name:'نام جدید',warehouseType:'cleanroom',keeperUserId:'usr-ghavamzadeh'};assert.equal((await post(api,payload)).status,409);assert.equal((await post(api,{...payload,code:'OTHER',keeperUserId:'usr-vahedi'})).status,409);assert.equal((await post(api,{...payload,keeperUserId:'usr-vahedi'})).status,200);});
 function transfer(){db.exec(`INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,status,qc_status,lot_number) VALUES('tr','TR-1','assembly','clean','stock','قطعه','عدد',5,'other','دیگر','dispatched','approved','L1')`);}
 test('finished warehouse QC receipts and transfers keep the invoice on the exact inbound movement',async()=>{

@@ -56,6 +56,41 @@ test('direct raw inputs use the linked assembly route identity without confusing
   await assert.rejects(()=>planModuleExecution(db,user,p),e=>e.status===409&&/هویت مصوب/.test(e.message));
  }
 });
+test('direct hemoclip execution and its older receipt use the same component after recoding its catalog code',async()=>{
+ fixture();
+ const productName='هموکلیپس Large',moduleName='ماژول مونتاژ لارج',component='کلیپس لارج',catalogId='CAT-1C49E196-B';
+ sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?, 'HPA-L', ?, 'عدد')").run(catalogId,component);
+ sql.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('CLIP-STOCK','AM',?,?,'عدد','CLIP-PART-LOT',36)").run(catalogId,component);
+ const state=await readModuleDefinitions(db),definitions=structuredClone(state.modules);
+ const definition=definitions.find(module=>module.name===moduleName);
+ definition.inputs=[{name:component,quantity:6,unit:'عدد',source:'manual'}];
+ sql.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)')
+  .run('CLIP-DIRECT',state.revisionId,JSON.stringify(definitions),'آزمون هویت همان کلیپس',user.id,user.displayName);
+ sql.exec("INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,'CLIP-DIRECT'); INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('CLIP-ROUTE','clip','1405/07/29','test','test','test')");
+ sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('CLIP-ROUTE',?,'clips',?,'raw',?,'HPA-L','عدد','linked')")
+  .run('clips:'+component,component,catalogId);
+ const p=await params(moduleName,2,{productName});
+ await db.batch((await planModuleExecution(db,user,p)).statements);
+ const before=await readModuleReceipt(db,p.recordId);
+ assert.equal(before.receipt.approvedRawIdentities[0].code,'HPA-L');
+ sql.exec(`UPDATE inventory_catalog SET code='EC002' WHERE id='CAT-1C49E196-B';
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('FINISHED','HPA-L','هموکلیپس Large','عدد');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty)
+    VALUES('FINISHED-STOCK','AM','FINISHED','هموکلیپس Large','عدد','FINISHED-LOT',50)`);
+ const record={id:p.recordId,module_name:moduleName,product_name:productName,activity_type:'production',record_mode:'statistics_only',total_count:2,healthy_count:2,work_date:p.workDate};
+ await db.batch(await reviseModuleExecution(db,user,record,{...record,total_count:1,healthy_count:1},[]));
+ const revised=await readModuleReceipt(db,p.recordId);
+ assert.equal(revised.receipt.approvedRawIdentities[0].code,'HPA-L');
+ assert.deepEqual(revised.receipt.allocations.map(item=>[item.catalogItemId,item.quantity,item.lot]),[[catalogId,6,'CLIP-PART-LOT']]);
+ const next=await planModuleExecution(db,user,await params(moduleName,2,{productName}));
+ assert.equal(next.receipt.approvedRawIdentities[0].code,'EC002');
+ assert.deepEqual(next.receipt.allocations.map(item=>[item.catalogItemId,item.quantity,item.lot]),[[catalogId,12,'CLIP-PART-LOT']]);
+ await db.batch(next.statements);
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='CLIP-STOCK'").get().n,18);
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='FINISHED-STOCK'").get().n,50);
+ assert.equal(sql.prepare("SELECT catalog_code FROM assembly_flow_entities WHERE version_id='CLIP-ROUTE'").get().catalog_code,'HPA-L');
+});
+
 test('mandrel direct plans use the approved spring identity and do not consume same-name legacy stock',async()=>{
  fixture();const approved=catalogStock('ET022','فنر کلید سایز 5-10-12','فنر کلید',9),wrong=catalogStock('ITM-55B210CF','فنر کلید','فنر کلید',9),bottom=catalogStock('ET020','فنر وسط سایز 5-10-12','فنر وسط',8);
  const state=await readModuleDefinitions(db),modules=structuredClone(state.modules);

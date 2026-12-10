@@ -5,6 +5,7 @@ import {qcTraceTemplateForProduct,validateQcTraceForm} from "../../lib/qc-trace-
 import {isQcInspector} from "../../lib/qa-role.mjs";
 import {inboundInvoiceText} from '../../lib/inbound-invoice.mjs';
 import {operationErrorResponse} from '../../lib/operation-state.mjs';
+import {currentHemoclipProduct} from '../../lib/hemoclip-identities.mjs';
 
 type Product={id:string;code:string;name:string};
 const errorResponse=(error:unknown)=>{
@@ -66,8 +67,12 @@ export async function POST(request:Request){
   }else if(expectedRevision)throw Error('QC_TRACE_CONFLICT');
   const invoiceNo=submittedInvoice??priorInvoice;
   const id=`QTR-${crypto.randomUUID()}`;
+  const stableRoot=!rootId&&currentHemoclipProduct(product);
+  const stableRootQuery='SELECT 1 FROM qc_manual_trace_forms WHERE revision=1 AND product_id=? AND lot_number=? AND counter=?';
   try{
    await db.batch([
+    ...(stableRoot?[db.prepare(`SELECT CASE WHEN NOT EXISTS(${stableRootQuery}) THEN 1 ELSE json('QC_TRACE_CONFLICT') END`)
+     .bind(product.id,lotNumber,counter)]:[]),
     db.prepare(`INSERT INTO qc_manual_trace_forms(id,root_id,revision,request_id,payload_hash,source_sheet,source_sha256,
       product_id,product_code,product_name,lot_number,production_date,plan_no,counter,values_json,created_by_user_id,created_by_name,invoice_no)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,rootId||id,revision,requestId,hash,template.sheet,template.sha256,
@@ -80,7 +85,8 @@ export async function POST(request:Request){
   }catch(error){
    const winner=await db.prepare('SELECT id,root_id as rootId,revision,payload_hash as payloadHash,created_by_user_id as userId FROM qc_manual_trace_forms WHERE request_id=?').bind(requestId).first<{id:string;rootId:string;revision:number;payloadHash:string;userId:string}>();
    if(winner&&winner.payloadHash===hash&&winner.userId===user.id)return Response.json({id:winner.id,rootId:winner.rootId,revision:winner.revision,replayed:true});
-   if(error instanceof Error&&/UNIQUE constraint/.test(error.message))throw Error('QC_TRACE_CONFLICT');
+   if(error instanceof Error&&/UNIQUE constraint/.test(error.message)||stableRoot&&await db.prepare(stableRootQuery).bind(product.id,lotNumber,counter).first())
+    throw Error('QC_TRACE_CONFLICT');
    throw error;
   }
   return Response.json({id,rootId:rootId||id,revision,replayed:false},{status:201});

@@ -1,4 +1,4 @@
-import {qcSourceOperationName,qcSourceProductCodes} from './qc-entry.mjs';
+import {qcSourceMatchesProduct,qcSourceOperationName} from './qc-entry.mjs';
 
 // Freeze the controlled in-process sections at report creation. The legacy
 // 11 stapler mappings already have approved exact module names; the 40 new
@@ -7,7 +7,7 @@ export function qcReportOperations(product,sources,templates){
  const names=new Set();
  for(const source of sources){
   const operation=qcSourceOperationName(source);
-  if(operation&&qcSourceProductCodes(source).includes(product.code))names.add(operation);
+  if(operation&&qcSourceMatchesProduct(source,product))names.add(operation);
  }
  for(const template of templates){
   if(template.stage==='in_process'&&template.productId===product.id

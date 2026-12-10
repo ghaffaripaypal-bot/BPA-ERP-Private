@@ -59,6 +59,57 @@ test('the real PDF importer produces all26 exact formulas accepted by the SELECT
  }finally{sql.close();}
 });
 
+test('frozen historical hemoclip PDF mass follows only the verified recoded product and the same component ID',()=>{
+ const period=parseTehranMonth(new URLSearchParams('month=1405/08'));
+ const cases=[['L','CAT-1C49E196-B','EC002',0.0613],['XL','CAT-34145F52-F','EC003',0.0718]];
+ for(const [size,componentId,partCode,kg] of cases){
+  const legacy='HMC-'+size,current='HPA-'+size,productId='PRD-HMC-'+size;
+  for(const reference of massReferences.filter(value=>value.productCode===legacy)){
+   const product={id:productId,code:legacy,name:reference.productName};
+   const clipRow=reference.lines.find(line=>line.expectedCatalogCode===current);
+   assert.ok(clipRow);
+   const data={products:[product],revisions:[{id:reference.revisionId,product_id:productId,revision_no:1,status:'archived',bom_name:reference.bomName,source_name:reference.sourceName,notes:reference.notes}],
+    lines:reference.lines.map(line=>({...line,bom_revision_id:reference.revisionId,item_name:line===clipRow?line.expectedCatalogName:line.sourceItemName,item_code:line===clipRow?current:'',catalog_item_id:line===clipRow?componentId:''})),
+    catalog:[{id:componentId,code:current,base_unit:clipRow.expectedCatalogBaseUnit}],
+    batches:[{id:'PACK',product_name:product.name,bom_revision_id:reference.revisionId,bom_revision_no:1,packed_qty:10,packaging_date:'1405/08/04',status:'pending',source_release_id:'ready-stock:FIXTURE-I',source_workflow_record_id:''}],
+    readyEvidence:[{packaging_batch_id:'PACK',product_code:legacy}]};
+   const mass=()=>buildTehranMonthlyCardex(data,period,massReferences).production[0].ABS.kg;
+   assert.equal(mass(),kg);
+   product.code=current;
+   data.catalog[0].code=partCode;
+   assert.equal(mass(),kg);
+   assert.equal(data.readyEvidence[0].product_code,legacy);
+   const row=data.lines.find(line=>line.id===clipRow.id);
+   assert.equal(row.item_code,current);
+   data.catalog[0].id=row.catalog_item_id='UNRELATED-CATALOG';
+   assert.equal(mass(),null);
+   data.catalog[0].id=row.catalog_item_id=componentId;
+   data.revisions[0].product_id=product.id='UNRELATED-PRODUCT';
+   assert.equal(mass(),null);
+  }
+ }
+});
+
+test('the ten valid Medium BOM rows identify the finished product but cannot supply an unapproved mass',()=>{
+ const period=parseTehranMonth(new URLSearchParams('month=1405/08'));
+ const product={id:'PRD-HMC-M',code:'HPA-M',name:'هموکلیپس Medium'},revisionId='BOM-MEDIUM-REVISION-3';
+ const revision={id:revisionId,product_id:product.id,revision_no:3,status:'active',bom_name:'BOM 3',source_name:'',notes:'تایوک چاپدار'};
+ const lines=['EC001','EP033','EL022','ec013','EP034','EC004','EC007','EC015','EO863','ec010'].map((code,index)=>({
+  id:'LINE-'+index,bom_revision_id:revision.id,item_code:code,item_name:index?'قلم آزمایشی '+code:'کلیپس سایز M',quantity:index?'1':'6',unit:'عدد',
+ }));
+ const data={products:[product],revisions:[revision],lines,
+  batches:[{id:'PACK',product_name:product.name,bom_revision_id:revision.id,bom_revision_no:3,packed_qty:15,packaging_date:'1405/08/04',status:'pending',source_release_id:'Q',source_workflow_record_id:'W'}],
+  workflows:[{id:'W',product_name:product.name,bom_revision_id:revision.id,bom_revision_no:3,record_mode:'operational'}],
+  releases:[{id:'Q',source_type:'production',source_record_id:'W',item_name:product.name}]};
+ assert.equal(massReferences.some(reference=>reference.productCode==='HMC-M'||reference.revisionId===revisionId),false);
+ const report=buildTehranMonthlyCardex(data,period,massReferences);
+ const event=report.production[0];
+ assert.deepEqual([event.productId,event.productCode,event.quantity],[product.id,product.code,15]);
+ assert.equal(event.lineageUnknown,undefined);
+ assert.deepEqual([event.PC.kg,event.ABS.kg],[null,null]);
+ assert.ok(report.issues.some(issue=>issue.code==='RECIPE_MASS_UNKNOWN'));
+});
+
 test('actual source reference matches builder-shaped migrated recipe, while quantity and provenance edits lose mass',()=>{
  const reference=massReferences.find(row=>row.revisionId==='BOM-PDF-20261031-BPD-10-1');
  const data={products:[{id:'SYN-P',code:reference.productCode,name:'Synthetic product'}],revisions:[{id:reference.revisionId,product_id:'SYN-P',revision_no:91,status:'archived',bom_name:reference.bomName,source_name:reference.sourceName,notes:reference.notes}],

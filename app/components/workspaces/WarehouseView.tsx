@@ -1002,9 +1002,17 @@ export function WarehouseView({
     return JSON.stringify([item.warehouseId, catalogId || null, catalogId ? '' : item.itemName, item.unit]);
   };
   const stockDisplayItems = activeSection === "stock" ? [...items,...unreceivedWarehouseItems(catalogItems,items)] : [];
-  const scopedStockItems = stockDisplayItems.filter(
-    item => stockWarehouseId === "all" || item.warehouseId === stockWarehouseId,
-  );
+  const stockSearchContext = /^(کد|code|بارکد|barcode|ردیف|row)\s*:\s*(.+)$/.exec(normalizedStockQuery);
+  const scopedStockItems = stockDisplayItems.filter(item => {
+    if (stockWarehouseId !== "all" && item.warehouseId !== stockWarehouseId) return false;
+    if (!stockSearchContext) return true;
+    const [,qualifier,key] = stockSearchContext;
+    if (qualifier === "کد" || qualifier === "code")
+      return normalizeSelectSearch(catalogById.get(stockGroupCatalogId(item))?.code) === key;
+    if (qualifier === "بارکد" || qualifier === "barcode")
+      return Boolean(item.id) && normalizeSelectSearch(item.barcode) === key;
+    return Boolean(item.id) && normalizeSelectSearch(item.id) === key;
+  });
   const matchesStockQuery = (value: string | undefined) =>
     normalizeSelectSearch(value).includes(normalizedStockQuery);
   const matchingStockGroups = new Set<string>();
@@ -1017,7 +1025,7 @@ export function WarehouseView({
     }
   }
   // Names and locations identify the whole stock group; lot, barcode and supplier identify physical rows.
-  const visibleStockItems = normalizedStockQuery
+  const visibleStockItems = normalizedStockQuery && !stockSearchContext
     ? scopedStockItems.filter(item => matchingStockGroups.has(stockGroupKey(item)) ||
       [item.barcode, item.lotNumber, item.supplier].some(matchesStockQuery))
     : scopedStockItems;
@@ -1298,24 +1306,29 @@ export function WarehouseView({
     const selectedImportWarehouse = activeWarehouses.find(
       (warehouse) => warehouse.id === warehouseIdForImport,
     );
-    const confirmed = await openDialog({
-      title: "ثبت موجودی اولیه",
-      description: `${formatNumber(normalizedImportRows.length)} ردیف در «${selectedImportWarehouse?.name || "انبار انتخاب‌شده"}» ثبت می‌شود. این عملیات برای هر انبار فقط یک بار مجاز است.`,
-      confirmLabel: "ثبت موجودی اولیه",
+    const payload = {
+      action: "import-initial",
+      warehouseId: warehouseIdForImport,
+      movementDate: toJalaliString(new Date()),
+      rows: normalizedImportRows,
+    };
+    const sendImport = (mode: "preview" | "apply", reviewHash?:string) => fetch("/api/warehouses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, mode, reviewHash }),
     });
-    if (!confirmed) return;
     setImporting(true);
     try {
-      const response = await fetch("/api/warehouses", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "import-initial",
-          warehouseId: warehouseIdForImport,
-          movementDate: toJalaliString(new Date()),
-          rows: normalizedImportRows,
-        }),
+      const preview = await sendImport("preview");
+      const checked = await preview.json() as {accepted?:number;reviewHash?:string;error?:string};
+      if (!preview.ok) throw new Error(checked.error || "بررسی فایل Excel انجام نشد.");
+      const confirmed = await openDialog({
+        title: "ثبت موجودی اولیه",
+        description: `${formatNumber(checked.accepted ?? 0)} ردیف بررسی‌شده در «${selectedImportWarehouse?.name || "انبار انتخاب‌شده"}» ثبت می‌شود. این عملیات برای هر انبار فقط یک بار مجاز است.`,
+        confirmLabel: "ثبت موجودی اولیه",
       });
+      if (!confirmed) return;
+      const response = await sendImport("apply",checked.reviewHash);
       const data = (await response.json()) as {
         error?: string;
         imported?: number;
@@ -1646,8 +1659,8 @@ export function WarehouseView({
                 </div>
                 <div className="import-preview">
                   <b>
-                    پیش‌نمایش: {formatNumber(normalizedImportRows.length)} ردیف
-                    معتبر از {formatNumber(fileRows.length)} ردیف
+                    پیش‌نمایش ستون‌ها: {formatNumber(normalizedImportRows.length)} ردیف
+                    قابل بررسی از {formatNumber(fileRows.length)} ردیف
                   </b>
                   {invalidImportRows.length > 0 && (
                     <small className="red-text">
@@ -1671,7 +1684,7 @@ export function WarehouseView({
                       <tbody>
                         {normalizedImportRows.slice(0, 5).map((row, index) => (
                           <tr key={`${row.itemName}-${index}`}>
-                            <td>{row.itemCode || row.barcode || "—"}</td>
+                            <td>{row.itemCode || "—"}</td>
                             <td>{row.itemName}</td>
                             <td>{row.barcode || "—"}</td>
                             <td>{formatNumber(row.quantity)}</td>
@@ -1697,8 +1710,8 @@ export function WarehouseView({
                     }
                   >
                     {importing
-                      ? "در حال ثبت موجودی…"
-                      : "ثبت موجودی اولیه از Excel"}
+                      ? "در حال بررسی یا ثبت موجودی…"
+                      : "بررسی و ثبت موجودی اولیه از Excel"}
                   </button>
                 </div>
               </>
@@ -2368,7 +2381,9 @@ export function WarehouseView({
               value={stockQuery}
               onChange={(event) => setStockQuery(event.target.value)}
               placeholder="نام کالا، محل قرارگیری، بارکد، Lot یا تأمین‌کننده"
+              aria-describedby="warehouse-stock-search-help"
             />
+            <small id="warehouse-stock-search-help">برای جست‌وجوی دقیق از «کد:»، «بارکد:» یا «ردیف:» و مقدار آن استفاده کنید.</small>
           </label>
         </div>
         <div className="collection-filter-status" aria-label="فیلترهای موجودی">

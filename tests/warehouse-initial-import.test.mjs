@@ -52,6 +52,152 @@ test('import-initial rejects a row whose code and name belong to different catal
   assert.equal(db.prepare("SELECT item_name n FROM inventory_items WHERE catalog_item_id='CAT-A'").get(),undefined);
 });
 
+function sharedClipFixture(){
+ fixture();
+ db.exec(`INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('finished','TEST-FIN','محصول نهایی','finished');
+  INSERT INTO inventory_catalog(id,code,name,barcode) VALUES
+   ('CLIP-L','EC002','کلیپس لارج','HPA-L'),('FINAL-L','ITM-4E2B5743','هموکلیپس Large','HPA-L'),
+   ('CLIP-XL','EC003','کلیپس ایکس لارج','HPA-XL'),('FINAL-XL','HPA-XL','هموکلیپس XLarge',''),
+   ('UNRELATED','ITM-UNRELATED','قدیمی مستقل','CODE-LEGACY');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,barcode,lot_number,current_qty) VALUES
+   ('finished-l','finished','FINAL-L','هموکلیپس Large','HPA-L','',3515),
+   ('clean-l','clean','CLIP-L','کلیپس لارج','HPA-L','',1760),
+   ('finished-xl','finished','FINAL-XL','هموکلیپس XLarge','HPA-XL','',700),
+   ('clean-xl','clean','CLIP-XL','کلیپس ایکس لارج','HPA-XL','',34947);`);
+}
+
+const opening = (rows, extra={})=>({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows,...extra});
+const stockAndAudit = ()=>['inventory_catalog','inventory_items','inventory_movements','audit_events']
+ .map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY id').all());
+
+test('shared physical barcodes are rejected before any opening-stock or bootstrap write',async()=>{
+ sharedClipFixture();
+ const before=stockAndAudit(), cases=[
+  {barcode:'HPA-L',itemName:'کلیپس لارج'},
+  {barcode:'HPA-L',itemName:'هموکلیپس Large',catalogItemId:'FINAL-L',stockItemId:'finished-l',warehouseId:'finished'},
+  {barcode:'HPA-XL',itemName:'هموکلیپس XLarge'},
+  {barcode:'HPA-XL',itemName:'نام ناشناس'},
+  {itemCode:'HPA-L',barcode:'HPA-L',itemName:'هموکلیپس Large'},
+  {itemCode:'UNKNOWN-CODE',barcode:'HPA-XL',itemName:'کلیپس ایکس لارج'},
+ ];
+ for(const row of cases){
+  const rows=[{itemCode:'FIRST-OK',itemName:'ردیف اول معتبر',quantity:1},{...row,quantity:1}];
+  for(const mode of [undefined,'preview','apply']){
+   const result=await post(opening(rows,{mode}));
+   assert.equal(result.status,400,await result.clone().text());
+   assert.match((await result.json()).error,/بارکد.*چند کالا/);
+   assert.deepEqual(stockAndAudit(),before);
+  }
+ }
+});
+
+test('shared label accepts the exact code and name, keeps original stock and rejects a repeated opening',async()=>{
+ sharedClipFixture();
+ const before=db.prepare("SELECT * FROM inventory_items WHERE warehouse_id<>'raw-empty' ORDER BY id").all();
+ const rows=[
+  {itemCode:'ITM-4E2B5743',barcode:'HPA-L',itemName:'هموکلیپس Large',lotNumber:'000A',quantity:2},
+  {itemCode:'EC002',barcode:'HPA-L',itemName:'کلیپس لارج',lotNumber:'000B',quantity:3},
+  {itemCode:'HPA-XL',barcode:'HPA-XL',itemName:'هموکلیپس XLarge',lotNumber:'000C',quantity:4},
+  {itemCode:'EC003',barcode:'HPA-XL',itemName:'کلیپس ایکس لارج',lotNumber:'000D',quantity:5},
+ ];
+ const wrong=await post(opening([{...rows[2],itemName:rows[3].itemName}]));
+ assert.equal(wrong.status,400,await wrong.clone().text());
+ const checked=await post(opening(rows,{mode:'preview'}));
+ assert.equal(checked.status,200,await checked.clone().text());
+ const {reviewHash}=await checked.json(), apply=opening(rows,{mode:'apply',reviewHash});
+ assert.equal((await post(apply)).status,201);
+ assert.equal((await post(apply)).status,409);
+ const saved=db.prepare("SELECT catalog_item_id,barcode,lot_number,current_qty FROM inventory_items WHERE warehouse_id='raw-empty' ORDER BY lot_number").all();
+ assert.deepEqual(saved.map(Object.values),[
+  ['FINAL-L','HPA-L','000A',2],['CLIP-L','HPA-L','000B',3],['FINAL-XL','HPA-XL','000C',4],['CLIP-XL','HPA-XL','000D',5],
+ ]);
+ assert.deepEqual(db.prepare("SELECT * FROM inventory_items WHERE warehouse_id<>'raw-empty' ORDER BY id").all(),before);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE warehouse_id='raw-empty'").get().n,4);
+});
+
+test('workbook rows cannot make one label ambiguous in either order; unique identity can have several Lots',async()=>{
+ sharedClipFixture();
+ db.exec(`INSERT INTO inventory_catalog(id,code,name,barcode) VALUES('UNIQUE','SINGLE','کالای یکتا','0007');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,barcode,lot_number,current_qty) VALUES
+   ('lot-1','clean','UNIQUE','کالای یکتا','0007','L1',4),('lot-2','clean','UNIQUE','کالای یکتا','0007','L2',3);`);
+ const plain={barcode:'0007',itemName:'کالای یکتا',quantity:1}, explicit={itemCode:'EC002',barcode:'0007',itemName:'کلیپس لارج',quantity:1};
+ const before=stockAndAudit();
+ for(const rows of [[plain,explicit],[explicit,plain],[{...plain,barcode:'UNUSED',itemName:'تازه یک'},{...plain,barcode:'UNUSED',itemName:'تازه دو'}]]){
+  const result=await post(opening(rows));
+  assert.equal(result.status,400,await result.clone().text());
+  assert.match((await result.json()).error,/بارکد.*چند کالا/);
+  assert.deepEqual(stockAndAudit(),before);
+ }
+ const result=await post(opening([{...plain,lotNumber:'NEW-L1'},{...plain,lotNumber:'NEW-L2'}]));
+ assert.equal(result.status,201,await result.clone().text());
+ const rows=db.prepare("SELECT catalog_item_id,barcode,lot_number FROM inventory_items WHERE warehouse_id='raw-empty' ORDER BY lot_number").all();
+ assert.deepEqual(rows.map(Object.values),[['UNIQUE','0007','NEW-L1'],['UNIQUE','0007','NEW-L2']]);
+});
+
+test('review hash catches catalog replacement and transaction rejects relevant races without conflicting on unrelated changes',async()=>{
+ sharedClipFixture();
+ db.exec("INSERT INTO inventory_catalog(id,code,name,barcode) VALUES('UNIQUE','SINGLE','کالای یکتا','0007')");
+ const rows=[{barcode:'0007',itemName:'کالای یکتا',quantity:1}];
+ const checked=await post(opening(rows,{mode:'preview'}));
+ assert.equal(checked.status,200,await checked.clone().text());
+ const {reviewHash}=await checked.json();
+ db.exec("DELETE FROM inventory_catalog WHERE id='UNIQUE';INSERT INTO inventory_catalog(id,code,name,barcode) VALUES('REPLACEMENT','SINGLE','کالای یکتا','0007')");
+ const replaced=stockAndAudit(), stale=await post(opening(rows,{mode:'apply',reviewHash}));
+ assert.equal(stale.status,409,await stale.clone().text());
+ assert.deepEqual(stockAndAudit(),replaced);
+ const newer=await (await post(opening(rows,{mode:'preview'}))).json();
+ const apply=opening(rows,{mode:'apply',reviewHash:newer.reviewHash});
+ const batch=adapter.batch;
+ let afterExternalChange;
+ try{
+  adapter.batch=async function(statements){
+   db.exec("INSERT INTO inventory_catalog(id,code,name,barcode) VALUES('RACE','ANOTHER','هم‌بارکد تازه','0007')");
+   afterExternalChange=stockAndAudit();
+   return batch.call(this,statements);
+  };
+  const raced=await post(apply);
+  assert.equal(raced.status,409,await raced.clone().text());
+  assert.deepEqual(stockAndAudit(),afterExternalChange);
+  db.exec("DELETE FROM inventory_catalog WHERE id='RACE'");
+  adapter.batch=async function(statements){
+   db.exec("UPDATE inventory_catalog SET name='نام تازهٔ کالای نامرتبط' WHERE id='UNRELATED'");
+   return batch.call(this,statements);
+  };
+  const allowed=await post(apply);
+  assert.equal(allowed.status,201,await allowed.clone().text());
+ }finally{adapter.batch=batch;}
+});
+
+test('legacy catalog repair preserves a code with a shared physical label and still restores a unique old code',async()=>{
+ sharedClipFixture();
+ // Only the two stock rows share this label, independently of central metadata.
+ db.exec("UPDATE inventory_catalog SET barcode='' WHERE id='CLIP-L'");
+ const original=db.prepare("SELECT * FROM inventory_items ORDER BY id").all();
+ await post({action:'fixture-ordinary-post-bootstrap'});
+ assert.equal(db.prepare("SELECT code FROM inventory_catalog WHERE id='FINAL-L'").get().code,'ITM-4E2B5743');
+ assert.equal(db.prepare("SELECT code FROM inventory_catalog WHERE id='UNRELATED'").get().code,'CODE-LEGACY');
+ assert.deepEqual(db.prepare("SELECT * FROM inventory_items ORDER BY id").all(),original);
+});
+
+test('opening import rechecks the exact warehouse and keeper before performing any write',async()=>{
+ sharedClipFixture();
+ const rows=[{itemCode:'EC002',barcode:'HPA-L',itemName:'کلیپس لارج',quantity:1}];
+ const checked=await post(opening(rows,{mode:'preview'}));
+ assert.equal(checked.status,200,await checked.clone().text());
+ const {reviewHash}=await checked.json(), before=stockAndAudit(), batch=adapter.batch;
+ try{
+  adapter.batch=async function(statements){
+   db.exec("UPDATE warehouses SET keeper_user_id='new-keeper' WHERE id='raw-empty'");
+   return batch.call(this,statements);
+  };
+  const result=await post(opening(rows,{mode:'apply',reviewHash}));
+  assert.equal(result.status,409,await result.clone().text());
+  assert.match((await result.json()).error,/هم‌زمان/);
+  assert.deepEqual(stockAndAudit(),before);
+  assert.equal(db.prepare("SELECT keeper_user_id FROM warehouses WHERE id='raw-empty'").get().keeper_user_id,'new-keeper');
+ }finally{adapter.batch=batch;}
+});
+
 test('legacy and unmarked opening stock survives good and invalid replacement files',async()=>{
   fixture();
   const submit=rows=>post({action:'import-initial',warehouseId:'raw-empty',movementDate:'1405/08/01',rows});

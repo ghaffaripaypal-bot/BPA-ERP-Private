@@ -1,4 +1,5 @@
 import templates from '../data/qc-trace-form-fields.json' with {type:'json'};
+import {currentHemoclipProduct} from './hemoclip-identities.mjs';
 
 export const qcTraceTemplates=templates;
 
@@ -9,7 +10,7 @@ export function qcTraceTemplateForProduct(product){
  if(/^BP[SD]-0?5$/.test(code))sheet='تروکار سایز 5';
  else if(/^BP[SD]-10$/.test(code))sheet='تروکار سایز 10';
  else if(/^BP[SD]-12$/.test(code))sheet='تروکار سایز 12';
- else if(/^HMC-(M|L|XL)$/.test(code))sheet='هموکلیپس';
+ else if(/^HMC-(M|L|XL)$/.test(code)||currentHemoclipProduct(product))sheet='هموکلیپس';
  else if(code==='STP-60P')sheet='کارتریج استپلر';
  // Per the product owner's decision, this source sheet records whole-stapler
  // traceability. Forceps stays inactive until its exact product code is known.

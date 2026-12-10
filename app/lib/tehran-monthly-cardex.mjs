@@ -3,6 +3,7 @@ import {reportDate} from './management-report-filters.mjs';
 import {parseReportDate} from './daily-work-report.mjs';
 import {readLabelHandoff} from './assembly-label-handoff.mjs';
 import {injectionConsumption} from './injection-consumption.mjs';
+import {currentHemoclipProduct,hemoclipProductCodeMatches} from './hemoclip-identities.mjs';
 
 const materials=['PC','ABS'];
 const round=value=>Math.round(value*1e9)/1e9;
@@ -96,10 +97,11 @@ function injectionMaterial(data,requestId){
 function recipeMass(data,event,references){
  const revision=one(rows(data,'revisions'),'id',event.bomRevisionId),product=revision&&one(rows(data,'products'),'id',revision.product_id);
  const ref=one(references,'revisionId',event.bomRevisionId);
+ const clip=currentHemoclipProduct(product);
  const expected=ref?.lines||[],actual=rows(data,'lines').filter(line=>line.bom_revision_id===event.bomRevisionId);
  const allowedNames=[product?.name,ref?.productName,...(ref?.approvedProductNames||[])].filter(value=>typeof value==='string'&&value.trim());
  const identityValid=product&&uniqueCode(rows(data,'products'),product.code)&&[event.productName,...(event.relatedProductNames||[])].every(value=>typeof value==='string'&&value.trim()&&allowedNames.some(name=>canonicalText(name)===canonicalText(value)));
- const valid=revision&&product&&ref&&identityValid&&product.code===ref.productCode
+ const valid=revision&&product&&ref&&identityValid&&(product.code===ref.productCode||hemoclipProductCodeMatches(clip,ref.productCode))
   &&number(event.bomRevisionNo,true,true)===number(revision.revision_no,true,true)&&['active','available','archived'].includes(revision.status)
   &&revision.bom_name===ref.bomName&&revision.source_name===ref.sourceName&&revision.notes===ref.notes
   &&actual.length===expected.length&&expected.length>0&&expected.every(line=>{
@@ -108,8 +110,9 @@ function recipeMass(data,event,references){
    if(line.sourceItemName!==undefined){
     if(current.item_code===''&&current.catalog_item_id==='')return current.item_name===line.sourceItemName;
     const catalog=one(rows(data,'catalog'),'id',current.catalog_item_id);
+    const sameClipCatalog=clip&&line.expectedCatalogCode===clip.finalCode&&catalog?.id===clip.catalogItemId&&catalog.code===clip.partCode;
     return Boolean(line.expectedCatalogCode&&catalog&&one(rows(data,'catalog'),'code',catalog.code)
-     &&catalog.code===line.expectedCatalogCode&&catalog.base_unit===line.expectedCatalogBaseUnit
+     &&(catalog.code===line.expectedCatalogCode||sameClipCatalog)&&catalog.base_unit===line.expectedCatalogBaseUnit
      &&current.item_code===line.expectedCatalogCode&&current.item_name===line.expectedCatalogName);
    }
    return ['item_name','item_code','catalog_item_id'].every(key=>String(current[key]??'')===String(line[key]??''));
@@ -159,7 +162,8 @@ export function buildTehranMonthlyCardex(data,scope,references=[]){
   const revision=one(rows(data,'revisions'),'id',event.bomRevisionId),product=revision&&one(rows(data,'products'),'id',revision.product_id);
   if(String(batch.source_release_id).startsWith('ready-stock:')){
    const proof=one(rows(data,'readyEvidence'),'packaging_batch_id',batch.id);
-   if(!proof||proof.product_code!==product?.code||batch.source_workflow_record_id){event.lineageUnknown=true;issue('PACKAGING_SOURCE_UNKNOWN',batch.id,'مدرک هویت محصول آماده با نسخهٔ بسته‌بندی تطابق ندارد.');}
+   if(!proof||proof.product_code!==product?.code&&!hemoclipProductCodeMatches(currentHemoclipProduct(product),proof.product_code)
+    ||batch.source_workflow_record_id){event.lineageUnknown=true;issue('PACKAGING_SOURCE_UNKNOWN',batch.id,'مدرک هویت محصول آماده با نسخهٔ بسته‌بندی تطابق ندارد.');}
   }else{
    const workflow=one(rows(data,'workflows'),'id',batch.source_workflow_record_id),release=one(rows(data,'releases'),'id',batch.source_release_id);
    event.relatedProductNames=[workflow?.product_name];

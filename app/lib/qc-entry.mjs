@@ -3,6 +3,7 @@ import {normalizeModuleText} from './module-context.mjs';
 import {STAPLER_STAGES,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
 import {incomingQcScope,incomingSourceIsExempt} from './qc-incoming-policy.mjs';
 import {qcChangedPartStage,qcPartStageVersions} from './qc-workspace.mjs';
+import {currentHemoclipProduct} from './hemoclip-identities.mjs';
 export const qcCount=value=>{const p=parseIntegerInput(value,0);return p.valid&&!p.empty?p.value:null;};
 export function resizeQcTotal(visits,value){
  const total=qcCount(value);if(total==null)return visits;
@@ -36,6 +37,10 @@ export function qcSourceProductCodes(source){
  const size=code.match(/^BP\(S\/D\)-(05|10|12)$/)?.[1];
  return size?[`BPS-${size}`,`BPD-${size}`,...(size==='05'?['BPS-5','BPD-5']:[])]:[];
 }
+export function qcSourceMatchesProduct(source,product){
+ const clip=currentHemoclipProduct(product);
+ return qcSourceProductCodes(source).includes(product.code)||Boolean(clip&&clip.finalCode===source.entityCode);
+}
 export function qcProductionChoices(products,modules,sources=[]){
  const rows=modules.filter(m=>!['مواد اولیه','موارد مصرفی','مصرفی','پلیمر','تزریق'].includes(normalizeModuleText(m.moduleName)));
  for(const p of products){
@@ -43,14 +48,16 @@ export function qcProductionChoices(products,modules,sources=[]){
   for(const name of extras)if(!rows.some(r=>r.productId===p.id&&normalizeModuleText(r.moduleName)===normalizeModuleText(name)))rows.push({productId:p.id,productName:p.name,productFamily:p.family,moduleName:name});
   for(const source of sources){
    const name=qcSourceOperationName(source);
-   if(name&&qcSourceProductCodes(source).includes(p.code)&&!rows.some(r=>r.productId===p.id&&normalizeModuleText(r.moduleName)===normalizeModuleText(name)))rows.push({productId:p.id,productName:p.name,productFamily:p.family,moduleName:name});
+   if(name&&qcSourceMatchesProduct(source,p)&&!rows.some(r=>r.productId===p.id&&normalizeModuleText(r.moduleName)===normalizeModuleText(name)))rows.push({productId:p.id,productName:p.name,productFamily:p.family,moduleName:name});
   }
  }
  return rows.map(r=>({...r,workKind:qcWorkKind(r.moduleName)}));
 }
 const referenceCode=c=>String(c).toUpperCase().replace(/^STP-/,'').replace(/^HMC-/,'HPA-').replace(/^(BP[SD]-)0+(\d)/,'$1$2');
 export function qcReferences(sources,stage,part,product,moduleName=''){
- const options=sources.filter(s=>s.stage===stage&&!s.importIssues?.length&&(part?s.entityCode===part.code:product&&(referenceCode(s.entityCode)===referenceCode(product.code)||(stage==='in_process'&&qcSourceProductCodes(s).includes(product.code)))));
+ const options=sources.filter(s=>s.stage===stage&&!s.importIssues?.length&&(part?s.entityCode===part.code:product&&(
+  /^HPA-(M|L|XL)$/.test(product.code)?qcSourceMatchesProduct(s,product):
+  referenceCode(s.entityCode)===referenceCode(product.code)||stage==='in_process'&&qcSourceMatchesProduct(s,product))));
  if(stage!=='in_process')return options;
  const title=v=>normalizeModuleText(v).replace(/^ماژول\s*\d+\s*/,'').trim();
  // Explicit title equivalences verified against source station descriptions.

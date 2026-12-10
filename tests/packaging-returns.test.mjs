@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {calculatePackagingConsumption} from '../app/lib/packaging-consumption.mjs';
 import {permissionAllows} from '../app/lib/access-policy.mjs';
+import {recordPhysicalPackaging} from '../app/lib/physical-packaging.mjs';
 
 const root=new URL('../',import.meta.url),url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,hook,permissionGate=()=>true;
@@ -135,6 +136,78 @@ test('counted receipts retain physical validations while rejected QC is informat
 test('counted receipt idempotent retry, zero rejection, pending projection, and physical conservation',async()=>{let api=await fixture();user.id='usr-danesh';db.exec("DELETE FROM packaging_receipts;UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC';UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved' WHERE id='Q';UPDATE inventory_items SET current_qty=0 WHERE id='SRC'");let data=await (await api.GET(new Request('http://test.invalid'))).json();assert.equal(data.pendingReceipts[0].declaredQty,100);assert.equal(data.pendingReceipts[0].canReceive,true);const key=crypto.randomUUID(),p={action:'receive',sourceReleaseId:'Q',receivedQty:97,discrepancyReason:'تطبیق شمارش'};assert.equal((await post(api,p,key)).status,201);const retry=await post(api,p,key);assert.equal(retry.headers.get('Idempotency-Status'),'replayed');assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);let r=await post(api,payload());assert.equal(r.status,201,await r.clone().text());data=await r.json();assert.equal(data.sources[0].remainingReleaseQty,83);assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='SRC'").get().q,83);const audit=db.prepare('SELECT * FROM packaging_receipts').get();assert.equal(audit.received_by_user_id,'usr-danesh');assert.ok(audit.received_at);api=await fixture();user.id='usr-danesh';db.exec("DELETE FROM packaging_receipts;UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC';UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved' WHERE id='Q';UPDATE inventory_items SET current_qty=0 WHERE id='SRC'");const beforeZero=JSON.stringify(['inventory_items','inventory_movements','packaging_receipts','quality_releases','operation_requests'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));r=await post(api,{...p,receivedQty:0});assert.equal(r.status,400,await r.clone().text());assert.equal(JSON.stringify(['inventory_items','inventory_movements','packaging_receipts','quality_releases','operation_requests'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all())),beforeZero);});
 test('receipt competing generic receipt aborts without double credit',async()=>{const api=await fixture();user.id='usr-danesh';db.exec("DELETE FROM packaging_receipts;UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC';UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved' WHERE id='Q';UPDATE inventory_items SET current_qty=0 WHERE id='SRC'");hook=()=>db.exec("UPDATE quality_releases SET status='received' WHERE id='Q';UPDATE inventory_items SET current_qty=100 WHERE id='SRC'");const r=await post(api,{action:'receive',sourceReleaseId:'Q',receivedQty:100});assert.equal(r.status,409,await r.clone().text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='SRC'").get().q,100);assert.equal(db.prepare('SELECT COUNT(*) n FROM packaging_receipts').get().n,0);});
 test('receipt canonical catalog mapping and foreign identity guard',async()=>{for(const kind of ['new','foreign']){const api=await fixture();user.id='usr-danesh';db.exec("DELETE FROM packaging_receipts;UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC';UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved' WHERE id='Q';UPDATE inventory_items SET current_qty=0 WHERE id='SRC';INSERT OR IGNORE INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES('CAT-P','CAT-P','محصول','عدد',1),('FOREIGN','FOREIGN','دیگر','عدد',1)");if(kind==='new')db.exec("DELETE FROM inventory_items WHERE id='SRC'");if(kind==='foreign')db.exec("UPDATE inventory_items SET catalog_item_id='FOREIGN' WHERE id='SRC'");const r=await post(api,{action:'receive',sourceReleaseId:'Q',receivedQty:100});assert.equal(r.status,kind==='new'?201:409,kind+':'+await r.clone().text());if(kind==='new')assert.equal(db.prepare("SELECT catalog_item_id c FROM inventory_items WHERE lot_number='SOURCE-LOT'").get().c,'CAT-P');else assert.equal(db.prepare('SELECT COUNT(*) n FROM packaging_receipts').get().n,0);}});
+
+test('hemoclip receipt and both packaging stages use the finished ID through the exact product recode and retain the original Lot',async()=>{
+ for(const mode of ['legacy','between-codes','recoded','foreign-unit','conflicting-link']){
+  const api=await fixture(()=>{
+   db.exec(`INSERT INTO products(id,code,name,family,variant) VALUES('PRD-HMC-L','HMC-L','هموکلیپس Large','هموکلیپس','Large');
+    UPDATE bom_revisions SET product_id='PRD-HMC-L',status='archived' WHERE id='BR';
+    UPDATE inventory_catalog SET is_active=0 WHERE id='CAT-P';
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+     ('CAT-a9a859e2-4','ITM-4E2B5743','هموکلیپس Large','عدد'),('CAT-1C49E196-B','HPA-L','کلیپس سایز L','عدد');
+    UPDATE inventory_items SET item_name='هموکلیپس Large',catalog_item_id='CAT-a9a859e2-4',current_qty=0 WHERE id='SRC';
+    INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty,lot_number)
+     VALUES('COMPONENT','P','کلیپس سایز L','عدد','CAT-1C49E196-B',50,'PART-LOT');
+    INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
+     VALUES('L-ORDER','L-ORDER','','','هموکلیپس Large','BR',1,'1405/07/30',100,'Test','PK-TEST','تست');
+    INSERT INTO catalog_identity_events(id,catalog_item_id,revision,product_id,product_code,product_name,reason,source_reference,created_by_user_id,created_by_name)
+     VALUES('L-LINK','CAT-a9a859e2-4',1,'PRD-HMC-L','HMC-L','هموکلیپس Large','Fixture only','Local test','test','Test');`);
+  });
+  db.exec(`UPDATE workflow_records SET product_name='هموکلیپس Large',work_order_code='L-ORDER',record_mode='operational' WHERE id='WF';
+   UPDATE quality_releases SET item_name='هموکلیپس Large',status='qc_approved',qc_status='qc_approved' WHERE id='Q';
+   DELETE FROM packaging_receipts;
+   INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('RAW','WH-RAW','مواد اولیه','usr-ghavamzadeh');
+   UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='F';UPDATE inventory_items SET warehouse_id='RAW' WHERE id='CARTON';`);
+  if(mode!=='legacy')db.exec("UPDATE products SET code='HPA-L' WHERE id='PRD-HMC-L'");
+  if(mode==='recoded'||mode==='foreign-unit')db.exec("UPDATE inventory_catalog SET code='EC002' WHERE id='CAT-1C49E196-B'");
+  if(mode==='foreign-unit')db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('FOREIGN','HPA-L','نام دیگر','کیلوگرم')");
+  if(mode==='conflicting-link')db.exec(`INSERT INTO catalog_identity_events(id,catalog_item_id,revision,product_id,product_code,product_name,reason,source_reference,created_by_user_id,created_by_name)
+     VALUES('WRONG-PROOF','CAT-1C49E196-B',1,'PRD-HMC-L','HPA-L','هموکلیپس Large','Fixture only','Local test','test','Test');`);
+  const receive=await post(api,{action:'receive',sourceReleaseId:'Q',receivedQty:100});
+  if(mode==='foreign-unit'||mode==='conflicting-link'){
+   assert.equal(receive.status,409,await receive.clone().text());
+   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+   continue;
+  }
+  assert.equal(receive.status,201,await receive.clone().text());
+  const packed=await post(api,payload({returnedToAssemblyQty:0,deliveredQty:11}));
+  assert.equal(packed.status,201,await packed.clone().text());
+  const batch=db.prepare('SELECT * FROM packaging_batches').get();
+  assert.deepEqual([batch.bom_revision_id,batch.source_inventory_item_id,batch.final_lot],['BR','SRC','SOURCE-LOT']);
+  const finalUser={id:'usr-ghavamzadeh',displayName:'آزمون قوام‌زاده'},request=()=>new Request('http://test.invalid/api',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()}}),options={canUseWarehouse:async()=>true};
+  const carton={flowVersion:PHYSICAL_PACKAGING_VERSION,batchId:batch.id};
+  assert.equal((await recordPhysicalPackaging(adapter,finalUser,{...carton,action:'receive-carton',receivedQty:11},request(),options)).status,201);
+  const complete=await recordPhysicalPackaging(adapter,finalUser,{...carton,action:'complete-carton',completionDate:'1405/07/30',materials:{C:'CARTON'}},request(),options);
+  assert.equal(complete.status,201,await complete.clone().text());
+  const result=db.prepare("SELECT catalog_item_id,lot_number,current_qty FROM inventory_items WHERE warehouse_id='F'").get();
+  assert.deepEqual([result.catalog_item_id,result.lot_number,result.current_qty],['CAT-a9a859e2-4','SOURCE-LOT',11]);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='COMPONENT'").get().current_qty,50);
+ }
+});
+
+test('a new XL finished identity receives the original Lot without reusing the recoded clip master',async()=>{
+ const api=await fixture(()=>{
+  db.exec(`INSERT INTO products(id,code,name,family,variant) VALUES('PRD-HMC-XL','HPA-XL','هموکلیپس XLarge','هموکلیپس','XLarge');
+    UPDATE bom_revisions SET product_id='PRD-HMC-XL',status='archived' WHERE id='BR';
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+     ('XL-FINISHED','HPA-XL','هموکلیپس XLarge','عدد'),('CAT-34145F52-F','EC003','کلیپس سایز XL','عدد');
+    INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty,lot_number)
+     VALUES('XL-COMPONENT','P','کلیپس سایز XL','عدد','CAT-34145F52-F',50,'SOURCE-LOT');
+    INSERT INTO catalog_identity_events(id,catalog_item_id,revision,product_id,product_code,product_name,reason,source_reference,created_by_user_id,created_by_name)
+     VALUES('XL-LINK','XL-FINISHED',1,'PRD-HMC-XL','HPA-XL','هموکلیپس XLarge','Fixture only','Local test','test','Test');`);
+ });
+ db.exec(`UPDATE workflow_records SET product_name='هموکلیپس XLarge',record_mode='operational' WHERE id='WF';
+  UPDATE quality_releases SET item_name='هموکلیپس XLarge',status='qc_approved',qc_status='qc_approved' WHERE id='Q';
+  DELETE FROM packaging_receipts;DELETE FROM inventory_items WHERE id='SRC';`);
+ const received=await post(api,{action:'receive',sourceReleaseId:'Q',receivedQty:100});
+ assert.equal(received.status,201,await received.clone().text());
+ const item=db.prepare("SELECT id,catalog_item_id,lot_number,current_qty FROM inventory_items WHERE item_name='هموکلیپس XLarge'").get();
+ assert.deepEqual([item.catalog_item_id,item.lot_number,item.current_qty],['XL-FINISHED','SOURCE-LOT',100]);
+ const packed=await post(api,payload({returnedToAssemblyQty:0,deliveredQty:11}));
+ assert.equal(packed.status,201,await packed.clone().text());
+ assert.equal(db.prepare('SELECT source_inventory_item_id FROM packaging_batches').get().source_inventory_item_id,item.id);
+ assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='XL-COMPONENT'").get().current_qty,50);
+});
 
 test('receipt catalog deactivation rename unit and inventory identity races roll back stock',async()=>{for(const race of ["UPDATE inventory_catalog SET is_active=0 WHERE id='CAT-P'","UPDATE inventory_catalog SET name='تغییر' WHERE id='CAT-P'","UPDATE inventory_catalog SET base_unit='گرم' WHERE id='CAT-P'","UPDATE inventory_items SET catalog_item_id='' WHERE id='SRC'"]){const api=await fixture();user.id='usr-danesh';db.exec("DELETE FROM packaging_receipts;UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC';UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved' WHERE id='Q';UPDATE inventory_items SET current_qty=0 WHERE id='SRC';INSERT OR IGNORE INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES('CAT-P','CAT-P','محصول','عدد',1);UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC'");hook=()=>db.exec(race);const r=await post(api,{action:'receive',sourceReleaseId:'Q',receivedQty:100});assert.equal(r.status,409,await r.clone().text());assert.equal(db.prepare('SELECT COUNT(*) n FROM packaging_receipts').get().n,0);assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='SRC'").get().q,0);}});
 test('receipt replay checks current Danesh identity and both record permissions before returning receipt',async()=>{const api=await fixture();user.id='usr-danesh';db.exec("DELETE FROM packaging_receipts;UPDATE inventory_items SET catalog_item_id='CAT-P' WHERE id='SRC';UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved' WHERE id='Q';UPDATE inventory_items SET current_qty=0 WHERE id='SRC'");const key=crypto.randomUUID(),p={action:'receive',sourceReleaseId:'Q',receivedQty:100};assert.equal((await post(api,p,key)).status,201);for(const denied of ['packaging','packaging:batches']){permissionGate=(v,a)=>!(v===denied&&a==='record');assert.equal((await post(api,p,key)).status,403);}permissionGate=()=>true;user.id='other';assert.equal((await post(api,p,key)).status,403);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);});

@@ -14,6 +14,7 @@ import {approvedBomUnitConversion} from './bom-unit-approvals.mjs';
 import {resolveDirectSteelPin} from './steel-mandrel-pin.mjs';
 import {exactQuantitySum,exactQuantityDifference,positiveQuantityDifference} from './purchase-receipts.mjs';
 import {exactTransferBalance} from './warehouse-transfer-exact.mjs';
+import {exactHemoclipComponent,hemoclipAssemblyInput,hemoclipComponentCodeMatches} from './hemoclip-identities.mjs';
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const normal=value=>String(value||'').trim().replace(/[\s‌]+/g,' ').replace(/[يى]/g,'ی').replace(/ك/g,'ک');
 const guard=db=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END");
@@ -160,8 +161,14 @@ export async function planModuleExecution(db,user,p,internal={}){
       unitApproval=identity.unitApproval;
      }
      const inventoryUnit=unitApproval?.to||line.unit;
-     const matches=catalog.filter(item=>item.is_active===1&&item.code.toUpperCase()===identity.code.toUpperCase());
-     approvedCatalog=matches.length===1&&matches[0].id===identity.catalogId&&matches[0].code===identity.code&&matches[0].base_unit===inventoryUnit&&identity.unit===inventoryUnit?matches[0]:null;
+     const clip=hemoclipAssemblyInput(definition.id,definition.family+':'+line.name);
+     if(clip&&identity.catalogId===clip.catalogItemId&&hemoclipComponentCodeMatches(clip,identity.code)&&inventoryUnit===clip.unit){
+      approvedCatalog=identity.unit===clip.unit?exactHemoclipComponent(clip,catalog):null;
+      if(approvedCatalog&&!frozen)identity={...identity,code:approvedCatalog.code};
+     }else{
+      const matches=catalog.filter(item=>item.is_active===1&&item.code.toUpperCase()===identity.code.toUpperCase());
+      approvedCatalog=matches.length===1&&matches[0].id===identity.catalogId&&matches[0].code===identity.code&&matches[0].base_unit===inventoryUnit&&identity.unit===inventoryUnit?matches[0]:null;
+     }
      if(!approvedCatalog)fail('هویت مصوب جزء «'+line.name+'» در کاتالوگ تغییر کرده است؛ تعریف را بازبینی کنید.',409);
      (receipt.approvedRawIdentities??=[]).push(identity);
      if(unitApproval){line.quantity=line.quantity/(1/unitApproval.factor);line.unit=inventoryUnit;}
