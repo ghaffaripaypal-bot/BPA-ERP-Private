@@ -11,6 +11,8 @@ import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission
 import { isQcInspector } from "../../lib/qa-role.mjs";
 import {readIncomingPolicies} from '../../lib/qc-incoming-policy.mjs';
 import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,pendingQcSql,hasQcStatusColumn} from '../../lib/qc-receipt-policy.mjs';
+import {inboundInvoiceText} from '../../lib/inbound-invoice.mjs';
+import {operationErrorResponse} from '../../lib/operation-state.mjs';
 
 const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";
 
@@ -27,7 +29,7 @@ async function loadHistoryPage(d1: D1Database, stage: string, cursorAt: string, 
   const rows = await d1.prepare(`SELECT q.id, q.inspection_no as inspectionNo, q.template_id as templateId,
     q.template_name as templateName, q.stage, q.product_name as productName,
     q.module_name as moduleName, q.lot_number as lotNumber, q.batch_counter as batchCounter,
-    q.supplier_name as supplierName, q.stop_events_json as stopEventsJson, q.trace_reference as traceReference,
+    q.invoice_no as invoiceNo, q.supplier_name as supplierName, q.stop_events_json as stopEventsJson, q.trace_reference as traceReference,
     q.received_qty as receivedQty, q.sample_size as sampleSize, q.accepted_qty as acceptedQty,
     q.rejected_qty as rejectedQty, q.repair_qty as repairQty, q.repair_corrected_qty as repairCorrectedQty,
     q.scrap_details as scrapDetails, q.inspected_at as inspectedAt
@@ -86,7 +88,7 @@ async function loadData(d1: D1Database) {
       LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1
       WHERE ${pendingQcSql('q',hasQcStatus)} ORDER BY q.created_at`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,
-      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,
+      stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber, invoice_no as invoiceNo,
       inventory_item_id as inventoryItemId, source_mold as sourceMold, repair_qty as repairQty,
       repair_corrected_qty as repairCorrectedQty, scrap_details as scrapDetails,
       supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,
@@ -202,6 +204,7 @@ export async function POST(request: Request) {
     }
     if (action !== "inspect-release" && action !== "inspect-incoming" && action !== "inspect-independent" && action !== "inspect-entity") return Response.json({ error: "عملیات QC شناخته نشد." }, { status: 400 });
     if (!canInspect(user)) return Response.json({ error: "ثبت نتیجه فقط برای کاربران QC فعال است." }, { status: 403 });
+    const invoiceNo = inboundInvoiceText(payload.invoiceNo);
     const entityInspection = action === "inspect-entity";
     const requestedStage = entityInspection ? text(payload,"stage") : "";
     const reportId = text(payload, "reportId");
@@ -384,13 +387,13 @@ export async function POST(request: Request) {
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO qc_inspections (id, inspection_no,
       template_id, template_name, stage, source_release_id, product_name, lot_number, supplier_name, module_name, part_name, trace_reference,
       source_machine, source_material, source_operator_personnel_id, source_operator, stop_form_no, stop_events_json, production_date, batch_counter, inspection_time,
-      received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name, invoice_no)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
         productName, lotNumber, supplierName, moduleName, partName, traceReference, text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
         sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), JSON.stringify(stopEvents), productionDate, text(payload, "batchCounter"), visitData.visits[0].inspectionTime,
         receivedQty, visitData.sampleSize,
-        acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
+        acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName, invoiceNo)];
     if(traceReference.startsWith('module-record:'))statements.unshift(d1.prepare(`SELECT CASE WHEN
       EXISTS(SELECT 1 FROM module_records m WHERE m.id=? AND m.record_mode='operational' AND ${activeModuleRecordSql('m.id')})
       THEN 1 ELSE json('QC_SOURCE_CHANGED') END`).bind(traceReference.slice('module-record:'.length)));
@@ -438,6 +441,7 @@ export async function POST(request: Request) {
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    const operationError=operationErrorResponse(error);if(operationError)return operationError;
     if(error instanceof Error&&error.message.includes('QC_SOURCE_CHANGED'))return Response.json({error:'تعداد، لات یا وضعیت بچ هم‌زمان اصلاح شده است؛ فرم بازرسی را تازه کنید.'},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && /QC_REPORT_FINALIZED|UNIQUE constraint failed: qc_product_report_inspections/.test(error.message))

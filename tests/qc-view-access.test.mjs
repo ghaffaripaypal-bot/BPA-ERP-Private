@@ -15,6 +15,8 @@ import * as policies from '../app/lib/qc-incoming-policy.mjs';
 import * as receiptPolicies from '../app/lib/qc-receipt-policy.mjs';
 import * as ncrReinspection from '../app/lib/ncr-reinspection.mjs';
 import * as moduleCancellationState from '../app/lib/module-cancellation-state.mjs';
+import * as inboundInvoice from '../app/lib/inbound-invoice.mjs';
+import * as operationState from '../app/lib/operation-state.mjs';
 import sources from '../app/data/qc-source-templates.json' with {type:'json'};
 
 async function fixture(view=1){
@@ -26,6 +28,8 @@ async function fixture(view=1){
  mocks['../../lib/qc-receipt-policy.mjs']=receiptPolicies;
  mocks['../../lib/ncr-reinspection.mjs']=ncrReinspection;
  mocks['../../lib/module-cancellation-state.mjs']=moduleCancellationState;
+ mocks['../../lib/inbound-invoice.mjs']=inboundInvoice;
+ mocks['../../lib/operation-state.mjs']=operationState;
  const routes={};
  for(const name of ['qc-inspections','qc-trace-forms','qc-product-reports','qc-incoming-policies']){
   const source=await readFile(new URL(`../app/api/${name}/route.ts`,import.meta.url),'utf8'),mod={exports:{}};

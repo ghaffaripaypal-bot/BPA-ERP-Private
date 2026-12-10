@@ -399,10 +399,19 @@ test('ambiguous imported source keeps its own QC identity, then links to catalog
     user.roleTitle='مسئول QC';
     const items=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);
     const payload={action:'inspect-entity',stage:'imported',sourceKey:source.key,supplierName:'SOURCE SUPPLIER',receivedQty:20,productionDate:'1405/06/20',sampleSize:2,acceptedQty:2,rejectedQty:0,visits:[{inspectionDate:'1405/06/20',inspectionTime:'10:00',sampleSize:2}],results:items.map(row=>({visitNo:0,templateItemId:row.id,status:'pass'}))};
-    assert.equal((await post(api,payload)).status,201);
+    const saved=await post(api,{...payload,invoiceNo:'  00042-A  '});
+    assert.equal(saved.status,201,await saved.clone().text());
+    assert.equal((await saved.json()).inspections[0].invoiceNo,'00042-A');
     const record=database.prepare('SELECT * FROM qc_inspections').get();
+    const history=async()=>await (await api.GET(new Request('http://test.invalid/api/qc-inspections?history=1&stage=imported'))).json();
+    assert.equal((await history()).inspections.find(row=>row.id===record.id).invoiceNo,'00042-A');
     assert.equal(record.trace_reference,`qc-source:${source.key}`);assert.equal(record.inventory_item_id,'');
+    assert.equal(record.production_date,'1405/06/20');
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('SRC-I').current_qty,11);
+    const laterVisit=await post(api,{...payload,invoiceNo:'00042-A',visits:[{...payload.visits[0],inspectionTime:'11:00'}]});
+    assert.equal(laterVisit.status,201,await laterVisit.clone().text());
+    const matching=(await history()).inspections.filter(row=>row.invoiceNo==='00042-A');
+    assert.deepEqual(matching.map(row=>row.visits[0].inspectionTime).sort(),['10:00','11:00']);
     user.roleTitle=priorRole;
     const linked=await post(api,{action:'link-source-catalog',requestId:crypto.randomUUID(),templateId,catalogItemId:'SRC-C'});
     assert.equal(linked.status,201,await linked.clone().text());
@@ -411,8 +420,14 @@ test('ambiguous imported source keeps its own QC identity, then links to catalog
     assert.equal(database.prepare('SELECT trace_reference FROM qc_inspections WHERE id=?').get(record.id).trace_reference,record.trace_reference);
     database.exec("INSERT INTO inventory_catalog(id,code,name) VALUES('SRC-OTHER','OTHER','قطعه دیگر'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES('SRC-OTHER-I','SRC-W','SRC-OTHER','قطعه دیگر','OTHER SUPPLIER',5)");
     assert.equal((await post(api,{...payload,supplierName:'OTHER SUPPLIER'})).status,400);
-    assert.equal((await post(api,payload)).status,201);
+    assert.equal((await post(api,{...payload,invoiceNo:42})).status,400);
+    const omitted=await post(api,payload);
+    assert.equal(omitted.status,201,await omitted.clone().text());
+    const omittedRow=(await omitted.json()).inspections.find(row=>row.invoiceNo==='');
+    assert.equal((await history()).inspections.find(row=>row.id===omittedRow.id).invoiceNo,'');
+    assert.deepEqual((await history()).inspections.map(row=>row.invoiceNo).sort(),['','00042-A','00042-A']);
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('SRC-I').current_qty,11);
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
   }finally{user.roleTitle=priorRole;database.close();}
 });
 
@@ -1199,14 +1214,32 @@ test('manual QC trace create, retry and correction keep distinct revisions and e
   assert.equal(created.status,201,await created.clone().text());
   const first=await created.json();
   assert.equal(first.revision,1);
+  const traceHistory=async()=>(await (await handler.GET(new Request('http://test.invalid/api/qc-trace-forms'))).json()).forms;
+  assert.equal((await traceHistory())[0].invoice_no,'');
   const retry=await (await post(handler,input)).json();
   assert.equal(retry.replayed,true);assert.equal(retry.rootId,first.rootId);assert.equal(retry.revision,1);
-  const corrected=await post(handler,{...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:1,values:{...values,B:{value:'۱۴۰۵/۰۷/۰۲'}}});
+  const correction={...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:1,invoiceNo:' 0007-R ',values:{...values,B:{value:'۱۴۰۵/۰۷/۰۲'}}};
+  const corrected=await post(handler,correction);
   assert.equal(corrected.status,201,await corrected.clone().text());
   assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_manual_trace_forms WHERE root_id=?').get(first.rootId).n,2);
+  assert.equal((await traceHistory())[0].invoice_no,'0007-R');
+  assert.equal((await traceHistory())[0].lot_number,'LOT-10');
+  assert.equal((await traceHistory())[0].production_date,'۱۴۰۵/۰۷/۰۲');
+  assert.equal((await post(handler,correction)).status,200);
+  assert.equal((await post(handler,{...correction,invoiceNo:'0015-R'})).status,409);
+  assert.equal((await post(handler,{...correction,requestId:crypto.randomUUID()})).status,409);
+  const omitted={...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:2};
+  assert.equal((await post(handler,omitted)).status,201);
+  assert.equal((await traceHistory())[0].invoice_no,'0007-R');
+  const cleared={...omitted,requestId:crypto.randomUUID(),expectedRevision:3,invoiceNo:''};
+  assert.equal((await post(handler,{...cleared,invoiceNo:7})).status,400);
+  assert.equal((await post(handler,cleared)).status,201);
+  assert.equal((await traceHistory())[0].invoice_no,'');
+  assert.deepEqual(database.prepare('SELECT invoice_no FROM qc_manual_trace_forms WHERE root_id=? ORDER BY revision').all(first.rootId).map(row=>row.invoice_no),['','0007-R','0007-R','']);
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
   assert.equal((await post(handler,{...input,requestId:crypto.randomUUID()})).status,409);
   user.roleTitle='سرپرست تولید';
-  assert.equal((await post(handler,{...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:2})).status,403);
+  assert.equal((await post(handler,{...input,invoiceNo:'09',requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:4})).status,403);
  }finally{Object.assign(user,original);database.close();}
 });
 
@@ -1265,15 +1298,18 @@ test('product QC report saves operations progressively and finalizes only a comp
    const fields=JSON.parse(database.prepare('SELECT layout_json FROM qc_templates WHERE id=?').get(row.id).layout_json).scrapFields||[];
    const requestId=crypto.randomUUID();
    const body={action:'inspect-entity',stage:'in_process',productId:'P-HMC',moduleName:row.module_pattern,
-     reportId,requestId,sourceOperatorPersonnelId:'P-OP',productionDate:'1405/07/01',receivedQty:10,
+     reportId,requestId,invoiceNo:'00018',sourceOperatorPersonnelId:'P-OP',productionDate:'1405/07/01',receivedQty:10,
      sampleSize:1,acceptedQty:1,rejectedQty:0,repairQty:0,repairCorrectedQty:0,
      visits:[{inspectionDate:'1405/07/01',inspectionTime:'08:00',sampleSize:1}],
      scrapDetails:fields.map(field=>({label:field.label,catalogItemId:'',quantity:0})),
      results:items.map(item=>({visitNo:0,templateItemId:item.id,resultValue:item.result_type==='number'?String(item.min_value??item.max_value??0):'',status:'pass'}))};
    const saved=await post(qc,body);assert.equal(saved.status,201,await saved.clone().text());
    assert.equal((await post(qc,body)).status,200,'lost response must replay without duplicate inspection');
+   assert.equal((await post(qc,{...body,invoiceNo:'00019'})).status,409,'same request cannot change a recorded invoice');
    assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_product_report_inspections WHERE report_id=? AND operation_name=?').get(reportId,row.module_pattern).n,1);
   }
+  const history=await (await qc.GET(new Request('http://test.invalid/api/qc-inspections?history=1&stage=in_process'))).json();
+  assert.deepEqual(history.inspections.map(({invoiceNo,lotNumber})=>[invoiceNo,lotNumber]),[['00018','LOT-HMC'],['00018','LOT-HMC']]);
   const finalized=await post(reportApi,{action:'finalize',reportId});
   assert.equal(finalized.status,200,await finalized.clone().text());
   assert.equal(database.prepare('SELECT status,overall_result FROM qc_product_reports WHERE id=?').get(reportId).status,'final');

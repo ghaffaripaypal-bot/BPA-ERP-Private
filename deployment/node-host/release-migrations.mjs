@@ -92,8 +92,17 @@ export const releaseMigrations=Object.freeze([
  {id:'0171-inventory-movement-invoice-no',file:'0171_inventory_movement_invoice_no.sql',mode:'additive'},
  {id:'0172-leave-request-sms',file:'0172_leave_request_sms.sql',mode:'additive'},
  {id:'0173-exit-permits',file:'0173_exit_permits.sql',mode:'additive'},
+ {id:'0174-qc-invoice-no',file:'0174_qc_invoice_no.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
+const qcInvoiceTables=['qc_inspections','qc_manual_trace_forms'];
+function hasQcInvoiceColumn(database,table,required=false){
+ const column=database.prepare('SELECT * FROM pragma_table_xinfo(?) WHERE name=?').get(table,'invoice_no');
+ if(!column&&!required)return false;
+ if(column?.type!=='TEXT'||column.notnull!==1||column.dflt_value!=="''"||column.pk!==0||column.hidden!==0)
+  throw Error('QC_INVOICE_SCHEMA_MISMATCH');
+ return true;
+}
 const schema0420={
  '0136-warehouse-stock-locations':{warehouse_stock_locations:'table'},
  '0137-two-stage-leave':{personnel_leave_supervisors:'table',idx_leave_supervisors_account:'index',personnel_leave_approvals:'table'},
@@ -238,6 +247,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     const rawTransferCatalog=migration.id==='0166-raw-parts-transfer-catalog'
      ?['warehouse_transfers','raw_parts_catalog_id','RAW_PARTS_TRANSFER_CATALOG_SCHEMA_MISMATCH']:null;
     if(installed[index]){
+     if(migration.id==='0174-qc-invoice-no')for(const table of qcInvoiceTables)hasQcInvoiceColumn(database,table,true);
      if(leaveSmsDefinitions)verifyAdditiveSchema(database,leaveSmsDefinitions,leaveSmsError);
      if(exitPermitsDefinitions)verifyAdditiveSchema(database,exitPermitsDefinitions,exitPermitsError);
      if(reviewedDefinitions)verifyAdditiveSchema(database,reviewedDefinitions,reviewedRule.error);
@@ -363,7 +373,13 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      verifyCatalogIdentityColumn(database,...rawTransferCatalog);
      executable='';
     }
+    if(migration.id==='0174-qc-invoice-no'){
+     for(const table of qcInvoiceTables){
+      if(hasQcInvoiceColumn(database,table))executable=executable.replace(`ALTER TABLE ${table} ADD COLUMN invoice_no TEXT NOT NULL DEFAULT '';`,'');
+     }
+    }
     database.exec(executable);
+    if(migration.id==='0174-qc-invoice-no')for(const table of qcInvoiceTables)hasQcInvoiceColumn(database,table,true);
     if(leaveSmsDefinitions)verifyAdditiveSchema(database,leaveSmsDefinitions,leaveSmsError);
     if(exitPermitsDefinitions)verifyAdditiveSchema(database,exitPermitsDefinitions,exitPermitsError);
     if(migration.id==='0152-injection-request-catalog-source')verifyCatalogIdentityColumn(database,'injection_material_requests','requested_material_catalog_id','INJECTION_REQUEST_CATALOG_SCHEMA_MISMATCH');

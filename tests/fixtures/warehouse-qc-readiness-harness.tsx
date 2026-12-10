@@ -17,6 +17,18 @@ if(new URLSearchParams(location.search).has('finished')){
 }
 const templates=[{id:'F',name:'نهایی بسته‌بندی آزمایشی',stage:'final',productPattern:'تروکار',sourceType:'packaging',modulePattern:'*',isActive:1,ready:1,governanceStatus:'Official Controlled Current',items:[]},{id:'D',name:'مونتاژ نیازمند تأیید آزمایشی',stage:'in_process',productPattern:'تروکار',sourceType:'production',modulePattern:'*',isActive:1,ready:0,governanceStatus:'Draft',items:[]}];
 window.fetch=async(input,options)=>{if(options?.method==='POST'){document.body.dataset.post=String(options.body);return Response.json({ok:true,documentId:JSON.parse(String(options.body)).id},{headers:{'Idempotency-Key':new Headers(options.headers).get('Idempotency-Key')||'','Idempotency-Status':'committed'}});}return Response.json({templates,releases:[release],inspections:[],incomingItems:[],moduleSources:[],personnel:[],permissions:{canInspect:true,canManage:false,canApprove:false}})};
+if(new URLSearchParams(location.search).has('receiptReference')){
+ release.sourceType='packaging';
+ let inspections=[];
+ window.fetch=async(_input,options)=>{
+  if(options?.method==='POST'){
+   const payload=JSON.parse(String(options.body));
+   document.body.dataset.post=JSON.stringify(payload);
+   inspections=[{...payload,id:'QC-RELEASE-1',inspectionNo:'QC-RELEASE-1',inspectedAt:'1405/09/19',productName:release.itemName,lotNumber:release.lotNumber,result:'pass',acceptedQty:payload.sampleSize,rejectedQty:0}];
+  }
+  return Response.json({templates,releases:[release],inspections,permissions:{canInspect:true,canManage:false,canApprove:false}});
+ };
+}
 if(varianceMode){
  let counted=null,closed=false;
  window.fetch=async(url,init={})=>{

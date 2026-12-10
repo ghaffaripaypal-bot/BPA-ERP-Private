@@ -52,6 +52,7 @@ function sameRows(left, right, columns) {
 
 const receiptTables=['purchase_receipts','purchase_receipt_lines'];
 const physicalTables=['inventory_items','inventory_movements'];
+const qcInvoiceTables=['qc_inspections','qc_manual_trace_forms'];
 const sameRecords=(a,b)=>sameRows(a,b,[...new Set([...a,...b].flatMap(row=>Object.keys(row)))].sort());
 const returnOriginTable='injection_return_stock_origins';
 const operationalRecipesTable='assembly_flow_recipe_revisions';
@@ -266,12 +267,14 @@ function validateReceiptSnapshot(data,lotExemptions){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
-  // Normalize pre-0171 movement rows before any immutable-ledger comparison.
-  const targetMovements=target?.data?.inventory_movements;
-  if(allowed.includes('inventory_movements')&&Array.isArray(targetMovements)&&targetMovements.length&&targetMovements.every(row=>row&&!Object.hasOwn(row,'invoice_no'))){
-    const columns=(await d1.prepare('PRAGMA table_info(inventory_movements)').all()).results;
-    if(columns.some(column=>column.name==='invoice_no'))
-      target={...target,data:{...target.data,inventory_movements:targetMovements.map(row=>({...row,invoice_no:''}))}};
+  // Snapshots from before the optional invoice fields may omit their columns.
+  for(const table of ['inventory_movements',...qcInvoiceTables]){
+    const rows=target?.data?.[table];
+    if(allowed.includes(table)&&Array.isArray(rows)&&rows.length&&rows.every(row=>row&&!Object.hasOwn(row,'invoice_no'))){
+      const columns=(await d1.prepare(`PRAGMA table_info(${table})`).all()).results;
+      if(columns.some(column=>column.name==='invoice_no'))
+        target={...target,data:{...target.data,[table]:rows.map(row=>({...row,invoice_no:''}))}};
+    }
   }
   target=prepareOperationalRecipeBackup(target,current,allowed);
   for (const table of ['payroll_overtime_sources','warehouse_catalog_assignments','injection_softener_deliveries',
@@ -425,6 +428,8 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
         const value = row[column.name];
         if (name==='inventory_movements'&&column.name==='invoice_no'&&(typeof value!=='string'||value&&row.movement_type!=='in'))
           invalid('شماره فاکتور/قبض گردش ورودی در پشتیبان معتبر نیست.');
+        if (qcInvoiceTables.includes(name)&&column.name==='invoice_no'&&typeof value!=='string')
+          invalid('شماره فاکتور/قبض کنترل کیفیت در پشتیبان معتبر نیست.');
         if (value !== null && !['string','number'].includes(typeof value)) invalid(`نوع مقدار در ${name}.${column.name} معتبر نیست.`);
         if ((typeof value === 'number' && !Number.isFinite(value)) || (value === null && column.notnull)) invalid(`مقدار الزامی یا عدد در ${name}.${column.name} معتبر نیست.`);
       }

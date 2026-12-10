@@ -1005,6 +1005,7 @@ export const qcInspections = sqliteTable("qc_inspections", {
   sourceReleaseId: text("source_release_id").notNull().default(""),
   productName: text("product_name").notNull(),
   lotNumber: text("lot_number").notNull().default(""),
+  invoiceNo: text("invoice_no").notNull().default(""),
   supplierName: text("supplier_name").notNull().default(""),
   moduleName: text("module_name").notNull().default(""),
   sourceMachine: text("source_machine").notNull().default(""),

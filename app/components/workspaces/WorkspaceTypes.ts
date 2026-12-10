@@ -898,6 +898,7 @@ export type QcInspection = {
   visits?: Array<{ inspectionDate: string; inspectionTime: string; sampleSize: number }>;
   id: string;
   inspectionNo: string;
+  invoiceNo?: string;
   templateId: string;
   templateName: string;
   stage: string;

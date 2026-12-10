@@ -9,7 +9,7 @@ import {markFormSaved,requestFormContextChange,changeFormSelect} from '../lib/fo
 
 type Product={id:string;code:string;name:string};
 type Entry={value:string;detail:string;date:string};
-type TraceRow={id:string;root_id:string;revision:number;product_id:string;product_code:string;product_name:string;lot_number:string;counter:string;source_sheet:string;values_json:string;created_by_name:string;created_at:string};
+type TraceRow={id:string;root_id:string;revision:number;product_id:string;product_code:string;product_name:string;lot_number:string;invoice_no?:string;counter:string;source_sheet:string;values_json:string;created_by_name:string;created_at:string};
 type Cursor={createdAt:string;id:string};
 const blank=():Entry=>({value:'',detail:'',date:''});
 
@@ -18,6 +18,7 @@ export function QcTraceForm(){
  const [rootId,setRootId]=useDraftState('qc-trace-context', 'rootId', '');
  const traceDraftId=`qc-trace:${rootId||`new:${productId}`}`;
  const [values,setValues]=useDraftState<Record<string,Entry>>(traceDraftId, 'values', {}),[revision,setRevision]=useState(0);
+ const [invoiceDraft,setInvoiceDraft]=useDraftState<string|null>(traceDraftId,'invoiceNo',null);
  const [canRecord,setCanRecord]=useState(false),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [nextCursor,setNextCursor]=useState<Cursor|null>(null),[moreLoading,setMoreLoading]=useState(false),[moreError,setMoreError]=useState('');
  const requestId=useRef<string>('');
@@ -41,6 +42,7 @@ export function QcTraceForm(){
  };
  useEffect(()=>{if(!rootId)return;const current=rows.find(row=>row.root_id===rootId);if(current)setRevision(current.revision);},[rows,rootId]);
  const currentTrace=rows.find(row=>row.root_id===rootId);
+ const invoiceNo=invoiceDraft??currentTrace?.invoice_no??'';
  let originalValues:Record<string,Entry>={};try{originalValues=currentTrace?JSON.parse(currentTrace.values_json):{};}catch{/* Keep malformed history out of editable fields. */}
  const entries={...originalValues,...values};
  const product=products.find(row=>row.id===productId);
@@ -61,7 +63,7 @@ export function QcTraceForm(){
   if(missingRequired.length){setError(`برای ثبت، این چهار مشخصهٔ اصلی را کامل کنید: ${missingRequired.map(field=>field.label).join('، ')}.`);event.currentTarget.querySelector<HTMLInputElement>(`[data-trace-column="${missingRequired[0].column}"]`)?.focus();return;}
   setBusy(true);setError('');setMessage('');if(!requestId.current)requestId.current=crypto.randomUUID();
   try{
-   const response=await fetch('/api/qc-trace-forms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:requestId.current,productId,sourceSheet:template.sheet,rootId,expectedRevision:revision,values:entries})});
+   const response=await fetch('/api/qc-trace-forms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:requestId.current,productId,sourceSheet:template.sheet,rootId,expectedRevision:revision,values:entries,invoiceNo})});
    const data=await response.json();if(!response.ok)throw Error(data.error||'ثبت فرم انجام نشد.');
    setMessage(data.replayed?'این فرم قبلاً ثبت شده بود؛ دوباره ذخیره نشد.':'فرم ردیابی ذخیره شد.');
    setRootId(data.rootId||rootId);setRevision(data.revision||revision);requestId.current='';markFormCommitted(formRef.current);markFormSaved(formRef.current);await load();
@@ -73,6 +75,7 @@ export function QcTraceForm(){
   {error&&<p role="alert" className="form-error">{error}</p>}{message&&<p role="status" className="form-success">{message}</p>}
   {!loading&&<DraftForm draftId={traceDraftId} ref={formRef} className="panel warehouse-form" onSubmit={submit} noValidate>
    <div className="fields three"><label>محصول<select aria-label="محصول" data-form-context="true" required disabled={busy} value={productId} onChange={e=>void changeFormSelect(e,productId,start)}><option value="">انتخاب محصول</option>{products.map(row=><option key={row.id} value={row.id}>{row.code} · {row.name}{!qcTraceTemplateForProduct(row)?' · الگوی تأییدشده ندارد':''}</option>)}</select></label>
+    {template&&<label>شماره فاکتور/قبض<input type="text" name="invoiceNo" placeholder="اختیاری" dir="auto" autoComplete="off" disabled={busy} readOnly={!canRecord} value={invoiceNo} onChange={e=>{setInvoiceDraft(e.currentTarget.value);requestId.current='';setMessage('');}}/></label>}
     {template&&<p className="form-hint">الگوی مرجع: {template.sheet} · {template.formCode}<br/>فایل: {template.source}</p>}
     {revision>0&&<p className="form-hint">اصلاح فرم ثبت‌شده · نسخه {revision.toLocaleString('fa-IR')}</p>}
    </div>

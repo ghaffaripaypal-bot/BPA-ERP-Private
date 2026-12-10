@@ -42,7 +42,13 @@ test('actual QC release inspection keeps unresolved units after a failed partial
       VALUES('R-TEST','R-TEST','injection','source','W','fixture',4,'LOT','maker','fixture');
     INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,rejected_qty,followup_release_id,created_by_user_id,created_by_name)
       VALUES('N-TEST','N-TEST','old','original','fixture',10,'R-TEST','maker','fixture');`);
-  const response=await route.POST(new Request('http://localhost/api/qc-inspections',{method:'POST',body:JSON.stringify({action:'inspect-release',sourceReleaseId:'R-TEST',templateId:'T-TEST',sampleSize:2,rejectedQty:1,inspectionDate:'1405/08/01',inspectionTime:'10:00',results:[{templateItemId:'I-TEST',status:'fail'}]})}));
+  const request=()=>new Request('http://localhost/api/qc-inspections',{method:'POST',body:JSON.stringify({action:'inspect-release',sourceReleaseId:'R-TEST',templateId:'T-TEST',invoiceNo:'  00009  ',sampleSize:2,rejectedQty:1,inspectionDate:'1405/08/01',inspectionTime:'10:00',results:[{templateItemId:'I-TEST',status:'fail'}]})});
+  const response=await route.POST(request());
   assert.equal(response.status,201,await response.text());
+  const {inspections}=await (await route.GET(new Request('http://localhost/api/qc-inspections?history=1&stage=injection'))).json();
+  assert.deepEqual(inspections.map(({invoiceNo,lotNumber})=>[invoiceNo,lotNumber]),[['00009','LOT']]);
+  assert.equal((await route.POST(request())).status,400);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM qc_inspections").get().n,1);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
   assert.deepEqual({...sql.prepare("SELECT rejected_qty,status FROM quality_nonconformities WHERE id='N-TEST'").get()},{rejected_qty:10,status:'reopened'});
 });

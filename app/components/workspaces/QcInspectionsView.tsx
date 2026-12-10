@@ -94,6 +94,7 @@ export function QcInspectionsView({
   const [qcModule, setQcModule] = useDraftState('qc-inspection', "qcModule", "");
   const [qcPart, setQcPart] = useDraftState('qc-inspection', "qcPart", "");
   const [releaseId, setReleaseId] = useDraftState('qc-inspection', "releaseId", "");
+  const [invoiceNo, setInvoiceNo] = useDraftState('qc-inspection', "invoiceNo", "");
   const [templateId, setTemplateId] = useDraftState('qc-inspection', "templateId", "");
   const [templateQuery, setTemplateQuery] = useState("");
   const [templatePage,setTemplatePage] = useState(1);
@@ -243,7 +244,8 @@ export function QcInspectionsView({
     setSourceOperatorPersonnelId("");
     setSourceOperatorSearch("");
     setReleaseId("");
-  }, [qcProductId, qcModule, independentStage, mode,inspectionDraft.hydrating]);
+    setInvoiceNo("");
+  }, [qcProductId, qcModule, independentStage, mode,inspectionDraft.hydrating,setInvoiceNo]);
   useEffect(() => {
     if(loading||inspectionDraft.hydrating)return;
     if(templateId&&inspectionDraft.hasDraft&&restoredInspectionContext.current===JSON.stringify([qcProductId,qcModule,independentStage,mode]))return;
@@ -302,6 +304,7 @@ export function QcInspectionsView({
             ? qcPart
             : "",
       traceReference: form.get("traceReference"),
+      invoiceNo,
       lotNumber: form.get("lotNumber"),
       supplierName: form.get("supplierName"),
       sourceMachine: form.get("sourceMachine"),
@@ -342,6 +345,7 @@ export function QcInspectionsView({
       setInspections(data.inspections || []);
       setResults({});
       setReleaseId("");
+      setInvoiceNo("");
       setSourceOperatorPersonnelId("");
       setSourceOperatorSearch("");
       if (mode === "incoming") setIncomingProductName("");
@@ -750,6 +754,7 @@ export function QcInspectionsView({
                   value={releaseId}
                   onChange={(event) => {
                     setReleaseId(event.target.value);
+                    setInvoiceNo("");
                     setTemplateId("");
                     setResults({});
                   }}
@@ -801,6 +806,7 @@ export function QcInspectionsView({
                     value={incomingProductName}
                     onChange={(event) => {
                       setIncomingProductName(event.target.value);
+                      setInvoiceNo("");
                       setTemplateId("");
                       setResults({});
                     }}
@@ -1111,6 +1117,10 @@ export function QcInspectionsView({
             <label>
               کانتر / شماره بچ
               <input name="batchCounter" />
+            </label>
+            <label>
+              شماره فاکتور/قبض
+              <input type="text" name="invoiceNo" placeholder="اختیاری" dir="auto" autoComplete="off" disabled={saving} value={invoiceNo} onChange={(event) => setInvoiceNo(event.currentTarget.value)} />
             </label>
 
             <label>
@@ -1603,6 +1613,7 @@ export function QcInspectionsView({
                     <td>
                       <details>
                         <summary>مشاهده</summary>
+                        {inspection.invoiceNo && <p>شماره فاکتور/قبض <bdi>{inspection.invoiceNo}</bdi></p>}
                         <ul className="qc-result-list">
                           {inspection.results.map((result) => (
                             <li
