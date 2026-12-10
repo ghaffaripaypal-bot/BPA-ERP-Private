@@ -254,3 +254,243 @@ test('selected-BOM preview is scoped to authorized planners and rejects stale fo
   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
  }finally{f.close();}
 });
+
+test('BPD-10 PC/steel coexistence and optical 12 deduplication produce exact monthly and preview shortages end-to-end',async()=>{
+ const f=shortageFixture();
+ try{
+  f.sql.exec(`DELETE FROM production_orders;
+   DELETE FROM inventory_items;
+   UPDATE bom_revisions SET status='archived' WHERE id='R2';
+   INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+   VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0)
+   ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1;
+   INSERT INTO products(id,code,name) VALUES
+    ('PRIOR','BPD-12','تروکار 12 دوقلو'),
+    ('OPTICAL','BPO-12','تروکار 12 اپتیک');
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES
+    ('PRIOR-BOM','PRIOR',1,'active'),
+    ('BOM10','P',10,'active'),
+    ('BOM9','P',9,'available'),
+    ('OPT-BOM2','OPTICAL',2,'active');
+   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('TREE','E2E-HASH','1405/07/29','آزمون یکپارچه درخت تولید','test','آزمون');`);
+
+  const cat=f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,?)");
+  const ent=f.sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('TREE',?,'trocar',?,?,?,?,?,?)");
+  const edge=f.sql.prepare("INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('TREE',?,?,?,?)");
+  const bom=f.sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES(?,?,?,?,?,?,?)");
+
+  const rawCatalog=[
+   ['EOT001','EOT001','U اپتیکال','عدد'],
+   ['EOT002','EOT002','کانولا اپتیکال','عدد'],
+   ['EOT003','EOT003','آپرکپ اپتیکال','عدد'],
+   ['ET005','ET005','شفت استیل 10/12','عدد'],
+   ['ET051','ET051','شفت پلی کربنات 10/12','عدد'],
+   ['ET010','ET010','تیغ سایز 10','عدد'],
+   ['ET020','ET020','فنر کف کوتاه','عدد'],
+   ['ET025','ET025','کانولا سایز 12','عدد'],
+   ['ET026','ET026','شیر','عدد'],
+   ['ET027','ET027','مغزی','عدد'],
+   ['ET029','ET029','در کانولا سایز 10/12','عدد'],
+   ['ET030','ET030','فنر در کانولا سایز 10/12','عدد'],
+   ['ET031','ET031','قفل کانولا سایز 10/12','عدد'],
+   ['CAT-ET034','ET034','سیلیکون سایز 10-12(ولو 1)','عدد'],
+   ['ET035','ET035','سیلیکون ناخنی','عدد'],
+   ['ET036','ET036','سیلیکون 4تکه','عدد'],
+   ['ET037','ET037','سیلیکون ساپورت','عدد'],
+   ['ET038','ET038','سیلیکون کف','عدد'],
+   ['ET039','ET039','هولدر میانی سایز 10/12','عدد'],
+   ['ET040','ET040','هولدر نهایی سایز 10/12','عدد'],
+   ['ET041','ET041','هولدر کف سایز 10/12','عدد'],
+   ['ET044','ET044','التراسونیک بالا سایز 12','عدد'],
+   ['ET045','ET045','التراسونیک کف سایز 12','عدد'],
+   ['ET048','ET048','هولدر نگهدارنده سایز 12','عدد'],
+   ['CAT-9E546C6B-8','ET049','سیلیکون یک تکه کامل مشکی سایز 10-12','عدد'],
+   ['ET057','ET057','تایوک چاپدار تروکار سایز 10','عدد'],
+   ['CAT-CA5D08DE-E','ET054','تایوک تروکار عرض ۱۵','رول'],
+   ['EO065','EO065','کارتن تروکار سایز 10/12 قدیم','عدد'],
+   ['EL012','EL012','لیبل 4تکه','عدد'],
+  ];
+  for(const [id,code,name,unit] of rawCatalog){
+   cat.run(id,code,name,unit);
+   if(!['ET054','ET057','ET034'].includes(code)){
+    ent.run('trocar:'+name,name,'raw',id,code,unit,'linked');
+   }
+  }
+  ent.run('trocar:سیلیکون کانولا','سیلیکون کانولا','raw','','','','unit_or_code_missing');
+  ent.run('trocar:تایوک رولی سایز 5','تایوک رولی سایز 5','raw','','','','unit_or_code_missing');
+  ent.run('trocar:تایوک 10','تایوک 10','raw','','','','unit_or_code_missing');
+  cat.run('CAT-353BFB88-F','ET078','سیلیکون یک تکه','عدد');
+  ent.run('trocar:سیلیکون یک تکه','سیلیکون یک تکه','raw','CAT-353BFB88-F','ET078','عدد','linked');
+
+  for(const [name,kind] of [
+   ['بسته بندی 12 دوقلو - ولو یک تکه','ready'],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','ready'],['بسته بندی تروکار اپتیکال - ولو یک تکه','ready'],
+   ['بسته بندی 10 دوقلو - ولو یک تکه','ready'],['بسته بندی 10 دوقلو - ولو 4 تکه','ready'],['بسته بندی 10 دوقلو استیل - ولو یک تکه','ready'],
+   ['ماژول 1 اپتیکال','module'],['پرس کانولا سایز 12','module'],['پیش تولید کانولا سایز 12','module'],
+   ['کانولا شیرخورده سایز 12','module'],['پیش تولید در کانولا','module'],
+   ['پرس التراسونیک سایز 12 - ولو 4 تکه','module'],['پرس التراسونیک سایز 12 - ولو یک تکه','module'],
+   ['پیش تولید ولو 4 تکه','module'],['پیش تولید ولو یک تکه','module'],
+   ['ماندرن سایز 10','module'],['پیش تولید ماژول 1 سایز 10','module'],
+   ['ماندرن استیل سایز 10','module'],['پیش تولید ماژول 1 استیل سایز 10','module'],
+   ['پرس کانولا سایز 10','module'],['پیش تولید کانولا سایز 10','module'],['کانولا شیرخورده سایز 10','module'],
+   ['پرس التراسونیک سایز 10 - ولو یک تکه','module'],['پرس التراسونیک سایز 10 - ولو 4 تکه','module'],
+  ])ent.run('trocar:'+name,name,kind,'','','عدد','linked');
+
+  const k=n=>'trocar:'+n;
+  for(const [parent,child,qty,row] of [
+   ['ماژول 1 اپتیکال','U اپتیکال',1,334],['ماژول 1 اپتیکال','کانولا اپتیکال',1,335],['ماژول 1 اپتیکال','آپرکپ اپتیکال',1,336],
+   ['کانولا شیرخورده سایز 12','شیر',1,240],['کانولا شیرخورده سایز 12','کانولا سایز 12',1,241],
+   ['پیش تولید کانولا سایز 12','کانولا شیرخورده سایز 12',1,242],['پیش تولید کانولا سایز 12','مغزی',1,243],
+   ['پیش تولید در کانولا','فنر در کانولا سایز 10/12',4,106],['پیش تولید در کانولا','در کانولا سایز 10/12',1,107],
+   ['پرس کانولا سایز 12','پیش تولید کانولا سایز 12',1,244],['پرس کانولا سایز 12','پیش تولید در کانولا',1,245],
+   ['پرس کانولا سایز 12','سیلیکون کانولا',1,246],['پرس کانولا سایز 12','قفل کانولا سایز 10/12',2,247],
+   ['پیش تولید ولو 4 تکه','سیلیکون ناخنی',4,112],['پیش تولید ولو 4 تکه','سیلیکون 4تکه',4,113],['پیش تولید ولو 4 تکه','سیلیکون ساپورت',1,114],
+   ['پیش تولید ولو 4 تکه','هولدر کف سایز 10/12',1,115],['پیش تولید ولو 4 تکه','هولدر نهایی سایز 10/12',1,116],
+   ['پیش تولید ولو 4 تکه','هولدر میانی سایز 10/12',1,117],['پیش تولید ولو 4 تکه','سیلیکون کف',1,118],
+   ['پیش تولید ولو یک تکه','سیلیکون ناخنی',4,119],['پیش تولید ولو یک تکه','سیلیکون یک تکه',1,120],['پیش تولید ولو یک تکه','سیلیکون ساپورت',1,121],
+   ['پیش تولید ولو یک تکه','هولدر کف سایز 10/12',1,122],['پیش تولید ولو یک تکه','هولدر نهایی سایز 10/12',1,123],
+   ['پیش تولید ولو یک تکه','هولدر میانی سایز 10/12',1,124],['پیش تولید ولو یک تکه','سیلیکون کف',1,125],
+   ['پرس التراسونیک سایز 12 - ولو 4 تکه','پیش تولید ولو 4 تکه',1,251],
+   ['پرس التراسونیک سایز 12 - ولو 4 تکه','التراسونیک کف سایز 12',1,252],
+   ['پرس التراسونیک سایز 12 - ولو 4 تکه','التراسونیک بالا سایز 12',1,253],
+   ['پرس التراسونیک سایز 12 - ولو یک تکه','پیش تولید ولو یک تکه',1,248],
+   ['پرس التراسونیک سایز 12 - ولو یک تکه','التراسونیک کف سایز 12',1,249],
+   ['پرس التراسونیک سایز 12 - ولو یک تکه','التراسونیک بالا سایز 12',1,250],
+   ['بسته بندی 12 دوقلو - ولو یک تکه','پرس کانولا سایز 12',1,295],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','ماژول 1 اپتیکال',1,337],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','پیش تولید در کانولا',1,338],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','کانولا شیرخورده سایز 12',1,339],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','پیش تولید کانولا سایز 12',1,340],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','پرس کانولا سایز 12',1,341],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','پرس التراسونیک سایز 12 - ولو 4 تکه',1,342],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','هولدر نگهدارنده سایز 12',1,345],
+   ['بسته بندی تروکار اپتیکال - ولو 4 تکه','تایوک رولی سایز 5',0.004,346],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','ماژول 1 اپتیکال',1,349],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','پیش تولید در کانولا',1,350],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','کانولا شیرخورده سایز 12',1,351],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','پیش تولید کانولا سایز 12',1,352],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','پرس کانولا سایز 12',1,353],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','پرس التراسونیک سایز 12 - ولو یک تکه',1,354],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','هولدر نگهدارنده سایز 12',1,357],
+   ['بسته بندی تروکار اپتیکال - ولو یک تکه','تایوک رولی سایز 5',0.004,358],
+   ['پیش تولید ماژول 1 استیل سایز 10','شفت استیل 10/12',1,83],['پیش تولید ماژول 1 استیل سایز 10','تیغ سایز 10',1,82],
+   ['ماندرن استیل سایز 10','پیش تولید ماژول 1 استیل سایز 10',1,94],['ماندرن استیل سایز 10','فنر کف کوتاه',1,99],
+   ['پیش تولید ماژول 1 سایز 10','شفت پلی کربنات 10/12',1,66],['پیش تولید ماژول 1 سایز 10','تیغ سایز 10',1,65],
+   ['ماندرن سایز 10','پیش تولید ماژول 1 سایز 10',1,73],['ماندرن سایز 10','فنر کف کوتاه',1,78],
+   ['کانولا شیرخورده سایز 10','شیر',1,50],['کانولا شیرخورده سایز 10','مغزی',1,51],
+   ['پیش تولید کانولا سایز 10','کانولا شیرخورده سایز 10',1,52],
+   ['پرس کانولا سایز 10','پیش تولید کانولا سایز 10',1,53],['پرس کانولا سایز 10','پیش تولید در کانولا',1,54],
+   ['پرس کانولا سایز 10','سیلیکون کانولا',1,55],['پرس کانولا سایز 10','قفل کانولا سایز 10/12',2,56],
+   ['پرس التراسونیک سایز 10 - ولو یک تکه','پیش تولید ولو یک تکه',1,130],
+   ['پرس التراسونیک سایز 10 - ولو 4 تکه','پیش تولید ولو 4 تکه',1,131],
+   ['بسته بندی 10 دوقلو - ولو یک تکه','ماندرن سایز 10',1,174],['بسته بندی 10 دوقلو - ولو یک تکه','پرس کانولا سایز 10',2,173],
+   ['بسته بندی 10 دوقلو - ولو یک تکه','پرس التراسونیک سایز 10 - ولو یک تکه',2,172],['بسته بندی 10 دوقلو - ولو یک تکه','تایوک 10',0.04,175],
+   ['بسته بندی 10 دوقلو - ولو 4 تکه','ماندرن سایز 10',1,184],['بسته بندی 10 دوقلو - ولو 4 تکه','پرس کانولا سایز 10',2,183],
+   ['بسته بندی 10 دوقلو - ولو 4 تکه','پرس التراسونیک سایز 10 - ولو 4 تکه',2,182],['بسته بندی 10 دوقلو - ولو 4 تکه','تایوک 10',0.04,185],
+   ['بسته بندی 10 دوقلو استیل - ولو یک تکه','ماندرن استیل سایز 10',1,194],['بسته بندی 10 دوقلو استیل - ولو یک تکه','پرس کانولا سایز 10',2,193],
+   ['بسته بندی 10 دوقلو استیل - ولو یک تکه','پرس التراسونیک سایز 10 - ولو یک تکه',2,192],['بسته بندی 10 دوقلو استیل - ولو یک تکه','تایوک 10',0.04,195],
+  ])edge.run(k(parent),k(child),qty,row);
+
+  for(const [code,name,qty] of [
+   ['ET025','کانولا سایز 12','1'],['ET026','شیر','1'],['ET027','مغزی','1'],
+   ['ET029','در کانولا سایز 10/12','1'],['ET030','فنر در کانولا سایز 10/12','4'],['ET031','قفل کانولا سایز 10/12','2'],
+  ])bom.run('PR-'+code,'PRIOR-BOM',name,code,code,'عدد',qty);
+  bom.run('PR-ET034','PRIOR-BOM','سیلیکون سایز 10-12(ولو 1)','ET034','CAT-ET034','عدد','1');
+
+  for(const [rev,shaftId,shaftCode,shaftName,withHolders] of [
+   ['BOM10','ET051','ET051','شفت پلی کربنات 10/12',false],
+   ['BOM9','ET005','ET005','شفت استیل 10/12',true],
+  ]){
+   for(const [id,code,name,qty] of [
+    [shaftId,shaftCode,shaftName,'1'],['ET010','ET010','تیغ سایز 10','1'],['ET020','ET020','فنر کف کوتاه','1'],
+    ['ET026','ET026','شیر','2'],['ET027','ET027','مغزی','2'],
+    ['ET029','ET029','در کانولا سایز 10/12','2'],['ET030','ET030','فنر در کانولا سایز 10/12','8'],['ET031','ET031','قفل کانولا سایز 10/12','4'],
+    ['CAT-ET034','ET034','سیلیکون سایز 10-12(ولو 1)','2'],
+    ['ET035','ET035','سیلیکون ناخنی','8'],['ET037','ET037','سیلیکون ساپورت','2'],['ET038','ET038','سیلیکون کف','2'],
+    ['CAT-9E546C6B-8','ET049','سیلیکون یک تکه کامل مشکی سایز 10-12','2'],
+    ['ET057','ET057','تایوک چاپدار تروکار سایز 10','1'],
+    ['EO065','EO065','کارتن تروکار سایز 10/12 قدیم','1'],['EL012','EL012','لیبل 4تکه','1'],
+    ...(withHolders?[['ET039','ET039','هولدر میانی سایز 10/12','2'],['ET040','ET040','هولدر نهایی سایز 10/12','2'],['ET041','ET041','هولدر کف سایز 10/12','2']]:[]),
+   ])bom.run(`${rev}-${code}`,rev,name,code,id,'عدد',qty);
+  }
+
+  for(const [id,code,name,unit,qty] of [
+   ['EOT001','EOT001','U اپتیکال','عدد','1'],['EOT002','EOT002','کانولا اپتیکال','عدد','1'],['EOT003','EOT003','آپرکپ اپتیکال','عدد','1'],
+   ['ET025','ET025','کانولا سایز 12','عدد','1'],['ET026','ET026','شیر','عدد','1'],['ET027','ET027','مغزی','عدد','1'],
+   ['ET029','ET029','در کانولا سایز 10/12','عدد','1'],['ET030','ET030','فنر در کانولا سایز 10/12','عدد','4'],['ET031','ET031','قفل کانولا سایز 10/12','عدد','2'],
+   ['CAT-ET034','ET034','سیلیکون سایز 10-12(ولو 1)','عدد','1'],
+   ['ET044','ET044','التراسونیک بالا سایز 12','عدد','1'],['ET045','ET045','التراسونیک کف سایز 12','عدد','1'],
+   ['ET036','ET036','سیلیکون 4تکه','عدد','4'],['ET037','ET037','سیلیکون ساپورت','عدد','1'],['ET038','ET038','سیلیکون کف','عدد','1'],
+   ['ET035','ET035','سیلیکون ناخنی','عدد','4'],['ET048','ET048','هولدر نگهدارنده سایز 12','عدد','1'],
+   ['CAT-CA5D08DE-E','ET054','تایوک تروکار عرض ۱۵','رول','0.28/70'],
+   ['EO065','EO065','کارتن تروکار سایز 10/12 قدیم','عدد','1'],['EL012','EL012','لیبل 4تکه','عدد','1'],
+  ])bom.run('OPT-'+code,'OPT-BOM2',name,code,id,unit,qty);
+
+  f.sql.exec(`
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+    ('RAW-ET026','clean','ET026','شیر','عدد',4),
+    ('RAW-ET027','clean','ET027','مغزی','عدد',4),
+    ('RAW-ET029','clean','ET029','در کانولا سایز 10/12','عدد',3),
+    ('RAW-ET030','clean','ET030','فنر در کانولا سایز 10/12','عدد',12),
+    ('RAW-ET031','clean','ET031','قفل کانولا سایز 10/12','عدد',6),
+    ('RAW-ET034','clean','CAT-ET034','سیلیکون سایز 10-12(ولو 1)','عدد',3),
+    ('RAW-ET035','clean','ET035','سیلیکون ناخنی','عدد',10),
+    ('RAW-ET037','clean','ET037','سیلیکون ساپورت','عدد',3),
+    ('RAW-ET038','clean','ET038','سیلیکون کف','عدد',3),
+    ('RAW-EO065','clean','EO065','کارتن تروکار سایز 10/12 قدیم','عدد',2),
+    ('RAW-EL012','clean','EL012','لیبل 4تکه','عدد',2);
+   INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty,lot_number) VALUES
+    ('PRESS-STOCK','assembly','پرس کانولا سایز 12','assembly_module','عدد',1,'PRESS-LOT'),
+    ('STEEL-WIP','assembly','پیش تولید ماژول 1 استیل سایز 10','assembly_module','عدد',1,'STEEL-LOT');
+   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES
+    ('PRESS-STOCK','TREE','trocar:پرس کانولا سایز 12'),
+    ('STEEL-WIP','TREE','trocar:پیش تولید ماژول 1 استیل سایز 10');
+   UPDATE production_plans SET target_count=2,bom_revision_id='BOM9',bom_revision_no=9,created_at='2026-11-03' WHERE id='PLAN';
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_at,created_by_user_id,created_by_name) VALUES
+    ('PRIOR-PLAN','PRIOR-PLAN','آبان 1405','تروکار 12 دوقلو','PRIOR','PRIOR-BOM',1,1,'1405/08/01','1405/08/02','2026-11-01','test','آزمون'),
+    ('PC-PLAN','PC-PLAN','آبان 1405','تروکار 10 دوقلو','P','BOM10',10,1,'1405/08/01','1405/08/02','2026-11-02','test','آزمون'),
+    ('OPTICAL-PLAN','OPTICAL-PLAN','آبان 1405','تروکار 12 اپتیک','OPTICAL','OPT-BOM2',2,2,'1405/08/01','1405/08/02','2026-11-04','test','آزمون');
+   INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES
+    ('PRIOR-ORDER','PRIOR-ORDER','PRIOR-PLAN','PRIOR-PLAN','تروکار 12 دوقلو','PRIOR-BOM',1,'1405/08/01',1,'آزمون','test','آزمون'),
+    ('PC-ORDER','PC-ORDER','PC-PLAN','PC-PLAN','تروکار 10 دوقلو','BOM10',10,'1405/08/02',1,'آزمون','test','آزمون');
+  `);
+
+  const read=async(path='/api/production-plan-shortages')=>{
+   const before=f.sql.prepare('SELECT total_changes() n').get().n;
+   const response=await f.route.GET(f.request(path,'SYN-planner'));
+   assert.equal(response.status,200,await response.clone().text());
+   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
+   return response.json();
+  };
+  const byCode=(part,code)=>part.lines.find(row=>row.itemCode===code);
+
+  const monthly=await read();
+  const steelPlan=monthly.plans.find(p=>p.planId==='PLAN');
+  const opticalPlan=monthly.plans.find(p=>p.planId==='OPTICAL-PLAN');
+  assert.equal(steelPlan.complete,true,JSON.stringify(steelPlan.issues));
+  assert.ok(steelPlan.lines.every(row=>row.shortage!==null));
+  for(const code of ['ET029','ET030','ET031','ET034','ET035','ET037','ET038','EO065','EL012','ET026','ET027','ET005']){
+   assert.equal(typeof byCode(steelPlan,code)?.shortage,'number',code);
+  }
+  assert.equal(byCode(steelPlan,'ET005').moduleOffset,1);
+  assert.equal(byCode(steelPlan,'ET005').shortage,1);
+
+  assert.equal(opticalPlan.documentedOnly,true);
+  assert.equal(opticalPlan.issues.some(i=>/ضریب/.test(i.reason)),false,JSON.stringify(opticalPlan.issues));
+  assert.deepEqual([byCode(opticalPlan,'ET025').shortage,byCode(opticalPlan,'ET026').shortage,byCode(opticalPlan,'ET027').shortage],[2,2,2]);
+
+  const preview=(await read('/api/production-plan-shortages?previewPlanId=PLAN&previewBomRevisionId=BOM9&previewTargetCount=1')).scenario;
+  assert.equal(preview.complete,true,JSON.stringify(preview.issues));
+  assert.ok(preview.lines.every(row=>row.shortage!==null));
+  assert.equal(byCode(preview,'ET005').moduleOffset,1);
+  assert.equal(byCode(preview,'ET005').shortage,0);
+
+  f.sql.exec("UPDATE inventory_items SET current_qty=2 WHERE id='PRESS-STOCK'");
+  const afterPress=(await read()).plans.find(p=>p.planId==='OPTICAL-PLAN');
+  assert.equal(byCode(afterPress,'ET025').moduleOffset,1);
+  assert.equal(byCode(afterPress,'ET025').shortage,1);
+  assert.equal(byCode(afterPress,'ET026').moduleOffset,1);
+  assert.equal(byCode(afterPress,'ET027').moduleOffset,1);
+ }finally{f.close();}
+});

@@ -122,7 +122,13 @@ export function applyPlanningTree({tree,catalog,grouped,stock,remainingTarget,ca
  const {roots,unanchored,nodes}=makeGraph(tree,catalog);
  const matching=roots.filter(root=>[...root.leaves].every(([id,qty])=>
   grouped.has(id)&&qty*remainingTarget<=grouped.get(id).required+tolerance));
- const alternatives=tree.anchored?[roots]:(matching.length?matching:roots).map(root=>[root]);
+ const variantMatch=matching.length||roots.length<2||roots.some(root=>root.incomplete)?[]:roots.filter(root=>{
+  const exclusive=[...root.leaves].filter(([id,qty])=>
+   roots.some(other=>Math.abs((other.leaves.get(id)??-1)-qty)>tolerance));
+  return exclusive.length>0&&exclusive.every(([id,qty])=>
+   grouped.has(id)&&qty*remainingTarget<=grouped.get(id).required+tolerance);
+ });
+ const alternatives=tree.anchored?[roots]:(matching.length?matching:variantMatch.length?variantMatch:roots).map(root=>[root]);
  const stages=verifiedStock(stock,canonicalKey,nodes);
  let unresolvedTreeDemand=Boolean(unanchored.length||!alternatives.length);
  for(const node of unanchored){

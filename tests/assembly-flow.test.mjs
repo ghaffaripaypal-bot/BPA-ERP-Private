@@ -453,3 +453,189 @@ test('operational side-rivet output uses a distinct catalog while leaving origin
  const item=sql.prepare("SELECT i.catalog_item_id,i.item_name,i.current_qty,s.entity_key FROM inventory_items i JOIN assembly_flow_stock_entities s ON i.id=s.item_id WHERE i.id=?").get('ASMOUT-'+p.recordId);
  assert.deepEqual({...item},{catalog_item_id:'SIDE',item_name:'پرچ بغل آماده',current_qty:2,entity_key:'stapler:پرچ بغل'});
 });
+
+test('optical 12 deduplicates direct cannula inputs, links ultrasonic and cannula cap, and preserves pre-marker history',async()=>{
+ const manifest=fixture();
+ sql.exec(`
+  INSERT INTO products(id,code,name,family,is_active) VALUES('OPT-12','BPO-12','تروکار 12 اپتیک','trocar',1);
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+   ('CAT-CA5D08DE-E','ET054','تایوک تروکار عرض ۱۵','رول'),
+   ('CAT-ET034','ET034','سیلیکون سایز 10-12(ولو 1)','عدد'),
+   ('CAT-353BFB88-F','ET078','سیلیکون یک تکه','عدد'),
+   ('CAT-9E546C6B-8','ET049','سیلیکون یک تکه کامل مشکی سایز 10-12','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,lot_number,current_qty) VALUES
+   ('TYVEK-ROLL','A','تایوک تروکار عرض ۱۵','رول','CAT-CA5D08DE-E','LOT-TYV',2),
+   ('SIL-12','A','سیلیکون سایز 10-12(ولو 1)','عدد','CAT-ET034','LOT-SIL',10);
+ `);
+ const rawParts=[
+  ['U اپتیکال','EOT001'],['کانولا اپتیکال','EOT002'],['آپرکپ اپتیکال','EOT003'],
+  ['کانولا سایز 12','ET025'],['شیر','ET026'],['مغزی','ET027'],
+  ['در کانولا سایز 10/12','ET029'],['فنر در کانولا سایز 10/12','ET030'],['قفل کانولا سایز 10/12','ET031'],
+  ['التراسونیک بالا سایز 12','ET044'],['التراسونیک کف سایز 12','ET045'],
+  ['سیلیکون 4تکه','ET036'],['سیلیکون ساپورت','ET037'],['سیلیکون کف','ET038'],
+  ['سیلیکون ناخنی','ET035'],['هولدر میانی سایز 10/12','ET039'],['هولدر نهایی سایز 10/12','ET040'],
+  ['هولدر کف سایز 10/12','ET041'],['هولدر نگهدارنده سایز 12','ET048'],
+  ['لیبل محصول','EL009'],['لیبل 4تکه','EL012'],['جعبه تروکار سایز 12 قدیم','EB012'],['کارتن تروکار سایز 10/12 قدیم','ECN12'],
+ ];
+ for(const [name,code] of rawParts){
+  sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(code,code,name);
+  manifest.rows.push({family:'trocar',name,quantity:20});
+  manifest.codeMap[trocarKey(name)]=code;
+ }
+ manifest.rows.push({family:'trocar',name:'سیلیکون یک تکه',quantity:20});
+ manifest.codeMap[trocarKey('سیلیکون یک تکه')]='ET078';
+ const moduleStockNames=[
+  'ماژول 1 اپتیکال','پرس کانولا سایز 12','پیش تولید کانولا سایز 12','کانولا شیرخورده سایز 12','پیش تولید در کانولا',
+  'پرس التراسونیک سایز 12 - ولو 4 تکه','پرس التراسونیک سایز 12 - ولو یک تکه','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه',
+ ];
+ for(const name of moduleStockNames)manifest.rows.push({family:'trocar',name,quantity:10});
+ const edges=[
+  ['ماژول 1 اپتیکال','U اپتیکال',1,334],['ماژول 1 اپتیکال','کانولا اپتیکال',1,335],['ماژول 1 اپتیکال','آپرکپ اپتیکال',1,336],
+  ['کانولا شیرخورده سایز 12','شیر',1,240],['کانولا شیرخورده سایز 12','کانولا سایز 12',1,241],
+  ['پیش تولید کانولا سایز 12','کانولا شیرخورده سایز 12',1,242],['پیش تولید کانولا سایز 12','مغزی',1,243],
+  ['پیش تولید در کانولا','فنر در کانولا سایز 10/12',4,106],['پیش تولید در کانولا','در کانولا سایز 10/12',1,107],
+  ['پرس کانولا سایز 12','پیش تولید کانولا سایز 12',1,244],['پرس کانولا سایز 12','پیش تولید در کانولا',1,245],
+  ['پرس کانولا سایز 12','سیلیکون کانولا',1,246],['پرس کانولا سایز 12','قفل کانولا سایز 10/12',2,247],
+  ['پیش تولید ولو 4 تکه','سیلیکون ناخنی',4,112],['پیش تولید ولو 4 تکه','سیلیکون 4تکه',4,113],['پیش تولید ولو 4 تکه','سیلیکون ساپورت',1,114],
+  ['پیش تولید ولو 4 تکه','هولدر کف سایز 10/12',1,115],['پیش تولید ولو 4 تکه','هولدر نهایی سایز 10/12',1,116],
+  ['پیش تولید ولو 4 تکه','هولدر میانی سایز 10/12',1,117],['پیش تولید ولو 4 تکه','سیلیکون کف',1,118],
+  ['پیش تولید ولو یک تکه','سیلیکون ناخنی',4,119],['پیش تولید ولو یک تکه','سیلیکون یک تکه',1,120],['پیش تولید ولو یک تکه','سیلیکون ساپورت',1,121],
+  ['پیش تولید ولو یک تکه','هولدر کف سایز 10/12',1,122],['پیش تولید ولو یک تکه','هولدر نهایی سایز 10/12',1,123],
+  ['پیش تولید ولو یک تکه','هولدر میانی سایز 10/12',1,124],['پیش تولید ولو یک تکه','سیلیکون کف',1,125],
+  ['پرس التراسونیک سایز 12 - ولو یک تکه','پیش تولید ولو یک تکه',1,248],
+  ['پرس التراسونیک سایز 12 - ولو یک تکه','التراسونیک کف سایز 12',1,249],
+  ['پرس التراسونیک سایز 12 - ولو یک تکه','التراسونیک بالا سایز 12',1,250],
+  ['پرس التراسونیک سایز 12 - ولو 4 تکه','پیش تولید ولو 4 تکه',1,251],
+  ['پرس التراسونیک سایز 12 - ولو 4 تکه','التراسونیک کف سایز 12',1,252],
+  ['پرس التراسونیک سایز 12 - ولو 4 تکه','التراسونیک بالا سایز 12',1,253],
+ ];
+ for(const [parent,component,quantity,sourceRow] of edges)manifest.recipes.push({family:'trocar',parent,component,quantity,sourceRow});
+ for(const [root,ultrasonic,tyvekRow,base] of [
+  ['بسته بندی تروکار اپتیکال - ولو 4 تکه','پرس التراسونیک سایز 12 - ولو 4 تکه',346,337],
+  ['بسته بندی تروکار اپتیکال - ولو یک تکه','پرس التراسونیک سایز 12 - ولو یک تکه',358,349],
+ ]){
+  for(const [offset,[component,quantity]] of [
+   ['ماژول 1 اپتیکال',1],['پیش تولید در کانولا',1],['کانولا شیرخورده سایز 12',1],
+   ['پیش تولید کانولا سایز 12',1],['پرس کانولا سایز 12',1],[ultrasonic,1],
+   ['لیبل محصول',1.2],['لیبل 4تکه',1],['هولدر نگهدارنده سایز 12',1],
+   ['تایوک رولی سایز 5',0.004],['جعبه تروکار سایز 12 قدیم',0.16],['کارتن تروکار سایز 10/12 قدیم',0.01],
+  ].entries()){
+   manifest.recipes.push({family:'trocar',parent:root,component,quantity,sourceRow:component==='تایوک رولی سایز 5'?tyvekRow:base+offset});
+  }
+ }
+ const version=(await importAssemblyFlow(db,manifest,owner)).id;
+ const tree=await readAssemblyOperationalDefinitionTree(db,'تروکار 12 اپتیک');
+ assert.deepEqual([...tree.roots].sort(),[
+  'trocar:بسته بندی تروکار اپتیکال - ولو 4 تکه',
+  'trocar:بسته بندی تروکار اپتیکال - ولو یک تکه',
+ ]);
+ for(const stage of tree.stages){
+  assert.equal(stage.issue,'',stage.id);
+  assert.ok(stage.inputs.every(input=>!input.review),`${stage.id}: ${JSON.stringify(stage.inputs)}`);
+ }
+ for(const rootId of tree.roots){
+  const rootStage=tree.stages.find(s=>s.id===rootId);
+  const pressInput=rootStage.inputs.find(i=>i.id===trocarKey('پرس کانولا سایز 12'));
+  assert.equal(pressInput?.quantity,1);
+  assert.equal(pressInput?.childId,trocarKey('پرس کانولا سایز 12'));
+  for(const dup of ['پیش تولید در کانولا','کانولا شیرخورده سایز 12','پیش تولید کانولا سایز 12']){
+   assert.equal(rootStage.inputs.some(i=>i.id===trocarKey(dup)),false,dup);
+  }
+ }
+ const pressStage=tree.stages.find(s=>s.id===trocarKey('پرس کانولا سایز 12'));
+ assert.equal(pressStage.inputs.find(i=>i.name==='پیش تولید کانولا سایز 12')?.childId,trocarKey('پیش تولید کانولا سایز 12'));
+ assert.equal(pressStage.inputs.find(i=>i.name==='پیش تولید در کانولا')?.childId,trocarKey('پیش تولید در کانولا'));
+ for(const [ultra,valve] of [
+  ['پرس التراسونیک سایز 12 - ولو 4 تکه','پیش تولید ولو 4 تکه'],
+  ['پرس التراسونیک سایز 12 - ولو یک تکه','پیش تولید ولو یک تکه'],
+ ]){
+  const stage=tree.stages.find(s=>s.id===trocarKey(ultra));
+  assert.equal(stage.inputs.find(i=>i.code==='ET045')?.quantity,1);
+  assert.equal(stage.inputs.find(i=>i.code==='ET044')?.quantity,1);
+  assert.equal(stage.inputs.find(i=>i.name===valve)?.childId,trocarKey(valve));
+ }
+ const optsAll=await routeKeysFor('تروکار 12 اپتیک');
+ assert.ok(optsAll.includes(trocarKey('پیش تولید در کانولا')));
+ assert.ok(optsAll.includes(trocarKey('پرس التراسونیک سایز 12 - ولو 4 تکه')));
+ const optsFour=await routeKeysFor('تروکار 12 اپتیک ولو 4 تکه');
+ assert.ok(optsFour.includes(trocarKey('پرس التراسونیک سایز 12 - ولو 4 تکه')));
+ assert.equal(optsFour.includes(trocarKey('پرس التراسونیک سایز 12 - ولو یک تکه')),false);
+ const optsCommon=await routeKeysFor('تروکار 12 و اپتیکال');
+ assert.deepEqual([...optsCommon].sort(),['کانولا شیرخورده سایز 12','پیش تولید کانولا سایز 12','پرس کانولا سایز 12'].map(trocarKey).sort());
+
+ const packQty=name=>sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND item_name=? AND item_category='assembly_opening'").get(name).n;
+ const itemForStage=name=>sql.prepare("SELECT id FROM inventory_items WHERE warehouse_id='A' AND item_name=? AND item_category='assembly_opening'").get(name).id;
+ const packParams={...params,recordId:'OPT-PACK-NEW',productName:'تروکار 12 اپتیک',moduleName:'بسته بندی تروکار اپتیکال - ولو 4 تکه',totalCount:1,healthyCount:1};
+ const previewNew={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...packParams,preview:previewNew});
+ assert.equal(previewNew.inputs.find(i=>i.sourceStage==='پرس کانولا سایز 12')?.requiredQty,1);
+ for(const dup of ['پیش تولید در کانولا','کانولا شیرخورده سایز 12','پیش تولید کانولا سایز 12']){
+  assert.equal(previewNew.inputs.some(i=>i.sourceStage===dup),false,dup);
+ }
+ await db.batch(await assemblyConversionStatements(db,packParams));
+ assert.equal(packQty('پرس کانولا سایز 12'),9);
+ assert.equal(packQty('پیش تولید در کانولا'),10);
+ assert.equal(packQty('کانولا شیرخورده سایز 12'),10);
+ assert.equal(packQty('پیش تولید کانولا سایز 12'),10);
+ const newDetails=moduleDetails('OPT-PACK-NEW');
+ assert.equal(newDetails.opticalPackingCannulaDedup?.rule,'optical-packing-press-only-14050919-v1');
+ assert.equal(newDetails.opticalPackingCannulaDedup?.versionId,version);
+
+ const restoredNew=new Map([[itemForStage('پرس کانولا سایز 12'),1]]);
+ const editPreviewNew={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...packParams,totalCount:2,healthyCount:2,restored:restoredNew,preview:editPreviewNew});
+ assert.equal(editPreviewNew.inputs.find(i=>i.sourceStage==='پرس کانولا سایز 12')?.requiredQty,2);
+ for(const dup of ['پیش تولید در کانولا','کانولا شیرخورده سایز 12','پیش تولید کانولا سایز 12']){
+  assert.equal(editPreviewNew.inputs.some(i=>i.sourceStage===dup),false,dup);
+ }
+
+ sql.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('OPT-PACK-HIST','module',?)").run(JSON.stringify({
+  trocarTyvekApproval:{catalogId:'CAT-CA5D08DE-E',warehouseId:'A',code:'ET054',unit:'رول'},
+ }));
+ const restoredHist=new Map([
+  ['پرس کانولا سایز 12',1],['پیش تولید در کانولا',1],['کانولا شیرخورده سایز 12',1],['پیش تولید کانولا سایز 12',1],
+ ].map(([name,q])=>[itemForStage(name),q]));
+ const editPreviewHist={inputs:[],issues:[]};
+ await assemblyConversionStatements(db,{...packParams,recordId:'OPT-PACK-HIST',restored:restoredHist,preview:editPreviewHist});
+ for(const stage of ['پرس کانولا سایز 12','پیش تولید در کانولا','کانولا شیرخورده سایز 12','پیش تولید کانولا سایز 12']){
+  assert.equal(editPreviewHist.inputs.find(i=>i.sourceStage===stage)?.requiredQty,1,stage);
+ }
+});
+
+test('BPD-10 admits only the one-piece steel packaging root alongside PC routes and keeps other products isolated',async()=>{
+ const manifest=fixture();
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('ET005','ET005','شفت استیل 10/12','عدد'),('ET051','ET051','شفت پلی کربنات 10/12','عدد')");
+ for(const [name,code] of [['شفت استیل 10/12','ET005'],['شفت پلی کربنات 10/12','ET051']]){
+  manifest.rows.push({family:'trocar',name,quantity:10});
+  manifest.codeMap[trocarKey(name)]=code;
+ }
+ for(const [parent,component,sourceRow] of [
+  ['پیش تولید ماژول 1 استیل سایز 10','شفت استیل 10/12',83],
+  ['ماندرن استیل سایز 10','پیش تولید ماژول 1 استیل سایز 10',94],
+  ['بسته بندی 10 دوقلو استیل - ولو یک تکه','ماندرن استیل سایز 10',194],
+  ['بسته بندی 10 دوقلو استیل- ولو 4 تکه','ماندرن استیل سایز 10',204],
+  ['پیش تولید ماژول 1 سایز 10','شفت پلی کربنات 10/12',66],
+  ['ماندرن سایز 10','پیش تولید ماژول 1 سایز 10',73],
+  ['بسته بندی 10 دوقلو - ولو یک تکه','ماندرن سایز 10',174],
+  ['بسته بندی 10 دوقلو - ولو 4 تکه','ماندرن سایز 10',184],
+  ['بسته بندی 10 سینگل - ولو یک تکه','ماندرن سایز 10',134],
+  ['بسته بندی سایز 5 دوقلو','ماندرن سایز 5',60],
+  ['بسته بندی 12 دوقلو - ولو یک تکه','ماندرن سایز 10',296],
+ ]){
+  manifest.recipes.push({family:'trocar',parent,component,quantity:1,sourceRow});
+ }
+ await importAssemblyFlow(db,manifest,owner);
+ const steelOneKey=trocarKey('بسته بندی 10 دوقلو استیل - ولو یک تکه');
+ const steelFourKey=trocarKey('بسته بندی 10 دوقلو استیل- ولو 4 تکه');
+ for(const doubleTen of ['تروکار 10 دوقلو','تروکار دوقلو ۱۰']){
+  const keys=await routeKeysFor(doubleTen);
+  assert.ok(keys.includes(steelOneKey),doubleTen);
+  assert.ok(keys.includes(trocarKey('بسته بندی 10 دوقلو - ولو یک تکه')),doubleTen);
+  assert.ok(keys.includes(trocarKey('بسته بندی 10 دوقلو - ولو 4 تکه')),doubleTen);
+  assert.equal(keys.includes(steelFourKey),false,doubleTen);
+ }
+ for(const isolated of ['تروکار 10 سینگل','تروکار 5 دوقلو','تروکار 12 دوقلو','تروکار 10 دوقلو ولو 4 تکه']){
+  const keys=await routeKeysFor(isolated);
+  assert.equal(keys.includes(steelOneKey),false,isolated);
+ }
+});

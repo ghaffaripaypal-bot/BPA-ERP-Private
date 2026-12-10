@@ -92,21 +92,57 @@ function movement(db,id,warehouse,item,name,unit,qty,lot,date,reference,notes,us
 // source entity/recipe and explicit historical edit/replay path intact.
 const retiredNewRoute = e => e.family==='stapler'&&e.entity_key==='stapler:بسته بندی 03001'&&e.name==='بسته بندی 03001';
 const opticalCannulaStages = new Set(commonOpticalCannulaAssembly.stageKeys);
+const opticalCannulaPressKey = 'trocar:پرس کانولا سایز 12';
+const opticalCannulaCapKey = 'trocar:پیش تولید در کانولا';
+const opticalPackingDedupRule = 'optical-packing-press-only-14050919-v1';
+const opticalRedundantDirectCannulaKeys = new Set([opticalCannulaCapKey, 'trocar:کانولا شیرخورده سایز 12', 'trocar:پیش تولید کانولا سایز 12']);
+const opticalUltrasonicPressKeys = new Set(['trocar:پرس التراسونیک سایز 12 - ولو 4 تکه', 'trocar:پرس التراسونیک سایز 12 - ولو یک تکه']);
 const opticalPackingKeys = [
  'trocar:بسته بندی تروکار اپتیکال - ولو یک تکه',
  'trocar:بسته بندی تروکار اپتیکال - ولو 4 تکه',
 ];
+const doubleTenSteelOnePieceKey = 'trocar:بسته بندی 10 دوقلو استیل - ولو یک تکه';
 const trocarValveVariant=name=>/ولو\s*(?:یک|1)\s*تکه/.test(name)?'one':/ولو\s*(?:4|چهار)\s*تکه/.test(name)?'four':'';
 
-function commonOpticalCannulaKeys(productName,size,rows,inputs){
- if(!/اپتیک/.test(productName)||/دوقلو|دابل|double/i.test(productName)||(size&&size!=='12'))return new Set();
- const selectedValve=trocarValveVariant(normalizeModuleText(productName));
- const roots=new Set(rows.filter(row=>row.kind==='ready'&&opticalPackingKeys.includes(row.entity_key)
-  &&(!selectedValve||trocarValveVariant(row.name)===selectedValve)).map(row=>row.entity_key));
+function normalizeOpticalPackingInputs(parentKey, inputs, {applyDedup = true} = {}) {
+ if (!applyDedup || !opticalPackingKeys.includes(parentKey)) return {inputs, deduplicated: false};
+ const keyOf = item => item.component_key ?? item.entity_key;
+ if (!inputs.some(item => keyOf(item) === opticalCannulaPressKey && Number(item.quantity) > 0)) {
+  return {inputs, deduplicated: false};
+ }
+ const filtered = inputs.filter(item => !opticalRedundantDirectCannulaKeys.has(keyOf(item)));
+ return {inputs: filtered, deduplicated: filtered.length !== inputs.length};
+}
+
+function opticalSharedModuleKeys(productName, size, rows, inputs) {
+ if (!/اپتیک/.test(productName) || /دوقلو|دابل|double/i.test(productName) || (size && size !== '12')) return new Set();
+ const selectedValve = trocarValveVariant(normalizeModuleText(productName));
+ const roots = new Set(rows.filter(row => row.kind === 'ready' && opticalPackingKeys.includes(row.entity_key)
+  && (!selectedValve || trocarValveVariant(row.name) === selectedValve)).map(row => row.entity_key));
  // Read only positive edges in the installed reference. Allowing an activity
  // under optical must still reach the exact same intermediate identity and lot.
- return new Set(inputs.filter(line=>line.quantity>0&&roots.has(line.parent_key)&&opticalCannulaStages.has(line.component_key))
-  .map(line=>line.component_key));
+ const allowed = new Set();
+ for (const line of inputs) {
+  if (Number(line.quantity) > 0 && roots.has(line.parent_key)
+    && (opticalCannulaStages.has(line.component_key) || opticalUltrasonicPressKeys.has(line.component_key))) {
+   allowed.add(line.component_key);
+  }
+ }
+ if (allowed.has(opticalCannulaPressKey)) {
+  const queue = [...allowed];
+  while (queue.length) {
+   const parentKey = queue.shift();
+   for (const line of inputs) {
+    if (Number(line.quantity) > 0 && line.parent_key === parentKey
+      && (opticalCannulaStages.has(line.component_key) || line.component_key === opticalCannulaCapKey)
+      && !allowed.has(line.component_key)) {
+     allowed.add(line.component_key);
+     queue.push(line.component_key);
+    }
+   }
+  }
+ }
+ return allowed;
 }
 
 export async function assemblyRouteOptions(db,productName,{includeRetired=false,operationalRecipe=false,pinnedRecipeRevisionId}={}){
@@ -117,11 +153,13 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false,
  const family=familyOf(routeProduct),size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(normalizeModuleText(routeProduct))?.[1];
  const rows=(await db.prepare("SELECT e.* FROM assembly_flow_entities e WHERE e.version_id=? AND e.family=? AND e.kind IN ('module','ready') AND EXISTS(SELECT 1 FROM assembly_flow_inputs i WHERE i.version_id=e.version_id AND i.parent_key=e.entity_key)").bind(version.id,family).all()).results;
  const inputs=(await db.prepare('SELECT i.parent_key,i.component_key,i.quantity,i.source_row,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
- const sharedOptical=family==='trocar'?commonOpticalCannulaKeys(routeProduct,size,rows,inputs):new Set();
+ const sharedOptical=family==='trocar'?opticalSharedModuleKeys(routeProduct,size,rows,inputs):new Set();
  const routes=rows.filter(e=>{if(common&&!common.stageKeys.includes(e.entity_key))return false;if(!includeRetired&&retiredNewRoute(e))return false;if(family==='clips'){const clipSize=n=>/ایکس|xlarge|(?:^|[^a-z])xl(?:[^a-z]|$)/i.test(n)?'xl':/لارج|large|(?:^|[^a-z])l(?:[^a-z]|$)/i.test(n)?'l':/مدیوم|medium|(?:^|[^a-z])m(?:[^a-z]|$)/i.test(n)?'m':'';const a=clipSize(routeProduct),b=clipSize(e.name);return !a||!b||a===b;}if(family!=='trocar')return true;if(e.kind==='ready'){
  const dual=n=>/دوقلو|دابل|double/i.test(n),single=n=>/سینگل|single/i.test(n);
  if((single(routeProduct)&&dual(e.name))||(dual(routeProduct)&&single(e.name)))return false;
- if(/استیل/.test(routeProduct)!==/استیل/.test(e.name))return false;
+ const allowDoubleTenSteel=size==='10'&&dual(routeProduct)&&!/اپتیک/.test(routeProduct)&&!/استیل/.test(routeProduct)
+  &&e.entity_key===doubleTenSteelOnePieceKey;
+ if(/استیل/.test(routeProduct)!==/استیل/.test(e.name)&&!allowDoubleTenSteel)return false;
  const v=trocarValveVariant(routeProduct);if(v&&trocarValveVariant(e.name)!==v)return false;
  }
  if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;
@@ -129,7 +167,14 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false,
  const approvedOpticalCannula=e.kind==='module'&&e.entity_key===key('trocar',e.name)&&sharedOptical.has(e.entity_key);
  if(/اپتیک/.test(e.name)!==/اپتیک/.test(routeProduct)&&!legacyValve&&!approvedOpticalCannula)return false;
  const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;
- }).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>includeRetired?i.name:steelPinPartName(version.id,i))}));
+ }).map(e=>{
+  const stageInputs=inputs.filter(i=>i.parent_key===e.entity_key);
+  const effectiveInputs=includeRetired?stageInputs:normalizeOpticalPackingInputs(e.entity_key,stageInputs).inputs;
+  return {
+   label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,
+   parts:effectiveInputs.map(i=>includeRetired?i.name:steelPinPartName(version.id,i)),
+  };
+ });
  if(recipeState?.revisionId){
   const names=new Map((await db.prepare('SELECT entity_key,name FROM assembly_flow_entities WHERE version_id=?').bind(version.id).all()).results.map(e=>[e.entity_key,e.name]));
   for(const candidate of routes){
@@ -269,9 +314,12 @@ export async function assemblyConversionStatements(db,p,definitionTree){
    throw Object.assign(Error(trocarSiliconeTwelve.conflictMessage),{status:409});
  const useSilicone=silicone&&(!p.restored||priorSilicone||(p.captureInputs&&p.priorSpringCatalogIds?.includes(silicone.id)));
  const cachedInputs=definitionTree?(definitionTree.inputByStage.get(route.entity_key)||[]):null;
- const baseInputs=selected
+ const rawBaseInputs=selected
   ? cachedInputs??(await db.prepare(assemblyInputRows).bind(options.versionId,route.entity_key).all()).results
   : [];
+ const applyOpticalDedup=!p.restored
+  ||(priorDetails.opticalPackingCannulaDedup?.rule===opticalPackingDedupRule&&priorDetails.opticalPackingCannulaDedup?.versionId===options.versionId);
+ const {inputs:baseInputs,deduplicated:opticalPackingDedup}=normalizeOpticalPackingInputs(route.entity_key,rawBaseInputs,{applyDedup:applyOpticalDedup});
  const hasRecipeOverride=Boolean(recipeState?.overrides?.[route.entity_key]);
  let inputs=(await overlayOperationalRecipeInputs(db,recipeState,route.entity_key,baseInputs)).map(e=>{
   if(indicator&&e.entity_key===staplerIndicatorInput.componentKey&&e.kind==='raw'&&e.catalog_code===staplerIndicatorInput.legacyCode&&e.quantity===staplerIndicatorInput.quantity)
@@ -461,6 +509,10 @@ export async function assemblyConversionStatements(db,p,definitionTree){
   return [];
  }
  if(steelPin&&!p.restored)statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.steelMandrelPin',json(?))").bind(p.recordId,JSON.stringify({steelMandrelPin:steelPin}),JSON.stringify(steelPin)));
+ if(opticalPackingDedup&&!p.restored){
+  const marker={rule:opticalPackingDedupRule,versionId:options.versionId,source:'تأیید مالک: فقط پرس کانولا سایز ۱۲ ورودی مستقیم کانولا زیر بسته‌بندی اپتیکال ۱۲ است'};
+  statements.push(db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=json_set(details_json,'$.opticalPackingCannulaDedup',json(?))").bind(p.recordId,JSON.stringify({opticalPackingCannulaDedup:marker}),JSON.stringify(marker)));
+ }
  if(indicator&&!p.restored)statements.push(staplerIndicatorEvidence(db,p.recordId,assembly.id,indicator));
  if(tyvek&&!p.restored)statements.push(trocarTyvekEvidence(db,p.recordId,assembly.id,tyvek));
  if(!p.restored&&inputs.some(e=>e.verifiedTrocarSilicone)){
