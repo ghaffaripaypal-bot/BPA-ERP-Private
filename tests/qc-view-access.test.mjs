@@ -10,6 +10,7 @@ import * as visits from '../app/lib/qc-visits.mjs';
 import * as workspace from '../app/lib/qc-workspace.mjs';
 import * as stops from '../app/lib/qc-stops.mjs';
 import * as trace from '../app/lib/qc-trace-forms.mjs';
+import * as hemoclipIdentities from '../app/lib/hemoclip-identities.mjs';
 import * as reports from '../app/lib/qc-product-report.mjs';
 import * as policies from '../app/lib/qc-incoming-policy.mjs';
 import * as receiptPolicies from '../app/lib/qc-receipt-policy.mjs';
@@ -30,6 +31,7 @@ async function fixture(view=1){
  mocks['../../lib/module-cancellation-state.mjs']=moduleCancellationState;
  mocks['../../lib/inbound-invoice.mjs']=inboundInvoice;
  mocks['../../lib/operation-state.mjs']=operationState;
+ mocks['../../lib/hemoclip-identities.mjs']=hemoclipIdentities;
  const routes={};
  for(const name of ['qc-inspections','qc-trace-forms','qc-product-reports','qc-incoming-policies']){
   const source=await readFile(new URL(`../app/api/${name}/route.ts`,import.meta.url),'utf8'),mod={exports:{}};
