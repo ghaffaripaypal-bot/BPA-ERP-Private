@@ -7,7 +7,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const file=new URL('../app/components/PlanningMaterialOverview.tsx',import.meta.url),fixtureModule={exports:{}};
 new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(createRequire(file),fixtureModule,fixtureModule.exports);
-const {planningMaterialState,planningMaterialDate,PlanningMaterialOverview,PlanningMaterialLine}=fixtureModule.exports;
+const {planningMaterialState,planningMaterialDate,PlanningMaterialOverview,PlanningMaterialLine,DialogPreproductionDetails}=fixtureModule.exports;
 test('dialog dates normalize ISO and Persian input to the same Jalali business date',()=>{
  assert.equal(planningMaterialDate('2026-10-23','1405/08/27'),'۱۴۰۵/۰۸/۰۱');
  assert.equal(planningMaterialDate('۱۴۰۵/۰۸/۰۱','1405/08/27'),'۱۴۰۵/۰۸/۰۱');
@@ -50,4 +50,23 @@ test('a known material row retains its shortage and stage coverage in an incompl
  const unknown=renderLine({shortage:null,shortageMin:null,shortageMax:null,allocated:null,moduleOffset:null});
  assert.match(unknown,/کسری فیزیکی این برنامه<\/small><strong>نامشخص<\/strong>/);
  assert.match(unknown,/پوشش ماژول و آماده: نامشخص/);
+});
+test('planning material dialog renders WH-ASSEMBLY preproduction inside closed details without leaking lot codes',()=>{
+ assert.equal(renderToStaticMarkup(React.createElement(DialogPreproductionDetails,{preproduction:undefined})),'');
+ const html=renderToStaticMarkup(React.createElement(DialogPreproductionDetails,{preproduction:{
+  productName:'تروکار 5 دوقلو',targetCount:1000,rootNames:['بسته بندی سایز 5 دوقلو استیل'],ambiguous:false,uncertain:false,
+  summary:{stageCount:2,stockedStageCount:1,coveredStageCount:1,totalCoveredUnits:1000,totalRemainingRawUnits:0,branchCoverageBreakdown:[{branchKey:'b1',shortTitle:'ماندرن استیل',covered:1000,remainingRawBuild:0,totalNeed:1000}]},
+  branches:[{branchKey:'b1',branchTitle:'شاخهٔ ماندرن استیل',shortTitle:'ماندرن استیل',tone:'steel',multiplier:1,totalNeed:1000,unit:'عدد',coveredTotal:1000,remainingRawBuild:0,uncertain:false,stages:[
+   {stageKey:'s1',stageName:'ماندرن استیل سایز 5',parentStageKey:null,parentStageName:null,depth:0,multiplier:1,effectiveMultiplier:1,unit:'عدد',lotCount:5,lotQty:950,baselineQty:1419,onHandQty:2369,availableQty:2369,grossNeed:1000,stageNeed:1000,coveredQty:1000,remainingToBuild:0,hasChildren:true,uncertain:false,status:'full_coverage'},
+   {stageKey:'s2',stageName:'پیش تولید ماژول 1 استیل سایز 5',parentStageKey:'s1',parentStageName:'ماندرن استیل سایز 5',depth:1,multiplier:1,effectiveMultiplier:1,unit:'عدد',lotCount:0,lotQty:0,baselineQty:0,onHandQty:0,availableQty:0,grossNeed:1000,stageNeed:0,coveredQty:0,remainingToBuild:0,hasChildren:false,uncertain:false,status:'no_new_need'},
+  ]}],
+  otherAssemblyStock:[{stageKey:'r1',stageName:'بسته بندی سایز 5 دوقلو',unit:'عدد',lotCount:1,lotQty:66,baselineQty:0,onHandQty:66,category:'ready_packaging',shortTag:'بسته‌بندی',reason:'محصول بسته‌بندی‌شده در مونتاژ (صرفاً جهت رویت؛ از ابلاغ جدید کسر نمی‌شود)'}],
+ }}));
+ assert.match(html,/<details class="preproduction-details" data-preproduction-details(?:="true"|"")?>/);
+ assert.doesNotMatch(html,/<details class="preproduction-details"[^>]*\bopen\b/);
+ assert.match(html,/شاخهٔ ماندرن استیل/);
+ assert.match(html,/ماندرن استیل سایز 5/);
+ assert.match(html,/تأمین کامل از مونتاژ/);
+ assert.match(html,/بسته بندی سایز 5 دوقلو/);
+ assert.doesNotMatch(html,/LOT-/);
 });

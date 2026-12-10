@@ -273,3 +273,29 @@ for(const [productCode,productName,moduleName,row] of rollRoutes)test(productCod
  await ok(await f.cancel(id));assert.equal(f.qty('ROLL'),1);
  assert.equal(f.qty('OLD-ROLL'),100);assert.equal(f.qty('PRINTED'),100);
 });
+
+test('BPD-5 بسته بندی سایز 5 دوقلو استیل (row 69) resolves تایوک 5 to ET058 and consumes, revises, and cancels cleanly',async t=>{
+ const f=await setup(t);
+ f.sql.exec(`
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status)
+   VALUES('LOCAL-TYVEK','trocar:بسته بندی سایز 5 دوقلو استیل','trocar','بسته بندی سایز 5 دوقلو استیل','ready','عدد','linked');
+  INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row)
+   VALUES('LOCAL-TYVEK','trocar:بسته بندی سایز 5 دوقلو استیل','trocar:تایوک 5',0.004,69);
+ `);
+ const steelPackEntry={...f.entry,productName:'تروکار 5 دوقلو',moduleName:'بسته بندی سایز 5 دوقلو استیل'};
+ const before=f.snapshot();
+ const sample=await ok(await f.preview(steelPackEntry));
+ assert.equal(sample.ready,true);
+ assert.deepEqual(sample.preview.inputs.map(({catalogCode,requiredQty,availableQty})=>({catalogCode,requiredQty,availableQty})),
+  [{catalogCode:'ET058',requiredQty:3,availableQty:5}]);
+ assert.equal(f.snapshot(),before);
+ const key=crypto.randomUUID(),created=await ok(await f.post(steelPackEntry,{actor,key}),201);
+ assert.equal(f.qty('LOCAL-ET058'),2);
+ await ok(await f.post({...steelPackEntry,action:'update',id:created.record.id,expectedRevision:0,reason:'اصلاح بسته استیل',totalCount:2,healthyCount:2},{actor}));
+ assert.equal(f.qty('LOCAL-ET058'),3);
+ await ok(await f.cancel(created.record.id));
+ assert.equal(f.qty('LOCAL-ET058'),5);
+ assert.equal(f.qty('LOCAL-DECOY'),100);
+ assert.equal(f.qty('LOCAL-OTHER-WH'),100);
+ assert.equal(f.sql.prepare("SELECT quantity FROM assembly_flow_inputs WHERE source_row=69").get().quantity,0.004);
+});

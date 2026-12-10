@@ -7,6 +7,11 @@ export const trocarTyvekFive=Object.freeze({
  source:'تأیید مالک: یک عدد تایوک ET058 برای بسته‌بندی تروکار دوقلوی سایز ۵',
  conflictMessage:'هویت یا سند برداشت تایوک ET058 با ثبت اولیه تطابق ندارد؛ برگشت موجودی انجام نشد.',
 });
+export const trocarTyvekFiveSteel=Object.freeze({
+ ...trocarTyvekFive,
+ parentKey:'trocar:بسته بندی سایز 5 دوقلو استیل',
+ sourceRow:69,
+});
 
 const rollCatalogName='تایوک تروکار عرض ۱۵';
 const priorRollCatalogName='تایوک تروکار سایز 10-12';
@@ -46,7 +51,7 @@ const doublePolicies=doubleRoutes.flatMap(({size,code,catalogId,catalogName,sour
  requiresActiveBom:true,source:'برگهٔ BOM-Trocar-D'+size+'.pdf، ردیف ۳۱؛ یک عدد پاکت چاپ‌دار برای هر تروکار دوقلوی '+sourceSize,
  conflictMessage:'مشخصات برداشت تایوک چاپ‌دار '+code+' با سند اولیه مطابقت ندارد.',
 })));
-const policies=[trocarTyvekFive,...rollPolicies,...doublePolicies];
+const policies=[trocarTyvekFive,trocarTyvekFiveSteel,...rollPolicies,...doublePolicies];
 export const trocarTyvekRoute=parentKey=>policies.find(p=>p.parentKey===parentKey);
 // A changed active BOM must never silently use the old paper quantity.
 const packingRevision=(pinned=false)=>`SELECT r.id FROM bom_revisions r

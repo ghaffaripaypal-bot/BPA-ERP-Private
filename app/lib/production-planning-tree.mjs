@@ -82,18 +82,75 @@ function verifiedStock(candidates,canonicalKey,nodes){
  return rows;
 }
 
+function summarizeStageStock(candidates,stageUnit,taken){
+ let lotCount=0,lotQty=0,baselineQty=0,availableQty=0,ownReservedQty=0,hasInvalidStock=false;
+ for(const {stock,valid} of candidates){
+  if(!valid)hasInvalidStock=true;
+  const qty=Number(stock.current_qty);
+  if(stock.unit===stageUnit&&Number.isFinite(qty)&&qty>0){
+   if(String(stock.lot_number||'').trim()) {
+    lotCount+=1;
+    lotQty+=qty;
+   }else{
+    baselineQty+=qty;
+   }
+  }
+  if(valid){
+   availableQty+=Math.max(0,Math.floor(stock.available+tolerance)-(taken.get(stock.id)?.quantity||0));
+   ownReservedQty+=Math.max(0,Math.floor(Number(stock.ownReserved||0)+tolerance));
+  }
+ }
+ return {lotCount,lotQty,baselineQty,onHandQty:lotQty+baselineQty,availableQty,ownReservedQty,hasInvalidStock};
+}
+
+function branchPresentation(stageName){
+ if(/کانولا/.test(stageName))return {title:'شاخهٔ کانولا',shortTitle:'کانولا',tone:'primary'};
+ if(/ماندرن.*استیل/.test(stageName))return {title:'شاخهٔ ماندرن استیل',shortTitle:'ماندرن استیل',tone:'steel'};
+ if(/ماندرن.*پلی\s*کربنات/.test(stageName))return {title:'شاخهٔ ماندرن پلی‌کربنات',shortTitle:'ماندرن پلی‌کربنات',tone:'steel'};
+ if(/ماندرن/.test(stageName))return {title:'شاخهٔ ماندرن',shortTitle:'ماندرن',tone:'steel'};
+ if(/التراسونیک|اولتراسونیک/.test(stageName))return {title:'شاخهٔ التراسونیک',shortTitle:'التراسونیک',tone:'primary'};
+ return {title:'شاخهٔ '+stageName,shortTitle:stageName,tone:'primary'};
+}
+
+function resolveStageStatus({stageUncertain,need,unmet,hasChildren,coveredQty}){
+ if(stageUncertain)return 'uncertain';
+ if(need===0)return 'no_new_need';
+ if(unmet===0)return 'full_coverage';
+ if(hasChildren)return coveredQty>0?'partial_cascade':'cascade_to_child';
+ return 'build_from_raw';
+}
+
 function evaluateStages(roots,target,stages,grouped,conflicting){
- const taken=new Map(),uncertainStages=new Map(),ceilings=new Map();
- function walk(node,need){
-  if(!Number.isSafeInteger(need)||need<=0)return;
+ const taken=new Map(),uncertainStages=new Map(),ceilings=new Map(),visits=[];
+ function walk(node,need,depth,parentStage,edgeMultiplier,effectiveMultiplier){
   const {stage,leaves,children}=node;
-  let unmet=need;
   const candidates=stages.get(stage.id)||[];
+  const stockSummary=summarizeStageStock(candidates,stage.unit,taken);
+  if(!Number.isSafeInteger(need)||need<=0){
+   if(depth>=0){
+    const stageUncertain=stockSummary.hasInvalidStock||node.incomplete||!leaves.size||[...leaves].some(([id])=>!grouped.has(id)||conflicting.has(id));
+    visits.push({
+     stageKey:stage.id,stageName:stage.name,
+     parentStageKey:depth>0?parentStage.id:null,parentStageName:depth>0?parentStage.name:null,
+     depth,multiplier:edgeMultiplier,effectiveMultiplier,unit:stage.unit,
+     lotCount:stockSummary.lotCount,lotQty:stockSummary.lotQty,baselineQty:stockSummary.baselineQty,
+     onHandQty:stockSummary.onHandQty,availableQty:stockSummary.availableQty,_ownReservedQty:stockSummary.ownReservedQty,
+     grossNeed:target*effectiveMultiplier,stageNeed:0,
+     coveredQty:stageUncertain?null:0,remainingToBuild:stageUncertain?null:0,
+     hasChildren:children.length>0,uncertain:stageUncertain,
+     status:stageUncertain?'uncertain':'no_new_need',
+    });
+   }
+   for(const {node:child,quantity} of children)walk(child,0,depth+1,stage,quantity,effectiveMultiplier*quantity);
+   return;
+  }
+  let unmet=need;
   // Physical stock exhausted by earlier demand cannot supply an incomplete stage.
   if(candidates.some(({stock,valid})=>!valid||(node.incomplete&&stock.available>0))){
    uncertainStages.set(stage.id,node);
   }
-  if(!node.incomplete&&leaves.size&&[...leaves].every(([id])=>grouped.has(id)&&!conflicting.has(id))){
+  const canCover=!node.incomplete&&leaves.size&&[...leaves].every(([id])=>grouped.has(id)&&!conflicting.has(id));
+  if(canCover){
    for(const {stock,valid} of candidates){
     if(!valid)continue;
     ceilings.set(stock.id,{stock,leaves});
@@ -105,10 +162,103 @@ function evaluateStages(roots,target,stages,grouped,conflicting){
     else taken.set(stock.id,{stock,stage,leaves,quantity:qty});
    }
   }
-  for(const {node:child,quantity} of children)walk(child,unmet*quantity);
+  const coveredThisVisit=need-unmet;
+  const stageUncertain=uncertainStages.has(stage.id)||!canCover;
+  if(depth>=0){
+   visits.push({
+    stageKey:stage.id,stageName:stage.name,
+    parentStageKey:depth>0?parentStage.id:null,parentStageName:depth>0?parentStage.name:null,
+    depth,multiplier:edgeMultiplier,effectiveMultiplier,unit:stage.unit,
+    lotCount:stockSummary.lotCount,lotQty:stockSummary.lotQty,baselineQty:stockSummary.baselineQty,
+    onHandQty:stockSummary.onHandQty,availableQty:stockSummary.availableQty,_ownReservedQty:stockSummary.ownReservedQty,
+    grossNeed:target*effectiveMultiplier,stageNeed:need,
+    coveredQty:stageUncertain?null:coveredThisVisit,
+    remainingToBuild:stageUncertain?null:unmet,
+    hasChildren:children.length>0,uncertain:stageUncertain,
+    status:resolveStageStatus({stageUncertain,need,unmet,hasChildren:children.length>0,coveredQty:coveredThisVisit}),
+   });
+  }
+  for(const {node:child,quantity} of children)walk(child,unmet*quantity,depth+1,stage,quantity,effectiveMultiplier*quantity);
  }
- for(const root of roots)walk(root,target);
- return {taken,uncertainStages,ceilings};
+ for(const root of roots){
+  const isReady=root.stage.kind==='ready';
+  walk(root,target,isReady?-1:0,null,1,1);
+ }
+ return {taken,uncertainStages,ceilings,visits};
+}
+
+function visitSignature(visits){
+ return JSON.stringify(visits.map(v=>[v.stageKey,v.depth,v.multiplier,v.stageNeed,v.coveredQty,v.remainingToBuild,v.status]));
+}
+
+function buildPreproductionDetail({alternatives,cases,unresolvedTreeDemand}){
+ if(!alternatives.length)return null;
+ const signatures=cases.map(result=>visitSignature(result.visits));
+ const consistentCases=signatures.length>0&&signatures.every(sig=>sig===signatures[0]);
+ const rootNames=alternatives.flat().map(root=>root.stage.name);
+ if(!consistentCases){
+  return {
+   rootNames,ambiguous:true,uncertain:true,
+   summary:{stageCount:0,stockedStageCount:0,coveredStageCount:0,totalCoveredUnits:null,totalRemainingRawUnits:null,branchCoverageBreakdown:[]},
+   branches:[],
+  };
+ }
+ const visits=cases[0].visits;
+ const rawBranches=[];
+ let current=null;
+ for(const row of visits){
+  if(row.depth===0){
+   current={rootStage:row,stages:[row]};
+   rawBranches.push(current);
+  }else if(current){
+   current.stages.push(row);
+  }
+ }
+ const titleCounts=new Map();
+ for(const b of rawBranches){
+  const meta=branchPresentation(b.rootStage.stageName);
+  titleCounts.set(meta.title,(titleCounts.get(meta.title)||0)+1);
+ }
+ const branches=rawBranches.map(({rootStage,stages})=>{
+  const meta=branchPresentation(rootStage.stageName);
+  const duplicateTitle=titleCounts.get(meta.title)>1;
+  const branchUncertain=stages.some(s=>s.uncertain);
+  const coveredTotal=branchUncertain?null:stages.reduce((sum,s)=>sum+(s.coveredQty||0),0);
+  const leafRows=stages.filter(s=>!s.hasChildren);
+  const remainingRawBuild=branchUncertain?null:(leafRows.length?leafRows:stages.slice(-1)).reduce((sum,s)=>sum+(s.remainingToBuild||0),0);
+  return {
+   branchKey:rootStage.stageKey,
+   branchTitle:duplicateTitle?'شاخهٔ '+rootStage.stageName:meta.title,
+   shortTitle:duplicateTitle?rootStage.stageName:meta.shortTitle,
+   tone:meta.tone,
+   multiplier:rootStage.multiplier,
+   totalNeed:rootStage.grossNeed,
+   unit:rootStage.unit,
+   coveredTotal,
+   remainingRawBuild,
+   uncertain:branchUncertain,
+   stages,
+  };
+ }).sort((a,b)=>b.multiplier-a.multiplier||a.branchTitle.localeCompare(b.branchTitle,'fa'));
+ const allStages=branches.flatMap(b=>b.stages);
+ if(!allStages.length)return null;
+ const anyUncertain=Boolean(unresolvedTreeDemand)||branches.some(b=>b.uncertain);
+ const totalCoveredUnits=anyUncertain?null:branches.reduce((sum,b)=>sum+(b.coveredTotal||0),0);
+ const totalRemainingRawUnits=anyUncertain?null:branches.reduce((sum,b)=>sum+(b.remainingRawBuild||0),0);
+ return {
+  rootNames,ambiguous:false,uncertain:anyUncertain,
+  summary:{
+   stageCount:allStages.length,
+   stockedStageCount:allStages.filter(s=>s.onHandQty>0).length,
+   coveredStageCount:anyUncertain?0:allStages.filter(s=>(s.coveredQty||0)>0).length,
+   totalCoveredUnits,
+   totalRemainingRawUnits,
+   branchCoverageBreakdown:anyUncertain?[]:branches.map(b=>({
+    branchKey:b.branchKey,shortTitle:b.shortTitle,covered:b.coveredTotal||0,remainingRawBuild:b.remainingRawBuild||0,totalNeed:b.totalNeed,
+   })),
+  },
+  branches,
+ };
 }
 
 function markUncertain(grouped,node){
@@ -183,5 +333,6 @@ export function applyPlanningTree({tree,catalog,grouped,stock,remainingTarget,ca
   issues.push({lineId:'',itemName:alternatives[0]?.[0]?.stage.name||'درخت تولید',
    reason:'مسیر یا شناسنامهٔ بخشی از تقاضای درخت تولید قطعی نیست؛ پوشش این محاسبه کامل نیست.'});
  }
- return {unresolvedTreeDemand};
+ const preproduction=buildPreproductionDetail({alternatives,cases,unresolvedTreeDemand});
+ return {unresolvedTreeDemand,preproduction};
 }

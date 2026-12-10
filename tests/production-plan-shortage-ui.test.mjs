@@ -157,3 +157,48 @@ test('the only-shortage filter shows a clear empty state and a way back when not
  assert.doesNotMatch(html,/<tbody>/,'no empty table is rendered');
  assert.doesNotMatch(html,/قطعهٔ کافی/);
 });
+
+const samplePreproduction={
+ productName:'تروکار 5 دوقلو',targetCount:1000,rootNames:['بسته بندی سایز 5 دوقلو استیل'],ambiguous:false,uncertain:false,
+ summary:{stageCount:5,stockedStageCount:2,coveredStageCount:2,totalCoveredUnits:1345,totalRemainingRawUnits:1655,branchCoverageBreakdown:[
+  {branchKey:'trocar:پرس کانولا سایز 5',shortTitle:'کانولا',covered:345,remainingRawBuild:1655,totalNeed:2000},
+  {branchKey:'trocar:ماندرن استیل سایز 5',shortTitle:'ماندرن استیل',covered:1000,remainingRawBuild:0,totalNeed:1000},
+ ]},
+ branches:[
+  {branchKey:'trocar:پرس کانولا سایز 5',branchTitle:'شاخهٔ کانولا',shortTitle:'کانولا',tone:'primary',multiplier:2,totalNeed:2000,unit:'عدد',coveredTotal:345,remainingRawBuild:1655,uncertain:false,stages:[
+   {stageKey:'trocar:پرس کانولا سایز 5',stageName:'پرس کانولا سایز 5',parentStageKey:null,parentStageName:null,depth:0,multiplier:2,effectiveMultiplier:2,unit:'عدد',lotCount:0,lotQty:0,baselineQty:0,onHandQty:0,availableQty:0,grossNeed:2000,stageNeed:2000,coveredQty:0,remainingToBuild:2000,hasChildren:true,uncertain:false,status:'cascade_to_child'},
+   {stageKey:'trocar:پیش تولید کانولا سایز 5',stageName:'پیش تولید کانولا سایز 5',parentStageKey:'trocar:پرس کانولا سایز 5',parentStageName:'پرس کانولا سایز 5',depth:1,multiplier:1,effectiveMultiplier:2,unit:'عدد',lotCount:2,lotQty:345,baselineQty:0,onHandQty:345,availableQty:345,grossNeed:2000,stageNeed:2000,coveredQty:345,remainingToBuild:1655,hasChildren:true,uncertain:false,status:'partial_cascade'},
+   {stageKey:'trocar:کانولا شیرخورده سایز 5',stageName:'کانولا شیرخورده سایز 5',parentStageKey:'trocar:پیش تولید کانولا سایز 5',parentStageName:'پیش تولید کانولا سایز 5',depth:2,multiplier:1,effectiveMultiplier:2,unit:'عدد',lotCount:0,lotQty:0,baselineQty:0,onHandQty:0,availableQty:0,grossNeed:2000,stageNeed:1655,coveredQty:0,remainingToBuild:1655,hasChildren:false,uncertain:false,status:'build_from_raw'},
+  ]},
+  {branchKey:'trocar:ماندرن استیل سایز 5',branchTitle:'شاخهٔ ماندرن استیل',shortTitle:'ماندرن استیل',tone:'steel',multiplier:1,totalNeed:1000,unit:'عدد',coveredTotal:1000,remainingRawBuild:0,uncertain:false,stages:[
+   {stageKey:'trocar:ماندرن استیل سایز 5',stageName:'ماندرن استیل سایز 5',parentStageKey:null,parentStageName:null,depth:0,multiplier:1,effectiveMultiplier:1,unit:'عدد',lotCount:5,lotQty:950,baselineQty:1419,onHandQty:2369,availableQty:2369,grossNeed:1000,stageNeed:1000,coveredQty:1000,remainingToBuild:0,hasChildren:true,uncertain:false,status:'full_coverage'},
+   {stageKey:'trocar:پیش تولید ماژول 1 استیل سایز 5',stageName:'پیش تولید ماژول 1 استیل سایز 5',parentStageKey:'trocar:ماندرن استیل سایز 5',parentStageName:'ماندرن استیل سایز 5',depth:1,multiplier:1,effectiveMultiplier:1,unit:'عدد',lotCount:0,lotQty:0,baselineQty:0,onHandQty:0,availableQty:0,grossNeed:1000,stageNeed:0,coveredQty:0,remainingToBuild:0,hasChildren:false,uncertain:false,status:'no_new_need'},
+  ]},
+ ],
+ otherAssemblyStock:[
+  {stageKey:'trocar:بسته بندی سایز 5 دوقلو',stageName:'بسته بندی سایز 5 دوقلو',unit:'عدد',lotCount:1,lotQty:66,baselineQty:0,onHandQty:66,category:'ready_packaging',shortTag:'بسته‌بندی',reason:'محصول بسته‌بندی‌شده در مونتاژ (صرفاً جهت رویت؛ از ابلاغ جدید کسر نمی‌شود)'},
+  {stageKey:'trocar:ماندرن پلی کربنات سایز 5',stageName:'ماندرن پلی کربنات سایز 5',unit:'عدد',lotCount:1,lotQty:84,baselineQty:0,onHandQty:84,category:'other_variant',shortTag:'گونهٔ دیگر',reason:'گونهٔ پلی‌کربنات (غیرهم‌گونه با BOM انتخابی)'},
+ ],
+};
+
+test('preproduction panel renders open in announcement mode with KPI cards, 7 columns, and other assembly stock without raw lot codes',()=>{
+ const html=render({preproduction:samplePreproduction,mode:'announcement',collapsible:false,bomName:'BOM1'},'PreproductionDetailPanel');
+ assert.match(html,/data-preproduction-panel/);
+ assert.doesNotMatch(html,/data-preproduction-details/);
+ assert.doesNotMatch(html,/<details/);
+ for(const label of ['پیش‌تولیدهای موجود در مونتاژ','تأمین مستقیم از انبار مونتاژ','مانده برای ساخت از قطعهٔ خام','مرحله / پیش‌تولید','ضریب','موجودی مونتاژ','آزاد برای این ابلاغ','نیاز این مرحله','پوشش از مونتاژ','ماندهٔ ساخت / وضعیت','پوشش جزئی ← انتقال به مرحلهٔ قبل','تأمین کامل از مونتاژ','بدون نیاز جدید','سایر موجودی‌های هم‌محصول در مونتاژ','بسته بندی سایز 5 دوقلو','ماندرن پلی کربنات سایز 5']){
+  assert.ok(html.includes(label),label);
+ }
+ assert.doesNotMatch(html,/LOT-/);
+});
+
+test('monthly views render preproduction collapsed inside details by default and stay empty when omitted',()=>{
+ const orderHtml=render({...base,loading:false,error:'',onRefresh(){},summary:{...base.summary,preproduction:samplePreproduction}},'OrderPlanShortage');
+ assert.match(orderHtml,/<details class="preproduction-details" data-preproduction-details(?:="true"|"")?>/);
+ assert.doesNotMatch(orderHtml,/<details class="preproduction-details"[^>]*\bopen\b/);
+ assert.match(orderHtml,/آزاد برای این برنامه/);
+ const planHtml=render({...base,summary:{...base.summary,preproduction:samplePreproduction}},'ProductionPlanShortage');
+ assert.match(planHtml,/<details class="preproduction-details" data-preproduction-details(?:="true"|"")?>/);
+ const omittedHtml=render({...base,loading:false,error:'',onRefresh(){}},'OrderPlanShortage');
+ assert.doesNotMatch(omittedHtml,/data-preproduction-details/);
+});

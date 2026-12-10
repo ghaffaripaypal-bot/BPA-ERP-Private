@@ -102,6 +102,7 @@ const opticalPackingKeys = [
  'trocar:بسته بندی تروکار اپتیکال - ولو 4 تکه',
 ];
 const doubleTenSteelOnePieceKey = 'trocar:بسته بندی 10 دوقلو استیل - ولو یک تکه';
+const doubleFiveSteelKey = 'trocar:بسته بندی سایز 5 دوقلو استیل';
 const trocarValveVariant=name=>/ولو\s*(?:یک|1)\s*تکه/.test(name)?'one':/ولو\s*(?:4|چهار)\s*تکه/.test(name)?'four':'';
 
 function normalizeOpticalPackingInputs(parentKey, inputs, {applyDedup = true} = {}) {
@@ -159,7 +160,9 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false,
  if((single(routeProduct)&&dual(e.name))||(dual(routeProduct)&&single(e.name)))return false;
  const allowDoubleTenSteel=size==='10'&&dual(routeProduct)&&!/اپتیک/.test(routeProduct)&&!/استیل/.test(routeProduct)
   &&e.entity_key===doubleTenSteelOnePieceKey;
- if(/استیل/.test(routeProduct)!==/استیل/.test(e.name)&&!allowDoubleTenSteel)return false;
+ const allowDoubleFiveSteel=size==='5'&&dual(routeProduct)&&!/اپتیک/.test(routeProduct)&&!/استیل/.test(routeProduct)
+  &&e.entity_key===doubleFiveSteelKey;
+ if(/استیل/.test(routeProduct)!==/استیل/.test(e.name)&&!allowDoubleTenSteel&&!allowDoubleFiveSteel)return false;
  const v=trocarValveVariant(routeProduct);if(v&&trocarValveVariant(e.name)!==v)return false;
  }
  if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;

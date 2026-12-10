@@ -639,3 +639,65 @@ test('BPD-10 admits only the one-piece steel packaging root alongside PC routes 
   assert.equal(keys.includes(steelOneKey),false,isolated);
  }
 });
+
+test('BPD-5 admits بسته بندی سایز 5 دوقلو استیل alongside PC route and isolates single, 10, and 12 products',async()=>{
+ const manifest=fixture();
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('ET004','ET004','شفت استیل سایز 5','عدد'),('ET052','ET052','شفت پلی کربنات 5','عدد')");
+ for(const [name,code] of [['شفت استیل سایز 5','ET004'],['شفت پلی کربنات 5','ET052']]){
+  manifest.rows.push({family:'trocar',name,quantity:10});
+  manifest.codeMap[trocarKey(name)]=code;
+ }
+ for(const name of [
+  'پیش تولید ماژول 1 استیل سایز 5','ماندرن استیل سایز 5','بسته بندی سایز 5 دوقلو استیل',
+  'پیش تولید ماژول 1 سایز 5','ماندرن پلی کربنات سایز 5','بسته بندی سایز 5 دوقلو',
+  'کانولا شیرخورده سایز 5','پیش تولید کانولا سایز 5','پرس کانولا سایز 5',
+  'بسته بندی سایز 5 سینگل','بسته بندی سایز 5 سینگل استیل',
+  'بسته بندی 10 دوقلو استیل - ولو یک تکه','بسته بندی 12 دوقلو - ولو یک تکه',
+ ]){
+  if(!manifest.rows.some(r=>r.name===name))manifest.rows.push({family:'trocar',name,quantity:0});
+ }
+ for(const [parent,component,sourceRow] of [
+  ['پیش تولید ماژول 1 استیل سایز 5','شفت استیل سایز 5',11],
+  ['ماندرن استیل سایز 5','پیش تولید ماژول 1 استیل سایز 5',22],
+  ['بسته بندی سایز 5 دوقلو استیل','ماندرن استیل سایز 5',65],
+  ['بسته بندی سایز 5 دوقلو استیل','پرس کانولا سایز 5',66],
+  ['پیش تولید ماژول 1 سایز 5','شفت پلی کربنات 5',5],
+  ['ماندرن پلی کربنات سایز 5','پیش تولید ماژول 1 سایز 5',14],
+  ['بسته بندی سایز 5 دوقلو','ماندرن پلی کربنات سایز 5',56],
+  ['بسته بندی سایز 5 دوقلو','پرس کانولا سایز 5',57],
+  ['کانولا شیرخورده سایز 5','قطعه نمونه',31],
+  ['پیش تولید کانولا سایز 5','کانولا شیرخورده سایز 5',32],
+  ['پرس کانولا سایز 5','پیش تولید کانولا سایز 5',34],
+  ['بسته بندی سایز 5 سینگل','ماندرن پلی کربنات سایز 5',38],
+  ['بسته بندی سایز 5 سینگل استیل','ماندرن استیل سایز 5',47],
+  ['بسته بندی 10 دوقلو استیل - ولو یک تکه','قطعه نمونه',194],
+  ['بسته بندی 12 دوقلو - ولو یک تکه','قطعه نمونه',296],
+ ]){
+  manifest.recipes.push({family:'trocar',parent,component,quantity:1,sourceRow});
+ }
+ await importAssemblyFlow(db,manifest,owner);
+ const doubleFiveSteel=trocarKey('بسته بندی سایز 5 دوقلو استیل');
+ const doubleFivePc=trocarKey('بسته بندی سایز 5 دوقلو');
+ for(const doubleFive of ['تروکار 5 دوقلو','تروکار دوقلو ۵']){
+  const keys=await routeKeysFor(doubleFive);
+  assert.ok(keys.includes(doubleFiveSteel),doubleFive);
+  assert.ok(keys.includes(doubleFivePc),doubleFive);
+  for(const stage of [
+   'ماندرن استیل سایز 5','پیش تولید ماژول 1 استیل سایز 5',
+   'ماندرن پلی کربنات سایز 5','پرس کانولا سایز 5','پیش تولید کانولا سایز 5','کانولا شیرخورده سایز 5',
+  ]){
+   assert.ok(keys.includes(trocarKey(stage)),`${doubleFive} should include ${stage}`);
+  }
+  assert.equal(keys.includes(trocarKey('بسته بندی سایز 5 سینگل')),false,doubleFive);
+  assert.equal(keys.includes(trocarKey('بسته بندی سایز 5 سینگل استیل')),false,doubleFive);
+ }
+ const singleFiveKeys=await routeKeysFor('تروکار 5 سینگل');
+ assert.ok(singleFiveKeys.includes(trocarKey('بسته بندی سایز 5 سینگل')),'single 5 keeps PC single');
+ assert.equal(singleFiveKeys.includes(doubleFiveSteel),false,'single 5 excludes double steel');
+ assert.equal(singleFiveKeys.includes(doubleFivePc),false,'single 5 excludes double PC');
+ assert.equal(singleFiveKeys.includes(trocarKey('بسته بندی سایز 5 سینگل استیل')),false,'single 5 excludes single steel');
+ for(const otherProduct of ['تروکار 10 دوقلو','تروکار 12 دوقلو','تروکار 12 اپتیک']){
+  const keys=await routeKeysFor(otherProduct);
+  assert.equal(keys.includes(doubleFiveSteel),false,otherProduct);
+ }
+});

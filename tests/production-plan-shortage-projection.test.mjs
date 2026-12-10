@@ -780,3 +780,309 @@ test('BPD-10 coexists across PC BOM10 and steel BOM9 with variant-root narrowing
   assert.equal(stShaft.shortage,1);
  }finally{sql.close();}
 });
+
+function setupBpd5SteelScenario(sql){
+ sql.exec(`DELETE FROM production_orders;
+  DELETE FROM production_plans;
+  DELETE FROM inventory_items;
+  UPDATE bom_revisions SET status='archived' WHERE status='active';
+  INSERT INTO products(id,code,name,family) VALUES('BPD5','BPD-5','تروکار 5 دوقلو','تروکار');
+  INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES
+   ('BPD5-BOM1','BPD5',1,'available'),
+   ('BPD5-BOM1-PARTIAL','BPD5',2,'available'),
+   ('BPD5-BOM2','BPD5',3,'active');
+  INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('BPD5-TREE','BPD5-HASH','1405/07/29','آزمون تروکار ۵ دوقلو استیل و پیش‌تولید مونتاژ','test','آزمون');`);
+ const cat=sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')");
+ const ent=sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('BPD5-TREE',?,'trocar',?,?,?,?,?,?)");
+ const edge=sql.prepare("INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('BPD5-TREE',?,?,?,?)");
+ const bom=sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES(?,?,?,?,?,'عدد',?)");
+
+ for(const [id,code,name] of [
+  ['ET004','ET004','شفت استیل سایز 5'],
+  ['ET052','ET052','شفت پلی کربنات 5'],
+  ['ET009','ET009','تیغ سایز 5'],
+  ['ET026','ET026','شیر'],
+  ['ET027','ET027','مغزی'],
+  ['ET023','ET023','کانولا سایز 5'],
+  ['ET028','ET028','در کانولا سایز 5'],
+  ['ET032','ET032','سیلیکون کوچک'],
+  ['ET033','ET033','سیلیکون بزرگ'],
+  ['CAT-F6DA029B-2','ET058','تایوک چاپدار تروکار سایز 5'],
+ ]){
+  cat.run(id,code,name);
+  if(id!=='CAT-F6DA029B-2')ent.run('trocar:'+name,name,'raw',id,code,'عدد','linked');
+ }
+ ent.run('trocar:تایوک 5','تایوک 5','raw','','','','unit_or_code_missing');
+ for(const [name,kind] of [
+  ['بسته بندی سایز 5 دوقلو','ready'],
+  ['بسته بندی سایز 5 دوقلو استیل','ready'],
+  ['ماندرن پلی کربنات سایز 5','module'],
+  ['پیش تولید ماژول 1 سایز 5','module'],
+  ['ماندرن استیل سایز 5','module'],
+  ['پیش تولید ماژول 1 استیل سایز 5','module'],
+  ['پرس کانولا سایز 5','module'],
+  ['پیش تولید کانولا سایز 5','module'],
+  ['کانولا شیرخورده سایز 5','module'],
+ ])ent.run('trocar:'+name,name,kind,'','','عدد','linked');
+
+ const k=name=>'trocar:'+name;
+ for(const [parent,child,qty,row] of [
+  ['پیش تولید ماژول 1 سایز 5','شفت پلی کربنات 5',1,5],
+  ['پیش تولید ماژول 1 سایز 5','تیغ سایز 5',1,4],
+  ['ماندرن پلی کربنات سایز 5','پیش تولید ماژول 1 سایز 5',1,14],
+  ['پیش تولید ماژول 1 استیل سایز 5','شفت استیل سایز 5',1,11],
+  ['پیش تولید ماژول 1 استیل سایز 5','تیغ سایز 5',1,10],
+  ['ماندرن استیل سایز 5','پیش تولید ماژول 1 استیل سایز 5',1,22],
+  ['کانولا شیرخورده سایز 5','شیر',1,30],
+  ['کانولا شیرخورده سایز 5','کانولا سایز 5',1,31],
+  ['پیش تولید کانولا سایز 5','کانولا شیرخورده سایز 5',1,32],
+  ['پیش تولید کانولا سایز 5','مغزی',1,33],
+  ['پرس کانولا سایز 5','پیش تولید کانولا سایز 5',1,34],
+  ['پرس کانولا سایز 5','در کانولا سایز 5',1,35],
+  ['پرس کانولا سایز 5','سیلیکون کوچک',1,36],
+  ['پرس کانولا سایز 5','سیلیکون بزرگ',1,37],
+  ['بسته بندی سایز 5 دوقلو','ماندرن پلی کربنات سایز 5',1,56],
+  ['بسته بندی سایز 5 دوقلو','پرس کانولا سایز 5',2,57],
+  ['بسته بندی سایز 5 دوقلو','تایوک 5',0.004,61],
+  ['بسته بندی سایز 5 دوقلو استیل','ماندرن استیل سایز 5',1,65],
+  ['بسته بندی سایز 5 دوقلو استیل','پرس کانولا سایز 5',2,66],
+  ['بسته بندی سایز 5 دوقلو استیل','تایوک 5',0.004,69],
+ ])edge.run(k(parent),k(child),qty,row);
+
+ const commonParts=[
+  ['ET009','ET009','تیغ سایز 5','1'],
+  ['ET026','ET026','شیر','2'],
+  ['ET027','ET027','مغزی','2'],
+  ['ET023','ET023','کانولا سایز 5','2'],
+  ['ET028','ET028','در کانولا سایز 5','2'],
+  ['ET032','ET032','سیلیکون کوچک','2'],
+  ['ET033','ET033','سیلیکون بزرگ','2'],
+  ['CAT-F6DA029B-2','ET058','تایوک چاپدار تروکار سایز 5','1'],
+ ];
+ for(const [id,code,name,qty] of [...commonParts,['ET004','ET004','شفت استیل سایز 5','1']]){
+  bom.run('BOM1-'+code,'BPD5-BOM1',name,code,id,qty);
+ }
+ // Partial BOM omitting silicone leaves to exercise variantMatch root narrowing alongside matching.
+ for(const [id,code,name,qty] of [
+  ['ET004','ET004','شفت استیل سایز 5','1'],
+  ['ET009','ET009','تیغ سایز 5','1'],
+  ['ET026','ET026','شیر','2'],
+  ['ET027','ET027','مغزی','2'],
+  ['ET023','ET023','کانولا سایز 5','2'],
+  ['ET028','ET028','در کانولا سایز 5','2'],
+  ['CAT-F6DA029B-2','ET058','تایوک چاپدار تروکار سایز 5','1'],
+ ]){
+  bom.run('BOM1P-'+code,'BPD5-BOM1-PARTIAL',name,code,id,qty);
+ }
+ for(const [id,code,name,qty] of [...commonParts,['ET052','ET052','شفت پلی کربنات 5','1']]){
+  bom.run('BOM2-'+code,'BPD5-BOM2',name,code,id,qty);
+ }
+ sql.exec(`
+  INSERT INTO warehouses(id,code,name) VALUES('raw','WH-RAW','انبار مواد اولیه');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+   ('RAW-ET026','raw','ET026','شیر','عدد',4000),
+   ('RAW-ET023','raw','ET023','کانولا سایز 5','عدد',4000),
+   ('RAW-ET027','raw','ET027','مغزی','عدد',4000),
+   ('RAW-ET028','raw','ET028','در کانولا سایز 5','عدد',4000),
+   ('RAW-ET032','raw','ET032','سیلیکون کوچک','عدد',4000),
+   ('RAW-ET033','raw','ET033','سیلیکون بزرگ','عدد',4000),
+   ('RAW-ET009','raw','ET009','تیغ سایز 5','عدد',500),
+   ('RAW-ET004','raw','ET004','شفت استیل سایز 5','عدد',500),
+   ('RAW-ET052','raw','ET052','شفت پلی کربنات 5','عدد',500),
+   ('RAW-ET058','raw','CAT-F6DA029B-2','تایوک چاپدار تروکار سایز 5','عدد',2000);
+  INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty,lot_number) VALUES
+   ('STK-CANN-1','assembly','پیش تولید کانولا سایز 5','assembly_module','عدد',145,'LOT-CANN-1'),
+   ('STK-CANN-2','assembly','پیش تولید کانولا سایز 5','assembly_module','عدد',200,'LOT-CANN-2'),
+   ('STK-MAN-ST-1','assembly','ماندرن استیل سایز 5','assembly_module','عدد',200,'LOT-MAN-ST-1'),
+   ('STK-MAN-ST-2','assembly','ماندرن استیل سایز 5','assembly_module','عدد',200,'LOT-MAN-ST-2'),
+   ('STK-MAN-ST-3','assembly','ماندرن استیل سایز 5','assembly_module','عدد',200,'LOT-MAN-ST-3'),
+   ('STK-MAN-ST-4','assembly','ماندرن استیل سایز 5','assembly_module','عدد',200,'LOT-MAN-ST-4'),
+   ('STK-MAN-ST-5','assembly','ماندرن استیل سایز 5','assembly_module','عدد',150,'LOT-MAN-ST-5'),
+   ('STK-MAN-ST-BASE','assembly','ماندرن استیل سایز 5','assembly_module','عدد',1419,''),
+   ('STK-MAN-PC-1','assembly','ماندرن پلی کربنات سایز 5','assembly_module','عدد',84,'LOT-MAN-PC-1'),
+   ('STK-READY-5D','assembly','بسته بندی سایز 5 دوقلو','assembly_module','عدد',66,'LOT-READY-5D');
+  INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES
+   ('STK-CANN-1','BPD5-TREE','trocar:پیش تولید کانولا سایز 5'),
+   ('STK-CANN-2','BPD5-TREE','trocar:پیش تولید کانولا سایز 5'),
+   ('STK-MAN-ST-1','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+   ('STK-MAN-ST-2','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+   ('STK-MAN-ST-3','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+   ('STK-MAN-ST-4','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+   ('STK-MAN-ST-5','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+   ('STK-MAN-ST-BASE','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+   ('STK-MAN-PC-1','BPD5-TREE','trocar:ماندرن پلی کربنات سایز 5'),
+   ('STK-READY-5D','BPD5-TREE','trocar:بسته بندی سایز 5 دوقلو');
+  INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name,created_at)
+  VALUES('PLAN-BPD5','AP-1405-09','آذر ۱۴۰۵','تروکار 5 دوقلو','BPD5','BPD5-BOM1',1,2000,'1405/09/01','1405/09/25','test','test','2026-12-01');
+ `);
+}
+
+test('BPD-5 steel BOM1 resolves steel root, calculates cascaded WH-ASSEMBLY preproduction detail, and isolates PC BOM2',async()=>{
+ const {sql,db}=setup();
+ try{
+  setupBpd5SteelScenario(sql);
+  const before=sql.prepare('SELECT total_changes() n').get().n;
+  const preview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN-BPD5',bomRevisionId:'BPD5-BOM1',targetCount:1000});
+  assert.equal(preview.complete,true,JSON.stringify(preview.issues));
+  assert.equal(preview.documentedOnly,false);
+  assert.equal(preview.lines.find(l=>l.itemCode==='ET004').moduleOffset,1000);
+  assert.equal(preview.lines.find(l=>l.itemCode==='ET004').shortage,0);
+  assert.equal(preview.lines.find(l=>l.itemCode==='ET027').moduleOffset,345);
+  assert.equal(preview.lines.find(l=>l.itemCode==='ET027').required,2000);
+  assert.equal(preview.lines.find(l=>l.itemCode==='ET026').shortage,0);
+
+  const pre=preview.preproduction;
+  assert.ok(pre);
+  assert.equal(pre.ambiguous,false);
+  assert.equal(pre.uncertain,false);
+  assert.deepEqual(pre.rootNames,['بسته بندی سایز 5 دوقلو استیل']);
+  assert.equal(pre.summary.stageCount,5);
+  assert.equal(pre.summary.stockedStageCount,2);
+  assert.equal(pre.summary.coveredStageCount,2);
+  assert.equal(pre.summary.totalCoveredUnits,1345);
+  assert.equal(pre.summary.totalRemainingRawUnits,1655);
+  assert.deepEqual(pre.summary.branchCoverageBreakdown,[
+   {branchKey:'trocar:پرس کانولا سایز 5',shortTitle:'کانولا',covered:345,remainingRawBuild:1655,totalNeed:2000},
+   {branchKey:'trocar:ماندرن استیل سایز 5',shortTitle:'ماندرن استیل',covered:1000,remainingRawBuild:0,totalNeed:1000},
+  ]);
+  assert.equal(pre.branches.length,2);
+  const [cannula,mandrel]=pre.branches;
+  assert.equal(cannula.branchTitle,'شاخهٔ کانولا');
+  assert.equal(cannula.multiplier,2);
+  assert.equal(cannula.totalNeed,2000);
+  assert.deepEqual(cannula.stages.map(s=>[s.stageName,s.depth,s.onHandQty,s.availableQty,s.grossNeed,s.stageNeed,s.coveredQty,s.remainingToBuild,s.status]),[
+   ['پرس کانولا سایز 5',0,0,0,2000,2000,0,2000,'cascade_to_child'],
+   ['پیش تولید کانولا سایز 5',1,345,345,2000,2000,345,1655,'partial_cascade'],
+   ['کانولا شیرخورده سایز 5',2,0,0,2000,1655,0,1655,'build_from_raw'],
+  ]);
+  assert.equal(cannula.stages[1].lotCount,2);
+  assert.equal(cannula.stages[1].lotQty,345);
+  assert.equal(cannula.stages[1].baselineQty,0);
+
+  assert.equal(mandrel.branchTitle,'شاخهٔ ماندرن استیل');
+  assert.equal(mandrel.tone,'steel');
+  assert.equal(mandrel.multiplier,1);
+  assert.deepEqual(mandrel.stages.map(s=>[s.stageName,s.depth,s.onHandQty,s.availableQty,s.grossNeed,s.stageNeed,s.coveredQty,s.remainingToBuild,s.status]),[
+   ['ماندرن استیل سایز 5',0,2369,2369,1000,1000,1000,0,'full_coverage'],
+   ['پیش تولید ماژول 1 استیل سایز 5',1,0,0,1000,0,0,0,'no_new_need'],
+  ]);
+  assert.deepEqual([mandrel.stages[0].lotCount,mandrel.stages[0].lotQty,mandrel.stages[0].baselineQty],[5,950,1419]);
+
+  assert.deepEqual(pre.otherAssemblyStock.map(o=>[o.stageName,o.category,o.onHandQty,o.lotCount,o.baselineQty]),[
+   ['بسته بندی سایز 5 دوقلو','ready_packaging',66,1,0],
+   ['ماندرن پلی کربنات سایز 5','other_variant',84,1,0],
+  ]);
+
+  // Partial BOM omits silicone leaves (cannula press is uncertain) while variantMatch still narrows strictly to steel.
+  const partialPreview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN-BPD5',bomRevisionId:'BPD5-BOM1-PARTIAL',targetCount:100});
+  assert.deepEqual(partialPreview.preproduction.rootNames,['بسته بندی سایز 5 دوقلو استیل']);
+  assert.equal(partialPreview.preproduction.uncertain,true);
+  assert.equal(partialPreview.preproduction.summary.totalCoveredUnits,null);
+  assert.equal(partialPreview.preproduction.branches[1].stages[0].coveredQty,100);
+  assert.equal(partialPreview.lines.find(l=>l.itemCode==='ET004').moduleOffset,100);
+
+  // PC BOM2 stays completely isolated on the PC root and credits PC mandrel only.
+  const pcPreview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN-BPD5',bomRevisionId:'BPD5-BOM2',targetCount:100});
+  assert.equal(pcPreview.complete,true,JSON.stringify(pcPreview.issues));
+  assert.deepEqual(pcPreview.preproduction.rootNames,['بسته بندی سایز 5 دوقلو']);
+  const et052=pcPreview.lines.find(l=>l.itemCode==='ET052');
+  assert.deepEqual([et052.required,et052.moduleOffset,et052.allocated,et052.shortage],[100,84,16,0]);
+  assert.equal(pcPreview.preproduction.otherAssemblyStock.some(o=>o.stageName==='ماندرن استیل سایز 5'&&o.category==='other_variant'),true);
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
+ }finally{sql.close();}
+});
+
+test('prior competing queue reduces WH-ASSEMBLY availableQty and multi-part monthly plan merges preproduction without double-counting stock',async()=>{
+ const {sql,db}=setup();
+ try{
+  setupBpd5SteelScenario(sql);
+  // Prior competing order on same plan issues 1000 units: consumes all 345 پیش تولید کانولا and 1000 of 2369 ماندرن استیل.
+  sql.exec(`
+   INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name,created_at)
+   VALUES('ORD-BPD5-1','WO-BPD5-1','PLAN-BPD5','AP-1405-09','تروکار 5 دوقلو','BPD5-BOM1',1,'1405/09/02',1000,'آزمون','test','آزمون','2026-12-01');
+  `);
+  const preview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN-BPD5',bomRevisionId:'BPD5-BOM1',targetCount:1000});
+  const pre=preview.preproduction;
+  const cannulaStage=pre.branches[0].stages[1];
+  assert.equal(cannulaStage.stageName,'پیش تولید کانولا سایز 5');
+  assert.equal(cannulaStage.onHandQty,345);
+  assert.equal(cannulaStage.availableQty,0);
+  assert.equal(cannulaStage.coveredQty,0);
+  assert.equal(cannulaStage.remainingToBuild,2000);
+  const steelStage=pre.branches[1].stages[0];
+  assert.equal(steelStage.stageName,'ماندرن استیل سایز 5');
+  assert.equal(steelStage.onHandQty,2369);
+  assert.equal(steelStage.availableQty,1369);
+  assert.equal(steelStage.coveredQty,1000);
+  assert.equal(steelStage.remainingToBuild,0);
+
+  // Monthly read merges ORD-BPD5-1 (1000) + remaining plan (1000) = 2000 total without double-counting onHand or availableQty.
+  const monthly=(await projection.readProductionPlanShortages(db)).plans.find(p=>p.planId==='PLAN-BPD5');
+  assert.equal(monthly.complete,true,JSON.stringify(monthly.issues));
+  assert.equal(monthly.preproduction.targetCount,2000);
+  const mCannula=monthly.preproduction.branches[0].stages[1];
+  assert.equal(mCannula.onHandQty,345);
+  assert.equal(mCannula.availableQty,345);
+  assert.equal(mCannula.grossNeed,4000);
+  assert.equal(mCannula.coveredQty,345);
+  assert.equal(mCannula.remainingToBuild,3655);
+  const mSteel=monthly.preproduction.branches[1].stages[0];
+  assert.equal(mSteel.onHandQty,2369);
+  assert.equal(mSteel.availableQty,2369);
+  assert.equal(mSteel.coveredQty,2000);
+  assert.equal(mSteel.remainingToBuild,0);
+  assert.equal(monthly.preproduction.summary.totalCoveredUnits,2345);
+  assert.equal(monthly.preproduction.summary.totalRemainingRawUnits,3655);
+ }finally{sql.close();}
+});
+
+test('non-regression: stapler 60P monthly shortages keep preproduction tree coverage and exact part shortages intact',async()=>{
+ const {sql,db}=setup();
+ try{
+  const pdfHash='7a0288c60d3551c49f75b905dae6d6cf6220b58122cec5757abb3eb93796455f';
+  const note=(row,pin)=>JSON.stringify({sourceFile:'BOM-Stapler60P.pdf',sourceSha256:pdfHash,page:1,sourceBom:'BOM1',sourceRow:row,
+   sourceItem:pin?'پرچ':'ادوات قفل فایر',sourceCode:pin?'P1-2':'R1-R2-S1-P1',quantityBasis:'pieceCount',sourceQuantity:pin?'4':'1',sourceUnit:'عدد'});
+  const rev='BOM-PDF-20261031-STP-60P-1';
+  sql.exec(`DELETE FROM production_orders;DELETE FROM production_plans;DELETE FROM inventory_items;
+   UPDATE bom_revisions SET status='archived' WHERE status='active';
+   INSERT INTO products(id,code,name) VALUES('STP-SRC','STP-60P','استپلر 60P');
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('${rev}','STP-SRC',2,'active');
+   INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('PIN','ES018','پین پرچ بغل','عدد'),('LOCK','ES008','قفل استپلر','عدد'),('BLADE','ES015','تیغ استپلر','عدد');
+   INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,unit,quantity,notes) VALUES
+    ('${rev}-ROW-002','${rev}','قطعه فلزی','پرچ','','','عدد','4','${note(2,true).replace(/'/g,"''")}'),
+    ('${rev}-ROW-011','${rev}','قطعه فلزی','ادوات قفل فایر','','','عدد','1','${note(11,false).replace(/'/g,"''")}'),
+    ('BLADE-LINE','${rev}','قطعه فلزی','تیغ استپلر','ES015','BLADE','عدد','1','');
+   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('S-V','HASH','1405/08/01','آزمون','test','آزمون');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+    ('RAW','assembly','PIN','پین پرچ بغل','عدد',12),('SIDE','assembly','PIN','پرچ بغل','عدد',4),('PRE-BLADE','assembly','','پیش تولید تیغ','عدد',3);
+   INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+    ('S-V','stapler:پین پرچ بغل','stapler','پین پرچ بغل','raw','PIN','ES018','عدد','linked'),
+    ('S-V','stapler:پین پرچ کارتریج','stapler','پین پرچ کارتریج','raw','','','عدد','unit_or_code_missing'),
+    ('S-V','stapler:تیغ استپلر','stapler','تیغ استپلر','raw','BLADE','ES015','عدد','linked'),
+    ('S-V','stapler:قفل','stapler','قفل','raw','LOCK','ES008','عدد','linked'),
+    ('S-V','stapler:پرچ بغل','stapler','پرچ بغل','module','','','عدد','linked'),
+    ('S-V','stapler:پرچ نهایی هولدر و فک فلزی','stapler','پرچ نهایی هولدر و فک فلزی','module','','','عدد','linked'),
+    ('S-V','stapler:پیش تولید تیغ','stapler','پیش تولید تیغ','module','','','عدد','linked');
+   INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+    ('S-V','stapler:پرچ بغل','stapler:پین پرچ بغل',2,1),
+    ('S-V','stapler:پرچ نهایی هولدر و فک فلزی','stapler:پرچ بغل',1,2),
+    ('S-V','stapler:پرچ نهایی هولدر و فک فلزی','stapler:پین پرچ کارتریج',2,3),
+    ('S-V','stapler:پیش تولید تیغ','stapler:تیغ استپلر',1,4),
+    ('S-V','stapler:پیش تولید تیغ','stapler:قفل',1,5);
+   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('SIDE','S-V','stapler:پرچ بغل'),('PRE-BLADE','S-V','stapler:پیش تولید تیغ');
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name)
+   VALUES('STP-P','STP-P','آذر 1405','استپلر 60P','STP-SRC','${rev}',2,6,'1405/09/01','1405/09/30','test','آزمون');`);
+  const stp=(await projection.readProductionPlanShortages(db)).plans.find(p=>p.planId==='STP-P');
+  assert.equal(stp.complete,true,JSON.stringify(stp.issues));
+  assert.deepEqual(
+   ['ES018','ES008','ES015'].map(code=>{
+    const l=stp.lines.find(r=>r.itemCode===code);
+    return [l.required,l.moduleOffset,l.shortage];
+   }),
+   [[24,8,4],[6,3,3],[6,3,3]]
+  );
+  assert.ok(stp.preproduction);
+  assert.equal(stp.preproduction.summary.totalCoveredUnits,7);
+ }finally{sql.close();}
+});

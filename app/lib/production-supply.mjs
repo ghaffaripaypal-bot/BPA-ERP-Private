@@ -84,6 +84,45 @@ export async function reservationStock(db,{excludeOrderId='',restoredRecordId=''
  }
  return applyReservationStock(raw,excludeOrderId,exactStockCatalogId);
 }
+function otherVariantReason(stageName,preproduction){
+ if(/پلی\s*کربنات/.test(stageName))return 'گونهٔ پلی‌کربنات (غیرهم‌گونه با BOM انتخابی)';
+ if(/استیل/.test(stageName))return 'گونهٔ استیل (غیرهم‌گونه با BOM انتخابی)';
+ if(/ولو\s*(?:4|چهار)\s*تکه/.test(stageName))return 'گونهٔ ولو چهارتکه (غیرهم‌گونه با BOM انتخابی)';
+ if(/ولو\s*(?:یک|1)\s*تکه/.test(stageName))return 'گونهٔ ولو یک‌تکه (غیرهم‌گونه با BOM انتخابی)';
+ if(/ماژول\s*1\s*سایز/.test(stageName)&&preproduction?.branches?.some(b=>/استیل/.test(b.branchTitle)))
+  return 'گونهٔ پلی‌کربنات (غیرهم‌گونه با BOM انتخابی)';
+ return 'گونهٔ دیگر همین محصول (خارج از مسیر BOM انتخابی)';
+}
+
+function collectOtherAssemblyStock({stocks,eligibleModules,preproduction,options,allowed,byKey,canonicalKey,allocations}){
+ const activeStageKeys=new Set((preproduction?.branches||[]).flatMap(b=>b.stages.map(s=>s.stageKey)));
+ const allocatedReadyIds=new Set(allocations.filter(a=>a.kind==='ready').map(a=>a.itemId));
+ const grouped=new Map();
+ const addRow=(key,entity,stock,category,shortTag,reason)=>{
+  const qty=Number(stock.current_qty);
+  if(!Number.isSafeInteger(qty)||qty<=0||stock.unit!==entity.unit)return;
+  const entry=grouped.get(key)||{stageKey:key,stageName:entity.name,unit:entity.unit,lotCount:0,lotQty:0,baselineQty:0,onHandQty:0,category,shortTag,reason};
+  if(String(stock.lot_number||'').trim()){entry.lotCount+=1;entry.lotQty+=qty;}
+  else{entry.baselineQty+=qty;}
+  entry.onHandQty=entry.lotQty+entry.baselineQty;
+  grouped.set(key,entry);
+ };
+ for(const s of stocks){
+  if(s.warehouse_code!=='WH-ASSEMBLY'||s.version_id!==options.versionId||allocatedReadyIds.has(s.id))continue;
+  const key=canonicalKey(s),entity=byKey.get(key);
+  if(!allowed.has(key)||entity?.kind!=='ready')continue;
+  addRow(key,entity,s,'ready_packaging','بسته‌بندی','محصول بسته‌بندی‌شده در مونتاژ (صرفاً جهت رویت؛ از ابلاغ جدید کسر نمی‌شود)');
+ }
+ if(preproduction&&!preproduction.ambiguous&&activeStageKeys.size>0){
+  for(const s of eligibleModules){
+   const key=canonicalKey(s),entity=byKey.get(key);
+   if(!entity||entity.kind!=='module'||!allowed.has(key)||activeStageKeys.has(key))continue;
+   addRow(key,entity,s,'other_variant','گونهٔ دیگر',otherVariantReason(entity.name,preproduction));
+  }
+ }
+ return [...grouped.values()].sort((a,b)=>(a.category==='ready_packaging'?0:1)-(b.category==='ready_packaging'?0:1)||a.stageName.localeCompare(b.stageName,'fa'));
+}
+
 /** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,planSourceReview?:boolean,explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
 export async function supplyForOrder(db,value,supplyOptions={}){
  const {virtualUsed=new Map(),warehouseIds=null,stockScope='operational',monthlyDemand=false,planSourceReview=false,explainCoverage=false,cache}=supplyOptions;
@@ -228,7 +267,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    tree={...definition,roots:[],unanchoredKeys};
   }
  }
- let readyCount=0,unresolvedPreproduction=false,unresolvedTreeDemand=false;
+ let readyCount=0,unresolvedPreproduction=false,unresolvedTreeDemand=false,preproduction=null;
  const readyStocks=stocks.filter(s=>!monthlyDemand&&s.flow_kind==='ready'&&[order.id,order.orderCode].includes(s.source_work_order)&&s.source_product===order.productName);
  for(const s of tree?[]:readyStocks){
   if(remainingTarget>0&&Number(s.current_qty)>0)for(const line of grouped.values()){
@@ -271,7 +310,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   if(tree){
    const graphStock=[...documentedModules,...readyStocks.filter(s=>s.version_id===options.versionId)]
     .map(s=>({...s,recipeRevisionMismatch:Boolean(s.source_recipe_revision)||(s.id.startsWith('ASMOUT-')&&!s.source_record_id)}));
-   ({unresolvedTreeDemand}=applyPlanningTree({tree,catalog,grouped,stock:graphStock,remainingTarget,canonicalKey,
+   ({unresolvedTreeDemand,preproduction}=applyPlanningTree({tree,catalog,grouped,stock:graphStock,remainingTarget,canonicalKey,
     allocations,issues,explain,recordPreproduction}));
   }else{
   const moduleCandidates=documentedModules.filter(s=>s.available>0);
@@ -290,6 +329,17 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;
    allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents){grouped.get(c).moduleOffset+=q*qty;explain(c,s.warehouse_code,'module',q*qty);}
   }
+  }
+  if(planningInputs){
+   const otherAssemblyStock=collectOtherAssemblyStock({stocks,eligibleModules,preproduction,options,allowed,byKey,canonicalKey,allocations});
+   if(preproduction||otherAssemblyStock.length){
+    preproduction=preproduction
+     ?{productName:order.productName,targetCount:remainingTarget,...preproduction,otherAssemblyStock}
+     :{productName:order.productName,targetCount:remainingTarget,rootNames:[],ambiguous:false,uncertain:false,
+       summary:{stageCount:0,stockedStageCount:0,coveredStageCount:0,totalCoveredUnits:0,totalRemainingRawUnits:0,branchCoverageBreakdown:[]},
+       branches:[],otherAssemblyStock};
+    if(!preproduction.branches.length&&!preproduction.otherAssemblyStock.length)preproduction=null;
+   }
   }
  }
  for(const line of grouped.values()){
@@ -325,7 +375,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  }
  if(revisionRow&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==readRevision)throw Error('PRODUCTION_RESERVATION_CONFLICT');
  const ownReservedByItemId=new Map(stocks.map(s=>[s.id,s.ownReserved]));
- return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,...(stockScope==='all-active'?{unresolvedPreproduction,unresolvedTreeDemand}:{}),complete:issues.length===0,ownReservedByItemId};
+ return{...order,readRevision,remainingTarget,produced:Number(produced?.qty||0),lines:[...grouped.values()],allocations,issues,moduleReferences:approved.references,sourceApprovals:approved.approvals,...(stockScope==='all-active'?{unresolvedPreproduction,unresolvedTreeDemand,preproduction}:{}),complete:issues.length===0,ownReservedByItemId};
 }
 /** @param {{orderId?:string,planId?:string,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} options */
 export async function productionSupplyProjection(db,options={}){

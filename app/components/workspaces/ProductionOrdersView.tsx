@@ -327,7 +327,19 @@ export function ProductionOrdersView({
             </label>
           </div>
           {canViewPlanStock && selectedPlan && selectedBomRevision && previewTargetCount !== null && previewTargetCount <= remainingCount &&
-            <OrderPlanScenario key={JSON.stringify([selectedPlan.id,selectedBomRevision.id,previewTargetCount])} planId={selectedPlan.id} bomRevisionId={selectedBomRevision.id} targetCount={previewTargetCount} revision={shortageRevision}/>}
+            <OrderPlanScenario
+              key={JSON.stringify([selectedPlan.id,selectedBomRevision.id,previewTargetCount])}
+              planId={selectedPlan.id}
+              bomRevisionId={selectedBomRevision.id}
+              targetCount={previewTargetCount}
+              revision={shortageRevision}
+              productName={selectedPlan.productName}
+              planCode={selectedPlan.planCode}
+              planMonth={selectedPlan.planMonth}
+              planTargetCount={selectedPlan.targetCount}
+              bomName={selectedBomRevision.bomName || ""}
+              bomRevisionNo={selectedBomRevision.revisionNo}
+            />}
           {selectedPlan && selectedBomRevision && previewTargetCount !== null && previewTargetCount > remainingCount &&
             <p className="form-hint">تعداد واردشده بیشتر از ماندهٔ قابل ابلاغ است.</p>}
           {canViewPlanStock && selectedPlan && selectedBomRevision && previewTargetCount === null && remainingCount > 0 &&

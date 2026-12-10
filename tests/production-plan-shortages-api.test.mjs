@@ -494,3 +494,115 @@ test('BPD-10 PC/steel coexistence and optical 12 deduplication produce exact mon
   assert.equal(byCode(afterPress,'ET027').moduleOffset,1);
  }finally{f.close();}
 });
+
+test('BPD-5 monthly and announcement GET expose structured preproduction without leaking raw lot IDs, stock IDs, or hidden item names',async()=>{
+ const f=shortageFixture();
+ try{
+  f.sql.exec(`DELETE FROM production_orders;
+   DELETE FROM production_plans;
+   DELETE FROM inventory_items;
+   UPDATE bom_revisions SET status='archived' WHERE status='active';
+   INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+    VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0)
+    ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1;
+   INSERT INTO products(id,code,name,family) VALUES('BPD5','BPD-5','تروکار 5 دوقلو','تروکار');
+   INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('BPD5-BOM1','BPD5',1,'available'),('BPD5-BOM2','BPD5',2,'active');
+   INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+    VALUES('BPD5-TREE','BPD5-API-HASH','1405/07/29','آزمون API پیش‌تولید مونتاژ','test','آزمون');`);
+  const cat=f.sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')");
+  const ent=f.sql.prepare("INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('BPD5-TREE',?,'trocar',?,?,?,?,?,?)");
+  const edge=f.sql.prepare("INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('BPD5-TREE',?,?,?,?)");
+  const bom=f.sql.prepare("INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,catalog_item_id,unit,quantity) VALUES(?,?,?,?,?,'عدد',?)");
+  for(const [id,code,name] of [
+   ['ET004','ET004','شفت استیل سایز 5'],['ET052','ET052','شفت پلی کربنات 5'],['ET009','ET009','تیغ سایز 5'],
+   ['ET026','ET026','شیر'],['ET027','ET027','مغزی'],['ET023','ET023','کانولا سایز 5'],
+   ['ET028','ET028','در کانولا سایز 5'],['ET032','ET032','سیلیکون کوچک'],['ET033','ET033','سیلیکون بزرگ'],
+   ['CAT-F6DA029B-2','ET058','تایوک چاپدار تروکار سایز 5'],
+  ]){
+   cat.run(id,code,name);
+   if(id!=='CAT-F6DA029B-2')ent.run('trocar:'+name,name,'raw',id,code,'عدد','linked');
+  }
+  ent.run('trocar:تایوک 5','تایوک 5','raw','','','','unit_or_code_missing');
+  for(const [name,kind] of [
+   ['بسته بندی سایز 5 دوقلو','ready'],['بسته بندی سایز 5 دوقلو استیل','ready'],
+   ['ماندرن پلی کربنات سایز 5','module'],['پیش تولید ماژول 1 سایز 5','module'],
+   ['ماندرن استیل سایز 5','module'],['پیش تولید ماژول 1 استیل سایز 5','module'],
+   ['پرس کانولا سایز 5','module'],['پیش تولید کانولا سایز 5','module'],['کانولا شیرخورده سایز 5','module'],
+  ])ent.run('trocar:'+name,name,kind,'','','عدد','linked');
+  const k=n=>'trocar:'+n;
+  for(const [p,c,q,r] of [
+   ['پیش تولید ماژول 1 سایز 5','شفت پلی کربنات 5',1,5],['پیش تولید ماژول 1 سایز 5','تیغ سایز 5',1,4],
+   ['ماندرن پلی کربنات سایز 5','پیش تولید ماژول 1 سایز 5',1,14],
+   ['پیش تولید ماژول 1 استیل سایز 5','شفت استیل سایز 5',1,11],['پیش تولید ماژول 1 استیل سایز 5','تیغ سایز 5',1,10],
+   ['ماندرن استیل سایز 5','پیش تولید ماژول 1 استیل سایز 5',1,22],
+   ['کانولا شیرخورده سایز 5','شیر',1,30],['کانولا شیرخورده سایز 5','کانولا سایز 5',1,31],
+   ['پیش تولید کانولا سایز 5','کانولا شیرخورده سایز 5',1,32],['پیش تولید کانولا سایز 5','مغزی',1,33],
+   ['پرس کانولا سایز 5','پیش تولید کانولا سایز 5',1,34],['پرس کانولا سایز 5','در کانولا سایز 5',1,35],
+   ['پرس کانولا سایز 5','سیلیکون کوچک',1,36],['پرس کانولا سایز 5','سیلیکون بزرگ',1,37],
+   ['بسته بندی سایز 5 دوقلو','ماندرن پلی کربنات سایز 5',1,56],['بسته بندی سایز 5 دوقلو','پرس کانولا سایز 5',2,57],
+   ['بسته بندی سایز 5 دوقلو','تایوک 5',0.004,61],
+   ['بسته بندی سایز 5 دوقلو استیل','ماندرن استیل سایز 5',1,65],['بسته بندی سایز 5 دوقلو استیل','پرس کانولا سایز 5',2,66],
+   ['بسته بندی سایز 5 دوقلو استیل','تایوک 5',0.004,69],
+  ])edge.run(k(p),k(c),q,r);
+  for(const [id,code,name,qty] of [
+   ['ET004','ET004','شفت استیل سایز 5','1'],['ET009','ET009','تیغ سایز 5','1'],
+   ['ET026','ET026','شیر','2'],['ET027','ET027','مغزی','2'],
+   ['ET023','ET023','کانولا سایز 5','2'],['ET028','ET028','در کانولا سایز 5','2'],
+   ['ET032','ET032','سیلیکون کوچک','2'],['ET033','ET033','سیلیکون بزرگ','2'],
+   ['CAT-F6DA029B-2','ET058','تایوک چاپدار تروکار سایز 5','1'],
+  ])bom.run('B1-'+code,'BPD5-BOM1',name,code,id,qty);
+  f.sql.exec(`
+   INSERT INTO warehouses(id,code,name) VALUES('raw','WH-RAW','مواد آزمون');
+   INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES
+    ('RAW-ET026','raw','ET026','شیر','عدد',4000),('RAW-ET023','raw','ET023','کانولا سایز 5','عدد',4000),
+    ('RAW-ET027','raw','ET027','مغزی','عدد',4000),('RAW-ET028','raw','ET028','در کانولا سایز 5','عدد',4000),
+    ('RAW-ET032','raw','ET032','سیلیکون کوچک','عدد',4000),('RAW-ET033','raw','ET033','سیلیکون بزرگ','عدد',4000),
+    ('RAW-ET009','raw','ET009','تیغ سایز 5','عدد',500),('RAW-ET004','raw','ET004','شفت استیل سایز 5','عدد',500),
+    ('RAW-ET058','raw','CAT-F6DA029B-2','تایوک چاپدار تروکار سایز 5','عدد',2000);
+   INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty,lot_number) VALUES
+    ('STK-SECRET-1','assembly','نام-محرمانه-کانولا-۱','assembly_module','عدد',145,'LOT-SECRET-991'),
+    ('STK-SECRET-2','assembly','نام-محرمانه-کانولا-۲','assembly_module','عدد',200,'LOT-SECRET-992'),
+    ('STK-SECRET-3','assembly','نام-محرمانه-استیل','assembly_module','عدد',950,'LOT-SECRET-993'),
+    ('STK-SECRET-BASE','assembly','ماندرن استیل سایز 5','assembly_module','عدد',1419,''),
+    ('STK-SECRET-PC','assembly','نام-محرمانه-پلی‌کربنات','assembly_module','عدد',84,'LOT-SECRET-994'),
+    ('STK-SECRET-READY','assembly','نام-محرمانه-بسته‌بندی','assembly_module','عدد',66,'LOT-SECRET-995');
+   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES
+    ('STK-SECRET-1','BPD5-TREE','trocar:پیش تولید کانولا سایز 5'),
+    ('STK-SECRET-2','BPD5-TREE','trocar:پیش تولید کانولا سایز 5'),
+    ('STK-SECRET-3','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+    ('STK-SECRET-BASE','BPD5-TREE','trocar:ماندرن استیل سایز 5'),
+    ('STK-SECRET-PC','BPD5-TREE','trocar:ماندرن پلی کربنات سایز 5'),
+    ('STK-SECRET-READY','BPD5-TREE','trocar:بسته بندی سایز 5 دوقلو');
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name,created_at)
+   VALUES('PLAN-BPD5','AP-1405-09','آذر ۱۴۰۵','تروکار 5 دوقلو','BPD5','BPD5-BOM1',1,2000,'1405/09/01','1405/09/25','test','test','2026-12-01');
+  `);
+  const before=f.sql.prepare('SELECT total_changes() n').get().n;
+  const previewPath='/api/production-plan-shortages?previewPlanId=PLAN-BPD5&previewBomRevisionId=BPD5-BOM1&previewTargetCount=1000';
+  const previewRes=await f.route.GET(f.request(previewPath,'SYN-planner'));
+  assert.equal(previewRes.status,200,await previewRes.clone().text());
+  const previewBody=await previewRes.json();
+  const pre=previewBody.scenario.preproduction;
+  assert.equal(pre.summary.stageCount,5);
+  assert.equal(pre.summary.totalCoveredUnits,1345);
+  assert.equal(pre.summary.totalRemainingRawUnits,1655);
+  assert.equal(pre.branches[0].stages[1].lotCount,2);
+  assert.equal(pre.branches[1].stages[0].baselineQty,1419);
+  assert.equal(pre.otherAssemblyStock.length,2);
+  assert.doesNotMatch(JSON.stringify(previewBody),/LOT-SECRET|STK-SECRET|نام-محرمانه/);
+
+  for(const session of ['SYN-owner','SYN-planner']){
+   const monthlyRes=await f.route.GET(f.request('/api/production-plan-shortages',session));
+   assert.equal(monthlyRes.status,200,await monthlyRes.clone().text());
+   const monthlyBody=await monthlyRes.json();
+   const planPre=monthlyBody.plans.find(p=>p.planId==='PLAN-BPD5').preproduction;
+   assert.equal(planPre.summary.stageCount,5);
+   assert.equal(planPre.otherAssemblyStock.length,2);
+   assert.doesNotMatch(JSON.stringify(monthlyBody),/LOT-SECRET|STK-SECRET|نام-محرمانه/);
+  }
+  // SYN-owner lacks work-orders record permission, so preview fails closed; SYN-other lacks all permissions.
+  assert.equal((await f.route.GET(f.request(previewPath,'SYN-owner'))).status,403);
+  assert.equal((await f.route.GET(f.request(previewPath,'SYN-other'))).status,403);
+  assert.equal((await f.route.GET(f.request('/api/production-plan-shortages','SYN-other'))).status,403);
+  assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
+ }finally{f.close();}
+});

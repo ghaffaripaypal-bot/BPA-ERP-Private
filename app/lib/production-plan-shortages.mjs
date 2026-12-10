@@ -83,6 +83,127 @@ function documentedLines(parts,exact,{includePlanningEstimate=false}={}){
  });
 }
 
+function mergeStageStatus({uncertain,stageNeed,remainingToBuild,hasChildren,coveredQty}){
+ if(uncertain)return 'uncertain';
+ if(stageNeed===0)return 'no_new_need';
+ if(remainingToBuild===0)return 'full_coverage';
+ if(hasChildren)return coveredQty>0?'partial_cascade':'cascade_to_child';
+ return 'build_from_raw';
+}
+
+function mergePlanPreproduction(parts,{exact}){
+ const preparts=parts.map(part=>part.preproduction).filter(Boolean);
+ if(!preparts.length)return null;
+ const activeStageKeys=new Set(preparts.flatMap(p=>(p.branches||[]).flatMap(b=>b.stages.map(s=>s.stageKey))));
+ const otherMap=new Map();
+ for(const p of preparts){
+  for(const item of p.otherAssemblyStock||[]){
+   if(activeStageKeys.has(item.stageKey)||otherMap.has(item.stageKey))continue;
+   otherMap.set(item.stageKey,{...item});
+  }
+ }
+ const otherAssemblyStock=[...otherMap.values()].sort((a,b)=>
+  (a.category==='ready_packaging'?0:1)-(b.category==='ready_packaging'?0:1)||a.stageName.localeCompare(b.stageName,'fa'));
+ const targetCount=preparts.reduce((sum,p)=>sum+(Number(p.targetCount)||0),0);
+ const rootNames=[...new Set(preparts.flatMap(p=>p.rootNames||[]))];
+ if(preparts.some(p=>p.ambiguous)){
+  return {
+   productName:preparts[0].productName||'',targetCount,rootNames,ambiguous:true,uncertain:true,
+   summary:{stageCount:0,stockedStageCount:0,coveredStageCount:0,totalCoveredUnits:null,totalRemainingRawUnits:null,branchCoverageBreakdown:[]},
+   branches:[],otherAssemblyStock,
+  };
+ }
+ const branchMap=new Map();
+ for(const p of preparts){
+  for(const b of p.branches||[]){
+   let bEntry=branchMap.get(b.branchKey);
+   if(!bEntry){
+    bEntry={
+     branchKey:b.branchKey,branchTitle:b.branchTitle,shortTitle:b.shortTitle,tone:b.tone,
+     multiplier:b.multiplier,totalNeed:0,unit:b.unit,stageMap:new Map(),
+    };
+    branchMap.set(b.branchKey,bEntry);
+   }
+   bEntry.totalNeed+=Number(b.totalNeed)||0;
+   for(const s of b.stages||[]){
+    let sEntry=bEntry.stageMap.get(s.stageKey);
+    if(!sEntry){
+     sEntry={
+      stageKey:s.stageKey,stageName:s.stageName,
+      parentStageKey:s.parentStageKey,parentStageName:s.parentStageName,
+      depth:s.depth,multiplier:s.multiplier,effectiveMultiplier:s.effectiveMultiplier,unit:s.unit,
+      lotCount:s.lotCount,lotQty:s.lotQty,baselineQty:s.baselineQty,onHandQty:s.onHandQty,
+      firstAvailableQty:s.availableQty,lastAvailableQty:s.availableQty,lastCoveredQty:s.coveredQty||0,
+      grossNeed:Number(s.grossNeed)||0,stageNeed:Number(s.stageNeed)||0,
+      coveredQty:(!exact||s.uncertain)?null:(s.coveredQty||0),
+      remainingToBuild:(!exact||s.uncertain)?null:(s.remainingToBuild||0),
+      hasChildren:Boolean(s.hasChildren),uncertain:Boolean(!exact||s.uncertain),
+     };
+     bEntry.stageMap.set(s.stageKey,sEntry);
+    }else{
+     sEntry.grossNeed+=Number(s.grossNeed)||0;
+     sEntry.stageNeed+=Number(s.stageNeed)||0;
+     sEntry.uncertain=sEntry.uncertain||Boolean(!exact||s.uncertain);
+     sEntry.lastAvailableQty=s.availableQty;
+     sEntry.lastCoveredQty=s.coveredQty||0;
+     if(sEntry.uncertain){
+      sEntry.coveredQty=null;
+      sEntry.remainingToBuild=null;
+     }else{
+      sEntry.coveredQty=(sEntry.coveredQty||0)+(s.coveredQty||0);
+      sEntry.remainingToBuild=(sEntry.remainingToBuild||0)+(s.remainingToBuild||0);
+     }
+    }
+   }
+  }
+ }
+ const branches=[...branchMap.values()].map(bEntry=>{
+  const stages=[...bEntry.stageMap.values()].map(sEntry=>{
+   const remainingFree=Math.max(0,(sEntry.lastAvailableQty||0)-(sEntry.lastCoveredQty||0));
+   const availableQty=sEntry.uncertain
+    ?sEntry.firstAvailableQty
+    :Math.min(sEntry.onHandQty,(sEntry.coveredQty||0)+remainingFree);
+   return {
+    stageKey:sEntry.stageKey,stageName:sEntry.stageName,
+    parentStageKey:sEntry.parentStageKey,parentStageName:sEntry.parentStageName,
+    depth:sEntry.depth,multiplier:sEntry.multiplier,effectiveMultiplier:sEntry.effectiveMultiplier,unit:sEntry.unit,
+    lotCount:sEntry.lotCount,lotQty:sEntry.lotQty,baselineQty:sEntry.baselineQty,onHandQty:sEntry.onHandQty,
+    availableQty,grossNeed:sEntry.grossNeed,stageNeed:sEntry.stageNeed,
+    coveredQty:sEntry.coveredQty,remainingToBuild:sEntry.remainingToBuild,
+    hasChildren:sEntry.hasChildren,uncertain:sEntry.uncertain,
+    status:mergeStageStatus(sEntry),
+   };
+  });
+  const branchUncertain=stages.some(s=>s.uncertain);
+  const coveredTotal=branchUncertain?null:stages.reduce((sum,s)=>sum+(s.coveredQty||0),0);
+  const leafRows=stages.filter(s=>!s.hasChildren);
+  const remainingRawBuild=branchUncertain?null:(leafRows.length?leafRows:stages.slice(-1)).reduce((sum,s)=>sum+(s.remainingToBuild||0),0);
+  return {
+   branchKey:bEntry.branchKey,branchTitle:bEntry.branchTitle,shortTitle:bEntry.shortTitle,tone:bEntry.tone,
+   multiplier:bEntry.multiplier,totalNeed:bEntry.totalNeed,unit:bEntry.unit,
+   coveredTotal,remainingRawBuild,uncertain:branchUncertain,stages,
+  };
+ }).sort((a,b)=>b.multiplier-a.multiplier||a.branchTitle.localeCompare(b.branchTitle,'fa'));
+ const allStages=branches.flatMap(b=>b.stages);
+ if(!allStages.length&&!otherAssemblyStock.length)return null;
+ const uncertain=!exact||preparts.some(p=>p.uncertain)||branches.some(b=>b.uncertain);
+ const totalCoveredUnits=uncertain?null:branches.reduce((sum,b)=>sum+(b.coveredTotal||0),0);
+ const totalRemainingRawUnits=uncertain?null:branches.reduce((sum,b)=>sum+(b.remainingRawBuild||0),0);
+ return {
+  productName:preparts[0].productName||'',targetCount,rootNames,ambiguous:false,uncertain,
+  summary:{
+   stageCount:allStages.length,
+   stockedStageCount:allStages.filter(s=>s.onHandQty>0).length,
+   coveredStageCount:uncertain?0:allStages.filter(s=>(s.coveredQty||0)>0).length,
+   totalCoveredUnits,totalRemainingRawUnits,
+   branchCoverageBreakdown:uncertain?[]:branches.map(b=>({
+    branchKey:b.branchKey,shortTitle:b.shortTitle,covered:b.coveredTotal||0,remainingRawBuild:b.remainingRawBuild||0,totalNeed:b.totalNeed,
+   })),
+  },
+  branches,otherAssemblyStock,
+ };
+}
+
 export async function readProductionOrderShortagePreview(db,{planId,bomRevisionId,targetCount}){
  const before=await projectionState(db);
  if(!Number.isSafeInteger(targetCount)||targetCount<=0)throw problem(400,'تعداد پیش‌نمایش باید عدد صحیح مثبت باشد.');
@@ -111,9 +232,10 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
  const demandGap=unquantifiedDemand(part.issues);
  const exact=!sharedUnsafe&&!demandGap;
  const lines=documentedLines([part],exact);
+ const preproduction=mergePlanPreproduction([part],{exact});
  const issues=sharedUnsafe?[...part.issues,{reason:planIssueLabels['shared-supply-uncertain']}]:part.issues;
  return {planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,complete:exact&&!part.unresolvedTreeDemand&&lines.every(l=>l.shortage!==null),
-  documentedOnly:demandGap||part.unresolvedTreeDemand,issues,lines};
+  documentedOnly:demandGap||part.unresolvedTreeDemand,issues,lines,...(preproduction?{preproduction}:{})};
 }
 
 
@@ -261,9 +383,10 @@ export async function readProductionPlanShortages(db){
   const documentedOnly=demandGap||parts.some(part=>part.unresolvedTreeDemand);
   const exact=!sharedUnsafe&&!demandGap;
   const lines=documentedLines(parts,exact,{includePlanningEstimate:true});
+  const preproduction=mergePlanPreproduction(parts,{exact});
   return {planId:plan.id,complete:exact&&!documentedOnly&&lines.every(line=>line.shortage!==null),documentedOnly,...(estimatedBomRevisionNo?{estimatedBomRevisionNo}:{}),
    issues:sharedUnsafe?[...issues,{reason:planIssueLabels['shared-supply-uncertain']}]:issues,
    sources:parts.map(p=>({id:p.id,bomRevisionId:p.bomRevisionId,bomRevisionNo:p.bomRevisionNo})),
-   lines};
+   lines,...(preproduction?{preproduction}:{})};
  }),basis:'exact-bom-all-active-warehouses-and-documentary-preproduction'};
 }
