@@ -2,6 +2,7 @@ import {parseIntegerInput} from './integer-input.mjs';
 import {normalizeModuleText} from './module-context.mjs';
 import {STAPLER_STAGES,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
 import {incomingQcScope,incomingSourceIsExempt} from './qc-incoming-policy.mjs';
+import {qcChangedPartStage,qcPartStageVersions} from './qc-workspace.mjs';
 export const qcCount=value=>{const p=parseIntegerInput(value,0);return p.valid&&!p.empty?p.value:null;};
 export function resizeQcTotal(visits,value){
  const total=qcCount(value);if(total==null)return visits;
@@ -62,8 +63,14 @@ export function qcPartChoices(catalog,templates,sources,stage,policies=[],links=
  // Keep source-coded parts visible even while their QC reference needs review.
  // Registration still requires one approved template for the selected item.
  const codes=new Set(sources.filter(s=>s.stage===stage&&s.entityCode).map(s=>s.entityCode));
- const ids=new Set(templates.filter(t=>t.stage===target&&(stage==='imported'?t.sourceType==='imported':t.sourceType!=='imported')).map(t=>t.catalogItemId));
- const rows=catalog.filter(p=>stage==='incoming'?incomingQcScope(p,templates,sources,policies).status==='required':codes.has(p.code)||ids.has(p.id));
+ const ids=new Set(templates.filter(t=>t.stage===target&&!qcChangedPartStage(t)&&(stage==='imported'?t.sourceType==='imported':t.sourceType!=='imported')).map(t=>t.catalogItemId));
+ const placements=qcPartStageVersions(templates);
+ const rows=catalog.filter(p=>{
+  if(stage==='incoming')return incomingQcScope(p,templates,sources,policies).status==='required';
+  const placement=placements.get(p.id);
+  if(placement && ['imported','injection'].includes(stage))return placement.length===1 && qcChangedPartStage(placement[0])===stage;
+  return codes.has(p.code)||ids.has(p.id);
+ });
  if(['incoming','injection','imported'].includes(stage))for(const source of sources.filter(s=>s.stage===stage&&s.key&&(stage!=='incoming'||!incomingSourceIsExempt(s,catalog,policies,links))&&(s.importIssues?.length||!catalog.some(row=>row.code===s.entityCode))))
   rows.push({id:`source:${source.key}`,code:source.entityCode||'بی‌کد',name:`${source.label} · مرجع ${source.key.slice(0,8)}`,sourceKey:source.key,sourceIssues:source.importIssues});
  return rows;

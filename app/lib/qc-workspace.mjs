@@ -7,10 +7,60 @@ export const qcSections = [
 export const qcSection = value => qcSections.some(([id]) => id === value) ? value : 'in_process';
 const normalize = value => normalizeSelectSearch(value).replace(/\u200c/g, ' ').replace(/\s+/g, ' ');
 
+/** @returns {'imported' | 'injection' | ''} */
+export function qcPartStage(stage, sourceType) {
+  if (stage === 'incoming' && sourceType === 'imported') return 'imported';
+  return stage === 'injection' && sourceType === 'injection' ? 'injection' : '';
+}
+
+export function qcChangedPartStage(template) {
+  if (!template.catalogItemId || !template.sourceTemplateId) return '';
+  const layout = JSON.parse(template.layoutJson || '{}');
+  return layout.partStageChange === true && !layout.sourceKey ? qcPartStage(template.stage, template.sourceType) : '';
+}
+
+// An approved correction governs placement even when the latest version is
+// paused. Only an approved successor can replace the existing placement.
+export function qcPartStageVersions(templates) {
+  const revisions = templates.filter(t => t.governanceStatus === 'Official Controlled Current'
+    && Number(t.ready) === 1 && qcChangedPartStage(t));
+  const predecessors = new Set(revisions.map(t => t.sourceTemplateId));
+  const byCatalogId = new Map();
+  for (const revision of revisions) {
+    if (predecessors.has(revision.id)) continue;
+    byCatalogId.set(revision.catalogItemId, [...(byCatalogId.get(revision.catalogItemId) || []), revision]);
+  }
+  return byCatalogId;
+}
+
+// Same current-version selector in write transactions, where the database
+// must recheck the read decision before recording an inspection or approval.
+export function qcPartStageVersionsSql() {
+  const approved = alias => `${alias}.governance_status='Official Controlled Current' AND ${alias}.erp_ready=1
+    AND json_extract(${alias}.layout_json, '$.partStageChange')=1 AND COALESCE(json_extract(${alias}.layout_json, '$.sourceKey'), '')=''
+    AND ((${alias}.stage='incoming' AND ${alias}.source_type='imported') OR (${alias}.stage='injection' AND ${alias}.source_type='injection'))`;
+  return `SELECT q.id, q.is_active FROM qc_templates q JOIN qc_template_versions v ON v.template_id=q.id
+    WHERE q.catalog_item_id=? AND v.source_template_id<>'' AND ${approved('q')}
+    AND NOT EXISTS (SELECT 1 FROM qc_templates n JOIN qc_template_versions nv ON nv.template_id=n.id
+      WHERE n.catalog_item_id=q.catalog_item_id AND nv.source_template_id=q.id AND ${approved('n')})`;
+}
+
+// Approval is for the stage, scope and ordered set of criteria the reviewer
+// opened. Use the same SQLite representation when reading and confirming it.
+export function qcPartStageReviewSql(alias) {
+  return `json_array(${alias}.name,${alias}.stage,${alias}.source_type,${alias}.product_pattern,${alias}.module_pattern,
+    ${alias}.is_active,${alias}.catalog_item_id,${alias}.layout_json,
+    (SELECT json_group_array(json_array(id,sort_order,category,criterion,specification,result_type,options_json,min_value,max_value,unit,method_tool,check_frequency,is_required))
+      FROM (SELECT * FROM qc_template_items WHERE template_id=${alias}.id ORDER BY sort_order,id)))`;
+}
+
 // A missing or ambiguous mapping must not select the first approximate template.
 export function resolveQcTemplate(templates, entity) {
   const stage = entity.stage === 'imported' ? 'incoming' : entity.stage;
-  const candidates = templates.filter(t => Number(t.isActive) === 1
+  const correction = entity.catalogItemId && !entity.sourceKey && ['imported','injection'].includes(entity.stage)
+    ? qcPartStageVersions(templates).get(entity.catalogItemId) : null;
+  const eligible = correction ? (correction.length === 1 ? correction : []) : templates;
+  const candidates = eligible.filter(t => Number(t.isActive) === 1
     && t.governanceStatus === 'Official Controlled Current' && Number(t.ready) === 1
     && t.stage === stage && (entity.stage === 'imported' ? t.sourceType === 'imported' : t.sourceType !== 'imported')
     && (entity.sourceKey ? JSON.parse(t.layoutJson||'{}').sourceKey===entity.sourceKey

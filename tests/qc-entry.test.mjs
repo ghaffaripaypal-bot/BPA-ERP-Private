@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {qcCount,resizeQcTotal,qcWorkKind,qcProductionChoices,qcReferences,qcPartChoices,qcUnmatchedPartSources,qcSourceOperationName,qcAssemblyCriteria} from '../app/lib/qc-entry.mjs';
 import sourceTemplates from '../app/data/qc-source-templates.json' with {type:'json'};
+import {resolveQcTemplate} from '../app/lib/qc-workspace.mjs';
 test('editable QC totals accept Persian integers and preserve completed visit counts',()=>{
  assert.equal(qcCount('۱۲'),12);assert.equal(qcCount('-1'),null);assert.equal(qcCount('1.5'),null);
  const rows=[{sampleSize:4,inspectionTime:'08:00'},{sampleSize:3,inspectionTime:'09:00'}];
@@ -32,6 +33,31 @@ test('QC part selector works without inventory and isolates inspection stages',(
  assert.deepEqual(qcPartChoices(catalog,[{stage:'incoming',sourceType:'imported',catalogItemId:'C'}],sources,'imported').map(r=>r.id),['A','C']);
  const missing={key:'source-missing',stage:'injection',entityCode:'C9',label:'قطعهٔ مرجع'};
  assert.deepEqual(qcPartChoices(catalog,[],[missing],'injection').map(r=>r.id),['source:source-missing']);
+});
+test('a reviewed catalog part changes QC group only after approval and retains its exact placement across versions',()=>{
+ const et035=sourceTemplates.find(s=>s.key==='d607c7446ad96e2ee14d');
+ const es008=sourceTemplates.find(s=>s.entityCode==='ES008'&&s.stage==='imported');
+ const catalog=[{id:'P',code:'ET035'},{id:'OTHER',code:'ES008'}];
+ const existing={id:'old',stage:'incoming',sourceType:'imported',catalogItemId:'P',isActive:1,ready:1,governanceStatus:'Official Controlled Current',items:[{}]};
+ const corrected={...existing,id:'corrected',stage:'injection',sourceType:'injection',sourceTemplateId:'old',
+   layoutJson:JSON.stringify({partStageChange:true,source:et035.source}),items:et035.parameters};
+ const choices=(templates,stage)=>qcPartChoices(catalog,templates,[et035,es008],stage).map(r=>r.id);
+ const imported={stage:'imported',catalogItemId:'P'},injection={stage:'injection',catalogItemId:'P'};
+ const draft={...corrected,ready:0,governanceStatus:'Candidate'};
+ assert.deepEqual(choices([existing,draft],'imported'),['P','OTHER']);
+ assert.deepEqual(choices([existing,draft],'injection'),[]);
+ assert.equal(resolveQcTemplate([existing,draft],injection).template,null);
+ assert.deepEqual(choices([existing,corrected],'imported'),['OTHER']);
+ const independent={...et035,key:'independent-reference',importIssues:['کد مشترک']};
+ assert.deepEqual(qcPartChoices(catalog,[existing,corrected],[et035,es008,independent],'imported').map(r=>r.id),['OTHER','source:independent-reference']);
+ assert.equal(resolveQcTemplate([existing,corrected],imported).template,null);
+ assert.equal(resolveQcTemplate([existing,corrected],injection).template.id,'corrected');
+ const paused={...corrected,isActive:0};
+ assert.deepEqual(choices([existing,paused],'imported'),['OTHER']);
+ assert.equal(resolveQcTemplate([existing,paused],injection).template,null);
+ const next={...corrected,id:'new',sourceTemplateId:'corrected'};
+ assert.equal(resolveQcTemplate([existing,paused,next],injection).template.id,'new');
+ assert.deepEqual(choices([existing,paused,next],'imported'),['OTHER']);
 });
 test('imported QC highlights assembly criteria while retaining all source criteria',()=>{
  const items=[{id:'A',criterion:'شکل ظاهری',specification:'عدم شکستگی'},{id:'B',criterion:'عملکردی',specification:'نحوه صحیح جاگذاری و مونتاژ با قطعات'}];

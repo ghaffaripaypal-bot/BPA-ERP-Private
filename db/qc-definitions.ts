@@ -1,4 +1,5 @@
 import {qcLookups} from "../app/lib/qc-workspace-data.mjs";
+import {qcPartStage,qcPartStageReviewSql,qcPartStageVersionsSql} from "../app/lib/qc-workspace.mjs";
 import sourceTemplates from "../app/data/qc-source-templates.json";
 // Definition changes, deduplication and audit are one D1 transaction.
 type User = { id: string; displayName: string };
@@ -15,6 +16,7 @@ function canonical(value: unknown): string {
 }
 const locked = (row: Row) => row.governance_status === OFFICIAL || Number(row.used) > 0;
 const lockedMessage = "قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.";
+const stageChangedMessage = "مرحله یا مشخصه‌های نسخهٔ جاری تغییر کرده‌اند؛ فهرست را تازه‌سازی و دوباره بازبینی کنید.";
 
 export async function handleQcDefinition(d1: D1Database, user: User, payload: Row) {
   const action = value(payload, "action");
@@ -44,13 +46,16 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     templateId = String(item.template_id);
   }
   if (action !== "create-template" && action !== "import-source-template") {
-    before = await d1.prepare(`SELECT *, (EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id)
+    before = await d1.prepare(`SELECT *,
+      (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id=qc_templates.id) as source_template_id,
+      (EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id)
       OR EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as used
       FROM qc_templates WHERE id = ?`).bind(templateId).first<Row>();
     if (!before) throw new QcDefinitionError("قالب QC پیدا نشد.", 404);
     if (locked(before) && !["set-template-active", "clone-template", "link-source-catalog"].includes(action)) throw new QcDefinitionError(lockedMessage, 409);
   }
   const statements: D1PreparedStatement[] = [];
+  let partStageGuarded = false;
   const product = async (id: string) => {
     const row = await d1.prepare("SELECT id, name, family FROM products WHERE id = ? AND is_active = 1").bind(id).first<{ id: string; name: string; family: string }>();
     if (!row) throw new QcDefinitionError("محصول فعال را از فهرست انتخاب کنید.");
@@ -120,6 +125,8 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     statements.push(d1.prepare("INSERT INTO qc_template_versions (template_id, source_template_id) VALUES (?, ?)").bind(entityId, before ? templateId : ""));
     if (before) statements.push(d1.prepare("UPDATE qc_templates SET catalog_item_id=?,layout_json=? WHERE id=?").bind(before.catalog_item_id || '',before.layout_json || '{}',entityId));
   } else if (action === "save-template-mapping") {
+    if (JSON.parse(String(before?.layout_json || '{}')).partStageChange === true)
+      throw new QcDefinitionError("نگاشت نسخهٔ قطعه از شناسنامهٔ آن خوانده می‌شود.");
     const selected = await product(value(payload, "productId"));
     const modulePattern = value(payload, "modulePattern");
     if (!modulePattern) throw new QcDefinitionError("محدوده ماژول الزامی است.");
@@ -130,8 +137,33 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     if (!name || !["incoming", "injection", "in_process", "final"].includes(stage)) throw new QcDefinitionError("نام و مرحله معتبر الزامی است.");
     // A mapped product remains authoritative, including its display pattern.
     const selected = before?.product_id ? await product(String(before.product_id)) : null;
+    const sourceType = value(payload, "sourceType");
+    const layout = JSON.parse(String(before?.layout_json || '{}'));
+    const originalPartStage = qcPartStage(before?.stage, before?.source_type);
+    const changed = stage !== before?.stage || sourceType !== before?.source_type;
+    if (before?.catalog_item_id && ((changed && originalPartStage) || layout.partStageChange === true || value(payload, "expectedPartStage"))) {
+      if (!originalPartStage || !qcPartStage(stage, sourceType) || !before.source_template_id
+        || selected || layout.sourceKey || before.governance_status !== "Candidate") {
+        throw new QcDefinitionError("تغییر گروه فقط برای نسخهٔ پیش‌نویسِ متصل به کالای دقیق وارداتی یا تزریقی مجاز است.");
+      }
+      if (value(payload, "expectedPartStage") !== originalPartStage) throw new QcDefinitionError(stageChangedMessage, 409);
+      partStageGuarded = true;
+      statements.push(d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM qc_templates
+        WHERE id=? AND stage=? AND source_type=? AND layout_json=? AND governance_status='Candidate')
+        THEN 1 ELSE json_extract('[]', '$..QC_PART_STAGE_CHANGED') END`).bind(templateId, before.stage, before.source_type, before.layout_json));
+      if (changed) {
+        const base = await d1.prepare("SELECT stage,source_type,layout_json FROM qc_templates WHERE id=? AND catalog_item_id=?")
+          .bind(before.source_template_id,before.catalog_item_id).first<Row>();
+        if (!base) throw new QcDefinitionError("نسخهٔ مبنا با شناسنامهٔ این قطعه مطابقت ندارد.",409);
+        const baseLayout = JSON.parse(String(base.layout_json || '{}'));
+        const {partStageChange: _partStageChange, ...sourceLayout} = layout;
+        const changedFromBase = baseLayout.partStageChange === true || qcPartStage(base.stage, base.source_type) !== qcPartStage(stage, sourceType);
+        statements.push(d1.prepare("UPDATE qc_templates SET layout_json=? WHERE id=?")
+          .bind(JSON.stringify({...sourceLayout,partStageChange:changedFromBase || undefined}),templateId));
+      }
+    }
     statements.push(d1.prepare("UPDATE qc_templates SET name = ?, stage = ?, product_pattern = ?, module_pattern = ?, source_type = ?, erp_ready = 0 WHERE id = ?")
-      .bind(name, stage, selected?.name || value(payload, "productPattern") || "*", value(payload, "modulePattern") || "*", value(payload, "sourceType"), templateId));
+      .bind(name, stage, selected?.name || value(payload, "productPattern") || "*", value(payload, "modulePattern") || "*", sourceType, templateId));
   } else if (action === "set-template-active") {
     statements.push(d1.prepare("UPDATE qc_templates SET is_active = ? WHERE id = ?").bind(payload.isActive === true ? 1 : 0, templateId));
   } else if (action === "delete-template") {
@@ -172,6 +204,25 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
       || (row.result_type === "number" && row.min_value == null && row.max_value == null))) {
       throw new QcDefinitionError("مشخصه‌ها، استاندارد پذیرش و حدود عددی را طبق سند مرجع تکمیل کنید.");
     }
+    const layout = JSON.parse(String(before.layout_json || '{}'));
+    if (layout.partStageChange === true) {
+      const currentStage = qcPartStage(before.stage, before.source_type);
+      const review = value(payload, "partStageReview");
+      if (!before.catalog_item_id || !before.source_template_id || layout.sourceKey || !currentStage
+        || !review || value(payload, "expectedPartStage") !== currentStage) throw new QcDefinitionError(stageChangedMessage, 409);
+      partStageGuarded = true;
+      statements.push(d1.prepare(`WITH current AS (${qcPartStageVersionsSql()})
+        SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM current WHERE id<>?)
+        AND EXISTS (SELECT 1 FROM qc_templates base WHERE base.id=? AND base.catalog_item_id=?)
+        AND EXISTS (SELECT 1 FROM qc_templates q WHERE q.id=? AND ${qcPartStageReviewSql('q')}=?)
+        THEN 1 ELSE json_extract('[]', '$..QC_PART_STAGE_CHANGED') END`)
+        .bind(before.catalog_item_id,before.source_template_id,before.source_template_id,before.catalog_item_id,templateId,review));
+    } else if (before.catalog_item_id && before.source_template_id && qcPartStage(before.stage, before.source_type) && !layout.sourceKey) {
+      partStageGuarded = true;
+      statements.push(d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM qc_templates
+        WHERE id=? AND stage=? AND source_type=? AND layout_json=? AND governance_status='Candidate')
+        THEN 1 ELSE json_extract('[]', '$..QC_PART_STAGE_CHANGED') END`).bind(templateId,before.stage,before.source_type,before.layout_json));
+    }
     statements.push(d1.prepare(`INSERT INTO qc_template_versions (template_id, source_reference, approved_by_user_id, approved_by_name, approved_at)
       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(template_id) DO UPDATE SET source_reference = excluded.source_reference,
       approved_by_user_id = excluded.approved_by_user_id, approved_by_name = excluded.approved_by_name, approved_at = excluded.approved_at`)
@@ -192,6 +243,7 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
   } catch (error) {
     const winner = await replay();
     if (winner) return winner;
+    if (partStageGuarded && error instanceof Error && error.message.includes("QC_PART_STAGE_CHANGED")) throw new QcDefinitionError(stageChangedMessage, 409);
     if (error instanceof Error && error.message.includes("QC_DEFINITION_LOCKED")) throw new QcDefinitionError(lockedMessage, 409);
     if (error instanceof Error && error.message.includes("QC_APPROVAL_INCOMPLETE")) throw new QcDefinitionError("تعریف قالب هنگام تأیید کامل یا معتبر نبود؛ فهرست را تازه‌سازی و سند را دوباره تطبیق دهید.", 409);
     throw error;

@@ -2,7 +2,7 @@ import { activeModuleRecordSql } from '../../lib/module-cancellation-state.mjs';
 import {inputNumber} from '../../lib/locale-format.mjs';
 import {ncrReinspectionDisposition} from '../../lib/ncr-reinspection.mjs';
 import { validateQcVisits } from "../../lib/qc-visits.mjs";
-import { validateQcResults } from "../../lib/qc-workspace.mjs";
+import { qcPartStageReviewSql, qcPartStageVersionsSql, validateQcResults } from "../../lib/qc-workspace.mjs";
 import { validateQcStops } from "../../lib/qc-stops.mjs";
 import { qcLookups, resolveEntityInspection,incomingTemplateSourceIsExempt } from "../../lib/qc-workspace-data.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
@@ -73,7 +73,8 @@ async function loadData(d1: D1Database) {
         EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id) OR
         EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as isLocked,
       (SELECT source_template_id FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceTemplateId,
-      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference
+      (SELECT source_reference FROM qc_template_versions v WHERE v.template_id = qc_templates.id) as sourceReference,
+      CASE WHEN json_extract(layout_json,'$.partStageChange')=1 THEN ${qcPartStageReviewSql('qc_templates')} END as partStageReview
       FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,
       specification, result_type as resultType, options_json as optionsJson, min_value as minValue,
@@ -227,11 +228,21 @@ export async function POST(request: Request) {
     }
     const templateId = text(payload, "templateId");
     const template = await d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,
-      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily
+      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,
+      catalog_item_id as catalogItemId, layout_json as layoutJson
       FROM qc_templates WHERE id = ? AND is_active = 1`).bind(templateId).first<Record<string, unknown>>();
     if (!template) return Response.json({ error: "قالب فعال QC پیدا نشد." }, { status: 400 });
     if (!isOperationalQcTemplate(template)) {
       return Response.json({ error: "قالب Candidate/Legacy یا NOT_READY در ثبت عملیاتی QC قابل استفاده نیست؛ فقط Official Controlled Current + ERP READY مجاز است." }, { status: 400 });
+    }
+    const catalogPartId = !JSON.parse(String(template.layoutJson || '{}')).sourceKey
+      && (template.stage === 'injection' || (template.stage === 'incoming' && template.sourceType === 'imported'))
+      ? String(template.catalogItemId || '') : '';
+    const partVersionError = 'نسخهٔ جاری قالب این قطعه تغییر کرده است؛ فهرست را تازه‌سازی کنید.';
+    if (catalogPartId) {
+      const {results:versions} = await d1.prepare(qcPartStageVersionsSql()).bind(catalogPartId).all<{id:string}>();
+      if (versions.length && (versions.length !== 1 || versions[0].id !== templateId))
+        return Response.json({error:partVersionError},{status:409});
     }
     let sourceReleaseId = ""; let productName = text(payload, "productName"); let lotNumber = text(payload, "lotNumber");
     let receivedQty = inputNumber(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد"; let moduleName = text(payload, "moduleName"); let partName = text(payload, "partName");
@@ -394,6 +405,9 @@ export async function POST(request: Request) {
         sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), JSON.stringify(stopEvents), productionDate, text(payload, "batchCounter"), visitData.visits[0].inspectionTime,
         receivedQty, visitData.sampleSize,
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName, invoiceNo)];
+    if (catalogPartId) statements.unshift(d1.prepare(`WITH current AS (${qcPartStageVersionsSql()})
+      SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM current WHERE id<>? OR is_active<>1)
+      THEN 1 ELSE json_extract('[]', '$..QC_PART_VERSION_CHANGED') END`).bind(catalogPartId,templateId));
     if(traceReference.startsWith('module-record:'))statements.unshift(d1.prepare(`SELECT CASE WHEN
       EXISTS(SELECT 1 FROM module_records m WHERE m.id=? AND m.record_mode='operational' AND ${activeModuleRecordSql('m.id')})
       THEN 1 ELSE json('QC_SOURCE_CHANGED') END`).bind(traceReference.slice('module-record:'.length)));
@@ -438,7 +452,12 @@ export async function POST(request: Request) {
             `عدم انطباق جدید ${ncrNo}`, `${productName} · Lot ${lotNumber || "—"} · ${rejectedQty} ${unit}`),
       );
     }
-    await d1.batch(statements);
+    try { await d1.batch(statements); }
+    catch (error) {
+      if (catalogPartId && error instanceof Error && error.message.includes('QC_PART_VERSION_CHANGED'))
+        return Response.json({error:partVersionError},{status:409});
+      throw error;
+    }
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     const operationError=operationErrorResponse(error);if(operationError)return operationError;

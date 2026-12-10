@@ -864,6 +864,8 @@ export type QcTemplate = {
   isLocked?: number | boolean;
   sourceTemplateId?: string;
   sourceReference?: string;
+  layoutJson?: string;
+  partStageReview?: string | null;
   id: string;
   name: string;
   stage: "incoming" | "injection" | "in_process" | "final";

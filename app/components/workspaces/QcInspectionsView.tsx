@@ -15,6 +15,7 @@ import {readableError,statusText,tableSearchText} from "../../lib/ui-feedback.mj
 import {sortPersonnel} from "../../lib/payroll-leave.mjs";
 import qcProductionSources from '../../data/qc-production-sources.json';
 import {qcProductionChoices} from '../../lib/qc-entry.mjs';
+import {qcPartStage,qcPartStageVersions} from '../../lib/qc-workspace.mjs';
 import {Time24Picker} from '../../components/Time24Picker';
 import {requestWorkspaceChange} from "../../lib/form-context.mjs";
 import { definitionRequest } from "../../lib/qc-definition-request.mjs";
@@ -41,6 +42,19 @@ import {
 import type {CatalogProduct,BomRevision,BomLine,QualityRelease,QcTemplateItem,QcTemplate,QcInspection,ProductionPersonnel} from './WorkspaceTypes';
 import {loadXlsx,writeRtlWorkbook,useActionDialog,DataFeedback,IntegerInput,formatNumber,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
 import {QcSourceImport,isOperationalQcTemplate,partsForModule} from './WorkspacePrivate';
+
+const qcPartStageLabels = {
+  imported: "قطعات وارداتی · منبع وارداتی",
+  injection: "قطعات تزریقی · منبع تزریقی",
+} as const;
+
+function qcPartTemplateLayout(template: QcTemplate) {
+  return JSON.parse(template.layoutJson || '{}') as {
+    sourceKey?: string;
+    partStageChange?: boolean;
+    source?: {form?:string; revision?:string; file?:string; sheet?:string};
+  };
+}
 
 
 export function QcInspectionsView({
@@ -452,16 +466,24 @@ export function QcInspectionsView({
     if (values) await manageQc({ action: "clone-template", templateId: template.id, name: values.name }, "نسخه جدید به‌صورت پیش‌نویس ساخته شد؛ مشخصه‌ها و سند مرجع را بازبینی کنید.",values);
   };
   const approveTemplate = async (template: QcTemplate) => {
+    const group = qcPartStage(template.stage,template.sourceType);
+    const approvalReview = template.partStageReview && group
+      ? {expectedPartStage:group,partStageReview:template.partStageReview} : {};
     const values = await openDialog({ draftId:`qc-template-approval:${template.id}`,title: "تأیید رسمی نسخه قالب", description: "فقط پس از تطبیق تمام مشخصه‌ها با سند مصوب تأیید کنید. بعد از تأیید، تغییرات به نسخه جدید نیاز دارد.", confirmLabel: "تأیید رسمی طبق سند",
+      details:template.partStageReview && group ? <p>گروه ثبت پس از تأیید · {qcPartStageLabels[group]}</p> : undefined,
       fields: [{ name: "sourceReference", label: "شماره سند، بازنگری و محل دسترسی به سند مصوب", value: template.sourceReference || "", required: true }] });
-    if (values) await manageQc({ action: "approve-template", templateId: template.id, sourceReference: values.sourceReference }, "نسخه قالب طبق سند مرجع تأیید و قفل شد.",values);
+    if (values) await manageQc({ action: "approve-template", templateId: template.id, sourceReference: values.sourceReference,...approvalReview }, "نسخه قالب طبق سند مرجع تأیید و قفل شد.",values);
   };
   const editTemplate = async (template: QcTemplate) => {
+    const currentPartStage = qcPartStage(template.stage,template.sourceType);
+    const canChangePartStage = currentPartStage && template.catalogItemId && template.sourceTemplateId
+      && template.governanceStatus === "Candidate" && !qcPartTemplateLayout(template).sourceKey;
     const values = await openDialog({
       draftId:`qc-template-edit:${template.id}`,
       title: "ویرایش قالب کنترل کیفیت",
-      description:
-        "محدوده محصول و ماژول تعیین می‌کند این قالب در کدام فرم‌ها قابل انتخاب باشد.",
+      description: canChangePartStage
+        ? "گروه ثبت این قطعه پس از تأیید رسمی نسخه تغییر می‌کند."
+        : "محدوده محصول و ماژول تعیین می‌کند این قالب در کدام فرم‌ها قابل انتخاب باشد.",
       confirmLabel: "ذخیره قالب",
       fields: [
         {
@@ -484,18 +506,29 @@ export function QcInspectionsView({
           required: true,
           hint: "برای همه ماژول‌ها از * استفاده کنید.",
         },
+        ...(canChangePartStage ? [{
+          name:"partStage",label:"گروه ثبت و نوع منبع",type:"select" as const,
+          value:qcPartStageLabels[currentPartStage],options:Object.values(qcPartStageLabels),required:true,
+        }] : []),
       ],
     });
     if (!values?.name.trim()) return;
+    const desiredPartStage = currentPartStage && (Object.keys(qcPartStageLabels) as Array<keyof typeof qcPartStageLabels>)
+      .find(stage => qcPartStageLabels[stage] === values.partStage);
+    if (canChangePartStage && !desiredPartStage) {
+      setError("گروه ثبت و نوع منبع را از فهرست مشخص کنید.");
+      return;
+    }
     await manageQc(
       {
         action: "update-template",
         templateId: template.id,
         name: values.name.trim(),
-        stage: template.stage,
+        stage: desiredPartStage ? (desiredPartStage === "imported" ? "incoming" : "injection") : template.stage,
         productPattern: values.productPattern,
         modulePattern: values.modulePattern,
-        sourceType: template.sourceType,
+        sourceType: desiredPartStage || template.sourceType,
+        ...(canChangePartStage ? {expectedPartStage:currentPartStage} : {}),
       },
       "قالب QC ویرایش شد.",values,
     );
@@ -601,6 +634,7 @@ export function QcInspectionsView({
   const templatePages=Math.max(1,Math.ceil(visibleAdminTemplates.length / 25));
   const currentTemplatePage=Math.min(templatePage,templatePages);
   const pagedTemplates=visibleAdminTemplates.slice((currentTemplatePage-1)*25,currentTemplatePage*25);
+  const partStageVersions=qcPartStageVersions(templates);
   const changeTemplatePage=(page:number)=>void requestWorkspaceChange(templateLibrary.current,()=>setTemplatePage(page));
   const exportQc = async () => {
     const XLSX = await loadXlsx();
@@ -1429,7 +1463,15 @@ export function QcInspectionsView({
               />
             </label>
             <p className="form-hint">{formatNumber(visibleAdminTemplates.length)} قالب مطابق جست‌وجو · صفحه {formatNumber(currentTemplatePage)} از {formatNumber(templatePages)}</p>
-            {pagedTemplates.map((template) => (
+            {pagedTemplates.map((template) => {
+              const layout = qcPartTemplateLayout(template);
+              const partStage = qcPartStage(template.stage,template.sourceType);
+              const current = template.catalogItemId && !layout.sourceKey && partStage ? partStageVersions.get(template.catalogItemId) : null;
+              const previous = current && (current.length !== 1 || current[0].id !== template.id);
+              const readiness = previous && isOperationalQcTemplate(template) ? "نسخهٔ پیشین برای سوابق"
+                : current && !template.isActive && isOperationalQcTemplate(template) ? "نسخهٔ جاری غیرفعال است"
+                : isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست";
+              return (
               <LazyDetails key={template.id} className="qc-template-row" summary={<summary>
                   <span>
                     <b>{template.name}</b>
@@ -1444,7 +1486,7 @@ export function QcInspectionsView({
                     {template.isActive ? "فعال" : "غیرفعال"}
                   </span>
                 </summary>}>
-                <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · {template.catalogItemId ? `قطعه: ${template.productPattern}` : `محصول: ${products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"}`} · {isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست"}</p>
+                <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · {template.catalogItemId ? `قطعه: ${template.productPattern}` : `محصول: ${products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"}`} · {readiness}</p>
                 {!template.isLocked && !template.catalogItemId && <DraftForm draftId={`qc-template-mapping:${template.id}`} onSubmit={event => {
                   event.preventDefault();
                   const formElement=event.currentTarget,form = new FormData(formElement);
@@ -1460,6 +1502,8 @@ export function QcInspectionsView({
                 </DraftForm>}
                 {Boolean(template.isLocked) && <p className="form-hint">این نسخه رسمی یا دارای سابقه است؛ برای تغییر مشخصه‌ها «نسخه جدید» بسازید.</p>}
                 {template.sourceTemplateId && <p className="form-hint">نسخه مبنا: {templates.find(row => row.id === template.sourceTemplateId)?.name || template.sourceTemplateId}</p>}
+                {layout.partStageChange && partStage && <p className="form-hint">{template.ready ? "گروه ثبت" : "گروه ثبت پیشنهادی"} · {qcPartStageLabels[partStage]}</p>}
+                {layout.partStageChange && layout.source && <p className="form-hint">منبع معیارها · <bdi>{layout.source.form}</bdi>{layout.source.revision ? <> · بازنگری <bdi>{layout.source.revision}</bdi></> : null} · {layout.source.file} · {layout.source.sheet}</p>}
                 {template.sourceReference && <p className="form-hint">سند تأیید: {template.sourceReference}</p>}
                 <div className="row-actions">
                   <button type="button" className="secondary" disabled={saving} onClick={() => void cloneTemplate(template)}>ساخت نسخه جدید</button>
@@ -1540,8 +1584,8 @@ export function QcInspectionsView({
                     </tbody>
                   </SortableTable>
                 </div>
-              </LazyDetails>
-            ))}
+              </LazyDetails>);
+            })}
             {!visibleAdminTemplates.length && <p role="status">قالبی با این جست‌وجو پیدا نشد.</p>}
             {templatePages>1 && <nav className="collection-pages" aria-label="صفحه‌های قالب QC"><button type="button" className="secondary" disabled={currentTemplatePage===1} onClick={()=>changeTemplatePage(currentTemplatePage-1)}>قالب‌های قبلی</button><span>صفحه {formatNumber(currentTemplatePage)} از {formatNumber(templatePages)}</span><button type="button" className="secondary" disabled={currentTemplatePage===templatePages} onClick={()=>changeTemplatePage(currentTemplatePage+1)}>قالب‌های بعدی</button></nav>}
           </div>

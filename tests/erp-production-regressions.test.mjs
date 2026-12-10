@@ -17,6 +17,7 @@ let allowed = true;
 let beforeModuleBatch = null;
 let beforeCleanroomBatch = null;
 let beforeDefinitionBatch = null;
+let beforeQcInspectionBatch = null;
 let executedSql = [];
 let denyApprove = false;
 let denyInjectionEdit = false;
@@ -40,6 +41,7 @@ function d1() {
     async batch(statements) {
       if (beforeModuleBatch && statements.some(statement => statement.sql.includes("INSERT INTO module_records"))) { const hook = beforeModuleBatch; beforeModuleBatch = null; hook(); }
       if (beforeDefinitionBatch && statements.some(statement => statement.sql.includes("INSERT INTO qc_definition_requests"))) { const hook = beforeDefinitionBatch; beforeDefinitionBatch = null; await hook(); }
+      if (beforeQcInspectionBatch && statements.some(statement => statement.sql.includes("INSERT INTO qc_inspections"))) { const hook = beforeQcInspectionBatch; beforeQcInspectionBatch = null; await hook(); }
       if (beforeCleanroomBatch && statements.some(statement => /CLEANROOM_DELIVERY_CONFLICT|BPA_CLEANROOM_DELIVERY_STATE|BPA_CLEANROOM_REQUEST_STATE/.test(statement.sql))) { const hook = beforeCleanroomBatch; beforeCleanroomBatch = null; hook(); }
       database.exec("BEGIN");
       try { const results = []; for (const statement of statements) results.push(await statement.run()); database.exec("COMMIT"); return results; }
@@ -60,7 +62,7 @@ async function route(name) {
   let source = await readFile(new URL(`app/api/${name}/route.ts`, root), "utf8");
   source = source.replaceAll('"../../../db"', JSON.stringify(url("export const getD1 = () => globalThis.__erpRegression.d1();")))
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(url("export const getRuntimeD1 = () => globalThis.__erpRegression.d1();export {RUNTIME_SCHEMA_MISSING,runtimeSchemaErrorMessage} from "+JSON.stringify(new URL('tests/helpers/runtime-schema-errors.mjs',root).href)+";")))
-    .replaceAll('"../../../db/qc-definitions"', JSON.stringify(url(compile((await readFile(new URL("db/qc-definitions.ts", root), "utf8")).replace('"../app/lib/qc-workspace-data.mjs"',JSON.stringify(new URL("app/lib/qc-workspace-data.mjs",root).href)).replace('import sourceTemplates from "../app/data/qc-source-templates.json";',`const sourceTemplates = ${await readFile(new URL('app/data/qc-source-templates.json',root),'utf8')};`)))))
+    .replaceAll('"../../../db/qc-definitions"', JSON.stringify(url(compile((await readFile(new URL("db/qc-definitions.ts", root), "utf8")).replace(/"\.\.\/(app\/lib\/[^"]+\.mjs)"/g,(_,relative)=>JSON.stringify(new URL(relative,root).href)).replace('import sourceTemplates from "../app/data/qc-source-templates.json";',`const sourceTemplates = ${await readFile(new URL('app/data/qc-source-templates.json',root),'utf8')};`)))))
     .replaceAll('"../../../db/auth"' , JSON.stringify(authUrl))
     .replaceAll('"cloudflare:workers"', JSON.stringify(url("export const env = {};")))
     .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};export {prepareAudit} from "+JSON.stringify(new URL("tests/helpers/prepared-audit.mjs",root).href)+";")))
@@ -429,6 +431,101 @@ test('ambiguous imported source keeps its own QC identity, then links to catalog
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('SRC-I').current_qty,11);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
   }finally{user.roleTitle=priorRole;database.close();}
+});
+
+test('ET035 QC reclassification from a reviewed version preserves inspections, source and other catalog parts',async()=>{
+  await setup();
+  const priorRole=user.roleTitle;
+  try {
+    database.exec(`INSERT INTO inventory_catalog(id,code,name) VALUES ('TEST-NAKHONI','ET035','سیلیکون ناخنی'),('TEST-STAPLER-LOCK','ES008','قفل استپلر');
+      INSERT INTO warehouses(id,code,name) VALUES ('QC-W-NEW','WH-TEST-ET035','QC warehouse');
+      INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES ('QC-I-NEW','QC-W-NEW','TEST-NAKHONI','سیلیکون ناخنی','SUPPLIER ET035',11);
+      INSERT INTO personnel(id,personnel_no,full_name,job_title) VALUES ('QC-P-NEW','QC-P-NEW','Synthetic injection operator','تزریق');
+      INSERT INTO master_definitions(id,category,code,name) VALUES ('QC-M-NEW','machine','M-NEW','Test machine'),('QC-D-NEW','mold','TM11-TEST','Test mold'),('QC-R-NEW','material','R-NEW','Test material');`);
+    const api=await route('qc-inspections');
+    const call=async(payload,status)=>{
+      const response=await post(api,payload);
+      assert.equal(response.status,status,await response.clone().text());
+      return response.json();
+    };
+    const review='TEST ONLY FR-QC-01 Rev02 source';
+    const code='TEST-NAKHONI';
+    const et035=(await call({action:'import-source-template',sourceKey:'d607c7446ad96e2ee14d',catalogItemId:code},201)).entityId;
+    await call({action:'approve-template',templateId:et035,sourceReference:review},201);
+    const historical=database.prepare('SELECT * FROM qc_templates WHERE id=?').get(et035);
+    const criteriaFor=id=>database.prepare('SELECT * FROM qc_template_items WHERE template_id=? ORDER BY sort_order').all(id);
+    const resultsFor=id=>criteriaFor(id).map(row=>({visitNo:0,templateItemId:row.id,status:'pass'}));
+    const record={action:'inspect-entity',catalogItemId:code,receivedQty:20,sampleSize:2,acceptedQty:2,rejectedQty:0,productionDate:'1405/06/20',
+      visits:[{inspectionDate:'1405/06/20',inspectionTime:'08:00',sampleSize:2}],invoiceNo:'00035-A'};
+    user.roleTitle='مسئول QC';
+    await call({...record,stage:'imported',supplierName:'SUPPLIER ET035',results:resultsFor(et035)},201);
+    user.roleTitle=priorRole;
+    const clone=async(templateId,name)=>(await call({action:'clone-template',name,templateId},201)).entityId;
+    const draftId=await clone(et035,'ET035 injected test');
+    const otherDraft=await clone(et035,'ET035 competing draft');
+    const unchanged=await clone(et035,'ET035 reverted to imported draft');
+    const update=templateId=>({action:'update-template',templateId,name:'ET035 injected test',stage:'injection',sourceType:'injection',
+      productPattern:historical.product_pattern,modulePattern:'*',expectedPartStage:'imported'});
+    await call({...update(otherDraft),sourceType:'imported'},400);
+    await call(update(draftId),201);
+    await call(update(draftId),409);
+    await call(update(otherDraft),201);
+    await call(update(unchanged),201);
+    await call({...update(unchanged),stage:'incoming',sourceType:'imported',expectedPartStage:'injection'},201);
+    assert.equal(JSON.parse(database.prepare('SELECT layout_json FROM qc_templates WHERE id=?').get(unchanged).layout_json).partStageChange,undefined);
+    const draft=database.prepare('SELECT * FROM qc_templates WHERE id=?').get(draftId);
+    const fields=items=>items.map(({id,template_id,...value})=>value);
+    assert.deepEqual(fields(criteriaFor(draftId)),fields(criteriaFor(et035)));
+    assert.deepEqual(JSON.parse(draft.layout_json).source,JSON.parse(historical.layout_json).source);
+    assert.equal(draft.governance_status,'Candidate');
+    const injection={...record,stage:'injection',lotNumber:'LOT-ET035-TEST',sourceMachine:'M-NEW',sourceMold:'TM11-TEST',sourceMaterial:'R-NEW',
+      sourceOperatorPersonnelId:'QC-P-NEW',results:resultsFor(draftId)};
+    user.roleTitle='مسئول QC';
+    await call(injection,400);
+    await call({action:'approve-template',templateId:draftId,sourceReference:review,expectedPartStage:'injection'},403);
+    user.roleTitle=priorRole;
+    const templatesNow=async()=>await (await api.GET(new Request('http://test.invalid/api/qc-inspections'))).json();
+    const approve=async(templateId,expectedPartStage='injection')=>({action:'approve-template',templateId,sourceReference:review,expectedPartStage,
+      partStageReview:(await templatesNow()).templates.find(t=>t.id===templateId).partStageReview});
+    await call(await approve(draftId,'imported'),409);
+    const staleApproval=await approve(draftId);
+    const changedCriterion=criteriaFor(draftId)[0];
+    beforeDefinitionBatch=()=>{database.prepare('UPDATE qc_template_items SET method_tool=? WHERE id=?').run('Changed during approval',changedCriterion.id);};
+    await call(staleApproval,409);
+    assert.equal(database.prepare('SELECT governance_status FROM qc_templates WHERE id=?').get(draftId).governance_status,'Candidate');
+    database.prepare('UPDATE qc_template_items SET method_tool=? WHERE id=?').run(changedCriterion.method_tool,changedCriterion.id);
+    const freshApproval=await approve(draftId);
+    user.roleTitle='مسئول QC';
+    beforeQcInspectionBatch=async()=>{
+      user.roleTitle=priorRole;
+      try { await call(freshApproval,201); }
+      finally { user.roleTitle='مسئول QC'; }
+    };
+    const racing=await call({...record,stage:'imported',supplierName:'SUPPLIER ET035',results:resultsFor(et035)},409);
+    assert.match(racing.error,/نسخهٔ جاری/);
+    user.roleTitle=priorRole;
+    await call(await approve(otherDraft),409);
+    user.roleTitle='مسئول QC';
+    await call(injection,201);
+    await call({...record,stage:'imported',supplierName:'SUPPLIER ET035',results:resultsFor(et035)},400);
+    const legacy=await call({...record,action:'inspect-incoming',templateId:et035,productName:historical.product_pattern,results:resultsFor(et035)},409);
+    assert.match(legacy.error,/نسخهٔ جاری/);
+    const history=async stage=>await (await api.GET(new Request('http://test.invalid/api/qc-inspections?history=1&stage='+stage))).json();
+    const old=(await history('imported')).inspections.find(row=>row.templateId===et035);
+    assert.equal(old.invoiceNo,'00035-A');
+    assert.equal(old.results.length,5);
+    assert.equal((await history('injection')).inspections.find(row=>row.templateId===draftId).lotNumber,'LOT-ET035-TEST');
+    user.roleTitle=priorRole;
+    const next=await clone(draftId,'ET035 injection next revision');
+    await call(await approve(next),201);
+    await call({action:'set-template-active',templateId:draftId,isActive:false},201);
+    user.roleTitle='مسئول QC';
+    await call({...injection,results:resultsFor(next)},201);
+    assert.deepEqual(database.prepare('SELECT * FROM qc_templates WHERE id=?').get(et035),historical);
+    assert.equal(database.prepare("SELECT current_qty FROM inventory_items WHERE id='QC-I-NEW'").get().current_qty,11);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inventory_movements WHERE item_id='QC-I-NEW'").get().n,0);
+    assert.equal(database.prepare("SELECT code FROM inventory_catalog WHERE id='TEST-STAPLER-LOCK'").get().code,'ES008');
+  } finally {beforeDefinitionBatch=null;beforeQcInspectionBatch=null;user.roleTitle=priorRole;database.close();}
 });
 
 test('valid injection source without a warehouse code can create an independent QC candidate',async()=>{
