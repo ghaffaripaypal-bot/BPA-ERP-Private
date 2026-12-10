@@ -161,6 +161,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const missingOperations=(selectedReport?.requiredOperations||[]).filter(name=>!currentLinks.some(link=>link.operationName===name));
   const reviewIssues=qcFormReview({section,identity,template,templateMessage:resolved.message,reportStatus:selectedReport?.status,operator,supplier,suppliers,received:sourceRecord?.totalCount??total,sampleTotal,healthy,rejected,visits,results:Object.values(results),stops,scrap,scrapFields:layout.scrapFields||[],parts:relatedParts});
   const incomingOutOfScope=section==='incoming'&&Boolean(identity)&&!availableParts.some(row=>row.id===identity);
+  const sectionTitle=section==='incoming'?'اقلام ورودی':qcSections.find(([key])=>key===section)?.[1];
   if(incomingOutOfScope)reviewIssues.unshift({target:'qc-identity',message:'کالای انتخاب‌شده دیگر در دامنه QC ورودی نیست؛ انتخاب را تغییر دهید.'});
   const createReport=async()=>{
     if(!selectedProduct||saving)return;setSaving(true);setError('');setMessage('');
@@ -222,7 +223,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     }catch(e){setError(e instanceof Error?e.message:'ثبت انجام نشد.');}finally{setSaving(false);}
   };
   return <section className="qc-inspection-page qc-entity-workspace">
-    <div className="welcome-row compact"><div><p className="eyebrow">کنترل کیفیت</p><h1>{qcSections.find(([key])=>key===section)?.[1]}</h1><p className="muted">انتخاب از داده مرجع؛ نتایج مستقل برای هر نوبت بازرسی.</p></div></div>
+    <div className="welcome-row compact"><div><p className="eyebrow">کنترل کیفیت</p><h1>{sectionTitle}</h1><p className="muted">انتخاب از داده مرجع؛ نتایج مستقل برای هر نوبت بازرسی.</p></div></div>
     {loading && <p role="status">در حال دریافت اقلام، پرسنل و پارامترهای QC…</p>}
     {loadError && <p role="alert" className="form-error">{readableError(loadError)}<button type="button" onClick={()=>void load()}>تلاش مجدد</button></p>}
     {data && !loading && !loadError && <>
