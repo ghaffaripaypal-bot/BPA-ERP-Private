@@ -1112,14 +1112,14 @@ test('module capacity respects BOM units and shared raw balances and preserves k
  ];
  const leaf=(item,quantity)=>({id:item.id,kind:'raw',catalogItemId:item.id,
   code:item.code,name:item.name,unit:item.baseUnit,quantity});
- const module=(id,inputs)=>({id,name:id,kind:'module',linked:true,unit:'عدد',inputs});
+ const moduleStage=(id,inputs)=>({id,name:id,kind:'module',linked:true,unit:'عدد',inputs});
  const child=(name,quantity=1)=>({childId:name,name,kind:'module',quantity,unit:'عدد'});
  const [valve,resin,steel]=items;
  const stages=[
-  {...module('بسته‌بندی آزمایشی',[child('اول'),child('دوم'),child('سوم')]),kind:'ready'},
-  module('اول',[leaf(valve,2),leaf(resin,0.5)]),
-  module('دوم',[leaf(valve,1)]),
-  module('سوم',[leaf(steel,1),child('ورودی بدون کد')]),
+  {...moduleStage('بسته‌بندی آزمایشی',[child('اول'),child('دوم'),child('سوم')]),kind:'ready'},
+  moduleStage('اول',[leaf(valve,2),leaf(resin,0.5)]),
+  moduleStage('دوم',[leaf(valve,1)]),
+  moduleStage('سوم',[leaf(steel,1),child('ورودی بدون کد')]),
  ];
  const grouped=new Map(items.map(item=>[item.id,{required:{VALVE:9,RESIN:1.5,STEEL:3}[item.id]}]));
  const rawPool=new Map([['VALVE',8],['RESIN',1.25]]);
