@@ -118,7 +118,7 @@ export function announcementCoverageSentence(summary?:PlanShortage) {
   const known=summary?.complete===true && Array.isArray(summary.lines) && summary.lines.every(line=>hasQuantity(line?.shortage) && !!line.itemName && !!line.unit);
   if(!known||!summary)return '';
   return summary.lines.some(line=>Number(line.shortage)>0)
-    ? 'این تعداد با موجودی فعلی کسری دارد و به‌تنهایی قابل ابلاغ نیست.'
+    ? 'ابلاغ قابل ثبت است و برای این تعداد باید کسری قطعات را تأمین کنید.'
     : 'این تعداد با موجودی همین محاسبه قابل ابلاغ است.';
 }
 function PreviewStatus({summary,loading,error,loadingMessage,announcement=false}:{summary?:PlanShortage;loading:boolean;error:string;loadingMessage?:string;announcement?:boolean}) {

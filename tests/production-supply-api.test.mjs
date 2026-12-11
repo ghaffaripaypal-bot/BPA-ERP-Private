@@ -183,3 +183,60 @@ test('MRP masks inconsistent unit for all roles without revealing hidden warehou
  assert.ok(!JSON.stringify(restricted).includes('WH-LABEL'));
  assert.ok(!JSON.stringify(restricted).includes('انبار لیبل'));
 });
+
+test('the same released BOM and warehouse scope expose the counted-WIP difference between material needs and monthly planning',async()=>{
+ fixture('ET014');
+ ctx.sql.exec(`DELETE FROM production_orders WHERE id='O2';
+  UPDATE inventory_items SET current_qty=1 WHERE id='S';
+  INSERT INTO master_definitions(id,category,code,name) VALUES('TM01','mold','TM01','آپرکپ');
+  INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES
+   ('BOUGHT','ET057','تایوک چاپدار تروکار سایز 10','عدد'),('COUNT','SYN-COUNT','شمارش ماژول','عدد');
+  INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,item_category) VALUES
+   ('RAW-BOUGHT','clean','BOUGHT','تایوک چاپدار تروکار سایز 10','عدد',1,''),
+   ('COUNTED','assembly','COUNT','شمارش ماژول','عدد',2,'assembly_count_baseline');
+  INSERT INTO bom_lines(id,bom_revision_id,item_name,item_code,unit,quantity)
+   VALUES('BUY-LINE','R2','تایوک چاپدار تروکار سایز 10','ET057','عدد','2');
+  UPDATE production_orders SET bom_revision_id='R2',bom_revision_no=2,target_count=3 WHERE id='O1';
+  UPDATE production_plans SET target_count=3,bom_revision_id='R2',bom_revision_no=2 WHERE id='PLAN';
+  INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name)
+   VALUES('TREE','HASH','1405/08/01','آزمون','test','آزمون');
+  INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+   ('TREE','root','trocar','بسته بندی سایز 10 دوقلو','ready','','','عدد','linked'),
+   ('TREE','stage','trocar','ماژول اول سایز 10','module','','','عدد','linked'),
+   ('TREE','count-baseline:stage','trocar','ماژول اول سایز 10','module','COUNT','SYN-COUNT','عدد','approved_count_baseline'),
+   ('TREE','injection','trocar','قطعه واقعی','raw','C','ET014','عدد','linked'),
+   ('TREE','bought','trocar','تایوک چاپدار تروکار سایز 10','raw','BOUGHT','ET057','عدد','linked');
+  INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
+   ('TREE','root','stage',2,1),('TREE','stage','injection',1,2),('TREE','stage','bought',1,3);
+  INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key)
+   VALUES('COUNTED','TREE','count-baseline:stage');`);
+ const {readProductionPlanShortages}=await import('../app/lib/production-plan-shortages.mjs');
+ const {supplyForOrder}=await import('../app/lib/production-supply.mjs');
+ const api=await load('app/api/material-needs/route.ts');
+ const before=ctx.sql.prepare('SELECT total_changes() n').get().n;
+ const response=await api.GET(new Request('http://test/api/material-needs',{headers:{'X-BPA-Material-Projection':'workspace'}}));
+ assert.equal(response.status,200,await response.clone().text());
+ const {supplyOrders}=await response.json();
+ const [order]=supplyOrders;
+ const [month]=(await readProductionPlanShortages(ctx.db)).plans;
+ const comparison=await supplyForOrder(ctx.db,'O1',{stockScope:'all-active',planSourceReview:true});
+ assert.equal(supplyOrders.length,1);
+ assert.deepEqual(month.sources,[{id:order.id,bomRevisionId:order.bomRevisionId,bomRevisionNo:order.bomRevisionNo}]);
+ assert.equal(order.status,'released');
+ assert.equal(order.targetCount,3);
+ assert.equal(month.complete,true,JSON.stringify(month.issues));
+ for(const code of ['ET014','ET057']){
+  const find=result=>result.lines.find(row=>row.itemCode===code);
+  const numbers=line=>[line.required,line.moduleOffset,line.allocated,line.shortage];
+  assert.deepEqual(numbers(find(order)),[6,0,1,5],code);
+  assert.deepEqual(numbers(find(month)),[6,2,1,3],code);
+  assert.deepEqual(numbers(find(comparison)),[6,2,1,3],code);
+ }
+ const injection=order.lines.find(row=>row.itemCode==='ET014');
+ const purchase=order.lines.find(row=>row.itemCode==='ET057');
+ assert.equal(injection.injection.molds[0].code,'TM01');
+ assert.equal(injection.purchaseEligible,false);
+ assert.equal(purchase.purchaseEligible,true);
+ assert.equal(purchase.purchaseUncoveredQuantity,5);
+ assert.equal(ctx.sql.prepare('SELECT total_changes() n').get().n,before);
+});

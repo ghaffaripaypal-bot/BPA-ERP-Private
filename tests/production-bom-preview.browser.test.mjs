@@ -24,13 +24,16 @@ test('exact selected and frozen BOM consumption is visible at1440/390, with rese
   if(targetCount===4)return route.fulfill({status:409,json:{error:'موجودی هم‌زمان تغییر کرد؛ دوباره تلاش کنید.'}});
   if(targetCount===7)await new Promise(resolve=>setTimeout(resolve,800));
   const itemName=bomRevisionId==='SYN-R1'?'کارتن کوچک آزمایشی':'جعبه جایگزین آزمایشی';
-  const scenario={planId,bomRevisionId,targetCount,complete:false,issues:monthly.issues,lines:[
-   {catalogItemId:'SYN-CASE',itemName,unit:'عدد',stock:9,required:targetCount*2,shortage:null,shortageMin:0,shortageMax:targetCount*2},
+  const exact=targetCount===2;
+  const scenario={planId,bomRevisionId,targetCount,complete:exact,issues:exact?[]:monthly.issues,lines:[
+   {catalogItemId:'SYN-CASE',itemName,unit:'عدد',stock:9,required:targetCount*2,shortage:exact?1:null,shortageMin:exact?1:0,shortageMax:exact?1:targetCount*2},
    {catalogItemId:'SYN-MASTER',itemName:'مستربچ آبی آزمایشی',unit:'گرم',stock:70.5,required:targetCount*0.25,shortage:0,shortageMin:0,shortageMax:0},
   ]};
   return route.fulfill({json:{today:'1405/08/30',scenario}}).catch(()=>{});
  });
  await page.goto(base+'/tests/fixtures/production-bom-preview.html');
+ await page.getByText('برای بررسی نیاز قطعات و ثبت ابلاغ، یک برنامهٔ ماهانه انتخاب کنید.').waitFor();
+ assert.equal(await page.getByText(/محصول برنامه در فهرست محصول‌ها پیدا نشد/).count(),0);
  await page.getByLabel('محصول از برنامه ماهانه').selectOption('SYN-PLAN0');const picker=page.locator('select[name="bomRevisionId"]');
  assert.equal(await picker.locator('option[value="SYN-DRAFT"]').count(),0);assert.equal(await picker.locator('option[value="SYN-OLD"]').count(),0);
  const expectedLabels=[['SYN-R1','مصرف کارتن کوچک آزمایشی · توضیح مصرف کارتن کوچک آزمایشی؛ قطعات و اقلام بسته‌بندی طبق همین ترکیب انتخاب می‌شوند.\nتوضیح تکمیلی آزمایشی برای بررسی متن بلند در عرض گوشی.'],['SYN-R2','مصرف جایگزین آزمایشی · توضیح مصرف جایگزین آزمایشی'],['SYN-EMPTY','مرجع بی‌توضیح آزمایشی · توضیحات ثبت نشده']];
@@ -88,6 +91,7 @@ test('exact selected and frozen BOM consumption is visible at1440/390, with rese
  assert.equal(await draftSection.getByRole('table').getAttribute('dir'),'rtl');
  assert.match(await draftSection.innerText(),/نیاز این ابلاغ/);
  assert.match(await draftSection.innerText(),/برای ۲ عدد/);
+ await draftSection.getByText('ابلاغ قابل ثبت است و برای این تعداد باید کسری قطعات را تأمین کنید.').waitFor();
  assert.deepEqual(scenarios.at(-1),{planId:'SYN-PLAN0',bomRevisionId:'SYN-R2',targetCount:2});
 
  const wrappers=page.locator('.production-preview-table-wrap');

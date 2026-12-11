@@ -235,8 +235,8 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
  if(!Number.isSafeInteger(plan.targetCount)||!Number.isSafeInteger(issued.total)||issued.total<0||targetCount>plan.targetCount-issued.total){
   throw problem(409,'تعداد پیش‌نمایش از ماندهٔ قابل ابلاغ برنامه بیشتر است؛ برنامه را تازه کنید.');
  }
- // Same shared stock as the monthly account: issued orders and other plans
- // already consumed their free balance. This preview is only the new quantity.
+ // Keep the monthly queue position: released orders and earlier plans use
+ // shared stock first. The selected quantity replaces this plan’s turn.
  const {sharedUnsafe,virtualUsed,uncertainTreeLines,cache}=await readPlanProjection(db,false,planId);
  let part;
  try{
@@ -330,7 +330,7 @@ export async function readSelectedProductionPlanShortages(db,selection){
  return selectedPlanSummary(entries,selection,sharedUnsafe);
 }
 
-async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId=''){
+async function readPlanProjection(db,withPlanIdentity=false,previewPlanId=''){
  const before=await projectionState(db,withPlanIdentity);
  const cache=createSupplyReadCache();
  const plans=await all(db,`SELECT id,plan_code planCode,product_id productId,product_name productName,bom_revision_id bomRevisionId,bom_revision_no bomRevisionNo,target_count targetCount,due_date dueDate${withPlanIdentity?",plan_batch_code batchCode,plan_month planMonth":""} FROM production_plans WHERE status='active' ORDER BY created_at,id`);
@@ -362,13 +362,14 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
  }
  for(const entry of byPlan.values()){
   const {plan,issues}=entry;
+  if(plan.id===previewPlanId)break;
   const own=orders.filter(o=>o.planId===plan.id),target=Number(plan.targetCount);
   if(!Number.isSafeInteger(target)||target<0||own.some(o=>!Number.isSafeInteger(Number(o.targetCount))||Number(o.targetCount)<0)){issues.push({reason:planIssueLabels['invalid-target']});continue;}
   if(own.reduce((n,o)=>n+Number(o.targetCount),0)>target)issues.push({reason:planIssueLabels['over-issued']});
   if(own.some(o=>o.status!=='released'&&Number(o.produced)<Number(o.targetCount)))issues.push({reason:planIssueLabels['closed-order-remainder']});
   const orphan=await db.prepare(`SELECT 1 FROM workflow_records w WHERE w.plan_id=? AND w.form_type='production' AND w.result<>'cancelled' AND NOT EXISTS(SELECT 1 FROM production_orders o WHERE o.plan_id=? AND o.status<>'cancelled' AND w.work_order_code IN (o.id,o.order_code)) LIMIT 1`).bind(plan.id,plan.id).first();
   if(orphan)issues.push({reason:planIssueLabels['missing-order-link']});
-  const unissued=Math.max(0,target-own.reduce((n,o)=>n+Number(o.targetCount),0));if(!unissued||plan.id===omitUnissuedPlanId)continue;
+  const unissued=Math.max(0,target-own.reduce((n,o)=>n+Number(o.targetCount),0));if(!unissued)continue;
   if(orphan)continue;
   let revision;
   if(!plan.bomRevisionId && Number(plan.bomRevisionNo)===0 && plan.productId){

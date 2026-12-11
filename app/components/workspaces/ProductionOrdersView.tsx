@@ -116,13 +116,15 @@ export function ProductionOrdersView({
   );
   const workOrderSetupIssue = !activePlans.length
     ? "برای ثبت ابلاغ، ابتدا یک برنامه ماهانه فعال ثبت یا فعال کنید."
-    : !selectedProduct
-      ? "محصول برنامه در فهرست محصول‌ها پیدا نشد؛ ابتدا تعاریف محصول را تکمیل کنید."
-      : !matchingRevisions.length
-        ? "برای محصول انتخاب‌شده BOM فعال تعریف نشده است؛ ابتدا BOM را تکمیل و فعال کنید."
-        : !executors.length
-          ? "برای ابلاغ، حداقل یک سرپرست یا کمک‌سرپرست تولیدِ فعال لازم است."
-          : "";
+    : !selectedPlan
+      ? "برای بررسی نیاز قطعات و ثبت ابلاغ، یک برنامهٔ ماهانه انتخاب کنید."
+      : !selectedProduct
+        ? "محصول برنامه در فهرست محصول‌ها پیدا نشد؛ ابتدا تعاریف محصول را تکمیل کنید."
+        : !matchingRevisions.length
+          ? "برای محصول انتخاب‌شده BOM فعال تعریف نشده است؛ ابتدا BOM را تکمیل و فعال کنید."
+          : !executors.length
+            ? "برای ابلاغ، حداقل یک سرپرست یا کمک‌سرپرست تولیدِ فعال لازم است."
+            : "";
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (loading || loadError || saving) return;

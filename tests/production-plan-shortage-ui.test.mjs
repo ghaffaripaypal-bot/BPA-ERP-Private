@@ -85,7 +85,7 @@ test('announcement coverage is said only for a known count and is silent when th
  const {announcementCoverageSentence}=(()=>{const fixtureModule={exports:{}},require=createRequire(file);new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,fixtureModule,fixtureModule.exports);return fixtureModule.exports;})();
  const line={catalogItemId:'C',itemName:'قطعه واقعی',unit:'عدد',stock:100,required:20};
  assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:0}]}),'این تعداد با موجودی همین محاسبه قابل ابلاغ است.');
- assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:20}]}),'این تعداد با موجودی فعلی کسری دارد و به‌تنهایی قابل ابلاغ نیست.');
+ assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:20}]}),'ابلاغ قابل ثبت است و برای این تعداد باید کسری قطعات را تأمین کنید.');
  assert.equal(announcementCoverageSentence({complete:false,lines:[{...line,shortage:0}]}),'');
  assert.equal(announcementCoverageSentence({complete:true,lines:[{...line,shortage:null}]}),'');
 });

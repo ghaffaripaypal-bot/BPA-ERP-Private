@@ -142,14 +142,14 @@ test('stock fully assigned to an earlier order does not widen a later plan’s t
   assert.equal(stockIssue(optical),false);
   assert.ok(optical.issues.some(issue=>/ضریب/.test(issue.reason)));
   const depletedPreview=await scenario();
-  assert.equal(line(depletedPreview,'CONFLICT').shortage,null);
-  assert.equal(line(depletedPreview,'SAFE').shortage,1);
+  assert.equal(line(depletedPreview,'CONFLICT').shortage,0);
+  assert.equal(line(depletedPreview,'SAFE').shortage,0);
 
   f.sql.exec("UPDATE inventory_items SET current_qty=2 WHERE id='PRESS-STOCK'");
   const withRemainder=(await read()).plans.find(plan=>plan.planId==='OPTICAL-PLAN');
   assert.equal(stockIssue(withRemainder),true);
   assert.equal(line(withRemainder,'CONFLICT').shortage,null);
-  assert.equal(line(await scenario(),'SAFE').shortage,null);
+  assert.equal(line(await scenario(),'SAFE').shortage,0);
 
   const assertInvalidStageStock=async({checkPrior=true}={})=>{
    const snapshot=await read();
@@ -161,7 +161,7 @@ test('stock fully assigned to an earlier order does not widen a later plan’s t
    }
    assert.equal(stockIssue(opticalPlan),true);
    assert.equal(line(opticalPlan,'SAFE').shortage,null);
-   assert.equal(line(await scenario(),'SAFE').shortage,null);
+   assert.equal(line(await scenario(),'SAFE').shortage,0);
   };
 
   f.sql.exec("UPDATE inventory_items SET lot_number='نامشخص' WHERE id='PRESS-STOCK'");
@@ -609,5 +609,39 @@ test('BPD-5 monthly and announcement GET expose structured preproduction without
   assert.equal((await f.route.GET(f.request(previewPath,'SYN-other'))).status,403);
   assert.equal((await f.route.GET(f.request('/api/production-plan-shortages','SYN-other'))).status,403);
   assert.equal(f.sql.prepare('SELECT total_changes() n').get().n,before);
+ }finally{f.close();}
+});
+
+test('announcement preview uses the monthly queue position for full and partial demand, behind every released order',async()=>{
+ const f=shortageFixture();
+ try{
+  f.sql.exec(`UPDATE production_orders SET plan_id='OUTSIDE',target_count=10,created_at='2026-12-10';
+   UPDATE bom_lines SET quantity='1' WHERE id='L2';
+   UPDATE production_plans SET bom_revision_id='R2',bom_revision_no=2,created_at='2026-12-01' WHERE id='PLAN';
+   INSERT INTO production_plans(id,plan_code,plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name,created_at)
+   SELECT 'PLAN2','AP-TEST2',plan_month,product_name,product_id,bom_revision_id,bom_revision_no,target_count,start_date,due_date,created_by_user_id,created_by_name,'2026-12-02' FROM production_plans WHERE id='PLAN';
+   INSERT INTO role_permissions(id,role_title,view_id,can_view,can_record,can_edit,can_approve)
+   VALUES('SCENARIO','مسئول برنامه‌ریزی','work-orders',1,1,0,0)
+   ON CONFLICT(role_title,view_id) DO UPDATE SET can_record=1;`);
+  const changes=()=>f.sql.prepare('SELECT total_changes() n').get().n;
+  const read=async(query='')=>{
+   const response=await f.route.GET(f.request('/api/production-plan-shortages'+query,'SYN-planner'));
+   const body=await response.json();
+   assert.equal(response.status,200,JSON.stringify(body));
+   return body;
+  };
+  const quantity=({lines:[line]})=>[line.required,line.required-line.shortage,line.shortage];
+  const preview=async(id,count)=>quantity((await read(`?previewPlanId=${id}&previewBomRevisionId=R2&previewTargetCount=${count}`)).scenario);
+  for(const [issued,free] of [[false,20],[true,10]]){
+   f.sql.exec(`UPDATE production_orders SET status='${issued?'released':'cancelled'}' WHERE id='O1'`);
+   const before=changes();
+   const monthly=(await read()).plans;
+   assert.deepEqual(monthly.map(quantity),[[80,80,0],[80,free,80-free]]);
+   assert.deepEqual(await preview('PLAN',80),[80,80,0]);
+   assert.deepEqual(await preview('PLAN2',80),[80,free,80-free]);
+   assert.deepEqual(await preview('PLAN',25),[25,25,0]);
+   assert.deepEqual(await preview('PLAN2',25),[25,free,25-free]);
+   assert.equal(changes(),before);
+  }
  }finally{f.close();}
 });
