@@ -25,6 +25,8 @@ test('0117 registered and mirrored; real SQLite runs twice without changing any 
   d.exec(`INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,
     material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name)
     VALUES('SYN-INJECT','SYN-INJECT','2026-10-23','SYN-MACHINE','SYN-STOCK','Synthetic material',9,'synthetic','synthetic')`);
+  d.exec(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+    VALUES('SYN-OLD-MOVE','production_consume','SYN-WH','SYN-STOCK','Synthetic material','عدد',-3,'SYN-LOT','2026-10-23','SYN-ORDER','synthetic','synthetic')`);
   const oldMembers=d.prepare('SELECT rowid AS original_rowid,* FROM conversation_members ORDER BY rowid').all();
   const already=new Set();
   for(const m of releaseMigrations.filter(m=>m.id<id)){d.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);already.add(m.id);}
@@ -33,10 +35,20 @@ test('0117 registered and mirrored; real SQLite runs twice without changing any 
   for(const m of releaseMigrations.filter(m=>m.atomicGroup==='0420-operational-metadata')){d.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(m.id);already.add(m.id);}
   const pending=releaseMigrations.filter(m=>m.mode==='additive'&&!already.has(m.id)).map(m=>m.id);
   const tables=d.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'host_schema_updates' ORDER BY name").all().map(r=>r.name);
-  // Both tables receive an additive nullable column during this startup pass.
-  // Retain a fingerprint of every prior column and row on either side.
+  // This pre-0117 fixture receives later registered additive updates in the
+  // same startup pass. Compare the exact original schema plus each addition.
+  const invoiceColumn="invoice_no TEXT NOT NULL DEFAULT ''";
+  const expectedAdditions={
+    conversation_members:"last_read_message_id TEXT NOT NULL DEFAULT ''",
+    injection_material_requests:'requested_material_catalog_id TEXT REFERENCES inventory_catalog(id) ON DELETE RESTRICT',
+    inventory_movements:invoiceColumn,
+    purchase_receipts:invoiceColumn,
+    qc_inspections:invoiceColumn,
+    qc_manual_trace_forms:invoiceColumn,
+    warehouse_transfers:'raw_parts_catalog_id TEXT REFERENCES inventory_catalog(id) ON DELETE RESTRICT',
+  };
   const columnList=table=>d.prepare(`PRAGMA table_info(${table})`).all().map(row=>row.name).join(',');
-  const preexistingColumns=new Map(['production_plans','injection_material_requests'].map(table=>[table,columnList(table)]));
+  const preexistingColumns=new Map(['production_plans',...Object.keys(expectedAdditions)].map(table=>[table,columnList(table)]));
   const snapshot=()=>Object.fromEntries(tables.map(table=>{
    const rows=d.prepare('SELECT '+(preexistingColumns.get(table)||'*')+' FROM '+table).all();
    return [table,{count:rows.length,sha256:createHash('sha256').update(JSON.stringify(rows)).digest('hex')}];
@@ -50,17 +62,27 @@ test('0117 registered and mirrored; real SQLite runs twice without changing any 
   const after=snapshot(),touched=laterSqlTables(first.applied);
   for(const table of Object.keys(before))if(!touched.has(table))assert.deepEqual(after[table],before[table],table);
   const newSchema=schemaExceptPlans();
-  // 0146 and 0152 run in the same startup pass on this pre-0117 database.
-  const expectedAdditions={
-    conversation_members:"last_read_message_id TEXT NOT NULL DEFAULT ''",
-    injection_material_requests:'requested_material_catalog_id TEXT REFERENCES inventory_catalog(id) ON DELETE RESTRICT',
+  const tableConstraints={
+   purchase_receipts:',\n UNIQUE(received_by_user_id,operation_key)',
+   qc_manual_trace_forms:',\n  UNIQUE(root_id,revision)',
   };
   for(const obj of oldSchema){
    const addition=obj.type==='table'?expectedAdditions[obj.name]:undefined;
-   const expectedSql=addition?obj.sql.replace(/\)$/,`, ${addition})`):obj.sql;
+   const anchor=tableConstraints[obj.name]||/\)$/;
+   const expectedSql=addition?obj.sql.replace(anchor,match=>`, ${addition}${match}`):obj.sql;
    assert.equal(newSchema.find(item=>item.type===obj.type&&item.name===obj.name)?.sql,expectedSql,obj.name);
   }
-  assert.deepEqual(after.injection_material_requests,before.injection_material_requests);
+  for(const table of Object.keys(expectedAdditions)){
+   assert.deepEqual(after[table],before[table],table+' retains all prior values');
+   const name=expectedAdditions[table].split(' ')[0];
+   const column=d.prepare('SELECT * FROM pragma_table_info(?) WHERE name=?').get(table,name);
+   assert.equal(column.type,'TEXT',table);
+   const defaultValue=expectedAdditions[table].includes("DEFAULT ''")?"''":null;
+   assert.equal(column.notnull,Number(defaultValue!==null),table);
+   assert.equal(column.dflt_value,defaultValue,table);
+  }
+  assert.ok(first.applied.includes('0171-inventory-movement-invoice-no'));
+  assert.equal(d.prepare("SELECT invoice_no FROM inventory_movements WHERE id='SYN-OLD-MOVE'").get().invoice_no,'');
   const sourceColumn=d.prepare('PRAGMA table_info(injection_material_requests)').all().find(row=>row.name==='requested_material_catalog_id');
   assert.equal(sourceColumn.type,'TEXT');
   assert.equal(sourceColumn.notnull,0);

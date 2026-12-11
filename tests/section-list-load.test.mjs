@@ -8,7 +8,9 @@ const modules=fs.readFileSync(new URL('../app/api/module-records/route.ts',impor
 
 test('opening a section loads that section list, not sibling operational snapshots',()=>{
  assert.match(page,/if \(view === "purchase"\) void refreshPurchaseRequests\(\);/);
- assert.match(page,/if \(view === "module" && userVisibleViews\(currentUser\)\.has\("module"\)\) void refreshRecords\(\);/);
+ assert.match(page,/if \(view === "module" && !moduleRecordFocusId && userVisibleViews\(currentUser\)\.has\("module"\)\) void refreshRecords\(\);/);
+ assert.match(page,/if \(view === "module" && !moduleRecordFocusId\) void refreshCatalog\(\);/);
+ assert.match(page,/module: moduleRecordFocusId \? \(\s*<ModuleRecordDocument key=\{moduleRecordFocusId\} recordId=\{moduleRecordFocusId\}\/\s*>/);
  assert.match(page,/if \(view === "performance" && userVisibleViews\(currentUser\)\.has\("module"\)\) void refreshRecords\(false,\{complete:true\}\);/);
  assert.doesNotMatch(page,/if \(\s*\[\s*"warehouse",\s*"purchase",\s*"transfer",\s*"packaging",\s*"sterile-dispatch",\s*\]\.includes\(view\)\s*\) \{\s*void Promise\.all\(\[\s*refreshPurchaseRequests\(\)/);
  assert.match(page, /"forms",\s*"bom",\s*"cleanroom-requests"/);
