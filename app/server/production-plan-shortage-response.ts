@@ -33,6 +33,42 @@ export type PreproductionStageStatus =
   | 'no_new_need'
   | 'uncertain';
 
+type PreproductionIssue = { stageName: string; reference: string; itemName: string; reason: string };
+
+export type PreproductionRawPart = {
+  itemName: string;
+  itemCode: string;
+  unit: string;
+  source: 'injection' | 'external' | 'unknown';
+  required: number | null;
+  usable: number | null;
+  shortage: number | null;
+};
+
+const finiteQuantity = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+
+function calculationIssues(value: unknown): PreproductionIssue[] {
+  return Array.isArray(value) ? value.filter(issue => issue && typeof issue === 'object').map(issue => ({
+    stageName: String(issue.stageName || ''),
+    reference: String(issue.reference || ''),
+    itemName: String(issue.itemName || ''),
+    reason: String(issue.reason || ''),
+  })) : [];
+}
+
+function rawParts(value: unknown): PreproductionRawPart[] {
+  return Array.isArray(value) ? value.filter(part => part && typeof part === 'object').map(part => ({
+    itemName: String(part.itemName || ''),
+    itemCode: String(part.itemCode || ''),
+    unit: String(part.unit || ''),
+    source: part.source === 'injection' || part.source === 'external' ? part.source : 'unknown',
+    required: finiteQuantity(part.required),
+    usable: finiteQuantity(part.usable),
+    shortage: finiteQuantity(part.shortage),
+  })) : [];
+}
+
 export type PreproductionStageRow = {
   stageKey: string;
   stageName: string;
@@ -49,6 +85,12 @@ export type PreproductionStageRow = {
   availableQty: number;
   grossNeed: number;
   stageNeed: number;
+  ownReservedQty?: number;
+  readyQty?: number | null;
+  buildableQty?: number | null;
+  unfilledQty?: number | null;
+  rawParts?: PreproductionRawPart[];
+  calculationIssues?: PreproductionIssue[];
   coveredQty: number | null;
   remainingToBuild: number | null;
   hasChildren: boolean;
@@ -102,6 +144,7 @@ export type PreproductionDetail = {
   productName: string;
   targetCount: number;
   rootNames: string[];
+  calculationIssues?: PreproductionIssue[];
   ambiguous: boolean;
   uncertain: boolean;
   summary: PreproductionSummary;
@@ -135,6 +178,12 @@ function sanitizePreproduction(value: unknown): PreproductionDetail | undefined 
                 availableQty: Number(s.availableQty || 0),
                 grossNeed: Number(s.grossNeed || 0),
                 stageNeed: Number(s.stageNeed || 0),
+                ownReservedQty: finiteQuantity(s.ownReservedQty) ?? 0,
+                readyQty: finiteQuantity(s.readyQty),
+                buildableQty: finiteQuantity(s.buildableQty),
+                unfilledQty: finiteQuantity(s.unfilledQty),
+                rawParts: rawParts(s.rawParts),
+                calculationIssues: calculationIssues(s.calculationIssues),
                 coveredQty: typeof s.coveredQty === 'number' ? s.coveredQty : null,
                 remainingToBuild: typeof s.remainingToBuild === 'number' ? s.remainingToBuild : null,
                 hasChildren: Boolean(s.hasChildren),
@@ -176,12 +225,14 @@ function sanitizePreproduction(value: unknown): PreproductionDetail | undefined 
       })
     : [];
   const ambiguous = Boolean(raw.ambiguous);
-  if (!ambiguous && !branches.length && !otherAssemblyStock.length) return undefined;
+  const review = calculationIssues(raw.calculationIssues);
+  if (!ambiguous && !branches.length && !otherAssemblyStock.length && !review.length) return undefined;
   return {
     productName: String(raw.productName || ''),
     targetCount: Number(raw.targetCount || 0),
     rootNames: Array.isArray(raw.rootNames) ? raw.rootNames.map(name => String(name || '')) : [],
     ambiguous,
+    calculationIssues: review,
     uncertain: Boolean(raw.uncertain),
     summary: {
       stageCount: Number(rawSummary.stageCount || 0),

@@ -124,9 +124,9 @@ function collectOtherAssemblyStock({stocks,eligibleModules,preproduction,options
  return [...grouped.values()].sort((a,b)=>(a.category==='ready_packaging'?0:1)-(b.category==='ready_packaging'?0:1)||a.stageName.localeCompare(b.stageName,'fa'));
 }
 
-/** @param {{virtualUsed?:Map<string,number>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,planSourceReview?:boolean,explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
+/** @param {{virtualUsed?:Map<string,number>,priorTreeUncertainty?:Set<string>,warehouseIds?:string[]|null,stockScope?:'operational'|'all-active',monthlyDemand?:boolean,planSourceReview?:boolean,explainCoverage?:boolean,cache?:ReturnType<typeof createSupplyReadCache>}} supplyOptions */
 export async function supplyForOrder(db,value,supplyOptions={}){
- const {virtualUsed=new Map(),warehouseIds=null,stockScope='operational',monthlyDemand=false,planSourceReview=false,explainCoverage=false,cache}=supplyOptions;
+ const {virtualUsed=new Map(),priorTreeUncertainty,warehouseIds=null,stockScope='operational',monthlyDemand=false,planSourceReview=false,explainCoverage=false,cache}=supplyOptions;
  const planningInputs=stockScope==='all-active'&&planSourceReview;
  const revisionRow=await cachedInstalled(db,cache)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null,readRevision=revisionRow?.revision??0;
  const order=await supplyOrder(db,value);
@@ -314,10 +314,16 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   const documentedModules=candidateStock.map(s=>({...s,contents:byReceipt.has(s.id)?byReceipt.get(s.id)
    :steelMandrelContents(contents(clipPress&&byKey.get(s.entity_key)?.name===clipPress.press.name?clipPress.press.entity_key:s.entity_key),s.entity_key,pinMarkers.get(s.id))}));
   if(tree){
+   const rawPool=new Map();
+   for(const s of stocks){
+    const line=grouped.get(s.catalog_item_id);
+    if(line&&line.unit===s.unit&&s.raw_eligible&&!s.supplyIneligible)
+     rawPool.set(line.catalogItemId,(rawPool.get(line.catalogItemId)||0)+s.available);
+   }
    const graphStock=[...documentedModules,...readyStocks.filter(s=>s.version_id===options.versionId)]
     .map(s=>({...s,recipeRevisionMismatch:Boolean(s.source_recipe_revision)||(s.id.startsWith('ASMOUT-')&&!s.source_record_id)}));
    ({unresolvedTreeDemand,preproduction}=applyPlanningTree({tree,catalog,grouped,stock:graphStock,remainingTarget,canonicalKey,
-    allocations,issues,explain,recordPreproduction}));
+    allocations,issues,explain,recordPreproduction,rawPool,priorTreeUncertainty}));
   }else{
   const moduleCandidates=documentedModules.filter(s=>s.available>0);
   if(stockScope==='all-active')for(const s of documentedModules){
@@ -344,7 +350,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
      :{productName:order.productName,targetCount:remainingTarget,rootNames:[],ambiguous:false,uncertain:false,
        summary:{stageCount:0,stockedStageCount:0,coveredStageCount:0,totalCoveredUnits:0,totalRemainingRawUnits:0,branchCoverageBreakdown:[]},
        branches:[],otherAssemblyStock};
-    if(!preproduction.branches.length&&!preproduction.otherAssemblyStock.length)preproduction=null;
+    if(!preproduction.branches.length&&!preproduction.otherAssemblyStock.length&&!preproduction.calculationIssues?.length)preproduction=null;
    }
   }
  }

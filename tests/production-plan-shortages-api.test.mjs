@@ -585,7 +585,11 @@ test('BPD-5 monthly and announcement GET expose structured preproduction without
   assert.equal(pre.summary.stageCount,5);
   assert.equal(pre.summary.totalCoveredUnits,1345);
   assert.equal(pre.summary.totalRemainingRawUnits,1655);
-  assert.equal(pre.branches[0].stages[1].lotCount,2);
+  const stage=pre.branches[0].stages[1];
+  assert.equal(stage.lotCount,2);
+  assert.deepEqual([stage.readyQty,stage.buildableQty,stage.unfilledQty],[345,1655,0]);
+  assert.deepEqual(stage.rawParts.find(part=>part.itemCode==='ET027'),
+   {itemName:'مغزی',itemCode:'ET027',unit:'عدد',source:'injection',required:1655,usable:1655,shortage:0});
   assert.equal(pre.branches[1].stages[0].baselineQty,1419);
   assert.equal(pre.otherAssemblyStock.length,2);
   assert.doesNotMatch(JSON.stringify(previewBody),/LOT-SECRET|STK-SECRET|نام-محرمانه/);
@@ -596,6 +600,7 @@ test('BPD-5 monthly and announcement GET expose structured preproduction without
    const monthlyBody=await monthlyRes.json();
    const planPre=monthlyBody.plans.find(p=>p.planId==='PLAN-BPD5').preproduction;
    assert.equal(planPre.summary.stageCount,5);
+   assert.deepEqual([planPre.branches[0].stages[1].buildableQty,planPre.branches[0].stages[1].unfilledQty],[3655,0]);
    assert.equal(planPre.otherAssemblyStock.length,2);
    assert.doesNotMatch(JSON.stringify(monthlyBody),/LOT-SECRET|STK-SECRET|نام-محرمانه/);
   }

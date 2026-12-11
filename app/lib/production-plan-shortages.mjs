@@ -1,3 +1,4 @@
+import {mergeRawPart} from './production-planning-tree.mjs';
 import {supplyForOrder,createSupplyReadCache} from './production-supply.mjs';
 import {summarizeSupply} from './production-supply-summary.mjs';
 import {productionSupplyQueue} from './production-supply-priority.mjs';
@@ -91,6 +92,10 @@ function mergeStageStatus({uncertain,stageNeed,remainingToBuild,hasChildren,cove
  return 'build_from_raw';
 }
 
+function uniquePreproductionIssues(issues){
+ return [...new Map(issues.map(issue=>[JSON.stringify(issue),issue])).values()];
+}
+
 function mergePlanPreproduction(parts,{exact}){
  const preparts=parts.map(part=>part.preproduction).filter(Boolean);
  if(!preparts.length)return null;
@@ -106,16 +111,13 @@ function mergePlanPreproduction(parts,{exact}){
   (a.category==='ready_packaging'?0:1)-(b.category==='ready_packaging'?0:1)||a.stageName.localeCompare(b.stageName,'fa'));
  const targetCount=preparts.reduce((sum,p)=>sum+(Number(p.targetCount)||0),0);
  const rootNames=[...new Set(preparts.flatMap(p=>p.rootNames||[]))];
- if(preparts.some(p=>p.ambiguous)){
-  return {
-   productName:preparts[0].productName||'',targetCount,rootNames,ambiguous:true,uncertain:true,
-   summary:{stageCount:0,stockedStageCount:0,coveredStageCount:0,totalCoveredUnits:null,totalRemainingRawUnits:null,branchCoverageBreakdown:[]},
-   branches:[],otherAssemblyStock,
-  };
- }
+ const ambiguous=preparts.some(p=>p.ambiguous);
+ const calculationIssues=uniquePreproductionIssues(preparts.flatMap(p=>p.calculationIssues||[]));
+ const nullableSum=(a,b)=>a==null||b==null?null:a+b;
  const branchMap=new Map();
  for(const p of preparts){
   for(const b of p.branches||[]){
+   if(preparts.some(part=>part.ambiguous&&!part.branches.some(branch=>branch.branchKey===b.branchKey)))continue;
    let bEntry=branchMap.get(b.branchKey);
    if(!bEntry){
     bEntry={
@@ -126,7 +128,8 @@ function mergePlanPreproduction(parts,{exact}){
    }
    bEntry.totalNeed+=Number(b.totalNeed)||0;
    for(const s of b.stages||[]){
-    let sEntry=bEntry.stageMap.get(s.stageKey);
+    const stagePath=JSON.stringify(s.path||[s.stageKey]);
+    let sEntry=bEntry.stageMap.get(stagePath);
     if(!sEntry){
      sEntry={
       stageKey:s.stageKey,stageName:s.stageName,
@@ -137,10 +140,17 @@ function mergePlanPreproduction(parts,{exact}){
       grossNeed:Number(s.grossNeed)||0,stageNeed:Number(s.stageNeed)||0,
       coveredQty:(!exact||s.uncertain)?null:(s.coveredQty||0),
       remainingToBuild:(!exact||s.uncertain)?null:(s.remainingToBuild||0),
+      ownReservedQty:s._ownReservedQty||0,
+      readyQty:exact?s.readyQty:null,buildableQty:exact?s.buildableQty:null,unfilledQty:exact?s.unfilledQty:null,
+      rawParts:new Map(),calculationIssues:[],
       hasChildren:Boolean(s.hasChildren),uncertain:Boolean(!exact||s.uncertain),
      };
-     bEntry.stageMap.set(s.stageKey,sEntry);
+     bEntry.stageMap.set(stagePath,sEntry);
     }else{
+     sEntry.ownReservedQty+=s._ownReservedQty||0;
+     sEntry.readyQty=nullableSum(sEntry.readyQty,s.readyQty);
+     sEntry.buildableQty=nullableSum(sEntry.buildableQty,s.buildableQty);
+     sEntry.unfilledQty=nullableSum(sEntry.unfilledQty,s.unfilledQty);
      sEntry.grossNeed+=Number(s.grossNeed)||0;
      sEntry.stageNeed+=Number(s.stageNeed)||0;
      sEntry.uncertain=sEntry.uncertain||Boolean(!exact||s.uncertain);
@@ -154,6 +164,9 @@ function mergePlanPreproduction(parts,{exact}){
       sEntry.remainingToBuild=(sEntry.remainingToBuild||0)+(s.remainingToBuild||0);
      }
     }
+    for(const part of s.rawParts||[])mergeRawPart(sEntry.rawParts,JSON.stringify([part.itemCode,part.unit]),
+     exact?part:{...part,usable:null,shortage:null});
+    sEntry.calculationIssues.push(...(s.calculationIssues||[]));
    }
   }
  }
@@ -170,6 +183,9 @@ function mergePlanPreproduction(parts,{exact}){
     lotCount:sEntry.lotCount,lotQty:sEntry.lotQty,baselineQty:sEntry.baselineQty,onHandQty:sEntry.onHandQty,
     availableQty,grossNeed:sEntry.grossNeed,stageNeed:sEntry.stageNeed,
     coveredQty:sEntry.coveredQty,remainingToBuild:sEntry.remainingToBuild,
+    ownReservedQty:Math.min(sEntry.onHandQty,sEntry.ownReservedQty),
+    readyQty:sEntry.readyQty,buildableQty:sEntry.buildableQty,unfilledQty:sEntry.unfilledQty,
+    rawParts:[...sEntry.rawParts.values()],calculationIssues:uniquePreproductionIssues(sEntry.calculationIssues),
     hasChildren:sEntry.hasChildren,uncertain:sEntry.uncertain,
     status:mergeStageStatus(sEntry),
    };
@@ -185,12 +201,12 @@ function mergePlanPreproduction(parts,{exact}){
   };
  }).sort((a,b)=>b.multiplier-a.multiplier||a.branchTitle.localeCompare(b.branchTitle,'fa'));
  const allStages=branches.flatMap(b=>b.stages);
- if(!allStages.length&&!otherAssemblyStock.length)return null;
+ if(!allStages.length&&!otherAssemblyStock.length&&!calculationIssues.length&&!ambiguous)return null;
  const uncertain=!exact||preparts.some(p=>p.uncertain)||branches.some(b=>b.uncertain);
  const totalCoveredUnits=uncertain?null:branches.reduce((sum,b)=>sum+(b.coveredTotal||0),0);
  const totalRemainingRawUnits=uncertain?null:branches.reduce((sum,b)=>sum+(b.remainingRawBuild||0),0);
  return {
-  productName:preparts[0].productName||'',targetCount,rootNames,ambiguous:false,uncertain,
+  productName:preparts[0].productName||'',targetCount,rootNames,ambiguous,uncertain,calculationIssues,
   summary:{
    stageCount:allStages.length,
    stockedStageCount:allStages.filter(s=>s.onHandQty>0).length,
@@ -225,7 +241,7 @@ export async function readProductionOrderShortagePreview(db,{planId,bomRevisionI
  let part;
  try{
   part=await supplyForOrder(db,{...plan,orderCode:plan.planCode,planId,bomRevisionId,bomRevisionNo:revision.revisionNo,targetCount,status:'active'},
-   {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,virtualUsed,cache});
+   {stockScope:'all-active',planSourceReview:true,monthlyDemand:true,virtualUsed,priorTreeUncertainty:uncertainTreeLines,cache});
  }catch(error){if(conflict(error))throw changed();throw error;}
  markSharedTreeUncertainty(part,uncertainTreeLines);
  await assertProjectionState(db,before);
@@ -323,7 +339,7 @@ async function readPlanProjection(db,withPlanIdentity=false,omitUnissuedPlanId='
   FROM production_orders o WHERE o.status<>'cancelled' ORDER BY o.created_at,o.id`);
  const byPlan=new Map(plans.map(p=>[p.id,{plan:p,parts:[],issues:[]}])),virtualUsed=new Map(),uncertainTreeLines=new Set();let sharedUnsafe=false;
  async function append(value,monthlyDemand=false){
-  const p=await supplyForOrder(db,value,{stockScope:'all-active',planSourceReview:true,virtualUsed,monthlyDemand,cache});
+  const p=await supplyForOrder(db,value,{stockScope:'all-active',planSourceReview:true,virtualUsed,priorTreeUncertainty:uncertainTreeLines,monthlyDemand,cache});
   markSharedTreeUncertainty(p,uncertainTreeLines);
   // Identical netting to the issued-order projection: own reservations are already
   // excluded from everyone else's free balance; free stock is assigned only once.

@@ -1,20 +1,9 @@
 "use client";
-import {Fragment,useEffect,useId,useRef,useState,type ReactNode,type ComponentType} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode,type ComponentType} from 'react';
 import {formatStockQuantity as number} from '../lib/stock-quantity.mjs';
 import {planDeadline} from '../lib/production-plan-deadline.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
-import {
- hasPreproductionContent,
- preproductionDetailsSummaryText,
- preproductionKpiCards,
- preproductionMobileSubtitle,
- preproductionOtherCompactMeta,
- preproductionOtherReasonText,
- preproductionOtherSubtitle,
- preproductionStageSubtitle,
- preproductionStatusMeta,
-} from '../lib/production-plan-preproduction.mjs';
-import type {PlanShortage} from './ProductionPlanShortage';
+import {PreproductionDetailPanel,type PlanShortage} from './ProductionPlanShortage';
 import type {PreproductionDetail} from '../server/production-plan-shortage-response';
 import type {ProductionPlanRecord} from './workspaces/WorkspaceTypes';
 
@@ -53,96 +42,9 @@ function CoverageNotes({summary}:{summary?:PlanShortage}) {
 }
 function Quantity({value,unit}:{value:unknown;unit:string}) {return <>{valid(value)?<><bdi>{number(value)}</bdi> <small>{unit}</small></>:'نامشخص'}</>;}
 export function DialogPreproductionDetails({preproduction}:{preproduction?:PreproductionDetail|null}) {
-  if(!hasPreproductionContent(preproduction))return null;
-  const detail=preproduction!;
-  const cards=preproductionKpiCards(detail);
-  const depthPrefix=(d:number)=>d===1?'↳ ':d>=2?'↳↳ ':'';
-  return <details className="preproduction-details" data-preproduction-details>
-    <summary>{preproductionDetailsSummaryText(detail)}</summary>
-    <div className="preproduction-details-body">
-      <div className="preproduction-kpis" aria-label="خلاصهٔ پیش‌تولیدهای انبار مونتاژ">
-        {cards.map(card=><div className="preproduction-kpi-card" key={card.label}>
-          <span className="preproduction-kpi-label"><i className={'preproduction-dot '+card.tone} aria-hidden="true"/>{card.label}</span>
-          <strong className="preproduction-kpi-val num">{card.value}</strong>
-          <span className="preproduction-kpi-sub">{card.sub}</span>
-        </div>)}
-      </div>
-      <div className="preproduction-section-bar">
-        <h4>جزئیات پیش‌تولیدها در انبار مونتاژ (<bdi dir="ltr">WH-ASSEMBLY</bdi>)</h4>
-        <span className="preproduction-section-meta">ترتیب مصرف: از مرحلهٔ بالاتر به مرحلهٔ پایین‌تر</span>
-      </div>
-      <div className="preproduction-table-wrap">
-        <table className="preproduction-table" dir="rtl" aria-label="جزئیات پیش‌تولیدهای انبار مونتاژ">
-          <thead><tr>
-            <th scope="col">مرحله / پیش‌تولید</th><th scope="col">ضریب</th><th scope="col">موجودی مونتاژ</th><th scope="col">آزاد برای این برنامه</th><th scope="col">نیاز این مرحله</th><th scope="col">پوشش از مونتاژ</th><th scope="col">ماندهٔ ساخت / وضعیت</th>
-          </tr></thead>
-          <tbody>
-            {detail.ambiguous&&<tr className="preproduction-group-row is-other"><td colSpan={7}>مسیر مصرف پیش‌تولیدهای این محصول قطعی نیست؛ تخصیص مرحله‌ای انجام نشد.</td></tr>}
-            {!detail.ambiguous&&detail.branches.map(branch=><Fragment key={'d-grp-'+branch.branchKey}>
-              <tr className={'preproduction-group-row'+(branch.tone==='steel'?' is-steel':'')}><td colSpan={7}>{branch.branchTitle} (ضریب {number(branch.multiplier)} در هر {detail.productName||'محصول'} · نیاز کل {number(branch.totalNeed)} {branch.unit})</td></tr>
-              {branch.stages.map((stage,stageIndex)=>{
-                const statusMeta=preproductionStatusMeta(stage.status);
-                const remClass=stage.remainingToBuild===null?'':stage.remainingToBuild>0?' is-warn':stage.coveredQty&&stage.coveredQty>0?' is-ok':'';
-                return <tr key={'d-'+branch.branchKey+'|'+stage.stageKey+'|'+stageIndex}>
-                  <th scope="row" className={stage.depth===1?'preproduction-indent-1':stage.depth>=2?'preproduction-indent-2':undefined}>
-                    <span className="preproduction-stage-title">{depthPrefix(stage.depth)}{stage.stageName}</span>
-                    <span className="preproduction-stage-sub">{preproductionStageSubtitle(stage)}</span>
-                  </th>
-                  <td className="num">×{number(stage.multiplier)}</td>
-                  <td className="num">{number(stage.onHandQty)}</td>
-                  <td className="num">{number(stage.availableQty)}</td>
-                  <td className="num">{number(stage.stageNeed)}{stage.depth>0&&stage.stageNeed>0&&stage.stageNeed<stage.grossNeed&&<span className="preproduction-cell-sub">از {number(stage.grossNeed)} کل</span>}{stage.depth>0&&stage.stageNeed===0&&stage.grossNeed>0&&<span className="preproduction-cell-sub">تأمین از مرحلهٔ بالا</span>}</td>
-                  <td className="num">{stage.coveredQty===null?<span className="production-preview-unknown">نامشخص</span>:number(stage.coveredQty)}</td>
-                  <td><div className="preproduction-rem-cell"><span className={'preproduction-rem-num'+remClass}>{stage.remainingToBuild===null?'نامشخص':number(stage.remainingToBuild)}</span><span className={'preproduction-pill '+statusMeta.tone}>{statusMeta.desktop}</span></div></td>
-                </tr>;
-              })}
-            </Fragment>)}
-            {detail.otherAssemblyStock.length>0&&<>
-              <tr className="preproduction-group-row is-other"><td colSpan={7}>سایر موجودی‌های هم‌محصول در مونتاژ (خارج از کسر خودکار این مسیر)</td></tr>
-              {detail.otherAssemblyStock.map(item=><tr className="preproduction-other-row" key={'d-other-'+item.stageKey}>
-                <th scope="row"><span className="preproduction-stage-title">{item.stageName}</span><span className="preproduction-stage-sub">{preproductionOtherSubtitle(item)}</span></th>
-                <td className="num">–</td><td className="num">{number(item.onHandQty)}</td><td className="num">–</td><td className="num">–</td><td className="num">–</td>
-                <td><span className="preproduction-pill neutral is-wrap">{preproductionOtherReasonText(item)}</span></td>
-              </tr>)}
-            </>}
-          </tbody>
-        </table>
-      </div>
-      <div className="preproduction-mobile-cards" aria-label="جزئیات پیش‌تولیدهای انبار مونتاژ در موبایل">
-        {detail.ambiguous&&<div className="preproduction-m-group is-other">مسیر مصرف پیش‌تولیدهای این محصول قطعی نیست؛ تخصیص مرحله‌ای انجام نشد.</div>}
-        {!detail.ambiguous&&detail.branches.map(branch=><div className="preproduction-m-branch" key={'dm-grp-'+branch.branchKey}>
-          <div className={'preproduction-m-group'+(branch.tone==='steel'?' is-steel':'')}>{branch.branchTitle} (ضریب {number(branch.multiplier)} · نیاز کل {number(branch.totalNeed)} {branch.unit})</div>
-          {branch.stages.map((stage,stageIndex)=>{
-            const statusMeta=preproductionStatusMeta(stage.status);
-            const covClass=stage.coveredQty!==null&&stage.coveredQty>0?'is-ok':undefined;
-            const remClass=stage.remainingToBuild===null?undefined:stage.remainingToBuild>0?'is-warn':stage.coveredQty&&stage.coveredQty>0?'is-ok':undefined;
-            return <div className="preproduction-m-card" key={'dm-'+branch.branchKey+'|'+stage.stageKey+'|'+stageIndex}>
-              <div className="preproduction-m-card-top">
-                <div><span className="preproduction-m-title">{depthPrefix(stage.depth)}{stage.stageName}</span><span className="preproduction-m-sub">{preproductionMobileSubtitle(stage)}</span></div>
-                <span className={'preproduction-pill '+statusMeta.tone}>{statusMeta.mobile}</span>
-              </div>
-              <div className="preproduction-m-grid">
-                <div className="preproduction-m-stat"><span>{stage.onHandQty===0&&stage.availableQty===0?'موجودی':'موجودی / آزاد'}</span><b>{stage.onHandQty===0&&stage.availableQty===0?'۰':`${number(stage.onHandQty)} / ${number(stage.availableQty)}`}</b></div>
-                <div className="preproduction-m-stat"><span>نیاز مرحله</span><b>{number(stage.stageNeed)}</b></div>
-                <div className="preproduction-m-stat"><span>پوشش</span><b className={covClass}>{stage.coveredQty===null?'نامشخص':number(stage.coveredQty)}</b></div>
-                <div className="preproduction-m-stat"><span>مانده ساخت</span><b className={remClass}>{stage.remainingToBuild===null?'نامشخص':number(stage.remainingToBuild)}</b></div>
-              </div>
-            </div>;
-          })}
-        </div>)}
-        {detail.otherAssemblyStock.length>0&&<>
-          <div className="preproduction-m-group is-other">سایر هم‌محصول در مونتاژ (خارج از کسر خودکار)</div>
-          {detail.otherAssemblyStock.map(item=><div className="preproduction-m-card is-other" key={'dm-other-'+item.stageKey}>
-            <div className="preproduction-m-card-top is-compact">
-              <div><span className="preproduction-m-title">{item.stageName} · {preproductionOtherCompactMeta(item)}: <b>{number(item.onHandQty)}</b></span><span className="preproduction-m-sub">{preproductionOtherReasonText(item)}</span></div>
-              <span className="preproduction-pill neutral">{item.shortTag}</span>
-            </div>
-          </div>)}
-        </>}
-      </div>
-    </div>
-  </details>;
+ return <PreproductionDetailPanel preproduction={preproduction} mode="monthly" collapsible/>;
 }
+
 export function PlanningMaterialLine({line,complete}:{line:PlanShortage['lines'][number];complete:boolean}) {
   const {shortageMin:min,shortageMax:max}=line;
   const shortage=complete?line.shortage:min===max?min:null;

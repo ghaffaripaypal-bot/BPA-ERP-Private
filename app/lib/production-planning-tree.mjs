@@ -2,7 +2,25 @@ import {traceableLot} from './factory-integrity.mjs';
 import {receiptBackedMandrel} from './mandrel-receipt-contents.mjs';
 import {steelMandrelFlow} from './steel-mandrel-pin.mjs';
 
+import {isMoldedCatalogItem} from './injection-mold-catalog.mjs';
+import {qcCatalogChecklistScope} from './qc-catalog-checklists.mjs';
+import qcSource from '../data/qc-source-templates.json' with {type:'json'};
+
 const tolerance=1e-7;
+const importedCodes=new Set([...qcCatalogChecklistScope,...qcSource]
+ .filter(source=>source.stage==='imported').map(source=>source.code||source.entityCode));
+const supplySource=part=>{
+ const injection=isMoldedCatalogItem(part), imported=importedCodes.has(part.code);
+ return injection===imported?'unknown':injection?'injection':'external';
+};
+
+function reviewIssue(stage,input,reason){
+ return {
+  stageName:stage.name, reference:input?.code||input?.name||stage.id,
+  itemName:input?.name||'', reason,
+ };
+}
+const distinctIssues=issues=>[...new Map(issues.map(issue=>[JSON.stringify(issue),issue])).values()];
 const add=(totals,id,quantity)=>totals.set(id,(totals.get(id)||0)+quantity);
 const sameContents=(first,second)=>Boolean(second&&first.size===second.size
  &&[...first].every(([id,qty])=>Math.abs(qty-(second.get(id)??Infinity))<=tolerance));
@@ -17,34 +35,46 @@ function makeGraph(tree,catalog){
   if(visiting.has(id)||!byId.has(id))return null;
   if(nodes.has(id))return nodes.get(id);
   visiting.add(id);
-  const stage=byId.get(id),leaves=new Map(),children=[];
-  let incomplete=Boolean(stage.issue||!stage.linked||stage.unit!=='عدد'||!stage.inputs.length);
+  const stage=byId.get(id),leaves=new Map(),direct=new Map(),children=[],reviews=[];
+  if(stage.issue||!stage.linked||stage.unit!=='عدد'||!stage.inputs.length){
+   reviews.push(reviewIssue(stage,null,stage.issue||(!stage.inputs.length?'ورودی مصوب برای این مرحله ثبت نشده است.'
+    :stage.unit&&stage.unit!=='عدد'?'واحد شمارش مرحله با عدد تطبیق ندارد.':'هویت مرحله به مرجع ساخت متصل نیست.')));
+  }
   for(const input of stage.inputs){
    // Deferred labels remain in the BOM and are supplied outside this operation.
    if(input.kind==='qc'||input.deferred)continue;
-   if(!Number.isFinite(input.quantity)||input.quantity<0||input.quantity>Number.MAX_SAFE_INTEGER){incomplete=true;continue;}
+   if(!Number.isFinite(input.quantity)||input.quantity<0||input.quantity>Number.MAX_SAFE_INTEGER){
+    reviews.push(reviewIssue(stage,input,'ضریب مصرف این ورودی در مرجع ساخت معتبر نیست.'));
+    continue;
+   }
    if(input.quantity===0)continue;
    if(input.kind==='raw'){
     const part=byCatalog.get(input.catalogItemId);
     if(input.review||!part||part.code!==input.code||part.baseUnit!==input.unit||codes.get(part.code.toUpperCase())!==1){
-     incomplete=true;
+     reviews.push(reviewIssue(stage,input,part&&part.code===input.code&&part.baseUnit!==input.unit
+      ?'واحد ورودی در مرجع ساخت با واحد پایهٔ کاتالوگ تطبیق ندارد.'
+      :'ورودی خام به یک کد یکتای فعال در کاتالوگ متصل نیست.'));
      continue;
     }
+    add(direct,part.id,input.quantity);
     add(leaves,part.id,input.quantity);
     continue;
    }
    const child=input.childId&&visit(input.childId);
    if(!child||input.review||input.unit!=='عدد'||!Number.isSafeInteger(input.quantity)){
-    incomplete=true;
+    reviews.push(reviewIssue(stage,input,!child||input.review
+     ?'این زیرمرحله در مسیر مجاز محصول با مرجع ساخت قابل تطبیق نیست.'
+     :'واحد یا ضریب شمارشی زیرمرحله معتبر نیست.'));
     continue;
    }
    children.push({node:child,quantity:input.quantity});
-   incomplete ||= child.incomplete;
    for(const [part,quantity] of child.leaves)add(leaves,part,quantity*input.quantity);
   }
-  incomplete ||= [...leaves.values()].some(qty=>!Number.isFinite(qty)||qty>Number.MAX_SAFE_INTEGER);
+  if([...leaves.values()].some(qty=>!Number.isFinite(qty)||qty>Number.MAX_SAFE_INTEGER))
+   reviews.push(reviewIssue(stage,null,'ضریب تجمیعی قطعات این مرحله خارج از محدودهٔ محاسبه است.'));
+  const incomplete=reviews.length>0||children.some(({node})=>node.incomplete);
   visiting.delete(id);
-  const node={stage,leaves,children,incomplete};
+  const node={stage,leaves,direct,children,incomplete,reviews};
   nodes.set(id,node);
   return node;
  }
@@ -120,16 +150,33 @@ function resolveStageStatus({stageUncertain,need,unmet,hasChildren,coveredQty}){
  return 'build_from_raw';
 }
 
-function evaluateStages(roots,target,stages,grouped,conflicting){
+function evaluateStages(roots,target,stages,grouped,conflicting,rawPool,catalog,priorTreeUncertainty){
  const taken=new Map(),uncertainStages=new Map(),ceilings=new Map(),visits=[];
- function walk(node,need,depth,parentStage,edgeMultiplier,effectiveMultiplier){
+ function walk(node,need,depth,parentStage,edgeMultiplier,effectiveMultiplier,path){
   const {stage,leaves,children}=node;
   const candidates=stages.get(stage.id)||[];
   const stockSummary=summarizeStageStock(candidates,stage.unit,taken);
+  const calculationIssues=[...node.reviews];
+  const uncertainRaw=(id,part)=>grouped.get(id)?.stockUncertain||
+   ((rawPool.get(id)||0)>0&&priorTreeUncertainty?.has(id+'|'+part.baseUnit));
+  for(const [id] of node.direct){
+   const part=catalog.get(id);
+   if(!grouped.has(id)||conflicting.has(id)||uncertainRaw(id,part)){
+    const reason=!grouped.has(id)?'این کد در نسخهٔ انتخابی BOM ردیف معتبر مصرف ندارد.'
+     :conflicting.has(id)?'ضریب این قطعه با نسخهٔ انتخابی BOM تطبیق ندارد.'
+     :'هویت، واحد یا مرجع موجودی این قطعه نیازمند بررسی است.';
+    calculationIssues.push(reviewIssue(stage,part,reason));
+   }
+  }
+  if(stockSummary.hasInvalidStock)calculationIssues.push(reviewIssue(stage,null,
+   'هویت، واحد، نسخه یا سری ساخت بخشی از موجودی مونتاژ این مرحله قابل تأیید نیست.'));
+  if(!leaves.size&&!children.length&&!calculationIssues.length)calculationIssues.push(reviewIssue(stage,null,
+   'ورودی خام معتبر برای محاسبهٔ این مرحله پیدا نشد.'));
   if(!Number.isSafeInteger(need)||need<=0){
    if(depth>=0){
     const stageUncertain=stockSummary.hasInvalidStock||node.incomplete||!leaves.size||[...leaves].some(([id])=>!grouped.has(id)||conflicting.has(id));
     visits.push({
+     path,readyQty:need===0?0:null,buildableQty:need===0?0:null,unfilledQty:need===0?0:null,rawParts:[],calculationIssues,
      stageKey:stage.id,stageName:stage.name,
      parentStageKey:depth>0?parentStage.id:null,parentStageName:depth>0?parentStage.name:null,
      depth,multiplier:edgeMultiplier,effectiveMultiplier,unit:stage.unit,
@@ -141,8 +188,8 @@ function evaluateStages(roots,target,stages,grouped,conflicting){
      status:stageUncertain?'uncertain':'no_new_need',
     });
    }
-   for(const {node:child,quantity} of children)walk(child,0,depth+1,stage,quantity,effectiveMultiplier*quantity);
-   return;
+   for(const {node:child,quantity} of children)walk(child,0,depth+1,stage,quantity,effectiveMultiplier*quantity,[...path,child.stage.id]);
+   return {buildableQty:need===0?0:null,covered:0,rawParts:[],calculationIssues};
   }
   let unmet=need;
   // Physical stock exhausted by earlier demand cannot supply an incomplete stage.
@@ -163,9 +210,12 @@ function evaluateStages(roots,target,stages,grouped,conflicting){
    }
   }
   const coveredThisVisit=need-unmet;
-  const stageUncertain=uncertainStages.has(stage.id)||!canCover;
+  const stockUnknown=uncertainStages.has(stage.id)||(!canCover&&stockSummary.availableQty>0);
+  const stageUncertain=stockUnknown||!canCover;
+  let row;
   if(depth>=0){
-   visits.push({
+   row={
+    path,readyQty:stockUnknown?null:coveredThisVisit,
     stageKey:stage.id,stageName:stage.name,
     parentStageKey:depth>0?parentStage.id:null,parentStageName:depth>0?parentStage.name:null,
     depth,multiplier:edgeMultiplier,effectiveMultiplier,unit:stage.unit,
@@ -176,44 +226,77 @@ function evaluateStages(roots,target,stages,grouped,conflicting){
     remainingToBuild:stageUncertain?null:unmet,
     hasChildren:children.length>0,uncertain:stageUncertain,
     status:resolveStageStatus({stageUncertain,need,unmet,hasChildren:children.length>0,coveredQty:coveredThisVisit}),
-   });
+   };
+   visits.push(row);
   }
-  for(const {node:child,quantity} of children)walk(child,unmet*quantity,depth+1,stage,quantity,effectiveMultiplier*quantity);
+  // Spend each raw balance once in tree order, including packaging inputs.
+  // This is a read-only partition of the same pool the supply projection uses.
+  const parts=new Map(),limits=[];
+  for(const [id,coefficient] of node.direct){
+   const part=catalog.get(id),required=unmet*coefficient;
+   const verified=grouped.has(id)&&!conflicting.has(id)&&!uncertainRaw(id,part)&&Number.isFinite(required);
+   const usable=verified?Math.min(required,rawPool.get(id)||0):null;
+   if(usable!==null)rawPool.set(id,Math.max(0,(rawPool.get(id)||0)-usable));
+   if(unmet>0){
+    parts.set(id,{itemName:part.name,itemCode:part.code,unit:part.baseUnit,source:supplySource(part),
+     required:Number.isFinite(required)?required:null,usable,shortage:usable===null?null:Math.max(0,required-usable)});
+    limits.push(usable===null?null:Math.floor(usable/coefficient+tolerance));
+   }
+  }
+  for(const {node:child,quantity} of children){
+   const result=walk(child,unmet*quantity,depth+1,stage,quantity,effectiveMultiplier*quantity,[...path,child.stage.id]);
+   limits.push(result.buildableQty===null||result.covered===null?null:
+    Math.floor((result.covered+result.buildableQty)/quantity));
+   for(const [id,part] of result.rawParts)mergeRawPart(parts,id,part);
+  }
+  const cap=Math.min(unmet,...limits.filter(value=>value!==null));
+  // A verified zero is decisive even if another input is undocumented.
+  const unresolved=calculationIssues.length>0||limits.includes(null);
+  const buildableQty=unmet===0?0:cap===0?0:unresolved?null:cap;
+  const unfilledQty=stockUnknown||buildableQty===null?null:Math.max(0,unmet-buildableQty);
+  if(row)Object.assign(row,{buildableQty,unfilledQty,rawParts:[...parts.values()],calculationIssues});
+  return {buildableQty,covered:stockUnknown?null:coveredThisVisit,rawParts:parts,calculationIssues};
  }
+ const reviews=[];
  for(const root of roots){
   const isReady=root.stage.kind==='ready';
-  walk(root,target,isReady?-1:0,null,1,1);
+  const result=walk(root,target,isReady?-1:0,null,1,1,isReady?[]:[root.stage.id]);
+  reviews.push(...result.calculationIssues);
  }
- return {taken,uncertainStages,ceilings,visits};
+ return {taken,uncertainStages,ceilings,visits,reviews};
 }
 
-function visitSignature(visits){
- return JSON.stringify(visits.map(v=>[v.stageKey,v.depth,v.multiplier,v.stageNeed,v.coveredQty,v.remainingToBuild,v.status]));
+export function mergeRawPart(parts,key,part){
+ const previous=parts.get(key);
+ if(!previous){parts.set(key,{...part});return;}
+ for(const field of ['required','usable','shortage']){
+  previous[field]=previous[field]===null||part[field]===null?null:previous[field]+part[field];
+ }
 }
 
-function buildPreproductionDetail({alternatives,cases,unresolvedTreeDemand}){
- if(!alternatives.length)return null;
- const signatures=cases.map(result=>visitSignature(result.visits));
- const consistentCases=signatures.length>0&&signatures.every(sig=>sig===signatures[0]);
- const rootNames=alternatives.flat().map(root=>root.stage.name);
- if(!consistentCases){
-  return {
-   rootNames,ambiguous:true,uncertain:true,
-   summary:{stageCount:0,stockedStageCount:0,coveredStageCount:0,totalCoveredUnits:null,totalRemainingRawUnits:null,branchCoverageBreakdown:[]},
-   branches:[],
-  };
- }
- const visits=cases[0].visits;
- const rawBranches=[];
- let current=null;
+function groupStageVisits(visits){
+ const branches=[];
  for(const row of visits){
-  if(row.depth===0){
-   current={rootStage:row,stages:[row]};
-   rawBranches.push(current);
-  }else if(current){
-   current.stages.push(row);
-  }
+  if(row.depth===0)branches.push({rootStage:row,stages:[row]});
+  else branches.at(-1)?.stages.push(row);
  }
+ return branches;
+}
+
+function buildPreproductionDetail({alternatives,cases,unresolvedTreeDemand,reviews}){
+ if(!alternatives.length&&!reviews.length)return null;
+ const rootNames=alternatives.flat().map(root=>root.stage.name);
+ const allCases=cases.map(result=>groupStageVisits(result.visits));
+ const signature=branch=>JSON.stringify(branch.stages);
+ const first=allCases[0]||[];
+ const otherSignatures=allCases.slice(1).map(rows=>new Set(rows.map(signature)));
+ const rawBranches=first.filter(branch=>{
+  const key=signature(branch);
+  return otherSignatures.every(signatures=>signatures.has(key));
+ });
+ const ambiguous=allCases.some(rows=>rows.length!==rawBranches.length);
+ if(ambiguous)reviews=distinctIssues([...reviews,...alternatives.flat().map(({stage})=>
+  reviewIssue(stage,null,'چند مسیر ساخت با نسخهٔ انتخابی BOM باقی مانده و پوشش شاخه‌های متفاوت قابل تأیید نیست.'))]);
  const titleCounts=new Map();
  for(const b of rawBranches){
   const meta=branchPresentation(b.rootStage.stageName);
@@ -241,12 +324,12 @@ function buildPreproductionDetail({alternatives,cases,unresolvedTreeDemand}){
   };
  }).sort((a,b)=>b.multiplier-a.multiplier||a.branchTitle.localeCompare(b.branchTitle,'fa'));
  const allStages=branches.flatMap(b=>b.stages);
- if(!allStages.length)return null;
- const anyUncertain=Boolean(unresolvedTreeDemand)||branches.some(b=>b.uncertain);
+ if(!allStages.length&&!reviews.length)return null;
+ const anyUncertain=ambiguous||Boolean(unresolvedTreeDemand)||branches.some(b=>b.uncertain);
  const totalCoveredUnits=anyUncertain?null:branches.reduce((sum,b)=>sum+(b.coveredTotal||0),0);
  const totalRemainingRawUnits=anyUncertain?null:branches.reduce((sum,b)=>sum+(b.remainingRawBuild||0),0);
  return {
-  rootNames,ambiguous:false,uncertain:anyUncertain,
+  rootNames,ambiguous,uncertain:anyUncertain,calculationIssues:reviews,
   summary:{
    stageCount:allStages.length,
    stockedStageCount:allStages.filter(s=>s.onHandQty>0).length,
@@ -268,8 +351,9 @@ function markUncertain(grouped,node){
 
 /** Net each documented stage before passing its unfilled demand to its children. */
 export function applyPlanningTree({tree,catalog,grouped,stock,remainingTarget,canonicalKey,allocations,
- issues,explain,recordPreproduction}) {
+ issues,explain,recordPreproduction,rawPool=new Map(),priorTreeUncertainty}) {
  const {roots,unanchored,nodes}=makeGraph(tree,catalog);
+ const byCatalog=new Map(catalog.map(part=>[part.id,part]));
  const matching=roots.filter(root=>[...root.leaves].every(([id,qty])=>
   grouped.has(id)&&qty*remainingTarget<=grouped.get(id).required+tolerance));
  const variantMatch=matching.length||roots.length<2||roots.some(root=>root.incomplete)?[]:roots.filter(root=>{
@@ -296,7 +380,7 @@ export function applyPlanningTree({tree,catalog,grouped,stock,remainingTarget,ca
     reason:'ضریب قطعه در درخت تولید با مقدار نسخهٔ انتخابی BOM تطبیق ندارد.'});
    line.treeUncertain=true;
   }
-  return evaluateStages(selected,remainingTarget,stages,grouped,conflicting);
+  return evaluateStages(selected,remainingTarget,stages,grouped,conflicting,new Map(rawPool),byCatalog,priorTreeUncertainty);
  });
 
  // Actual item IDs are part of the result: equal raw totals can draw different
@@ -333,6 +417,11 @@ export function applyPlanningTree({tree,catalog,grouped,stock,remainingTarget,ca
   issues.push({lineId:'',itemName:alternatives[0]?.[0]?.stage.name||'درخت تولید',
    reason:'مسیر یا شناسنامهٔ بخشی از تقاضای درخت تولید قطعی نیست؛ پوشش این محاسبه کامل نیست.'});
  }
- const preproduction=buildPreproductionDetail({alternatives,cases,unresolvedTreeDemand});
+ const reviews=distinctIssues([
+  ...cases.flatMap(result=>result.reviews),
+  ...cases.flatMap(result=>result.visits.filter(row=>row.stageNeed>0).flatMap(row=>row.calculationIssues)),
+  ...unanchored.map(({stage})=>reviewIssue(stage,null,'برای این مرحله ریشهٔ مجاز در مسیر ساخت محصول یافت نشد.')),
+ ]);
+ const preproduction=buildPreproductionDetail({alternatives,cases,unresolvedTreeDemand,reviews});
  return {unresolvedTreeDemand,preproduction};
 }

@@ -181,12 +181,13 @@ const samplePreproduction={
  ],
 };
 
-test('preproduction panel renders open in announcement mode with KPI cards, 7 columns, and other assembly stock without raw lot codes',()=>{
+test('announcement preview shows branch totals and opens the stage tree, with roll-up and raw detail in separate fields',()=>{
  const html=render({preproduction:samplePreproduction,mode:'announcement',collapsible:false,bomName:'BOM1'},'PreproductionDetailPanel');
  assert.match(html,/data-preproduction-panel/);
- assert.doesNotMatch(html,/data-preproduction-details/);
- assert.doesNotMatch(html,/<details/);
- for(const label of ['پیش‌تولیدهای موجود در مونتاژ','تأمین مستقیم از انبار مونتاژ','مانده برای ساخت از قطعهٔ خام','مرحله / پیش‌تولید','ضریب','موجودی مونتاژ','آزاد برای این ابلاغ','نیاز این مرحله','پوشش از مونتاژ','ماندهٔ ساخت / وضعیت','پوشش جزئی ← انتقال به مرحلهٔ قبل','تأمین کامل از مونتاژ','بدون نیاز جدید','سایر موجودی‌های هم‌محصول در مونتاژ','بسته بندی سایز 5 دوقلو','ماندرن پلی کربنات سایز 5']){
+ assert.match(html,/<details class="preproduction-details"[^>]*data-preproduction-details[^>]* open/);
+ for(const label of ['پوشش مونتاژ در مسیر','ماندهٔ ساخت پس از مونتاژ','نیاز مرحله','آمادهٔ قابل‌مصرف','قابل ساخت',
+  'کسری مرحله','موجودی فیزیکی مونتاژ','آزاد برای این ابلاغ','رزرو همین دستورها','سایر موجودی‌های هم‌محصول در مونتاژ',
+  'بسته بندی سایز 5 دوقلو','ماندرن پلی کربنات سایز 5']){
   assert.ok(html.includes(label),label);
  }
  assert.doesNotMatch(html,/LOT-/);

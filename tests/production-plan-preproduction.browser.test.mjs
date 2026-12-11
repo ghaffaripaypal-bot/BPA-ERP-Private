@@ -151,70 +151,51 @@ test('WH-ASSEMBLY preproduction renders open in announcement and collapsible in 
    const announcement=page.locator('[data-test-announcement]');
    const panel=announcement.locator('[data-preproduction-panel]');
    await panel.waitFor({state:'visible'});
-   const viewSelector=width>=1200?'.preproduction-table-wrap':'.preproduction-mobile-cards';
-   const activeView=panel.locator(viewSelector);
-   await activeView.getByText('شاخهٔ ماندرن استیل',{exact:false}).first().waitFor({state:'visible'});
-   assert.equal(await announcement.locator('[data-preproduction-details]').count(),0);
-
-   // Summary KPI cards and branch data match real BPD-5 steel calculation.
+   const tree=panel.locator('[data-preproduction-details]');
+   assert.notEqual(await tree.getAttribute('open'),null);
+   const branches=panel.locator('.preproduction-branches');
+   await branches.getByText('شاخهٔ ماندرن استیل').waitFor({state:'visible'});
    const panelText=await panel.innerText();
-   const otherHeading=width>=1200?'سایر موجودی‌های هم‌محصول':'سایر هم‌محصول در مونتاژ';
-   for(const expected of ['پیش‌تولیدهای موجود در مونتاژ','تأمین مستقیم از انبار مونتاژ','مانده برای ساخت از قطعهٔ خام','۵ مرحله','۱٬۳۴۵ واحد','۱٬۶۵۵ عدد کانولا',otherHeading,'بسته بندی سایز 5 دوقلو','ماندرن پلی کربنات سایز 5']){
+   for(const expected of ['پوشش مونتاژ در مسیر','ماندهٔ ساخت پس از مونتاژ','۱٬۶۵۵','قابل ساخت','کسری مرحله']){
     assert.ok(panelText.includes(expected),`missing "${expected}" at width ${width}`);
    }
+   const firstStage=tree.locator('.preproduction-stage').first();
+   await firstStage.locator('summary').click();
+   await firstStage.getByText('موجودی فیزیکی مونتاژ').waitFor({state:'visible'});
+   await firstStage.getByText('آزاد برای مصرف').first().waitFor({state:'visible'});
+   await firstStage.getByText('تأمین از تزریق').waitFor({state:'visible'});
+   await panel.locator('.preproduction-other summary').click();
+   await panel.getByText(/بسته بندی سایز 5 دوقلو/).first().waitFor({state:'visible'});
    assert.doesNotMatch(await page.locator('body').innerText(),/LOT-SECRET|STK-SECRET/);
    assert.equal(await page.locator('html').getAttribute('dir'),'rtl');
+   assert.equal(await tree.locator('.preproduction-stage').count(),5);
+   await announcement.screenshot({path:`${out}/announcement-${width}.png`});
 
-   if(width>=1200){
-    const visibility=await panel.evaluate(node=>({
-     table:getComputedStyle(node.querySelector('.preproduction-table-wrap')).display,
-     mobile:getComputedStyle(node.querySelector('.preproduction-mobile-cards')).display,
-     cols:node.querySelectorAll('.preproduction-table thead th').length,
-    }));
-    assert.notEqual(visibility.table,'none');
-    assert.equal(visibility.mobile,'none');
-    assert.equal(visibility.cols,7);
-    await announcement.screenshot({path:`${out}/announcement-desktop-${width}.png`});
-   }else{
-    const visibility=await panel.evaluate(node=>({
-     table:getComputedStyle(node.querySelector('.preproduction-table-wrap')).display,
-     mobile:getComputedStyle(node.querySelector('.preproduction-mobile-cards')).display,
-     cards:node.querySelectorAll('.preproduction-m-card').length,
-     overflow:document.documentElement.scrollWidth>window.innerWidth,
-    }));
-    assert.equal(visibility.table,'none');
-    assert.notEqual(visibility.mobile,'none');
-    assert.equal(visibility.cards,7);
-    assert.equal(visibility.overflow,false,'mobile horizontal overflow detected');
-    await announcement.screenshot({path:`${out}/announcement-mobile-${width}.png`});
-   }
-
-   // Uniform Vazir weight 400 across headings, numbers, and pills.
-   const weights=await panel.evaluate(node=>[...node.querySelectorAll('.preproduction-kpi-val,.preproduction-table th,.preproduction-stage-title,.preproduction-m-stat b,.preproduction-pill')].map(el=>getComputedStyle(el).fontWeight));
+   const weights=await panel.evaluate(node=>[...node.querySelectorAll('.preproduction-branch h5,.preproduction-stage-title,.preproduction-numbers dd')].map(el=>getComputedStyle(el).fontWeight));
    assert.ok(weights.length>0&&weights.every(w=>w==='400'),`expected uniform 400 fontWeight, got ${[...new Set(weights)].join(',')}`);
 
-   // Monthly sections start collapsed by default and open cleanly on click.
    const orderMonthly=page.locator('[data-test-order-monthly]');
    const orderPreDetails=orderMonthly.locator('[data-preproduction-details]');
-   await orderPreDetails.waitFor({state:'attached'});
+   await orderPreDetails.waitFor({state:'visible'});
+   await orderMonthly.locator('.preproduction-branches').getByText('شاخهٔ کانولا').waitFor({state:'visible'});
    assert.equal(await orderPreDetails.getAttribute('open'),null);
    await orderPreDetails.locator('> summary').click();
    assert.notEqual(await orderPreDetails.getAttribute('open'),null);
-   await orderPreDetails.locator(viewSelector).getByText('شاخهٔ کانولا',{exact:false}).first().waitFor({state:'visible'});
+   await orderPreDetails.getByText('پرس کانولا سایز 5',{exact:true}).waitFor({state:'visible'});
+   await orderPreDetails.locator('.preproduction-stage summary').first().click();
+   await orderPreDetails.getByText('آزاد برای این برنامه').first().waitFor({state:'visible'});
 
    const planMonthly=page.locator('[data-test-plan-monthly]');
-   const outerPlanDetails=planMonthly.locator('details').first();
-   await outerPlanDetails.locator('> summary').click();
+   await planMonthly.locator('details').first().locator('> summary').click();
    const nestedPreDetails=planMonthly.locator('[data-preproduction-details]');
    await nestedPreDetails.waitFor({state:'visible'});
    assert.equal(await nestedPreDetails.getAttribute('open'),null);
    await nestedPreDetails.locator('> summary').click();
-   assert.notEqual(await nestedPreDetails.getAttribute('open'),null);
-   await nestedPreDetails.locator(viewSelector).getByText('ماندرن استیل سایز 5',{exact:false}).first().waitFor({state:'visible'});
+   await nestedPreDetails.getByText('ماندرن استیل سایز 5',{exact:true}).waitFor({state:'visible'});
 
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,`overflow after expand at ${width}`);
+   await orderMonthly.screenshot({path:`${out}/monthly-expanded-${width}.png`});
    if(width>=1200){
-    await orderMonthly.screenshot({path:`${out}/monthly-expanded-${width}.png`});
     await page.locator('[data-theme-toggle]').click();
     await page.waitForFunction(()=>document.documentElement.dataset.bpaTheme==='dark');
     const darkSamples=await panel.evaluate(node=>{
@@ -237,9 +218,9 @@ test('WH-ASSEMBLY preproduction renders open in announcement and collapsible in 
       return {surfaceSel,bgLuminance:lBg,contrast:(Math.max(lBg,lFg)+0.05)/(Math.min(lBg,lFg)+0.05)};
      };
      return [
-      checkPair('.preproduction-kpi-card','.preproduction-kpi-val'),
-      checkPair('.preproduction-table tbody th','.preproduction-table tbody th .preproduction-stage-title'),
-      checkPair('.preproduction-other-row th','.preproduction-other-row th .preproduction-stage-title'),
+      checkPair('.preproduction-branch','.preproduction-branch .preproduction-numbers dd'),
+      checkPair('.preproduction-details','.preproduction-stage-title'),
+      checkPair('.preproduction-other','.preproduction-other li span'),
      ];
     });
     for(const item of darkSamples){

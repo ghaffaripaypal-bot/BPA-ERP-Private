@@ -5,8 +5,16 @@ import {createRequire} from 'node:module';
 import ts from 'typescript';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-const file=new URL('../app/components/PlanningMaterialOverview.tsx',import.meta.url),fixtureModule={exports:{}};
-new Function('require','module','exports',ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText)(createRequire(file),fixtureModule,fixtureModule.exports);
+function loadComponent(file){
+ const fixture={exports:{}},require=createRequire(file);
+ const load=name=>name==='./ProductionPlanShortage'?loadComponent(new URL(name+'.tsx',file)).exports:require(name);
+ const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{
+  module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,
+ }}).outputText;
+ new Function('require','module','exports',code)(load,fixture,fixture.exports);
+ return fixture;
+}
+const fixtureModule=loadComponent(new URL('../app/components/PlanningMaterialOverview.tsx',import.meta.url));
 const {planningMaterialState,planningMaterialDate,PlanningMaterialOverview,PlanningMaterialLine,DialogPreproductionDetails}=fixtureModule.exports;
 test('dialog dates normalize ISO and Persian input to the same Jalali business date',()=>{
  assert.equal(planningMaterialDate('2026-10-23','1405/08/27'),'۱۴۰۵/۰۸/۰۱');
@@ -66,7 +74,8 @@ test('planning material dialog renders WH-ASSEMBLY preproduction inside closed d
  assert.doesNotMatch(html,/<details class="preproduction-details"[^>]*\bopen\b/);
  assert.match(html,/شاخهٔ ماندرن استیل/);
  assert.match(html,/ماندرن استیل سایز 5/);
- assert.match(html,/تأمین کامل از مونتاژ/);
+ assert.match(html,/آمادهٔ قابل‌مصرف/);
+ assert.match(html,/ماندهٔ ساخت پس از مونتاژ/);
  assert.match(html,/بسته بندی سایز 5 دوقلو/);
  assert.doesNotMatch(html,/LOT-/);
 });

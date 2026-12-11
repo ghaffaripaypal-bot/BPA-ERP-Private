@@ -956,6 +956,10 @@ test('BPD-5 steel BOM1 resolves steel root, calculates cascaded WH-ASSEMBLY prep
    ['پیش تولید کانولا سایز 5',1,345,345,2000,2000,345,1655,'partial_cascade'],
    ['کانولا شیرخورده سایز 5',2,0,0,2000,1655,0,1655,'build_from_raw'],
   ]);
+  assert.deepEqual(cannula.stages.map(s=>[s.readyQty,s.buildableQty,s.unfilledQty]),
+   [[0,2000,0],[345,1655,0],[0,1655,0]]);
+  assert.deepEqual(cannula.stages[0].rawParts.find(part=>part.itemCode==='ET027'),
+   {itemName:'مغزی',itemCode:'ET027',unit:'عدد',source:'injection',required:1655,usable:1655,shortage:0});
   assert.equal(cannula.stages[1].lotCount,2);
   assert.equal(cannula.stages[1].lotQty,345);
   assert.equal(cannula.stages[1].baselineQty,0);
@@ -980,6 +984,9 @@ test('BPD-5 steel BOM1 resolves steel root, calculates cascaded WH-ASSEMBLY prep
   assert.equal(partialPreview.preproduction.uncertain,true);
   assert.equal(partialPreview.preproduction.summary.totalCoveredUnits,null);
   assert.equal(partialPreview.preproduction.branches[1].stages[0].coveredQty,100);
+  assert.equal(partialPreview.preproduction.branches[1].stages[0].buildableQty,0);
+  assert.ok(partialPreview.preproduction.calculationIssues.some(issue=>
+   /پرس کانولا/.test(issue.stageName)&&issue.reference==='ET032'&&/BOM/.test(issue.reason)));
   assert.equal(partialPreview.lines.find(l=>l.itemCode==='ET004').moduleOffset,100);
 
   // PC BOM2 stays completely isolated on the PC root and credits PC mandrel only.
@@ -1002,6 +1009,10 @@ test('prior competing queue reduces WH-ASSEMBLY availableQty and multi-part mont
    INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name,created_at)
    VALUES('ORD-BPD5-1','WO-BPD5-1','PLAN-BPD5','AP-1405-09','تروکار 5 دوقلو','BPD5-BOM1',1,'1405/09/02',1000,'آزمون','test','آزمون','2026-12-01');
   `);
+  sql.exec(`
+   INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,source_type,source_id,source_line_id,quantity,created_by_user_id,created_by_name)
+   VALUES('HOLDS-VALVE','raw','ET026','شیر','test','OTHER','OTHER-VALVE',500,'test','test');
+  `);
   const preview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN-BPD5',bomRevisionId:'BPD5-BOM1',targetCount:1000});
   const pre=preview.preproduction;
   const cannulaStage=pre.branches[0].stages[1];
@@ -1010,6 +1021,9 @@ test('prior competing queue reduces WH-ASSEMBLY availableQty and multi-part mont
   assert.equal(cannulaStage.availableQty,0);
   assert.equal(cannulaStage.coveredQty,0);
   assert.equal(cannulaStage.remainingToBuild,2000);
+  assert.deepEqual([cannulaStage.buildableQty,cannulaStage.unfilledQty],[1845,155]);
+  assert.deepEqual(cannulaStage.rawParts.find(part=>part.itemCode==='ET026'),
+   {itemName:'شیر',itemCode:'ET026',unit:'عدد',source:'injection',required:2000,usable:1845,shortage:155});
   const steelStage=pre.branches[1].stages[0];
   assert.equal(steelStage.stageName,'ماندرن استیل سایز 5');
   assert.equal(steelStage.onHandQty,2369);
@@ -1027,6 +1041,8 @@ test('prior competing queue reduces WH-ASSEMBLY availableQty and multi-part mont
   assert.equal(mCannula.grossNeed,4000);
   assert.equal(mCannula.coveredQty,345);
   assert.equal(mCannula.remainingToBuild,3655);
+  assert.deepEqual([mCannula.buildableQty,mCannula.unfilledQty],[3500,155]);
+  assert.equal(mCannula.rawParts.find(part=>part.itemCode==='ET026').usable,3500);
   const mSteel=monthly.preproduction.branches[1].stages[0];
   assert.equal(mSteel.onHandQty,2369);
   assert.equal(mSteel.availableQty,2369);
@@ -1085,4 +1101,41 @@ test('non-regression: stapler 60P monthly shortages keep preproduction tree cove
   assert.ok(stp.preproduction);
   assert.equal(stp.preproduction.summary.totalCoveredUnits,7);
  }finally{sql.close();}
+});
+
+test('module capacity respects BOM units and shared raw balances and preserves known zero beside an undocumented input',async()=>{
+ const {applyPlanningTree}=await import('../app/lib/production-planning-tree.mjs');
+ const items=[
+  {id:'VALVE',code:'ET027',name:'مغزی شیر',baseUnit:'عدد'},
+  {id:'RESIN',code:'TEST-RESIN',name:'مواد آزمایشی',baseUnit:'کیلوگرم'},
+  {id:'STEEL',code:'ET004',name:'شفت استیل',baseUnit:'عدد'},
+ ];
+ const leaf=(item,quantity)=>({id:item.id,kind:'raw',catalogItemId:item.id,
+  code:item.code,name:item.name,unit:item.baseUnit,quantity});
+ const module=(id,inputs)=>({id,name:id,kind:'module',linked:true,unit:'عدد',inputs});
+ const child=(name,quantity=1)=>({childId:name,name,kind:'module',quantity,unit:'عدد'});
+ const [valve,resin,steel]=items;
+ const stages=[
+  {...module('بسته‌بندی آزمایشی',[child('اول'),child('دوم'),child('سوم')]),kind:'ready'},
+  module('اول',[leaf(valve,2),leaf(resin,0.5)]),
+  module('دوم',[leaf(valve,1)]),
+  module('سوم',[leaf(steel,1),child('ورودی بدون کد')]),
+ ];
+ const grouped=new Map(items.map(item=>[item.id,{required:{VALVE:9,RESIN:1.5,STEEL:3}[item.id]}]));
+ const rawPool=new Map([['VALVE',8],['RESIN',1.25]]);
+ const {preproduction}=applyPlanningTree({
+  tree:{roots:[stages[0].id],stages},catalog:items,grouped,stock:[],remainingTarget:3,rawPool,
+  canonicalKey:()=>'',allocations:[],issues:[],explain:()=>{},recordPreproduction:()=>{},
+ });
+ const stage=name=>preproduction.branches.find(branch=>branch.stages[0].stageName===name).stages[0];
+ assert.deepEqual([stage('اول').buildableQty,stage('اول').unfilledQty],[2,1]);
+ assert.deepEqual(stage('اول').rawParts.find(part=>part.itemCode==='TEST-RESIN'),
+  {itemName:'مواد آزمایشی',itemCode:'TEST-RESIN',unit:'کیلوگرم',source:'unknown',required:1.5,usable:1.25,shortage:0.25});
+ assert.deepEqual([stage('دوم').buildableQty,stage('دوم').unfilledQty],[2,1]);
+ assert.equal(stage('دوم').rawParts[0].usable,2);
+ assert.deepEqual([stage('سوم').readyQty,stage('سوم').buildableQty,stage('سوم').unfilledQty],[0,0,3]);
+ assert.equal(stage('سوم').rawParts[0].source,'external');
+ assert.deepEqual(preproduction.calculationIssues.map(issue=>[issue.stageName,issue.reference]),
+  [['سوم','ورودی بدون کد']]);
+ assert.equal(rawPool.get('VALVE'),8);
 });
