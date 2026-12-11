@@ -633,11 +633,21 @@ export type ConsumptionVarianceRow = {
   varianceQty: number | null;
   variancePercent: number | null;
   segmentRevisionNo?: number|null; actualItemName: string;
+  actualUnknownReason?: "provenance" | "identity" | "unit";
+  actualSources?: Array<{
+    kind: "request" | "receipt";
+    quantity: number | null;
+    unit: string;
+    documentLabel?: string;
+    href?: string;
+    restricted?: boolean;
+  }>;
   status:
     | "balanced"
     | "over"
     | "under"
     | "missing_actual"
+    | "unknown_actual"
     | "unconfigured"
     | "no_basis";
 };

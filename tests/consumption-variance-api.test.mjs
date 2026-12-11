@@ -10,24 +10,28 @@ function fixture(){
  const db=new DatabaseSync(':memory:');
  db.exec(`CREATE TABLE production_plans(id TEXT,plan_month TEXT);
  CREATE TABLE production_orders(id TEXT,order_code TEXT,plan_id TEXT,product_name TEXT,bom_revision_id TEXT,bom_revision_no INT,work_date TEXT,target_count INT,responsible_name TEXT,status TEXT,created_at TEXT);
- CREATE TABLE workflow_records(id TEXT,form_type TEXT,work_order_code TEXT,total_count INT,accepted_count INT,repaired_count INT,scrap_count INT,result TEXT);
+ CREATE TABLE workflow_records(id TEXT,form_type TEXT,work_order_code TEXT,total_count INT,accepted_count INT,repaired_count INT,scrap_count INT,result TEXT,cleanroom_request_id TEXT DEFAULT '',bom_revision_id TEXT DEFAULT '');
  CREATE TABLE bom_lines(id TEXT,section TEXT,item_name TEXT,item_code TEXT,quantity TEXT,unit TEXT,bom_revision_id TEXT,catalog_item_id TEXT DEFAULT '',notes TEXT DEFAULT '');
  CREATE TABLE inventory_catalog(id TEXT,code TEXT,base_unit TEXT);CREATE TABLE el009_line_policy(line_id TEXT,policy TEXT);CREATE TABLE el009_order_policy(order_id TEXT,policy TEXT);CREATE TABLE el009_policy_cutover(id TEXT,applied_at TEXT);
- CREATE TABLE assembly_consumptions(item_name TEXT,unit TEXT,quantity REAL,request_line_id TEXT,production_order_id TEXT);
- CREATE TABLE cleanroom_material_request_lines(id TEXT,bom_line_id TEXT);
+ CREATE TABLE assembly_consumptions(item_name TEXT,unit TEXT,quantity REAL,request_line_id TEXT,production_order_id TEXT,id TEXT,workflow_record_id TEXT,cleanroom_request_id TEXT);
+ CREATE TABLE cleanroom_material_request_lines(id TEXT,bom_line_id TEXT,request_id TEXT);
+ CREATE TABLE cleanroom_material_requests(id TEXT,request_no TEXT,production_order_id TEXT,bom_revision_id TEXT);
+ CREATE TABLE inventory_items(id TEXT,warehouse_id TEXT,catalog_item_id TEXT);
+ CREATE TABLE inventory_movements(id TEXT,movement_type TEXT,warehouse_id TEXT,item_id TEXT,unit TEXT,quantity REAL,reference_no TEXT);
  CREATE TABLE packaging_batches(id TEXT,packed_qty INT,scrap_qty INT,source_workflow_record_id TEXT);
  CREATE TABLE packaging_consumptions(bom_line_id TEXT,item_name TEXT,unit TEXT,quantity REAL,packaging_batch_id TEXT);`);
  const insert=(id,code,date)=>db.prepare('INSERT INTO production_orders VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,code,'P','محصول آزمایشی','B',1,date,100,'مسئول','released',date+'T08:00:00Z');
  insert('empty','WO-EMPTY','1405/08/05');insert('accepted','WO-ACCEPTED','1405/08/04');insert('packed','WO-PACKED','1405/08/03');
- db.exec(`INSERT INTO workflow_records VALUES('W1','production','WO-ACCEPTED',12,8,2,2,'passed'),('W2','production','WO-PACKED',0,0,0,0,'passed');
+ db.exec(`INSERT INTO workflow_records(id,form_type,work_order_code,total_count,accepted_count,repaired_count,scrap_count,result) VALUES('W1','production','WO-ACCEPTED',12,8,2,2,'passed'),('W2','production','WO-PACKED',0,0,0,0,'passed');
  INSERT INTO packaging_batches VALUES('PK',7,1,'W2');
  INSERT INTO bom_lines(id,section,item_name,item_code,quantity,unit,bom_revision_id) VALUES('L','مونتاژ','قطعه','PART','2','عدد','B');`);
  let signedIn=true,allowed=true,reads=0;
- const adapter={prepare(sql){assert.match(sql,/^SELECT /);reads++;const statement=db.prepare(sql);const run=args=>({all:async()=>({results:statement.all(...args)}),first:async()=>statement.get(...args)});return {...run([]),bind:(...args)=>run(args)};}};
+ const adapter={prepare(sql){assert.match(sql,/^(SELECT|WITH) /);reads++;const statement=db.prepare(sql);const run=args=>({all:async()=>({results:statement.all(...args)}),first:async()=>statement.get(...args)});return {...run([]),bind:(...args)=>run(args)};}};
  const mod={exports:{}};
  new Function('require','module','exports',ts.transpileModule(readFileSync(new URL('../app/api/consumption-variance/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>{
   if(name==='../../../db')return{getD1:()=>adapter};
-  if(name==='../../../db/auth')return{isProductionManager:()=>allowed,requireSessionUser:async()=>{if(!signedIn)throw Error('AUTH_REQUIRED');return{id:'usr-milad-zamani',roleTitle:allowed?'مدیر کارخانه':'مشاهده'};}};
+  if(name==='../../../db/warehouse-access')return{warehouseActionScope:()=>false};
+  if(name==='../../../db/auth')return{hasRolePermission:()=>false,isProductionManager:()=>allowed,requireSessionUser:async()=>{if(!signedIn)throw Error('AUTH_REQUIRED');return{id:'usr-milad-zamani',roleTitle:allowed?'مدیر کارخانه':'مشاهده'};}};
   return require(name);
  },mod,mod.exports);
  return{db,get:async query=>{const r=await mod.exports.GET(new Request('http://local/api/consumption-variance'+query));return{status:r.status,data:await r.json()};},state:(s,a)=>{signedIn=s;allowed=a;},reads:()=>reads};
@@ -71,7 +75,7 @@ test('default output is not hidden behind the 300 most recent empty orders',asyn
 test('cancelled production cannot qualify a default order or inflate production and packaging bases',async()=>{
  const f=fixture();try{
   f.db.exec(`INSERT INTO production_orders SELECT 'cancelled-only','WO-CANCELLED',plan_id,product_name,bom_revision_id,bom_revision_no,'1405/08/06',target_count,responsible_name,status,created_at FROM production_orders WHERE id='empty';
-  INSERT INTO workflow_records VALUES('VOID','production','WO-CANCELLED',100,90,10,0,'cancelled');
+  INSERT INTO workflow_records(id,form_type,work_order_code,total_count,accepted_count,repaired_count,scrap_count,result) VALUES('VOID','production','WO-CANCELLED',100,90,10,0,'cancelled');
   INSERT INTO packaging_batches VALUES('PK-VOID',100,1,'VOID');`);
   const {data}=await f.get('');assert.equal(data.selectedId,'accepted');const cancelled=data.orders.find(o=>o.id==='cancelled-only');assert.equal(cancelled.acceptedQty,0);assert.equal(cancelled.packedQty,0);
   const direct=(await f.get('?orderId=cancelled-only')).data.report;assert.equal(direct.summary.accepted,0);assert.equal(direct.summary.packed,0);assert.equal(direct.summary.processed,0);assert.equal(direct.rows[0].status,'no_basis');
@@ -82,7 +86,7 @@ test('server order search can discover empty orders after 305 output orders and 
  const f=fixture();try{
   for(let i=0;i<305;i++){
    f.db.prepare('INSERT INTO production_orders SELECT ?,?,plan_id,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_at FROM production_orders WHERE id=?').run('OUTPUT-'+i,'WO-OUTPUT-'+i,'accepted');
-   f.db.prepare("INSERT INTO workflow_records VALUES(?,'production',?,1,1,0,0,'passed')").run('ROW-'+i,'WO-OUTPUT-'+i);
+   f.db.prepare("INSERT INTO workflow_records(id,form_type,work_order_code,total_count,accepted_count,repaired_count,scrap_count,result) VALUES(?,'production',?,1,1,0,0,'passed')").run('ROW-'+i,'WO-OUTPUT-'+i);
   }
   const all=await f.get('?ordersOnly=1&outputOnly=0&q=WO-EMPTY');assert.equal(all.status,200);assert.deepEqual(all.data.orders.map(o=>o.id),['empty']);assert.equal('report' in all.data,false);
   assert.equal((await f.get('?ordersOnly=1&outputOnly=1&q=WO-EMPTY')).data.orders.length,0);
@@ -105,7 +109,6 @@ test('variance restricts BOM rows and accepted quantities to the selected order 
  const f=fixture();t.after(()=>f.db.close());
  f.db.exec(`CREATE TABLE bom_revisions(id TEXT PRIMARY KEY,revision_no INTEGER);
    INSERT INTO bom_revisions VALUES('B',1),('B2',2),('OTHER',1);
-   ALTER TABLE workflow_records ADD COLUMN bom_revision_id TEXT DEFAULT '';
    UPDATE workflow_records SET bom_revision_id='B';
    INSERT INTO bom_lines(id,section,item_name,item_code,quantity,unit,bom_revision_id)
      VALUES('L2','مونتاژ','قطعه جدید','NEW','3','عدد','B2'),('LX','مونتاژ','قطعه دیگر','OTHER','9','عدد','OTHER');`);
@@ -119,7 +122,7 @@ test('variance restricts BOM rows and accepted quantities to the selected order 
  f.db.exec(`INSERT INTO bom_plan_cutovers(scope,entity_id,source_revision_id,target_revision_id,prior_binding_id,target_count,remaining_count,module_watermark,actor_id,actor_name,reason)
      VALUES('order','accepted','B','B2','B',100,88,0,'owner','owner','fixture');
    UPDATE production_orders SET bom_revision_id='B2',bom_revision_no=2 WHERE id='accepted';
-   INSERT INTO workflow_records VALUES('W3','production','WO-ACCEPTED',4,4,0,0,'passed','B2'),
+   INSERT INTO workflow_records(id,form_type,work_order_code,total_count,accepted_count,repaired_count,scrap_count,result,bom_revision_id) VALUES('W3','production','WO-ACCEPTED',4,4,0,0,'passed','B2'),
      ('W4','production','WO-PACKED',5,5,0,0,'passed','B');`);
  assert.deepEqual(await read('accepted'),[['L',20],['L2',12]]);
  assert.deepEqual(await read('packed'),[['L',10]]);

@@ -26,6 +26,46 @@ test('late order response cannot overwrite a Back or shared-URL selection',{time
   await page.evaluate(()=>{history.back();});await page.waitForURL(/wo=EMPTY/);await page.waitForTimeout(250);assert.match(await page.locator('.variance-order').innerText(),/WO-EMPTY/);
  }finally{await browser.close();}
 });
+test('unknown actual has no numeric variance and shows only permitted document links on desktop and mobile',{timeout:45000},async()=>{
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});
+ try{
+  for(const width of [1440,390])for(const role of ['permitted','limited']){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   await page.goto(base+'?sourceDetails='+role);
+   const table=page.getByRole('table',{name:'انحراف مصرف',exact:true});
+   const row=table.locator('tbody tr').filter({hasText:'PART-0'});
+   await row.getByText('مصرف واقعی: نامشخص',{exact:true}).waitFor();
+   assert.equal(await row.locator('td[data-label="مصرف استاندارد"]').textContent(),'—');
+   assert.equal(await row.locator('td[data-label="مغایرت"]').textContent(),'—');
+   assert.equal(await row.locator('td[data-label="درصد"]').textContent(),'—');
+   assert.match(await page.locator('.report-kpis').innerText(),/۱ مصرف نامشخص/);
+   await page.getByLabel('وضعیت',{exact:true}).selectOption('unknown_actual');
+   assert.equal(await table.locator('tbody tr').count(),1);
+   const details=row.locator('details');
+   assert.equal(await details.getAttribute('open'),null);
+   await details.locator('summary').press('Enter');
+   await details.getByText('ارتباط ثبت‌های مصرف تأیید نشده است.',{exact:true}).waitFor();
+   if(width===1440){
+    const metrics=await details.evaluate(node=>({width:node.getBoundingClientRect().width,rootFont:parseFloat(getComputedStyle(document.documentElement).fontSize)}));
+    assert.ok(metrics.width>=metrics.rootFont*14);
+   }
+   assert.equal(await details.getByText('رسید ماژول · برداشت ۱۰۰ عدد',{exact:true}).isVisible(),true);
+   if(role==='permitted'){
+    assert.equal(await details.getByText('درخواست مواد · برداشت ۱۲ عدد',{exact:true}).isVisible(),true);
+    assert.equal(await details.getByText('درخواست مواد · برگشت ۲ عدد',{exact:true}).isVisible(),true);
+    const link=details.getByRole('link',{name:'REQ-SYNTHETIC'});
+    assert.equal(await link.getAttribute('href'),'/?view=cleanroom-requests&cleanroom=REQ-SYNTHETIC');
+    if(width===1440)assert.equal(await link.locator('bdi').evaluate(node=>node.getClientRects().length),1);
+   }else{
+    assert.equal(await details.getByText('درخواست مواد · جزئیات در دسترس شما نیست',{exact:true}).isVisible(),true);
+    assert.equal(await details.getByRole('link').count(),0);
+    assert.doesNotMatch(await details.textContent(),/REQ-SYNTHETIC/);
+   }
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await page.close();
+  }
+ }finally{await browser.close();}
+});
 test('a focused combobox reopens on a second click after choosing an option',{timeout:30000},async()=>{
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{
   const page=await browser.newPage();await page.goto(base);await page.locator('.variance-order').waitFor();const combo=page.getByRole('combobox',{name:'دستور تولید',exact:true});await combo.click();await page.getByRole('listbox').getByRole('option',{name:/WO-ACCEPTED/}).click();

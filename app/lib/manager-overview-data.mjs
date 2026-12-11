@@ -35,7 +35,7 @@ export function projectManagerOverview(sources,options){
   tasks:{...sectionFailure(sources.tasksError,options.capabilities.tasks),rows:[],stats:{open:null,overdue:null,noDeadline:null},today:''}};
  if(report&&options.capabilities.production){
   validatePlans(report,scope);
-  const complete=report.complete&&report.cohort_complete;
+  const complete=report.issues.length===0&&report.cohort_complete;
   result.production={status:complete?'ready':'partial',message:complete?'خروج اعلامی تولید؛ نه تأیید QC یا رسید محصول نهایی.':'اطلاعات منبع ناقص است؛ جمع‌ها فقط سوابق با عضویت مشخص را پوشش می‌دهند.',
    rows:report.plans.map(p=>({id:p.id,code:p.plan_code||p.id,productName:p.product_name,productId:p.product_id,period:p.period,target:p.target,produced:p.produced,producedInPeriod:p.produced_in_period,
     remaining:scopeRemaining(p.target,p.produced),achievement:scopeAchievement(p.target,p.produced),declarationIds:p.declaration_ids,issues:report.issues.filter(i=>i.plan_id===p.id)})),

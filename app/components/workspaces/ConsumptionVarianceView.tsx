@@ -29,6 +29,43 @@ import {
 import type {ConsumptionVarianceOrder,ConsumptionVarianceRow,ConsumptionVarianceReport} from './WorkspaceTypes';
 import {loadXlsx,writeRtlWorkbook,formatNumber} from "./WorkspaceShared";
 
+const actualUnknownReasons = {
+  provenance: "ارتباط ثبت‌های مصرف تأیید نشده است.",
+  identity: "تطبیق کالا و ردیف BOM تأیید نشده است.",
+  unit: "واحد ثبت‌ها قابل مقایسه نیست.",
+};
+
+function VarianceActualSources({ row }: { row: ConsumptionVarianceRow }) {
+  const reason = actualUnknownReasons[row.actualUnknownReason ?? "provenance"];
+  return (
+    <details className="variance-source-details">
+      <summary>جزئیات ثبت‌های مصرف</summary>
+      <p>{reason}</p>
+      {!!row.actualSources?.length && (
+        <ul>
+          {row.actualSources.map((source, index) => {
+            const kind = source.kind === "request" ? "درخواست مواد" : "رسید ماژول";
+            if (source.restricted) {
+              return <li key={index}>{kind} · جزئیات در دسترس شما نیست</li>;
+            }
+            const direction = source.quantity === null || source.quantity === 0
+              ? "" : source.quantity < 0 ? " · برگشت" : " · برداشت";
+            const amount = source.quantity === null
+              ? "مقدار نامشخص" : `${formatNumber(Math.abs(source.quantity))} ${source.unit}`;
+            return (
+              <li key={index}>
+                <span>{kind}{direction} {amount}</span>
+                {source.href ? (
+                  <a href={source.href}><bdi dir="auto">{source.documentLabel || `باز کردن ${kind}`}</bdi></a>
+                ) : source.documentLabel ? <bdi dir="auto">{source.documentLabel}</bdi> : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </details>
+  );
+}
 
 export function ConsumptionVarianceView() {
   const [orders, setOrders] = useState<ConsumptionVarianceOrder[]>([]);
@@ -85,11 +122,13 @@ export function ConsumptionVarianceView() {
   }, [load]);
   const selectOrder=(id:string)=>{const url=new URL(window.location.href);url.searchParams.set('wo',id);if(pushAppLocation(window.history.state,'',url.pathname+url.search)){setSelectedId(id);void load(id);}};
   const hasOutput=!!report&&(report.summary.accepted>0||report.summary.packed>0);
+  const unknownCount = report?.rows.filter((row) => row.status === "unknown_actual").length ?? 0;
   const statusLabel: Record<ConsumptionVarianceRow["status"], string> = {
     balanced: "مطابق استاندارد",
     over: "اضافه‌مصرف",
     under: "کمتر از استاندارد",
     missing_actual: "مصرف ثبت نشده",
+    unknown_actual: "مصرف نامشخص",
     unconfigured: "استاندارد ناقص",
     no_basis: "هنوز خروجی ندارد",
   };
@@ -195,6 +234,7 @@ export function ConsumptionVarianceView() {
         <label>
           وضعیت
           <select
+            aria-label="وضعیت"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
           >
@@ -202,6 +242,7 @@ export function ConsumptionVarianceView() {
             <option value="over">اضافه‌مصرف</option>
             <option value="under">کمتر از استاندارد</option>
             <option value="missing_actual">مصرف ثبت نشده</option>
+            <option value="unknown_actual">مصرف نامشخص</option>
             <option value="balanced">مطابق</option>
             <option value="unconfigured">استاندارد ناقص</option>
             <option value="no_basis">بدون خروجی</option>
@@ -271,7 +312,7 @@ export function ConsumptionVarianceView() {
                 className={
                   report.summary.over || report.summary.under
                     ? "red-text"
-                    : "green-text"
+                    : unknownCount ? "" : "green-text"
                 }
               >
                 {formatNumber(report.summary.over + report.summary.under)}
@@ -279,6 +320,7 @@ export function ConsumptionVarianceView() {
               <small>
                 {formatNumber(report.summary.over)} اضافه ·{" "}
                 {formatNumber(report.summary.under)} کسری
+                {unknownCount > 0 && ` · ${formatNumber(unknownCount)} مصرف نامشخص`}
               </small>
             </article>
           </div>
@@ -294,7 +336,7 @@ export function ConsumptionVarianceView() {
                 </p>
               </div>
               <span
-                className={`badge ${report.summary.over || report.summary.under ? "amber" : "green"}`}
+                className={`badge ${report.summary.over || report.summary.under || unknownCount ? "amber" : "green"}`}
               >
                 {formatNumber(visibleRows.length)} ردیف
               </span>
@@ -336,20 +378,25 @@ export function ConsumptionVarianceView() {
                           </small>
                         </td>
                         <td>
-                          {row.status === "unconfigured" ? "نامشخص" : row.perUnitQty
+                          {row.status === "unconfigured" || row.quantityError ? "نامشخص" : row.perUnitQty
                             ? `${formatNumber(row.perUnitQty)} ${row.unit}`
                             : row.bomQuantity || "تعریف نشده"}
                         </td>
                         <td>{formatNumber(row.basisQty)} عدد</td>
                         <td>
-                          {row.status === "no_basis"
+                          {row.status === "no_basis" || (row.status === "unknown_actual" && row.basisQty <= 0 && !row.quantityError)
                             ? "بدون خروجی دستور"
-                            : row.status === "unconfigured"
+                            : row.status === "unconfigured" || row.standardQty === null
                             ? "—"
-                            : `${formatNumber(row.standardQty ?? 0)} ${row.unit}`}
+                            : `${formatNumber(row.standardQty)} ${row.unit}`}
                         </td>
-                        <td>
-                          {row.actualQty===null?'نامشخص':row.status==='missing_actual'?'مصرف ثبت نشده':`${formatNumber(row.actualQty)} ${row.unit}`}
+                        <td className={row.status === "unknown_actual" ? "variance-actual-unknown" : undefined}>
+                          {row.status === "unknown_actual" ? (
+                            <div>
+                              <span>مصرف واقعی: نامشخص</span>
+                              <VarianceActualSources row={row} />
+                            </div>
+                          ) : row.actualQty===null?'نامشخص':row.status==='missing_actual'?'مصرف ثبت نشده':`${formatNumber(row.actualQty)} ${row.unit}`}
                         </td>
                         <td
                           className={
@@ -362,9 +409,9 @@ export function ConsumptionVarianceView() {
                         >
                           {row.status === "no_basis"
                             ? "بدون خروجی دستور"
-                            : row.status === "unconfigured"
+                            : row.varianceQty === null
                             ? "—"
-                            : formatNumber(row.varianceQty ?? 0)}
+                            : formatNumber(row.varianceQty)}
                         </td>
                         <td>
                           {row.variancePercent === null

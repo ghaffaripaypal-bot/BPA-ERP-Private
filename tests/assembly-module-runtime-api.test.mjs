@@ -7,6 +7,35 @@ import {importAssemblyFlow} from '../app/lib/assembly-flow.mjs';
 const setup=t=>{const fixture=assemblyRuntimeFixture();t.after(()=>fixture.close());return fixture;};
 const success=async(response,status=201)=>{assert.equal(response.status,status,await response.clone().text());return response.json();};
 
+test('a module source link reads one historical receipt under existing module view permission',async t=>{
+ const f=setup(t);f.pushers();
+ const {record}=await success(await f.post(await f.payload()));
+ const receipt=f.sql.prepare('SELECT id FROM assembly_module_receipts WHERE record_id=?').get(record.id);
+ f.sql.prepare("UPDATE module_records SET created_at='2024-01-01' WHERE id=?").run(record.id);
+ const insert=f.sql.prepare(`INSERT INTO module_records
+  (id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes,created_at)
+  VALUES(?,'1405/08/16','آزمون','ثبت تازه','محصول آزمون','',1,1,'08:00','09:00',60,'2026-01-01')`);
+ for(let i=0;i<101;i++)insert.run('NEW-MODULE-'+i);
+ f.sql.exec("UPDATE role_permissions SET can_view=0 WHERE id='TEST-test-deniedmodule'");
+ const before=f.snapshot();
+ const list=await success(await f.recordList('usr-yazdan'),200);
+ assert.equal(list.records.some(row=>row.id===record.id),false);
+ assert.ok(list.nextCursor);
+ const exact='?recordId='+encodeURIComponent(record.id);
+ const response=await f.recordList('usr-milad-zamani',exact);
+ const result=await success(response,200);
+ assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ assert.equal(result.nextCursor,null);
+ assert.deepEqual(result.records.map(row=>row.id),[record.id]);
+ assert.equal(result.records[0].consumption.receiptId,receipt.id);
+ assert.ok(result.records[0].consumption.allocations.some(line=>line.quantity>0));
+ assert.equal(result.records[0].canCancel,false);
+ assert.equal((await f.recordList('usr-yazdan','?recordId=UNKNOWN-MODULE')).status,404);
+ assert.equal((await f.recordList('usr-yazdan',exact+'&cursor='+encodeURIComponent(list.nextCursor))).status,400);
+ assert.equal((await f.recordList('test-denied',exact)).status,403);
+ assert.equal(f.snapshot(),before);
+});
+
 test('operational recipe setting permission, stale user preview and real module create use the same published version',async t=>{
  const f=setup(t),productName='تروکار 12',moduleName='کانولا شیرخورده سایز 12',valve='شیر',cannula='کانولا سایز 12';
  f.sql.exec("UPDATE role_permissions SET can_edit=1 WHERE id='TEST-usr-milad-zamanimaster-definitions'");

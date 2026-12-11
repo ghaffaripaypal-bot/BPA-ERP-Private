@@ -29,6 +29,18 @@ window.fetch=async(input,init={})=>{
  await new Promise(resolve=>setTimeout(resolve,id==='PACKED'?140:20));
  const order=orders.find(o=>o.id===id);if(!order)return Response.json({error:'دستور تولید پیدا نشد.'},{status:404});
  const rows=Array.from({length:8},(_,i)=>({bomLineId:'L'+i,stage:'assembly',section:'مونتاژ',itemName:'قطعه '+i,itemCode:'PART-'+i,bomQuantity:'2',unit:'عدد',perUnitQty:2,basisQty:order.acceptedQty,standardQty:2*order.acceptedQty,actualQty:20,varianceQty:0,variancePercent:0,actualItemName:'',status:order.acceptedQty?'balanced':'no_basis'}));
- return Response.json({orders:orders.slice(0,50),selectedId:id,report:{order,rows,excludedRows:[],summary:{target:100,processed:order.acceptedQty,accepted:order.acceptedQty,productionScrap:0,packed:order.packedQty,packagingScrap:0,balanced:order.acceptedQty?8:0,over:0,under:0,unconfigured:0,noBasis:order.acceptedQty?0:8},generatedAt:'2026-10-29T12:00:00Z'}});
+ const sourceDetails=new URLSearchParams(location.search).get('sourceDetails');
+ const hasUnknown=Boolean(order.acceptedQty&&sourceDetails);
+ if(hasUnknown){
+  const requests=sourceDetails==='permitted' ? [
+   {kind:'request',quantity:12,unit:'عدد',documentLabel:'REQ-SYNTHETIC',href:'/?view=cleanroom-requests&cleanroom=REQ-SYNTHETIC'},
+   {kind:'request',quantity:-2,unit:'عدد'},
+  ] : [{kind:'request',quantity:null,unit:'',restricted:true}];
+  Object.assign(rows[0],{status:'unknown_actual',standardQty:null,quantityError:'مقدار BOM قابل خواندن نیست.',actualQty:null,varianceQty:null,variancePercent:null,actualUnknownReason:'provenance',actualSources:[
+   {kind:'receipt',quantity:100,unit:'عدد'},
+   ...requests,
+  ]});
+ }
+ return Response.json({orders:orders.slice(0,50),selectedId:id,report:{order,rows,excludedRows:[],summary:{target:100,processed:order.acceptedQty,accepted:order.acceptedQty,productionScrap:0,packed:order.packedQty,packagingScrap:0,balanced:order.acceptedQty?(hasUnknown?7:8):0,over:0,under:0,unconfigured:0,noBasis:order.acceptedQty?0:8},generatedAt:'2026-10-29T12:00:00Z'}});
 };
 createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}><ConsumptionVarianceView/></main>);

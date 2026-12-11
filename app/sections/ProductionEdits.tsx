@@ -11,7 +11,7 @@ import {createPortal} from 'react-dom';
 import {useEffect,useRef,useState,type ComponentType,type FormEvent} from 'react';
 import {OperationRecovery} from '../components/OperationRecovery';
 import {operationFetch} from '../lib/operation-request.mjs';
-export type ProductionConsumption = {status:'applied'|'skipped'|'not_required'|'reversed';reason?:string;message?:string;sourceKind?:string;sourceId?:string;authorityVersion?:string;allocations?:Array<{itemId:string;unit:string;quantity:number;lot?:string}>;revision?:number;actorName?:string;at?:string;history?:ProductionConsumption[]};
+export type ProductionConsumption = {status:'applied'|'skipped'|'not_required'|'reversed';reason?:string;message?:string;sourceKind?:string;sourceId?:string;authorityVersion?:string;receiptId?:string;allocations?:Array<{itemId:string;itemName?:string;name?:string;unit:string;quantity:number;lot?:string}>;revision?:number;actorName?:string;at?:string;history?:ProductionConsumption[]};
 export function productionConsumptionText(record:{consumption?:ProductionConsumption|null}){
  const consumption=record.consumption;
  if(!consumption)return 'آمار · بدون اثر روی موجودی انبار';

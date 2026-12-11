@@ -942,6 +942,7 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,onReadAll,onVie
 
 
 export const ModuleForm = lazy(() => import('./components/workspaces/ModuleForm').then(module => ({default: module.ModuleForm})));
+const ModuleRecordDocument = lazy(() => import('./components/workspaces/ModuleForm').then(module => ({default: module.ModuleRecordDocument})));
 
 export const ProductionPlan = lazy(() => import('./components/workspaces/ProductionPlan').then(module => ({default: module.ProductionPlan})));
 
@@ -1814,6 +1815,7 @@ export default function Home() {
   const [releaseFocusAttempt, setReleaseFocusAttempt] = useState(0);
   const [cleanroomFocusId, setCleanroomFocusId] = useState("");
   const [cleanroomFocusAttempt, setCleanroomFocusAttempt] = useState(0);
+  const [moduleRecordFocusId,setModuleRecordFocusId] = useState("");
   const [focusedPurchase, setFocusedPurchase] = useState<{ owner:string;request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
     useState<ManagementReportTab>("cleanroom");
@@ -1992,6 +1994,7 @@ export default function Home() {
       setTransferFocusId(requested === "transfer" ? params.get("transfer") || "" : "");
       setReleaseFocusId(requested === "transfer" ? params.get("release") || "" : "");
       setCleanroomFocusId(requested === "cleanroom-requests" ? params.get("cleanroom") || "" : "");
+      setModuleRecordFocusId(requested === "module" ? params.get("moduleRecord") || "" : "");
       setView(requested&&navItems.some(item=>item.id===requested)?requested:"dashboard");
       setMenuOpen(false);setNotificationsOpen(false);
     };
@@ -2254,13 +2257,13 @@ export default function Home() {
           const sessionData = {user: sessionUser};
           if (sessionData.user) {
             setCurrentUser(sessionData.user);
-            const requestedView = new URLSearchParams(
-              window.location.search,
-            ).get("view") as View | null;
+            const params = new URLSearchParams(window.location.search);
+            const requestedView = params.get("view") as View | null;
             setPurchaseFocusId(requestedView === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
             setTransferFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("transfer") || "" : "");
             setReleaseFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("release") || "" : "");
             setCleanroomFocusId(requestedView === "cleanroom-requests" ? new URLSearchParams(window.location.search).get("cleanroom") || "" : "");
+            setModuleRecordFocusId(requestedView === "module" ? params.get("moduleRecord") || "" : "");
             setView(
               requestedView &&
                     navItems.some((item) => item.id === requestedView)
@@ -2790,9 +2793,9 @@ export default function Home() {
     const deferred = window.setTimeout(() => {
       if (view === "material-needs") return; // The scoped workspace owns all MRP inputs.
       if (view === "qc-inspections") void refreshCatalog();
-      if (view === "module" && userVisibleViews(currentUser).has("module")) void refreshRecords();
+      if (view === "module" && !moduleRecordFocusId && userVisibleViews(currentUser).has("module")) void refreshRecords();
       if (view === "performance" && userVisibleViews(currentUser).has("module")) void refreshRecords(false,{complete:true});
-      if (view === "module") void refreshCatalog();
+      if (view === "module" && !moduleRecordFocusId) void refreshCatalog();
       if (
         [
           "ppc",
@@ -2856,6 +2859,7 @@ export default function Home() {
     refreshWarehouseTransfers,
     refreshWorkflowRecords,
     injectionSection,
+    moduleRecordFocusId,
     view,
   ]);
 
@@ -3155,6 +3159,7 @@ export default function Home() {
     setTransferFocusId("");
     setReleaseFocusId("");
     setCleanroomFocusId("");
+    setModuleRecordFocusId("");
     setFocusedPurchase(null);
     setReportSection("cleanroom");
     setManagerReport(false);
@@ -3205,6 +3210,7 @@ export default function Home() {
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     if(target!=='transfer'||announce){setTransferFocusId("");setReleaseFocusId("");}
     if(target!=='cleanroom-requests'||announce)setCleanroomFocusId("");
+    setModuleRecordFocusId("");
     setWorkbenchFocus(previous=>({...previous,view:"",id:""}));
     if(target==='reports')setManagerReport(false);
     setView(target);
@@ -3429,7 +3435,9 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    module: (
+    module: moduleRecordFocusId ? (
+      <ModuleRecordDocument key={moduleRecordFocusId} recordId={moduleRecordFocusId}/>
+    ) : (
       <>
       {recordsLoadError && <div className="form-error" role="alert">{readableError(recordsLoadError)}<button type="button" onClick={() => void refreshRecords()}>تلاش دوباره</button></div>}
       {recordsLoading && <p role="status">در حال دریافت سوابق ماژول…</p>}

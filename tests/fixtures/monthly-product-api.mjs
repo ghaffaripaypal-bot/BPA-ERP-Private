@@ -26,6 +26,6 @@ export function monthlyFixture({pre117=false}={}){
  }
  const route=load(new URL('app/api/production-plans/route.ts',root)),kpi=load(new URL('app/api/production-kpis/route.ts',root));
  const request=(url,options={},session='SYN-owner')=>new Request('http://synthetic.invalid'+url,{...options,headers:{'Content-Type':'application/json',...(session?{Cookie:'bpa_session='+session}:{}),...options.headers}});
- return {raw,db,route,kpi,setHook:h=>hook=h,post:(body,session)=>route.POST(request('/api/production-plans',{method:'POST',body:JSON.stringify(body)},session)),get:(session)=>route.GET(request('/api/production-plans',{},session)),report:(query='')=>kpi.GET(request('/api/production-kpis?period=1405/08'+query)),close:()=>raw.close()};
+ return {raw,db,route,kpi,load,request,setHook:h=>hook=h,post:(body,session)=>route.POST(request('/api/production-plans',{method:'POST',body:JSON.stringify(body)},session)),get:(session)=>route.GET(request('/api/production-plans',{},session)),report:(query='')=>kpi.GET(request('/api/production-kpis?period=1405/08'+query)),close:()=>raw.close()};
 }
 export const monthlyInput=(extra={})=>({action:'create',planMonth:'آبان 1405',startDate:'2026-10-23',dueDate:'2026-11-21',productId:'SYN-A',productName:'forged client name',targetCount:10,...extra});

@@ -72,6 +72,76 @@ function moduleIssues(data: ModuleIssuePayload, fallback: string) {
   return [...new Set((issues.length ? issues : [data.error]).map(issue => readableError(issue, fallback)))];
 }
 
+export function ModuleRecordDocument({ recordId }: { recordId: string }) {
+  const [record, setRecord] = useState<ModuleRecord | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const fallback = "دریافت سند ثبت ماژول انجام نشد.";
+    async function load() {
+      try {
+        const response = await fetch("/api/module-records?" + new URLSearchParams({ recordId }), {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const data = await response.json() as { records?: ModuleRecord[]; error?: string };
+        if (!response.ok) throw new Error(data.error || fallback);
+        const [result] = data.records ?? [];
+        if (result?.id !== recordId) throw new Error(fallback);
+        if (!controller.signal.aborted) setRecord(result);
+      } catch (loadError) {
+        if (!controller.signal.aborted) setError(readableError(loadError, fallback));
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [recordId]);
+  const receipt = record?.consumption;
+  return (
+    <section>
+      <div className="welcome-row compact">
+        <h1>سند ثبت ماژول</h1>
+      </div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!record && !error && <p role="status">در حال دریافت سند ثبت ماژول…</p>}
+      {record && (
+        <article className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>{record.moduleName}</h2>
+              <p>{record.productName} · {displayDigits(record.workDate)} · {record.operatorName}</p>
+            </div>
+            <bdi>{record.id}</bdi>
+          </div>
+          <OperationDetails value={record.operationDetails} />
+          {receipt && (
+            <>
+              <p>رسید مصرف <bdi>{receipt.receiptId}</bdi></p>
+              <ProductionConsumptionStatus record={record} />
+              {!!receipt.allocations?.length && (
+                <div className="table-wrap module-readonly-table">
+                  <SortableTable className="mobile-card-table">
+                    <thead><tr><th>قلم رسید</th><th>مقدار</th><th>لات</th></tr></thead>
+                    <tbody>
+                      {receipt.allocations.map((line, index) => (
+                        <tr key={index}>
+                          <td data-label="قلم رسید">{line.itemName || line.name || <bdi>{line.itemId}</bdi>}</td>
+                          <td data-label="مقدار">{formatNumber(line.quantity)} {line.unit}</td>
+                          <td data-label="لات"><bdi>{line.lot || "—"}</bdi></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </SortableTable>
+                </div>
+              )}
+            </>
+          )}
+        </article>
+      )}
+    </section>
+  );
+}
+
 export function ModuleForm({
   historyLoading = false,
   historyError = "",

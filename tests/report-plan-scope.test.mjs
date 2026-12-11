@@ -27,7 +27,7 @@ work.run('CANCELLED','P0','production','cancelled','1405/08/01',999,0);
 work.run('INJECTION','P0','injection','pending_qc','1405/08/01',999,0);
 work.run('ORPHAN','','production','pending_qc','1405/08/01',999,0);
 let reads=0;
-const adapter={prepare(sql){reads++;assert.match(sql,/^WITH /);assert.doesNotMatch(sql,/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i);return {bind(...args){return {first:async()=>d.prepare(sql).get(...args)}}};}};
+const adapter={prepare(sql){reads++;assert.match(sql,/^(WITH|SELECT) /);assert.doesNotMatch(sql,/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i);return {bind(...args){return {first:async()=>d.prepare(sql).get(...args),all:async()=>({results:d.prepare(sql).all(...args)})}}};}};
 const hash=()=>createHash('sha256').update(fs.readFileSync(dbPath)).digest('hex');
 const scope=(q='')=>parsePlanScope(new URLSearchParams(q),new Date('2026-10-26T12:00:00Z'));
 

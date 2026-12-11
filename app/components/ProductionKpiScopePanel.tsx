@@ -7,7 +7,7 @@ import {useState,useEffect} from 'react';
 import {useScopedProductionKpis,type ScopedPlan} from './useScopedProductionKpis';
 import {SortableTable} from './SortableTable';
 import {ProductionAchievement} from './ProductionAchievement';
-import {canReadScopedKpis,scopeCaption,scopeLocation,scopeSheets,scopeRemaining,scopeAchievement,productResolutionLabel,scopeIssueLabel,defaultScopePlans} from '../lib/report-plan-scope-client.mjs';
+import {canReadScopedKpis,scopeCaption,scopeLocation,scopeSheets,scopeRemaining,scopeAchievement,productResolutionLabel,scopeIssueLabel,defaultScopePlans,partialPeriodProductionMessage} from '../lib/report-plan-scope-client.mjs';
 import {jalaliMonths} from '../lib/production-period.mjs';
 import {downloadErpWorkbook} from '../lib/erp-workbook.mjs';
 import {displayDigits} from '../lib/display-format.mjs';
@@ -20,6 +20,7 @@ export function ProductionKpiScopePanel({currentUser,revision,planningScope}:{cu
  const authorized=canReadScopedKpis(currentUser),state=useScopedProductionKpis(authorized,revision,planningScope),[exportError,setExportError]=useState('');
  useEffect(()=>{const saved=new Map<HTMLDetailsElement,boolean>();const before=()=>document.querySelectorAll<HTMLDetailsElement>('.production-kpi-scope .scope-definitions,.production-kpi-scope .scope-product-lineage').forEach(el=>{saved.set(el,el.open);el.open=true;});const after=()=>{saved.forEach((open,el)=>{el.open=open;});saved.clear();};window.addEventListener('beforeprint',before);window.addEventListener('afterprint',after);return()=>{window.removeEventListener('beforeprint',before);window.removeEventListener('afterprint',after);after();};},[]);
  const {data,scope,loading,error}=state;
+ const periodStats=data?.unlinked_period_production;
  if(!authorized)return <p className="notice">گزارش برنامه ماهانه برای این حساب فعال نیست؛ گزارش کلین‌روم و جزئیات اجرایی دسترسی مستقل دارند.</p>;
  const ready=!!data&&!error;
  const exportWorkbook=async()=>{if(!ready||loading)return;try{setExportError('');const XLSX=await import('xlsx-js-style'),book=XLSX.utils.book_new();for(const sheet of scopeSheets(data)){const ws=XLSX.utils.aoa_to_sheet(sheet.rows);XLSX.utils.book_append_sheet(book,ws,sheet.name);}await downloadErpWorkbook(XLSX,book,`BPA-plan-scope-${scope?.period.replace('/','-')}.xlsx`);}catch{setExportError('ساخت اکسل انجام نشد؛ دوباره تلاش کنید.');}};
@@ -41,14 +42,15 @@ export function ProductionKpiScopePanel({currentUser,revision,planningScope}:{cu
   {exportError&&<p role="alert">{exportError}</p>}
   {ready&&<>
    <p className="scope-effective" data-scope={JSON.stringify(data.scope)}>{displayDigits(caption)}؛ تاریخ امروز: {displayDigits(data.as_of_date)}</p>
-   {!data.complete&&<div className="scope-warning" role="status"><b>{data.cohort_complete?'برخی داده‌های منبع نامشخص‌اند.':data.scope.product_name&&!data.plans.length?'تعلق هیچ ردیفی به این انتخاب تأیید نشد؛ جمع گزارش نامشخص است.':'دامنه کامل نیست؛ تعداد و جمع‌های زیر فقط زیرجمع برنامه‌های با عضویت مشخص هستند.'}</b><ul>{data.issues.map((issue:{plan_id:string;record_id?:string;reason:string},i:number)=><li key={i}>{issue.plan_id}{issue.record_id?` / ${issue.record_id}`:''}: {scopeIssueLabel(issue.reason)}</li>)}</ul></div>}
+   {data.issues.length>0&&<div className="scope-warning" role="status"><b>{data.cohort_complete?'برخی داده‌های منبع نامشخص‌اند.':data.scope.product_name&&!data.plans.length?'تعلق هیچ ردیفی به این انتخاب تأیید نشد؛ جمع گزارش نامشخص است.':'دامنه کامل نیست؛ تعداد و جمع‌های زیر فقط زیرجمع برنامه‌های با عضویت مشخص هستند.'}</b><ul>{data.issues.map((issue:{plan_id:string;record_id?:string;reason:string},i:number)=><li key={i}>{issue.plan_id}{issue.record_id?` / ${issue.record_id}`:''}: {scopeIssueLabel(issue.reason)}</li>)}</ul></div>}
+   {periodStats?.complete===false&&<p className="scope-warning" role="status">{partialPeriodProductionMessage}</p>}
    <div className="report-kpis scope-kpis">
     {card(data.cohort_complete?'هدف برنامه‌ها':'هدف برنامه‌های مشخص (جزئی)',data.target,data.definitions.target)}
     {card(data.cohort_complete?'خروج اعلام‌شده تجمعی':'خروج تجمعی برنامه‌های مشخص (جزئی)',data.produced,data.definitions.produced)}
     {card('تولید اعلام‌شده در ماه',data.produced_in_period,data.definitions.produced_in_period)}
     {card('مانده برنامه',scopeRemaining(data.target,data.produced,data.cohort_complete),data.definitions.produced)}
-    {data.unlinked_period_production&&(data.unlinked_period_production.record_count>0||data.unlinked_period_production.module_record_count>0)&&card('آمار تولید بدون اتصال به برنامه',data.unlinked_period_production.produced,'ثبت آمار محصول در همین ماه که به شناسه برنامه وصل نشده است؛ با خروج اعلامی برنامه‌ها جمع نمی‌شود.')}
-    {data.unlinked_period_production&&data.unlinked_period_production.module_record_count>0&&card('سالم ماژول‌های مونتاژ',data.unlinked_period_production.module_healthy,'جمع تعداد سالم ثبت‌های ماژول در همین ماه؛ خروجی مرحله‌ای است و محصول نهایی نیست.')}
+    {periodStats&&(periodStats.record_count>0||(periodStats.complete&&periodStats.module_record_count>0))&&card('آمار تولید بدون اتصال به برنامه',periodStats.produced,'ثبت آمار محصول در همین ماه که به شناسه برنامه وصل نشده است؛ با خروج اعلامی برنامه‌ها جمع نمی‌شود.')}
+    {periodStats&&periodStats.module_record_count>0&&card('سالم ماژول‌های مونتاژ',periodStats.module_healthy,'جمع تعداد سالم ثبت‌های ماژول در همین ماه؛ خروجی مرحله‌ای است و محصول نهایی نیست.')}
    </div>
    <ProductionPlanProgress plans={defaultScopePlans(data.plans)}/>
    <div className="scope-achievement">تحقق دامنه: <ProductionAchievement target={data.target} produced={data.produced} complete={data.cohort_complete}/></div>

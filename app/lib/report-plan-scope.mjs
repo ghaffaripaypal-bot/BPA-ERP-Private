@@ -151,21 +151,31 @@ async function tableExists(db,name){
  return Boolean(row&&row.ok);
 }
 
-function matchesProductScope(scope,row,allowedNames){
+function matchesProductScope(scope,row,selectedProduct){
  if(!scope.product_id)return true;
- if(row.product_id&&row.product_id===scope.product_id)return true;
- return Boolean(row.product_name&&allowedNames.has(row.product_name));
+ if(row.product_id!=null&&row.product_id!=='')return row.product_id===scope.product_id;
+ if(!row.product_name||row.product_name!==selectedProduct?.name)return false;
+ return selectedProduct.name_count===1?true:null;
 }
+
+export const unavailablePeriodProduction=Object.freeze({
+ produced:0,record_count:0,module_healthy:0,module_record_count:0,complete:false,
+});
 
 /** Independent/unlinked product statistics and module-stage healthy counts for the same month and product scope.
  *  These are not added to plan-linked produced totals. */
 export async function readUnlinkedPeriodProduction(db,scope){
- const empty={produced:0,record_count:0,module_healthy:0,module_record_count:0,complete:true};
- if(!await tableExists(db,'workflow_records'))return {...empty,complete:false};
- const allowedNames=new Set();
+ if(!await tableExists(db,'workflow_records'))return unavailablePeriodProduction;
+ if(scope.product_name&&!scope.product_id){
+  if(!await tableExists(db,'products'))return unavailablePeriodProduction;
+  const {results}=await db.prepare('SELECT id FROM products WHERE name=? LIMIT 2').bind(scope.product_name).all();
+  if(results?.length!==1)return unavailablePeriodProduction;
+  scope={...scope,product_id:results[0].id};
+ }
+ let selectedProduct;
  if(scope.product_id&&await tableExists(db,'products')){
-  const product=await db.prepare('SELECT name FROM products WHERE id=?').bind(scope.product_id).first();
-  if(product?.name)allowedNames.add(product.name);
+  selectedProduct=await db.prepare(`SELECT p.name,(SELECT COUNT(*) FROM products same_name WHERE same_name.name=p.name) AS name_count
+   FROM products p WHERE p.id=?`).bind(scope.product_id).first();
  }
  const columnRows=await db.prepare("SELECT name FROM pragma_table_info('workflow_records')").bind().all();
  const columns=new Set((columnRows.results||[]).map(row=>row.name));
@@ -175,10 +185,16 @@ export async function readUnlinkedPeriodProduction(db,scope){
   FROM workflow_records w WHERE w.form_type='production' AND COALESCE(w.result,'')<>'cancelled' AND TRIM(COALESCE(w.plan_id,''))=''`;
  const production=await db.prepare(productionSql).bind().all();
  let produced=0,record_count=0,complete=true;
- for(const row of production.results||[]){
+ const inScope=row=>{
+  const product=matchesProductScope(scope,row,selectedProduct);
+  if(product===false)return false;
   const date=productionDate(row.work_date);
-  if(!date||date<scope.start||date>=scope.end_exclusive)continue;
-  if(!matchesProductScope(scope,row,allowedNames))continue;
+  if(date&&(date<scope.start||date>=scope.end_exclusive))return false;
+  if(!date||product===null){complete=false;return false;}
+  return true;
+ };
+ for(const row of production.results||[]){
+  if(!inScope(row))continue;
   const accepted=quantity(row.accepted_count),repaired=quantity(row.repaired_count);
   const count=accepted===null||repaired===null||!Number.isSafeInteger(accepted+repaired)?null:accepted+repaired;
   if(count===null){complete=false;continue;}
@@ -188,9 +204,7 @@ export async function readUnlinkedPeriodProduction(db,scope){
  if(await tableExists(db,'module_records')){
   const modules=await db.prepare(`SELECT product_name AS product_name,work_date,healthy_count FROM module_records ${hasDetails?'WHERE '+activeModuleRecordSql('module_records.id'):''}`).bind().all();
   for(const row of modules.results||[]){
-   const date=productionDate(row.work_date);
-   if(!date||date<scope.start||date>=scope.end_exclusive)continue;
-   if(!matchesProductScope(scope,{product_name:row.product_name,product_id:null},allowedNames))continue;
+   if(!inScope(row))continue;
    const healthy=quantity(row.healthy_count);
    if(healthy===null){complete=false;continue;}
    module_healthy+=healthy;module_record_count+=1;

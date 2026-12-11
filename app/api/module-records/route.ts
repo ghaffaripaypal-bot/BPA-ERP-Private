@@ -469,19 +469,20 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "module", "view");
-    const reportOnly=new URL(request.url).searchParams.get('report')==='1';
+    const params=new URL(request.url).searchParams;
+    const reportOnly=params.get('report')==='1';
     const includePersonnelCodes=canExposeModulePersonCodes(reportOnly,reportOnly?await hasRolePermission(user,'reports','view'):false);
     const d1 = getRuntimeD1();
-    const defectiveSourcesFor=new URL(request.url).searchParams.get('forcepsDefectiveSources');
+    const defectiveSourcesFor=params.get('forcepsDefectiveSources');
     if(defectiveSourcesFor){
       await requireRolePermission(user,'module','record');
       return Response.json({sources:await forcepsDefectiveSources(d1,user,defectiveSourcesFor)});
     }
-    const optionsFor=new URL(request.url).searchParams.get('optionsFor');
+    const optionsFor=params.get('optionsFor');
     if(optionsFor){
-      const mode=new URL(request.url).searchParams.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
+      const mode=params.get('recordMode')===RECORD_MODE_STATISTICS?RECORD_MODE_STATISTICS:'operational';
       // Historical statistics editors still read their original option set.
-      const revisionOptions=new URL(request.url).searchParams.get('forRevision')==='1';
+      const revisionOptions=params.get('forRevision')==='1';
       const flow=mode==='operational'?await operationalModuleOptions(d1,optionsFor,true):await moduleFlowOptions(d1,optionsFor,mode);
       const routes=mode==='operational'?flow.routes:await approvedModuleContext(d1,optionsFor,flow,[],mode);
       return Response.json({...flow,routes:routes.filter((route:ModuleOption)=>
@@ -490,12 +491,17 @@ export async function GET(request: Request) {
       )});
     }
     let cursor: string[] = [];
-    const rawCursor = new URL(request.url).searchParams.get("cursor");
+    const rawCursor = params.get("cursor");
+    const recordId=params.get("recordId");
+    const recordHeaders={"Cache-Control":"private, no-store"};
+    if(recordId!==null&&(!recordId.trim()||recordId.length>200||rawCursor||params.getAll("recordId").length!==1))
+      return Response.json({error:"نشانی سند ماژول معتبر نیست."},{status:400,headers:recordHeaders});
     if (rawCursor) {
       try { const parsed = JSON.parse(rawCursor); if (!Array.isArray(parsed) || parsed.length !== 2 || !parsed.every(value => typeof value === "string" && value.length < 200)) throw new Error(); cursor = parsed; }
       catch { return Response.json({ error: "نشانی صفحه سوابق معتبر نیست." }, { status: 400 }); }
     }
-    const where=[reportOnly?activeModuleRecordSql('module_records.id'):'',cursor.length?'(created_at < ? OR (created_at = ? AND id < ?))':''].filter(Boolean);
+    const where=[reportOnly?activeModuleRecordSql('module_records.id'):'',recordId!==null?'module_records.id = ?':'',cursor.length?'(created_at < ? OR (created_at = ? AND id < ?))':''].filter(Boolean);
+    const values=recordId!==null?[recordId]:cursor.length?[cursor[0],cursor[0],cursor[1]]:[];
     const records = await d1.prepare(`SELECT
       ${revisionFields('module_records','module')}, record_mode as recordMode, id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName,
@@ -514,7 +520,9 @@ export async function GET(request: Request) {
       supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt,
       (SELECT details_json FROM record_operation_details WHERE record_id = module_records.id) as operationDetails
       FROM module_records ${where.length?`WHERE ${where.join(" AND ")}`:""}
-      ORDER BY created_at DESC, id DESC LIMIT 101`).bind(...(cursor.length ? [cursor[0], cursor[0], cursor[1]] : [])).all();
+      ORDER BY created_at DESC, id DESC LIMIT 101`).bind(...values).all();
+    if(recordId!==null&&!records.results.length)
+      return Response.json({error:"سند ثبت ماژول پیدا نشد."},{status:404,headers:recordHeaders});
     const hasMore = records.results.length > 100;
     records.results = records.results.slice(0, 100);
     const last = records.results.at(-1);
@@ -530,7 +538,7 @@ export async function GET(request: Request) {
     const personnelIds=candidateIds.length?(await d1.prepare('SELECT id, personnel_no AS personnelNo FROM personnel WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(candidateIds)).all()).results:[];
     const verifiedIds=new Map(personnelIds.map(row=>[String(row.id),String(row.personnelNo||'')]));
     const canMonitor=canMonitorModuleCancellations(user);
-    const canRecord=!reportOnly&&isModuleCancellationActor(user)&&await hasRolePermission(user,'module','record');
+    const canRecord=recordId===null&&!reportOnly&&isModuleCancellationActor(user)&&await hasRolePermission(user,'module','record');
     const owned=!reportOnly&&isModuleCancellationActor(user)
       ?await aziziModuleRegistrations(d1,records.results.map(record=>String(record.id))):new Set<string>();
     const preparedRecords = records.results.map(record => {
@@ -558,7 +566,7 @@ export async function GET(request: Request) {
       consumption:consumptions.get(String(record.id))||null,
       helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>includePersonnelCodes?{...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null}:helper),
     }));
-    return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords});
+    return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords},recordId===null?undefined:{headers:recordHeaders});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof Error&&'status' in error&&typeof error.status==='number')return Response.json({error:error.message},{status:error.status});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

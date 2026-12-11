@@ -20,6 +20,11 @@ test('default workbook order is newer plan month then stable natural plan code, 
  const sheets=scopeSheets({scope,plans,complete:true,cohort_complete:true,plan_count:3,overdue:{plan_count:1},issues:[],definitions:{}});assert.deepEqual(sheets[0].rows.slice(1).map(r=>r[0]),['NEW2','NEW10','OLD']);assert.equal(plans[0].id,'OLD','export ordering must not mutate source response');
 });
 
+test('workbook completeness covers the exported plan data even when the independent period section is partial',()=>{
+ const report={scope,plans:[],complete:false,cohort_complete:true,plan_count:0,overdue:{plan_count:0},issues:[],definitions:{},unlinked_period_production:{complete:false}};
+ const rows=scopeSheets(report).find(sheet=>sheet.name==='دامنه و تعریف').rows;
+ assert.deepEqual(rows.find(([label])=>label==='کامل بودن داده'),['کامل بودن داده','کامل']);
+});
 
 test('workspace scope cannot be satisfied by an unfiltered or differently labeled response',()=>{
  const selection={period:'1405/08',include_overdue:false,product_id:'',product_name:'محصول ویژه'};
