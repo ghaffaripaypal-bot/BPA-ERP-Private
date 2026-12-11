@@ -65,6 +65,7 @@ test('allocation and provenance commit together and stale plans roll back',async
  CREATE TABLE warehouses(id TEXT PRIMARY KEY,code TEXT,is_active INTEGER);
  CREATE TABLE inventory_catalog(id TEXT PRIMARY KEY,is_active INTEGER);
  CREATE TABLE injection_material_requests(id TEXT PRIMARY KEY,material_item_id TEXT,material_lot TEXT,delivered_at TEXT,delivered_kg REAL,consumed_kg REAL,status TEXT);
+ CREATE TABLE audit_events(id TEXT PRIMARY KEY,entity_type TEXT,entity_id TEXT,action TEXT,after_data TEXT);
  CREATE TABLE injection_material_allocations(id TEXT PRIMARY KEY,workflow_record_id TEXT,request_id TEXT,revision_no INTEGER,quantity_delta_kg REAL,material_item_id TEXT,material_lot TEXT,created_by_user_id TEXT,created_by_name TEXT,UNIQUE(workflow_record_id,request_id,revision_no));
  INSERT INTO warehouses VALUES('raw','WH-RAW',1);INSERT INTO inventory_catalog VALUES('a',1);
  INSERT INTO inventory_items VALUES('one','a','raw'),('two','a','raw');
@@ -87,6 +88,11 @@ test('allocation and provenance commit together and stale plans roll back',async
  sql.exec('BEGIN');revision.statements.forEach(s=>s.run());sql.exec('COMMIT');
  assert.equal(sql.prepare('SELECT SUM(consumed_kg) n FROM injection_material_requests').get().n,4);
  assert.deepEqual(sql.prepare('SELECT request_id,quantity_delta_kg FROM injection_material_allocations WHERE revision_no=1 ORDER BY request_id').all().map(x=>({...x})),[{request_id:'one',quantity_delta_kg:-1},{request_id:'two',quantity_delta_kg:-1}]);
+ const beforeLateReturn=await injectionMaterialAllocationStatements(db,'two',2,'before-return',actor);
+ sql.exec(`INSERT INTO audit_events VALUES('late','injection_material_request','two','settle_late_return','{"totalReturnedKg":1}')`);
+ assert.throws(()=>{sql.exec('BEGIN');try{beforeLateReturn.statements.forEach(s=>s.run());sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}});
+ await assert.rejects(injectionMaterialAllocationStatements(db,'two',4,'after-return',actor),/INJECTION_MATERIAL_INSUFFICIENT/);
+ sql.exec("DELETE FROM audit_events WHERE id='late'");
  const fenced=await injectionMaterialAllocationStatements(db,'two',1,'workflow-fence',actor);
  sql.exec("UPDATE injection_material_requests SET consumed_kg=0.5 WHERE id='two'");
  assert.throws(()=>{sql.exec('BEGIN');try{fenced.statements.forEach(s=>s.run());sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}});
@@ -100,6 +106,7 @@ test('a report for the second part draws its own document before the older first
  CREATE TABLE warehouses(id TEXT PRIMARY KEY,code TEXT,is_active INTEGER);
  CREATE TABLE inventory_catalog(id TEXT PRIMARY KEY,is_active INTEGER);
  CREATE TABLE injection_material_requests(id TEXT PRIMARY KEY,material_item_id TEXT,material_lot TEXT,delivered_at TEXT,delivered_kg REAL,consumed_kg REAL,status TEXT);
+ CREATE TABLE audit_events(id TEXT PRIMARY KEY,entity_type TEXT,entity_id TEXT,action TEXT,after_data TEXT);
  CREATE TABLE injection_material_allocations(id TEXT PRIMARY KEY,workflow_record_id TEXT,request_id TEXT,revision_no INTEGER,quantity_delta_kg REAL,material_item_id TEXT,material_lot TEXT,created_by_user_id TEXT,created_by_name TEXT,UNIQUE(workflow_record_id,request_id,revision_no));
  INSERT INTO warehouses VALUES('raw','WH-RAW',1);INSERT INTO inventory_catalog VALUES('pc',1);
  INSERT INTO inventory_items VALUES('mat-canola','pc','raw'),('mat-shira','pc','raw');

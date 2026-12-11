@@ -24,3 +24,23 @@ test('mobile active injection program exposes its separate date-only editor',asy
   assert.equal(await edit.locator('[name=targetCount]').count(),0);
  }finally{await browser.close();}
 });
+
+for(const width of [1440,390])test('closing a plan displays the blocking request and undelivered weight at '+width,async()=>{
+ const b=await chromium.launch({headless:true});
+ try{
+  const page=await b.newPage({viewport:{width,height:1000}});
+  await page.goto(base+'/tests/fixtures/injection-edit-local.html?material-blocker');
+  if(width===390)await page.locator('[data-program="P0"] summary').click();
+  const row=width===390?page.locator('[data-part="P0"]'):page.locator('tr[data-workbench-record="P0"]');
+  await row.getByRole('button',{name:'ویرایش با سابقه',exact:true}).click();
+  const form=page.locator('.injection-plan-form');
+  await form.locator('[name="moldCode"]').selectOption({index:1});
+  await form.locator('[name="editComment"]').fill('تغییر قالب');
+  await form.locator('[name="confirmRemaining"]').check();
+  await form.getByRole('button',{name:'ذخیره ویرایش با سابقه'}).click();
+  const blocker=form.getByRole('alert').getByRole('listitem');
+  await blocker.waitFor();
+  assert.match(await blocker.textContent(),/MR-60.*[۴4][۰0] کیلوگرم تحویل‌نشده/);
+  assert.equal(await form.locator('[name="editComment"]').inputValue(),'تغییر قالب');
+ }finally{await b.close();}
+});

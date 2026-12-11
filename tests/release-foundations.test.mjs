@@ -11,8 +11,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {FileBucket} from '../deployment/node-host/files.mjs';
 import { parseIntegerInput } from '../app/lib/integer-input.mjs';
-import { productionPeriod, periodHasEnded } from '../app/lib/production-period.mjs';
+import { productionPeriod, periodHasEnded, productionMonthForDate } from '../app/lib/production-period.mjs';
 import { payloadHash } from '../app/lib/operation-payload.mjs';
+import { todayInTehran } from '../app/lib/factory-integrity.mjs';
 
 const root = new URL('../', import.meta.url);
 const moduleUrl = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
@@ -2097,6 +2098,191 @@ test('daily injection material request derives the part from a real mold and kee
  assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10,deliveredColorGrams:0,colorItemId:''})).status,201);assert.equal(db.prepare("SELECT current_qty AS n FROM inventory_items WHERE id='TEST-STOCK'").get().n,before-10);
  assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10,deliveredColorGrams:0,colorItemId:''})).status,409);
  assert.equal(db.prepare('SELECT count(*) AS n FROM inventory_movements').get().n,1);
+});
+
+async function injectionLifecycleFixture() {
+  setup();
+  stock();
+  db.exec("INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MOLD','mold','M-TEST','قالب آزمایشی'),('TEST-MOLD-2','mold','M-TEST-2','قالب دوم آزمایشی')");
+  return {
+    api:await route('injection-material-requests'),
+    payload:{action:'create',requestDate:'1404/11/28',machineCode:'TEST',moldCode:'M-TEST',materialItemId:'TEST-STOCK',requestedKg:50},
+  };
+}
+
+test('injection lifecycle requires positive explicit approval and keeps omitted weight compatible',async()=>{
+  const {api,payload}=await injectionLifecycleFixture();
+  assert.equal((await post(api,payload)).status,201);
+  const saved=()=>db.prepare('SELECT id,status,approved_kg FROM injection_material_requests').get();
+  for(const approvedKg of [0,'۰',-2,'',null,'invalid']){
+    const response=await post(api,{action:'approve',id:saved().id,approvedKg});
+    assert.equal(response.status,400,await response.clone().text());
+    assert.equal(saved().status,'requested');
+    assert.equal(saved().approved_kg,0);
+  }
+  assert.equal((await post(api,{action:'approve',id:saved().id})).status,201);
+  assert.equal(saved().approved_kg,50);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+
+test('injection lifecycle accepts only mass units without a program for either stock or catalog requests',async()=>{
+  const {api,payload}=await injectionLifecycleFixture();
+  db.exec(`UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK';
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST-C','TEST-C','ماده آزمایشی','عدد');
+    INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MATERIAL','material','TEST-MATERIAL','ماده آزمایشی');
+    INSERT INTO warehouse_catalog_assignments(catalog_item_id,warehouse_id) VALUES('TEST-C','TEST-RAW');`);
+  const {materialItemId,...base}=payload;
+  for(const request of [payload,{...base,materialCatalogId:'TEST-C'}]){
+    const response=await post(api,request);
+    assert.equal(response.status,400,await response.clone().text());
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_material_requests').get().n,0);
+  db.exec(`UPDATE inventory_items SET unit='گرم' WHERE id='TEST-STOCK';
+    UPDATE inventory_catalog SET base_unit='کیلوگرم' WHERE id='TEST-C';`);
+  assert.equal((await post(api,payload)).status,201);
+  assert.equal((await post(api,{...base,materialCatalogId:'TEST-C'})).status,201);
+  assert.deepEqual(db.prepare('SELECT requested_kg FROM injection_material_requests ORDER BY rowid').all().map(row=>row.requested_kg),[50,50]);
+});
+
+test('injection lifecycle retries one registration and gives independent submissions distinct numbers',async(t)=>{
+  const {api,payload}=await injectionLifecycleFixture();
+  const firstKey='injection-request-retry-1';
+  const first=await post(api,payload,firstKey);
+  assert.equal(first.status,201,await first.clone().text());
+  const firstId=(await first.json()).requests[0].id;
+  const replay=await post(api,payload,firstKey);
+  assert.equal(replay.status,200,await replay.clone().text());
+  assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+  assert.equal((await replay.json()).requests[0].id,firstId);
+  assert.equal((await post(api,{...payload,requestedKg:49},firstKey)).status,409);
+  globalThis.__releaseTest.denied.add('forms:record');
+  assert.equal((await post(api,payload,firstKey)).status,403);
+  globalThis.__releaseTest.denied.clear();
+  t.mock.method(Date,'now',()=>1796980000000);
+  for (const key of ['injection-request-retry-2','injection-request-retry-3']){
+    const independent=await post(api,payload,key);
+    assert.equal(independent.status,201,await independent.clone().text());
+  }
+  assert.deepEqual({...db.prepare('SELECT COUNT(*) n,COUNT(DISTINCT request_no) unique_numbers FROM injection_material_requests').get()},{n:3,unique_numbers:3});
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+
+test('injection lifecycle resolves concurrent registration and checks authority on receipt recovery',async()=>{
+  const {api,payload}=await injectionLifecycleFixture();
+  const operationApi=await route('operation-requests');
+  const key='injection-request-race-01';
+  const scope='injection-material:create';
+  const identity=async requestKey=>({scope,requestKey,payloadHash:await payloadHash(payload)});
+  const lookup=async requestKey=>operationApi.GET(new Request('http://localhost/api/operation-requests?'+new URLSearchParams(await identity(requestKey))));
+  beforeBatch=async()=>{
+    const winner=await post(api,payload,key);
+    assert.equal(winner.status,201,await winner.clone().text());
+  };
+  const replay=await post(api,payload,key);
+  assert.equal(replay.status,200,await replay.clone().text());
+  assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+  const saved=db.prepare('SELECT id FROM injection_material_requests').all();
+  assert.equal(saved.length,1);
+  assert.equal((await (await lookup(key)).json()).operation.documentId,saved[0].id);
+
+  globalThis.__releaseTest.manager=false;
+  assert.equal((await lookup(key)).status,403,'inherited permissions do not authorize receipts');
+  user.roleTitle='اپراتور تزریق';
+  assert.equal((await lookup(key)).status,200);
+  globalThis.__releaseTest.denied.add('forms:record');
+  assert.equal((await lookup(key)).status,403);
+  globalThis.__releaseTest.denied.clear();
+  const cancelKey='injection-request-fence-1';
+  const cancelled=await post(operationApi,await identity(cancelKey));
+  assert.equal((await cancelled.json()).operation.status,'cancelled');
+  const late=await post(api,payload,cancelKey);
+  assert.equal(late.status,409);
+  assert.equal(late.headers.get('Idempotency-Status'),'cancelled');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_material_requests').get().n,1);
+});
+
+test('injection lifecycle settles only the undelivered portion without changing stock or the delivery',async()=>{
+  const {api,payload}=await injectionLifecycleFixture();
+  assert.equal((await post(api,{...payload,requestedKg:60})).status,201);
+  const {id}=db.prepare('SELECT id FROM injection_material_requests').get();
+  db.exec(`INSERT INTO injection_weekly_plans(id,week_label,plan_id,product_name,target_count,announced_by_user_id,announced_by_name,status)
+    VALUES('PLAN','آزمون','','قطعه',60,'RELEASE-TEST','آزمون','approved');`);
+  db.prepare("INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,'PLAN','RELEASE-TEST','آزمون')").run(id);
+  assert.equal((await post(api,{action:'approve',id,approvedKg:60})).status,201);
+  assert.equal((await post(api,{action:'deliver',id,deliveredKg:20,deliveredColorGrams:0})).status,201);
+  const settle={action:'settle-undelivered',id,undeliveredKg:40,reason:'تغییر قالب'};
+  const source=db.prepare('SELECT * FROM injection_material_requests').get();
+  globalThis.__releaseTest.denied.add('warehouse:injection:approve');
+  assert.equal((await post(api,settle)).status,403);
+  globalThis.__releaseTest.denied.clear();
+  assert.equal((await post(api,{...settle,undeliveredKg:41})).status,409);
+  const saved=await post(api,settle);
+  assert.equal(saved.status,201,await saved.clone().text());
+  const row=(await saved.json()).requests[0];
+  assert.deepEqual([row.status,row.deliveredKg,row.undeliveredKg,row.undeliveredSettled],['delivered',20,0,1]);
+  assert.deepEqual(db.prepare('SELECT * FROM injection_material_requests').get(),source);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='TEST-STOCK'").get().current_qty,80);
+  assert.equal((await post(api,settle)).status,409);
+  assert.equal((await post(api,{action:'return-remainder',id,returnedKg:20})).status,201);
+  assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='TEST-STOCK'").get().current_qty,100);
+  assert.deepEqual(db.prepare('SELECT movement_type FROM inventory_movements ORDER BY rowid').all().map(row=>row.movement_type),['out','return']);
+  const audit=db.prepare("SELECT * FROM audit_events WHERE action='settle-undelivered'").get();
+  assert.deepEqual(JSON.parse(audit.after_data),{requestNo:source.request_no,programRowId:'PLAN',settledKg:40});
+  assert.equal(audit.summary,settle.reason);
+});
+
+test('injection lifecycle posts a single return in the open month without rewriting the closed request',async()=>{
+  const {api,payload}=await injectionLifecycleFixture();
+  db.exec("UPDATE inventory_items SET unit='گرم',current_qty=100000 WHERE id='TEST-STOCK'");
+  assert.equal((await post(api,payload)).status,201);
+  const {id}=db.prepare('SELECT id FROM injection_material_requests').get();
+  assert.equal((await post(api,{action:'approve',id,approvedKg:50})).status,201);
+  assert.equal((await post(api,{action:'deliver',id,deliveredKg:50,deliveredColorGrams:0})).status,201);
+  db.prepare("UPDATE injection_material_requests SET consumed_kg=30,status='in_use' WHERE id=?").run(id);
+  const readSource=()=>db.prepare('SELECT * FROM injection_material_requests').get();
+  const original=readSource();
+  const outbound=db.prepare("SELECT * FROM inventory_movements WHERE movement_type='out'").get();
+  const close=(id,month)=>db.prepare(`INSERT INTO monthly_closings(id,close_no,plan_month,status,snapshot_json,closed_by_user_id,closed_by_name)
+    VALUES(?,?,?,'closed','{}','RELEASE-TEST','آزمون')`).run(id,id,month);
+  close('ORIGINAL','بهمن 1404');
+  const closing=db.prepare("SELECT * FROM monthly_closings WHERE id='ORIGINAL'").get();
+  const today=todayInTehran(),command={action:'return-remainder',id,returnedKg:20};
+  close('CURRENT',productionMonthForDate(today));
+  assert.equal((await post(api,command)).status,409);
+  db.exec("DELETE FROM monthly_closings WHERE id='CURRENT'");
+  for(const returnedKg of [21,0,null])assert.ok([400,409].includes((await post(api,{...command,returnedKg})).status));
+  globalThis.__releaseTest.denied.add('warehouse:injection:edit');
+  assert.equal((await post(api,command)).status,403);
+  globalThis.__releaseTest.denied.clear();
+  const stock=()=>db.prepare("SELECT current_qty,last_movement_at FROM inventory_items WHERE id='TEST-STOCK'").get();
+  assert.equal(stock().current_qty,50000);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type='return'").get().n,0);
+  beforeBatch=()=>db.exec("UPDATE inventory_items SET current_qty=51000 WHERE id='TEST-STOCK'");
+  assert.equal((await post(api,command)).status,409);
+  assert.equal(stock().current_qty,51000);
+  db.exec("UPDATE inventory_items SET current_qty=50000 WHERE id='TEST-STOCK'");
+  const winnerKey='injection-return-race-01';
+  beforeBatch=async()=>{
+    const winner=await post(api,command,winnerKey);
+    assert.equal(winner.status,201,await winner.clone().text());
+  };
+  assert.ok([400,409].includes((await post(api,command)).status));
+  const replay=await post(api,command,winnerKey);
+  assert.equal(replay.status,200,await replay.clone().text());
+  assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+  const projection=(await replay.json()).requests[0];
+  assert.deepEqual([projection.status,projection.deliveredKg,projection.consumedKg],['closed',30,30]);
+  assert.equal((await post(api,command)).status,400);
+  const movements=db.prepare("SELECT * FROM inventory_movements WHERE movement_type='return'").all();
+  assert.equal(movements.length,1);
+  const [movement]=movements;
+  assert.deepEqual([movement.movement_date,movement.quantity,movement.unit,movement.lot_number,movement.reference_no],[today,20000,'گرم','TEST-LOT',original.request_no]);
+  assert.deepEqual({...stock()},{current_qty:70000,last_movement_at:today});
+  assert.deepEqual(readSource(),original);
+  assert.deepEqual(db.prepare("SELECT * FROM inventory_movements WHERE movement_type='out'").get(),outbound);
+  assert.deepEqual(db.prepare("SELECT * FROM monthly_closings WHERE id='ORIGINAL'").get(),closing);
+  const audit=JSON.parse(db.prepare("SELECT after_data FROM audit_events WHERE entity_id=? AND action='settle_late_return'").get(id).after_data);
+  assert.deepEqual([audit.requestNo,audit.movementId,audit.kg],[original.request_no,movement.id,20]);
 });
 
 

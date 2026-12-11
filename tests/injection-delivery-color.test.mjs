@@ -39,7 +39,7 @@ test('daily entry option references are exact, opt-in, read-only and permission 
  assert.equal((await api.GET(request)).status,403);
 });
 const payload={action:'deliver',id:'req',deliveredKg:2,deliveredColorGrams:250,colorItemId:'color'};
-const post=(api,p=payload,key='test-key')=>api.POST(new Request('http://test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
+const post=(api,p=payload,key=p.action==='create'?crypto.randomUUID():'test-key')=>api.POST(new Request('http://test/api',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(p)}));
 const qty=id=>db.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(id).n;
 
 const requestAuthor={id:'usr-arefnia',displayName:'اپراتور آزمون',roleTitle:'سرپرست تزریق'};
@@ -461,6 +461,27 @@ test('warehouse confirmation of report return preserves the source and Lot and m
  assert.equal(qty('mat'),8250);assert.equal(move().length,1);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='confirm_report_return' AND entity_id='REPORT'").get().n,1);
 });
+test('a known-Lot report return after month closing shares the balance with direct returns',async()=>{
+ const api=await setupReportReturn();
+ const original=db.prepare("SELECT * FROM injection_material_requests WHERE id='req'").get();
+ db.exec(`INSERT INTO monthly_closings(id,close_no,plan_month,status,snapshot_json,closed_by_user_id,closed_by_name)
+  VALUES('CLOSE','CLOSE','مهر 1405','closed','{}','tester','آزمون');`);
+ const reported={action:'confirm-report-return',reportId:'REPORT',materialRequestId:'req',returnedKg:0.25};
+ const key=crypto.randomUUID();
+ const result=await post(api,reported,key);
+ assert.equal(result.status,201,await result.clone().text());
+ assert.equal((await result.json()).requests[0].deliveredKg,1.75);
+ assert.equal((await post(api,reported,key)).status,200);
+ assert.equal((await post(api,{action:'return-remainder',id:'req',returnedKg:2},crypto.randomUUID())).status,409);
+ const remainder=await post(api,{action:'return-remainder',id:'req',returnedKg:1.75},crypto.randomUUID());
+ assert.equal(remainder.status,201,await remainder.clone().text());
+ assert.deepEqual(db.prepare("SELECT * FROM injection_material_requests WHERE id='req'").get(),original);
+ assert.equal((await remainder.json()).requests[0].status,'closed');
+ assert.equal(qty('mat'),10000);
+ const moves=db.prepare("SELECT quantity,unit,lot_number,reference_no FROM inventory_movements WHERE movement_type='return' ORDER BY rowid").all();
+ assert.deepEqual(moves.map(m=>[m.quantity,m.unit,m.lot_number,m.reference_no]),[[250,'گرم','LOT1','REQ'],[1750,'گرم','LOT1','REQ']]);
+});
+
 test('approval-only warehouse corrects actual return with reason and one immutable movement',async()=>{
  const api=await setupReportReturn();
  const original=db.prepare("SELECT details_json FROM record_operation_details WHERE record_id='REPORT'").get().details_json;

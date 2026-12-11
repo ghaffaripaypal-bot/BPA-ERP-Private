@@ -15,6 +15,8 @@ import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
 import {readableError} from "../../lib/ui-feedback.mjs";
 import { operationFetch } from "../../lib/operation-request.mjs";
+import { payloadHash } from "../../lib/operation-payload.mjs";
+import { isInjectionMassUnit } from "../../lib/injection-material-delivery.mjs";
 import { OperationRecovery } from "../../components/OperationRecovery";
 import { displayDigits } from "../../lib/display-format.mjs";
 import {
@@ -51,6 +53,28 @@ export function InjectionMaterialRequestsPanel(props: InjectionMaterialRequestsP
 }
 
 type InjectionReturnDeclaration={id:string;workDate:string;materialName:string;reportedBy:string;catalogItemId:string|null;kg:number;requiresUnknownLot?:boolean};
+
+function materialRequestPayload(form:FormData,editingRow?:InjectionMaterialRequest){
+  const material=String(form.get('materialItemId')||'');
+  const catalogOnly=material.startsWith('catalog:');
+  return {
+    ...(editingRow?{action:'edit-request',id:editingRow.id,requestRevision:editingRow.requestRevision}:{action:'create'}),
+    programRowId:form.get('programRowId'),
+    requestDate:form.get('requestDate'),
+    machineCode:form.get('machineCode'),
+    moldCode:form.get('moldCode'),
+    ...(catalogOnly?{materialCatalogId:material.slice('catalog:'.length)}:{materialItemId:material}),
+    requestedKg:form.get('requestedKg'),
+    colorType:form.get('colorType'),
+    colorName:form.get('colorName'),
+    colorCode:form.get('colorCode'),
+    colorWeightGrams:form.get('colorWeightGrams'),
+    softenerWeightGrams:form.get('softenerWeightGrams'),
+    dryingTemperature:form.get('dryingTemperature'),
+    dryingDurationHours:form.get('dryingDurationHours'),
+    notes:form.get('notes'),
+  };
+}
 
 function InjectionReturnForm({row,requests,saving,onSubmit}:{
   row:InjectionReturnDeclaration;
@@ -122,7 +146,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   const [returnNotice,setReturnNotice]=useState('');
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
   const [assignedMaterials,setAssignedMaterials]=useState<AssignedInjectionMaterial[]>([]);
-  const selectableStock=materials.filter(item=>Number(item.currentQty)>0);
+  const selectableStock=materials.filter(item=>Number(item.currentQty)>0&&isInjectionMassUnit(item.unit));
   const physicalCatalogIds=new Set(selectableStock.filter(item=>item.lotNumber&&item.code&&item.unit===item.catalogUnit).map(item=>item.catalogItemId));
   const onlyCatalog=assignedMaterials.filter(item=>!physicalCatalogIds.has(item.id));
   const [programOptions,setProgramOptions]=useState<any[]>([]);
@@ -130,6 +154,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
   const [editingRow,setEditingRow]=useState<InjectionMaterialRequest|null>(null);
   const editHeading=useRef<HTMLHeadingElement>(null);
+  const newRequestForm=useRef<HTMLFormElement>(null);
   const [correctionNotice,setCorrectionNotice]=useState('');
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -185,34 +210,18 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
   };
   const submit = async (event: FormEvent<HTMLFormElement>, editingRow?:InjectionMaterialRequest) => {
     event.preventDefault();
+    if(saving||!canCreate)return;
     const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const material=String(form.get("materialItemId")||"");
-    const catalogOnly=material.startsWith("catalog:");
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/injection-material-requests", {
+      const init = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...(editingRow?{action:'edit-request',id:editingRow.id,requestRevision:editingRow.requestRevision}:{action:'create'}),
-          programRowId:form.get("programRowId"),
-          requestDate: form.get("requestDate"),
-          machineCode: form.get("machineCode"),
-          moldCode: form.get("moldCode"),
-          ...(catalogOnly?{materialCatalogId:material.slice("catalog:".length)}:{materialItemId:material}),
-          requestedKg: form.get("requestedKg"),
-          colorType: form.get("colorType"),
-          colorName: form.get("colorName"),
-          colorCode: form.get("colorCode"),
-          colorWeightGrams: form.get("colorWeightGrams"),
-          softenerWeightGrams: form.get("softenerWeightGrams"),
-          dryingTemperature: form.get("dryingTemperature"),
-          dryingDurationHours: form.get("dryingDurationHours"),
-          notes: form.get("notes"),
-        }),
-      });
+        body: JSON.stringify(materialRequestPayload(new FormData(formElement),editingRow)),
+      };
+      const response=editingRow?await fetch('/api/injection-material-requests',init)
+        :await operationFetch('/api/injection-material-requests',init,currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت درخواست مواد انجام نشد.");
@@ -261,63 +270,57 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
       markFormCommitted(values);await load();
     }catch(error){setError(error instanceof Error?error.message:"ابطال تحویل انجام نشد.");}finally{setSaving(false);}
   };
-  const act = async (
-    row: InjectionMaterialRequest,
-    action: "approve" | "deliver" | "return-remainder",
-  ) => {
+  const settleUndelivered=async(row:InjectionMaterialRequest)=>{
+    const values=await openDialog({draftId:'injection:settle-undelivered:'+row.id,title:'صرف‌نظر از مقدار تحویل‌نشده',
+      description:`درخواست ${row.requestNo}، ${formatLocalNumber(row.undeliveredKg||0)} کیلوگرم تحویل‌نشده. ثبت این تصمیم موجودی را تغییر نمی‌دهد.`,
+      confirmLabel:'ثبت صرف‌نظر',fields:[{name:'reason',label:'علت صرف‌نظر',type:'textarea',required:true}]});
+    if(!values)return;
+    setSaving(true);setError('');setCorrectionNotice('');
+    try{
+      const response=await fetch('/api/injection-material-requests',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'settle-undelivered',id:row.id,undeliveredKg:row.undeliveredKg,reason:values.reason})});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'تعیین تکلیف مواد انجام نشد.');
+      markFormCommitted(values);
+      setCorrectionNotice(`صرف‌نظر از مقدار تحویل‌نشدهٔ درخواست ${row.requestNo} ثبت شد.`);
+      await load();
+    }catch(error){setError(error instanceof Error?error.message:'تعیین تکلیف مواد انجام نشد.');}
+    finally{setSaving(false);}
+  };
+  const act = async (row: InjectionMaterialRequest, action: "approve" | "deliver" | "return-remainder") => {
     if(action==="deliver"){setDeliveryRow(row);return;}
-    const suggested =
-      action === "approve" ? row.requestedKg : row.deliveredKg - row.consumedKg;
-    let entered = suggested;
     let dialogValues:Record<string,string>|null=null;
-    if (action !== "return-remainder") {
+    const remainder=Number(exactQuantityDifference(row.deliveredKg,row.consumedKg));
+    if(action==='approve'){
       const requestedGrams=injectionRequestedColorGrams(row.colorWeightKg,row.colorPercent);
-      const values = await openDialog({
+      dialogValues=await openDialog({
         draftId:`injection:material-request:${action}:${row.id}`,
-        title:
-          action === "approve"
-            ? "تأیید وزن درخواست مواد"
-            : "ثبت وزن تحویلی به تزریق",
-        description: `${row.materialName} · Lot ${row.materialLot || "—"} · وزن رنگ درخواستی: ${requestedGrams===null?'ثبت نشده':`${formatLocalNumber(requestedGrams)} گرم`}`,
-        details: <InjectionMaterialRequestNotes notes={row.notes}/>,
-        confirmLabel: action === "approve" ? "تأیید وزن" : "ثبت تحویل",
-        fields: [
-          {
-            name: "weight",
-            label: "وزن (کیلوگرم)",
-            type: "number",
-            min: 0.001,
-            step: 0.001,
-            value: suggested,
-            required: true,
-          },
-        ],
+        title:"تأیید وزن درخواست مواد",
+        description:`${row.materialName} · Lot ${row.materialLot || "—"} · وزن رنگ درخواستی: ${requestedGrams===null?'ثبت نشده':`${formatLocalNumber(requestedGrams)} گرم`}`,
+        details:<InjectionMaterialRequestNotes notes={row.notes}/>,
+        confirmLabel:"تأیید وزن",
+        fields:[{name:"weight",label:"وزن (کیلوگرم)",type:"number",min:0.001,step:0.001,value:row.requestedKg,required:true}],
       });
-      if (!values) return;
-      dialogValues=values;entered = Number(values.weight);
-      if (!Number.isFinite(entered) || entered <= 0) {
-        setError("وزن باید عددی بزرگ‌تر از صفر باشد.");
-        return;
+      if(!dialogValues)return;
+      if(!Number.isFinite(Number(dialogValues.weight))||Number(dialogValues.weight)<=0){
+        setError("وزن باید عددی بزرگ‌تر از صفر باشد.");return;
       }
     }
-    setError("");
-    const response = await fetch("/api/injection-material-requests", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action,
-        id: row.id,
-        ...(action==='approve'?{requestRevision:row.requestRevision}:{}),
-        approvedKg: entered,
-        deliveredKg: entered,
-      }),
-    });
-    const data = (await response.json()) as { error?: string };
-    if (!response.ok) {
-      setError(data.error || "عملیات درخواست مواد انجام نشد.");
-      return;
-    }
-    markFormCommitted(dialogValues);await load();
+    setSaving(true);setError("");
+    try{
+      const options={
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(action==='approve'?{action,id:row.id,requestRevision:row.requestRevision,approvedKg:Number(dialogValues?.weight)}
+          :{action,id:row.id,returnedKg:remainder}),
+      };
+      const response=action==='return-remainder'?await operationFetch('/api/injection-material-requests',options,currentUser.id)
+        :await fetch('/api/injection-material-requests',options);
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||"عملیات درخواست مواد انجام نشد.");
+      markFormCommitted(dialogValues);
+      await load();
+    }catch(error){setError(error instanceof Error?error.message:"عملیات درخواست مواد انجام نشد.");}
+    finally{setSaving(false);}
   };
   const confirmReturn=async(event:FormEvent<HTMLFormElement>,row:InjectionReturnDeclaration)=>{
     event.preventDefault();
@@ -354,7 +357,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
     const updateWeights=editingRow?setEditColorWeights:setColorWeights;
     const colorPercent=injectionRequestColor(weights.requestedKg,weights.colorWeightGrams)?.colorPercent;
     return (
-    <DraftForm key={editingRow?.id??'new'} draftId={editingRow?`injection:material-request:edit:${editingRow.id}:${editingRow.requestRevision}`:'injection:material-request:new'} migrateNativeDraft={migrateInjectionColorDraft} className="warehouse-form" onSubmit={event=>submit(event,editingRow)}
+    <DraftForm ref={editingRow?undefined:newRequestForm} key={editingRow?.id??'new'} draftId={editingRow?`injection:material-request:edit:${editingRow.id}:${editingRow.requestRevision}`:'injection:material-request:new'} migrateNativeDraft={migrateInjectionColorDraft} className="warehouse-form" onSubmit={event=>submit(event,editingRow)}
       onReset={()=>updateWeights({requestedKg:'', colorWeightGrams:''})}
       onInput={event=>{
         const field = event.target;
@@ -512,8 +515,19 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
         </span>
       </div>
       {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
+      {canCreate&&<OperationRecovery endpoint="/api/injection-material-requests" userId={currentUser.id}
+        title="نتیجهٔ ثبت قبلی درخواست مواد" onResolved={async result=>{
+          const form=newRequestForm.current;
+          if(result.status==='committed'&&form&&await payloadHash(materialRequestPayload(new FormData(form)))===result.payloadHash){
+            markFormCommitted(form);
+            form.reset();
+          }
+          await load();
+        }}/>}
       {canWarehouse&&<OperationRecovery endpoint="/api/injection-material-requests" action="confirm-report-return" userId={currentUser.id}
         title="نتیجهٔ تأیید قبلی برگشت مواد" onResolved={async result=>{if(result.status==='committed')setReturnNotice('برگشت قبلی ثبت شده است.');await load();}}/>}
+      {canReturn&&<OperationRecovery endpoint="/api/injection-material-requests" action="return-remainder" userId={currentUser.id}
+        title="نتیجهٔ ثبت قبلی برگشت مانده" onResolved={async result=>{if(result.status==='committed')setReturnNotice('برگشت مانده ثبت شده است.');await load();}}/>}
       {returnNotice&&<p role="status" className="notice">{returnNotice}</p>}
       {correctionNotice&&<p role="status" className="notice">{correctionNotice}</p>}
       {canWarehouse&&returnDeclarations.length>0&&<section className="panel injection-return-queue" aria-label="اعلام‌های برگشت مواد">
@@ -566,6 +580,8 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                     {formatNumber(row.requestedKg)} /{" "}
                     {formatNumber(row.deliveredKg)} /{" "}
                     {formatNumber(row.consumedKg)} kg
+                    {row.programRowId&&Number(row.undeliveredKg)>0&&<small className="table-subline">تحویل‌نشده: {formatLocalNumber(row.undeliveredKg||0)} کیلوگرم</small>}
+                    {Boolean(row.undeliveredSettled)&&<small className="table-subline">صرف‌نظر از مقدار تحویل‌نشده ثبت شد</small>}
                   </td>
                   <td>
                     {row.colorType || "—"} {row.colorName || ""}
@@ -600,7 +616,7 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                           تأیید وزن
                         </button>
                       )}
-                      {canWarehouse && row.status === "approved" && (
+                      {canWarehouse && row.status === "approved" && !row.undeliveredSettled && (
                         <button
                           type="button"
                           className="row-edit"
@@ -611,12 +627,16 @@ function InjectionMaterialRequestsForUser({currentUser,compact=false,onUpdated}:
                       )}
                       {canWarehouse && authority?.canVoid && row.status==="delivered" && row.consumedKg===0 && !row.programRowId &&
                         <button type="button" className="secondary small-action" disabled={saving} onClick={()=>void voidDelivery(row)}>ابطال تحویل اشتباه</button>}
+                      {canWarehouse&&row.programRowId&&Number(row.undeliveredKg)>0
+                        &&['approved','delivered','in_use','consumed','closed'].includes(row.status)&&
+                        <button type="button" className="secondary small-action" disabled={saving} onClick={()=>void settleUndelivered(row)}>صرف‌نظر از مقدار تحویل‌نشده</button>}
                       {canReturn &&
-                        row.status === "delivered" &&
+                        ['delivered','in_use'].includes(row.status) &&
                         row.deliveredKg > row.consumedKg && (
                           <button
                             type="button"
                             className="secondary small-action"
+                            disabled={saving}
                             onClick={() => void act(row, "return-remainder")}
                           >
                             برگشت مانده

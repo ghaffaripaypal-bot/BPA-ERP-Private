@@ -1,3 +1,5 @@
+import {effectiveInjectionDeliverySql,effectiveInjectionStatusSql} from './injection-material-settlement.mjs';
+
 const deliveryTime=value=>{
  const text=String(value||'');
  // SQLite CURRENT_TIMESTAMP is UTC although its serialized text has no zone.
@@ -70,7 +72,7 @@ async function materialSelect(db){
  const hasOrigin=(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").bind(originTable).all()).results.length>0;
  const originSql=hasOrigin?"COALESCE(o.return_audit_id,'')":"''";
  const select=`SELECT r.id,r.material_item_id AS materialItemId,r.material_lot AS materialLot,r.delivered_at AS deliveredAt,
-  r.delivered_kg AS deliveredKg,r.consumed_kg AS consumedKg,r.status,${originSql} AS returnOriginId,
+  ${effectiveInjectionDeliverySql('r')} AS deliveredKg,r.consumed_kg AS consumedKg,${effectiveInjectionStatusSql('r')} AS status,${originSql} AS returnOriginId,
   CASE WHEN c.is_active=1 THEN i.catalog_item_id ELSE '' END AS catalogItemId
   FROM injection_material_requests r JOIN inventory_items i ON i.id=r.material_item_id
   JOIN warehouses w ON w.id=i.warehouse_id AND w.code='WH-RAW' AND w.is_active=1
@@ -83,7 +85,7 @@ export async function injectionMaterialAllocationStatements(db,selectedId,quanti
  const selected=(await db.prepare(`${select} WHERE r.id=? AND r.status IN ('delivered','in_use','consumed')`).bind(selectedId).all()).results[0];
  if(!selected)throw new Error('INJECTION_MATERIAL_NOT_FOUND');
  const catalog=String(selected.catalogItemId||'').trim();
- const where=catalog?`(r.status IN ('delivered','in_use') OR r.id=?) AND c.is_active=1 AND i.catalog_item_id=? AND ${originSql}=?`:"r.id=?";
+ const where=catalog?`((${effectiveInjectionStatusSql('r')}) IN ('delivered','in_use') OR r.id=?) AND c.is_active=1 AND i.catalog_item_id=? AND ${originSql}=?`:"r.id=?";
  const args=catalog?[selectedId,catalog,originKey(selected)]:[selectedId];
  const rows=(await db.prepare(`${select} WHERE ${where}`).bind(...args).all()).results;
  const plan=planInjectionMaterialFifo(rows,selectedId,quantity);
@@ -92,7 +94,7 @@ export async function injectionMaterialAllocationStatements(db,selectedId,quanti
  for(const row of rows)statements.push(fence(`EXISTS(SELECT 1 FROM (${select} WHERE r.id=?) s WHERE s.materialItemId=? AND s.materialLot=? AND s.deliveredAt=? AND s.deliveredKg=? AND s.consumedKg=? AND s.status=? AND s.catalogItemId=? AND s.returnOriginId=?)`,row.id,row.materialItemId,row.materialLot,row.deliveredAt,row.deliveredKg,row.consumedKg,row.status,row.catalogItemId||'',originKey(row)));
  for(const allocation of plan.allocations){
   const source=rows.find(row=>row.id===allocation.requestId);
-  statements.push(db.prepare(`UPDATE injection_material_requests SET consumed_kg=ROUND(consumed_kg+?,9),status=CASE WHEN consumed_kg+?>=delivered_kg THEN 'consumed' ELSE 'in_use' END WHERE id=?`).bind(allocation.quantity,allocation.quantity,allocation.requestId));
+  statements.push(db.prepare(`UPDATE injection_material_requests SET consumed_kg=ROUND(consumed_kg+?,9),status=CASE WHEN consumed_kg+?>=(${effectiveInjectionDeliverySql('injection_material_requests')}) THEN 'consumed' ELSE 'in_use' END WHERE id=?`).bind(allocation.quantity,allocation.quantity,allocation.requestId));
   statements.push(db.prepare('INSERT INTO injection_material_allocations(id,workflow_record_id,request_id,revision_no,quantity_delta_kg,material_item_id,material_lot,created_by_user_id,created_by_name) VALUES(?,?,?,0,?,?,?,?,?)').bind(crypto.randomUUID(),workflowId,allocation.requestId,allocation.quantity,source.materialItemId,source.materialLot,actor.id,actor.displayName));
  }
  return {...plan,statements};
@@ -110,7 +112,7 @@ export async function injectionMaterialRevisionStatements(db,selectedId,oldQuant
  if(!selected)throw new Error('INJECTION_MATERIAL_NOT_FOUND');
  const ids=[...new Set([...previous.map(p=>p.requestId),selectedId])];
  const placeholders=ids.map(()=>'?').join(',');const catalog=String(selected.catalogItemId||'').trim();
- const where=catalog?`((r.status IN ('delivered','in_use') AND ${originSql}=?) OR r.id IN (${placeholders})) AND c.is_active=1 AND i.catalog_item_id=?`:`r.id IN (${placeholders})`;
+ const where=catalog?`(((${effectiveInjectionStatusSql('r')}) IN ('delivered','in_use') AND ${originSql}=?) OR r.id IN (${placeholders})) AND c.is_active=1 AND i.catalog_item_id=?`:`r.id IN (${placeholders})`;
  const args=catalog?[originKey(selected),...ids,catalog]:ids;
  const rows=(await db.prepare(`${select} WHERE ${where}`).bind(...args).all()).results;
  const plan=planInjectionMaterialRevision(rows,selectedId,previous,newQuantity);
@@ -119,7 +121,7 @@ export async function injectionMaterialRevisionStatements(db,selectedId,oldQuant
  for(const row of rows)statements.push(fence(`EXISTS(SELECT 1 FROM (${select} WHERE r.id=?) s WHERE s.materialItemId=? AND s.materialLot=? AND s.deliveredAt=? AND s.deliveredKg=? AND s.consumedKg=? AND s.status=? AND s.catalogItemId=? AND s.returnOriginId=?)`,row.id,row.materialItemId,row.materialLot,row.deliveredAt,row.deliveredKg,row.consumedKg,row.status,row.catalogItemId||'',originKey(row)));
  for(const delta of plan.deltas){
   const source=rows.find(row=>row.id===delta.requestId);
-  statements.push(db.prepare(`UPDATE injection_material_requests SET consumed_kg=ROUND(consumed_kg+?,9),status=CASE WHEN consumed_kg+?>=delivered_kg THEN 'consumed' WHEN consumed_kg+?>0 THEN 'in_use' ELSE 'delivered' END WHERE id=?`).bind(delta.quantity,delta.quantity,delta.quantity,delta.requestId));
+  statements.push(db.prepare(`UPDATE injection_material_requests SET consumed_kg=ROUND(consumed_kg+?,9),status=CASE WHEN consumed_kg+?>=(${effectiveInjectionDeliverySql('injection_material_requests')}) THEN 'consumed' WHEN consumed_kg+?>0 THEN 'in_use' ELSE 'delivered' END WHERE id=?`).bind(delta.quantity,delta.quantity,delta.quantity,delta.requestId));
   statements.push(db.prepare('INSERT INTO injection_material_allocations(id,workflow_record_id,request_id,revision_no,quantity_delta_kg,material_item_id,material_lot,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),workflowId,delta.requestId,revisionNo,delta.quantity,source.materialItemId,source.materialLot,actor.id,actor.displayName));
  }
  return {...plan,statements};

@@ -1101,6 +1101,8 @@ export type InjectionMaterial = {
 export type InjectionMaterialRequest = {
   canCorrect?:boolean;
   requestRevision?:string;
+  undeliveredKg?:number;
+  undeliveredSettled?:boolean|number;
   programRowId?:string;
   programStatus?:string;
   expectedOutputName?:string;

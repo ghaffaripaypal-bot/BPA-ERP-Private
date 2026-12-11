@@ -11,16 +11,19 @@ const query=new URL(location.href).searchParams;
 const mode=query.get('mode')||'injection';
 const catalogScenario=query.has('catalog');
 const correctionScenario=query.has('correction');
+const settlementScenario=query.has('settlement');
 const demoNotes=query.has('notes-demo');
 const notesScenario=query.has('notes')||demoNotes;
 const assignedMaterials=catalogScenario?[{id:'PPA2',code:'EW061',itemName:'PPA2',unit:'کیلوگرم'}]:[];
-const capabilities={canCreate:mode==='request',canApprove:['injection','return'].includes(mode),canReturn:false};
+const capabilities={canCreate:mode==='request',canApprove:['injection','return'].includes(mode),canReturn:settlementScenario&&mode==='injection'};
 const user={id:'usr-ghavamzadeh',username:'local',displayName:'قوام‌زاده آزمایشی',roleTitle:'انبار مواد اولیه',isActive:1,permissions:['warehouse','warehouse:injection','warehouse:out','material-needs'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:0,canApprove:1}))};
 const warehouses=[{id:'raw',code:'WH-RAW',name:'انبار آزمون',warehouseType:'raw',isActive:1,keeperUserId:user.id,keeperName:user.displayName}];
 const items=[{id:'stock-a',warehouseId:'raw',catalogItemId:'cat',itemName:'قطعه آزمون',unit:'عدد',lotNumber:'LOT-A',currentQty:10,minQty:0,reorderQty:0},{id:'stock-b',warehouseId:'raw',catalogItemId:'cat',itemName:'قطعه آزمون',unit:'عدد',lotNumber:'LOT-B',currentQty:25,minQty:0,reorderQty:0}];
 const catalogItems=[{id:'cat',code:'REAL-CODE',name:'قطعه آزمون',baseUnit:'عدد',isActive:1,onHandQty:35,reservedQty:0,availableQty:35}];
 const request={id:'req',requestNo:'MR-TEST',requestDate:'1405/07/30',machineCode:'M',moldCode:'MOLD',partName:'قطعه',materialItemId:'material',materialName:'مواد آزمون',materialLot:'MAT-LOT',requestedKg:5,approvedKg:5,deliveredKg:0,consumedKg:0,colorName:'رنگ درخواستی',colorWeightKg:0.8,colorPercent:0,dryingTemperature:0,dryingDurationMinutes:0,status:'approved'};
 if(catalogScenario&&mode==='injection')Object.assign(request,{materialItemId:'',requestedMaterialCatalogId:'PPA2',materialName:'PPA2',materialLot:''});
+const partial={...request,id:'partial',requestNo:'MR-60',programRowId:'PLAN',requestedKg:60,approvedKg:60,
+ deliveredKg:20,consumedKg:0,status:'delivered',undeliveredKg:40,undeliveredSettled:false};
 const history={...request,id:'old',requestNo:'MR-OLD',status:'delivered',deliveredKg:3,deliveredColorGrams:null};
 const editable={...request,requestNo:'MR-DEMO-OWN',moldCode:'',machineCode:'60 تن',colorWeightKg:.1255,colorPercent:2.51,status:'requested',canCorrect:true,requestRevision:'initial'};
 const pendingForeign={...editable,id:'foreign',requestNo:'MR-DEMO-FOREIGN',canCorrect:false};
@@ -34,17 +37,33 @@ if(correctionScenario&&mode==='injection') Object.assign(request,{colorWeightKg:
 const returnSource={...history,deliveredKg:query.has('low-stock')?.21:history.deliveredKg,deliveryOriginalKg:3,materialCatalogItemId:'SYN-CAT',materialWarehouseValid:1};
 let returnDeclarations=[{id:'SYN-REPORT',workDate:'1405/08/17',materialName:'مواد آزمون',reportedBy:'اپراتور آزمون',catalogItemId:'SYN-CAT',kg:.25,requiresUnknownLot:query.has('marked')}];
 const receivedMaterial=query.has('with-lot')?[{id:'received-real-lot',catalogItemId:'PPA2',code:'EW061',catalogUnit:'کیلوگرم',itemName:'PPA2',lotNumber:'LOT-PPA2-TEST',unit:'کیلوگرم',currentQty:12}]:[];
-const materials=[...receivedMaterial,{id:'material',itemName:'مواد آزمون',lotNumber:'MAT-LOT',unit:'کیلوگرم',currentQty:50},{id:'color',itemName:'رنگ واقعی',lotNumber:'COLOR-LOT',unit:'گرم',currentQty:500},{id:'softener',itemName:'نرم‌کننده آزمون',lotNumber:'S1',unit:'کیلوگرم',currentQty:2,isSoftener:1}];
+const materials=[...receivedMaterial,{id:'material',itemName:'مواد آزمون',lotNumber:'MAT-LOT',unit:'کیلوگرم',currentQty:50},{id:'color',itemName:'رنگ واقعی',lotNumber:'COLOR-LOT',unit:'گرم',currentQty:500},{id:'softener',itemName:'نرم‌کننده آزمون',lotNumber:'S1',unit:'کیلوگرم',currentQty:2,isSoftener:1},...(query.has('request-retry')?[{id:'counted-item',itemName:'قلم شمارشی آزمون',lotNumber:'COUNTED-LOT',unit:'عدد',currentQty:12}]:[])];
 const calls:{url:string;method:string;payload?:any;key?:string}[]=[];(window as any).__warehouseCalls=calls;
-let deliveryCount=0,mrpCount=0;
+let deliveryCount=0,mrpCount=0,savedRequestKey='';
 window.fetch=async(input,init)=>{const url=String(input),method=init?.method||'GET',payload=init?.body?JSON.parse(String(init.body)):undefined,key=new Headers(init?.headers).get('Idempotency-Key')||'';calls.push({url,method,payload,key});
+ if(url==='/api/injection-material-requests'&&settlementScenario){
+  if(method==='POST'&&payload.action==='settle-undelivered'){
+   Object.assign(partial,{undeliveredKg:0,undeliveredSettled:true});
+   return Response.json({requests:[partial],materials,capabilities},{status:201});
+  }
+  if(method==='POST'&&payload.action==='return-remainder'){
+   Object.assign(partial,{status:'closed',deliveredKg:0});
+   return Response.json({requests:[partial],materials,capabilities},
+    {status:201,headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
+  }
+  return Response.json({requests:[partial],materials,capabilities});
+ }
  if(url==='/api/injection-material-requests'&&method==='POST'&&payload.action==='confirm-report-return'){
   returnDeclarations=[];
   return Response.json({returnDeclarations},{status:201,headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
  }
  if(url==='/api/injection-material-requests'&&mode==='return')return Response.json({requests:[returnSource],materials,capabilities,returnDeclarations});
  if(url.includes('master-definitions'))return Response.json({definitions:[]});
- if(url==='/api/injection-material-requests'&&method==='POST'&&payload.action==='create')return Response.json({requests:[request,history],materials},{status:201});
+ if(url==='/api/injection-material-requests'&&method==='POST'&&payload.action==='create'){
+  const replayed=Boolean(key&&key===savedRequestKey);
+  if(query.has('request-retry')&&!savedRequestKey){savedRequestKey=key;throw Error('پاسخ آزمایشی پس از ثبت نرسید.');}
+  return Response.json({requests:[request,history],materials},{status:replayed?200:201,headers:{'Idempotency-Key':key,'Idempotency-Status':replayed?'replayed':'committed'}});
+ }
  if(url==='/api/injection-material-requests'&&method==='POST'&&correctionScenario){
   if(payload.action==='edit-request') Object.assign(editable,{requestedKg:Number(payload.requestedKg),colorWeightKg:Number(payload.colorWeightGrams)/1000,notes:payload.notes,requestRevision:'second'});
   if(payload.action==='cancel-request') Object.assign(editable,{status:'cancelled',canCorrect:false});

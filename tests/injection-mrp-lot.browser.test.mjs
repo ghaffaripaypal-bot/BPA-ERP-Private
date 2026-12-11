@@ -208,6 +208,31 @@ for (const width of [1440, 390]) test('injection request restores kg drafts in g
   } finally { await browser.close(); }
 });
 
+test('daily injection request retries a lost reply using the same key and hides counted stock',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:900}});
+  await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?mode=request&request-retry');
+  const form=page.locator('.injection-material-panel form.warehouse-form:visible');
+  await form.locator('[name=moldCode]').selectOption({index:1});
+  const material=form.locator('[name=materialItemId]');
+  assert.equal(await material.locator('option[value=counted-item]').count(),0);
+  await material.selectOption('material');
+  await form.locator('[name=requestedKg]').fill('۵');
+  const submit=form.getByRole('button',{name:'ارسال درخواست به انبار'});
+  await submit.click();
+  await page.getByText('پاسخ آزمایشی پس از ثبت نرسید.',{exact:true}).waitFor();
+  await page.getByRole('region',{name:'نتیجهٔ ثبت قبلی درخواست مواد'}).waitFor();
+  await submit.click();
+  await page.waitForFunction(()=>document.querySelector('[name=requestedKg]')?.value==='');
+  const submitted=await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.payload?.action==='create'));
+  assert.equal(submitted.length,2);
+  assert.match(submitted[0].key,/^[0-9a-f-]{36}$/);
+  assert.equal(submitted[1].key,submitted[0].key);
+  assert.deepEqual(submitted[1].payload,submitted[0].payload);
+ }finally{await browser.close();}
+});
+
 for (const width of [1440,390]) test('return queue keeps its fields and confirmation usable in RTL at '+width,async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -382,5 +407,29 @@ for(const width of [390,1440])test('assigned PPA2 request needs no Lot until rea
   assert.deepEqual(deliveries.map(call=>call.payload.materialItemId),['received-real-lot','received-real-lot']);
   assert.equal(deliveries[0].key,deliveries[1].key);
   assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});
+
+test('warehouse settles 40 undelivered kilos and can return the delivered 20 through the same row',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:900}});
+  await page.goto(base+'/tests/fixtures/injection-mrp-lot.html?settlement&mode=injection');
+  const row=page.getByRole('row').filter({hasText:'MR-60'});
+  await row.getByText('تحویل‌نشده: ۴۰ کیلوگرم').waitFor();
+  await row.getByRole('button',{name:'صرف‌نظر از مقدار تحویل‌نشده'}).click();
+  const dialog=page.getByRole('dialog',{name:'صرف‌نظر از مقدار تحویل‌نشده'});
+  await dialog.getByLabel('علت صرف‌نظر').fill('تغییر قالب');
+  await dialog.getByRole('button',{name:'ثبت صرف‌نظر'}).click();
+  await row.getByText('صرف‌نظر از مقدار تحویل‌نشده ثبت شد').waitFor();
+  const returned=row.getByRole('button',{name:'برگشت مانده'});
+  await returned.click();
+  await returned.waitFor({state:'hidden'});
+  const calls=await page.evaluate(()=>window.__warehouseCalls.filter(call=>call.method==='POST'));
+  assert.deepEqual(calls.map(call=>call.payload),[
+    {action:'settle-undelivered',id:'partial',undeliveredKg:40,reason:'تغییر قالب'},
+    {action:'return-remainder',id:'partial',returnedKg:20},
+  ]);
+  assert.match(calls[1].key,/^[a-zA-Z0-9-]{16,80}$/);
  }finally{await browser.close();}
 });

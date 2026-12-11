@@ -1,3 +1,4 @@
+import {effectiveInjectionDeliverySql,effectiveInjectionStatusSql} from './injection-material-settlement.mjs';
 import {injectionStatsEditWindow} from './injection-stats-edit-window.mjs';
 export {injectionStatsEditWindow} from './injection-stats-edit-window.mjs';
 import {isInjectionExecutor} from './injection-workflow-policy.mjs';
@@ -49,10 +50,13 @@ export async function editInjectionStats(d1,user,input,commit) {
  statements.push(fence(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND form_type='injection' AND created_by_user_id=? AND created_at=? AND julianday('now')>=julianday(created_at) AND julianday('now')<julianday(created_at)+1)",[before.id,user.id,before.created_at]));
  if(Math.abs(delta)>1e-9){
   if(allocation){statements.push(...allocation.statements);}else{
-  const material=await d1.prepare('SELECT * FROM injection_material_requests WHERE id=?').bind(before.injection_material_request_id).first();
-  if(!material||!['delivered','in_use','consumed'].includes(material.status))fail('درخواست مواد مرتبط قابل اصلاح نیست؛ ابتدا سند تحویل بررسی شود.',409);
-  const consumed=Number(material.consumed_kg)+delta;if(consumed< -1e-8||consumed>Number(material.delivered_kg)+1e-8)fail('مصرف اصلاح‌شده از ماندهٔ مواد تحویل‌شده بیشتر است.',409);
-  statements.push(fence(d1,'EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND consumed_kg=? AND delivered_kg=? AND status=?)',[material.id,material.consumed_kg,material.delivered_kg,material.status]),d1.prepare("UPDATE injection_material_requests SET consumed_kg=ROUND(MAX(0,consumed_kg+?),9),status=CASE WHEN consumed_kg+?>=delivered_kg THEN 'consumed' WHEN consumed_kg+?>0 THEN 'in_use' ELSE 'delivered' END WHERE id=?").bind(delta,delta,delta,material.id));
+  const effectiveKg=effectiveInjectionDeliverySql('r'),effectiveStatus=effectiveInjectionStatusSql('r');
+  const material=await d1.prepare(`SELECT r.*,${effectiveKg} AS effectiveKg,${effectiveStatus} AS effectiveStatus FROM injection_material_requests r WHERE r.id=?`).bind(before.injection_material_request_id).first();
+  if(!material||!['delivered','in_use','consumed'].includes(material.effectiveStatus))fail('درخواست مواد مرتبط قابل اصلاح نیست؛ ابتدا سند تحویل بررسی شود.',409);
+  const consumed=Number(material.consumed_kg)+delta;if(consumed< -1e-8||consumed>Number(material.effectiveKg)+1e-8)fail('مصرف اصلاح‌شده از ماندهٔ مواد تحویل‌شده بیشتر است.',409);
+  statements.push(fence(d1,`EXISTS(SELECT 1 FROM injection_material_requests r WHERE r.id=? AND r.consumed_kg=? AND (${effectiveKg})=? AND (${effectiveStatus})=?)`,
+   [material.id,material.consumed_kg,material.effectiveKg,material.effectiveStatus]),
+   d1.prepare(`UPDATE injection_material_requests SET consumed_kg=ROUND(MAX(0,consumed_kg+?),9),status=CASE WHEN consumed_kg+?>=(${effectiveInjectionDeliverySql('injection_material_requests')}) THEN 'consumed' WHEN consumed_kg+?>0 THEN 'in_use' ELSE 'delivered' END WHERE id=?`).bind(delta,delta,delta,material.id));
   }
  }
  statements.push(fence(d1,"(SELECT COUNT(*) FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap'))=?",[before.id,releases.length]));

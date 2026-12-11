@@ -74,6 +74,36 @@ test('restore protects unknown-Lot receipts and book settlement while replacing 
  assert.equal(database.prepare('SELECT return_audit_id FROM injection_return_stock_origins').get().return_audit_id,'RECEIPT');
  assert.deepEqual({...database.prepare('SELECT * FROM inventory_movements WHERE id=?').get('RETURN-MOV')},{...current.data.inventory_movements.find(row=>row.id==='RETURN-MOV')});
 });
+test('restore cannot drop a late injection return, its original delivery or the affected balance',async()=>{
+ const d1=setup(true);
+ database.exec(`INSERT INTO inventory_items(id,warehouse_id,item_name,current_qty) VALUES('LATE','RAW','ماده',70),('OTHER','RAW','مادهٔ دیگر',5);
+  INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,
+   requested_by_user_id,requested_by_name,delivered_kg,delivery_original_kg,consumed_kg,status)
+  VALUES('LATE-REQ','LATE-REF','1405/07/01','M','LATE','ماده',50,'U','نام',50,50,30,'in_use');
+  INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,reference_no,created_by_user_id,created_by_name)
+  VALUES('ORIGINAL-OUT','out','RAW','LATE','ماده','کیلوگرم',50,'1405/07/01','LATE-REF','G','انباردار'),
+   ('LATE-IN','return','RAW','LATE','ماده','کیلوگرم',20,'1405/08/01','LATE-REF','G','انباردار');
+  INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name)
+  VALUES('LATE-AUDIT','injection','settle_late_return','injection_material_request','LATE-REQ','برگشت',
+   '{"stockId":"LATE","movementId":"LATE-IN","totalReturnedKg":20}','G','انباردار');`);
+ const current=await engine.createBackupSnapshot(d1,'test');
+ for(const id of ['ORIGINAL-OUT','LATE-IN']){
+  const target=structuredClone(current);
+  target.data.inventory_movements=target.data.inventory_movements.filter(row=>row.id!==id);
+  await assert.rejects(prepareBackupRestore(d1,target,current,current.tables),/تسویهٔ مواد تزریق/);
+ }
+ const oldBalance=structuredClone(current);
+ oldBalance.data.inventory_items.find(row=>row.id==='LATE').current_qty=50;
+ await assert.rejects(prepareBackupRestore(d1,oldBalance,current,current.tables),/تسویهٔ مواد تزریق/);
+ const oldRequest=structuredClone(current);
+ oldRequest.data.injection_material_requests.find(row=>row.id==='LATE-REQ').delivered_kg=30;
+ await assert.rejects(prepareBackupRestore(d1,oldRequest,current,current.tables),/تسویهٔ مواد تزریق/);
+ const target=structuredClone(current);
+ target.data.inventory_items.find(row=>row.id==='OTHER').current_qty=6;
+ await d1.batch((await prepareBackupRestore(d1,target,current,current.tables)).statements);
+ assert.deepEqual(database.prepare("SELECT current_qty FROM inventory_items WHERE id IN ('LATE','OTHER') ORDER BY id").all().map(row=>row.current_qty),[70,6]);
+ assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE reference_no='LATE-REF'").get().n,2);
+});
 test('legacy injection request snapshots retain unknown softener and cannot erase newer values',async()=>{
  const d1=setup(true);database.exec("INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('REQ-OLD','R1','1405/08/19','M','MAT','مواد',1,'U','نام')");
  let current=await engine.createBackupSnapshot(d1,'test'),target=structuredClone(current);delete target.data.injection_material_requests[0].softener_weight_grams;

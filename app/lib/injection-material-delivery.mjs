@@ -1,3 +1,4 @@
+import {settledUndeliveredSql} from './injection-material-settlement.mjs';
 import {compareExactQuantity,exactQuantityDifference} from './purchase-receipts.mjs';
 
 // Raw-warehouse master codes for Z20PE and ABS softeners, in their catalog unit.
@@ -62,6 +63,7 @@ export async function deliverInjectionMaterial(d1,current,payload,user,key){
     &&softenerGrams===(current.deliveredSoftenerGrams??null)&&softenerId===(current.deliveredSoftenerItemId??''))return true;
   throw Error('INJECTION_DELIVERY_CONFLICT');
  }
+ if(current.undeliveredSettled)throw Error('INJECTION_DELIVERY_CONFLICT');
  if(!materialId||!sameMaterial)invalid('ردیف واقعی موجودی ماده برای همین درخواست را انتخاب کنید.');
  if(Number(current.softenerWeightGrams)>0&&!hasSoftener)invalid('وزن واقعی نرم‌کننده را به گرم وارد کنید؛ برای تحویل بدون نرم‌کننده صفر بزنید.');
  const hasReturnOrigins=Boolean(await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='injection_return_stock_origins'").first());
@@ -92,7 +94,8 @@ export async function deliverInjectionMaterial(d1,current,payload,user,key){
   exactBalances.set(stock.id,next);
  }
  const statements=[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status='approved' AND material_item_id=?
-  AND requested_material_catalog_id IS ? AND approved_kg>=?) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(current.id,current.materialItemId,requestedCatalogId||null,kg)];
+  AND requested_material_catalog_id IS ? AND approved_kg>=?
+  AND NOT ${settledUndeliveredSql('injection_material_requests')}) THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(current.id,current.materialItemId,requestedCatalogId||null,kg)];
  if(requestedCatalogId)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(
   SELECT 1 ${rawAssignedCatalog} AND c.id=? AND EXISTS(
    SELECT 1 FROM inventory_items i WHERE i.id=? AND i.catalog_item_id=c.id AND i.warehouse_id=w.id

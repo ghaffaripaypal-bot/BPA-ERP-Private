@@ -8,12 +8,16 @@ export const operationScopes = Object.freeze({
   '/api/sterile-dispatches': {scope:'sterile:create',view:'sterile-dispatch'},
   '/api/warehouse-transfers': {scope:'transfer:create',view:'transfer'},
   '/api/cleanroom-material-requests': {scope:'cleanroom:create',view:'cleanroom-requests'},
+  '/api/injection-material-requests': {scope:'injection-material:create',view:'warehouse:injection'},
   '/api/purchase-requests': {scope:'purchase:create',view:'purchase'},
   '/api/inventory-counts': {scope:'count:create',view:'inventory-counts'},
 });
 
 const operationActions = {
-  '/api/injection-material-requests':{'confirm-report-return':{scope:'injection-material:confirm-report-return',view:'warehouse:injection',permission:'approve'}},
+  '/api/injection-material-requests':{
+    'confirm-report-return':{scope:'injection-material:confirm-report-return',view:'warehouse:injection',permission:'approve'},
+    'return-remainder':{scope:'injection-material:return-remainder',view:'warehouse:injection',permission:'edit'},
+  },
   '/api/purchase-cleanroom-custody':{dispatch:{scope:'purchase-cleanroom:dispatch',view:'transfer',permission:'record'},receive:{scope:'purchase-cleanroom:receive',view:'transfer',permission:'approve'}},
   '/api/sterile-dispatches':{
     'add-document':{scope:'sterile:add-document',view:'sterile-dispatch',permission:'record'},

@@ -1,3 +1,4 @@
+import {planMaterialBlockers,planMaterialCloseGuard} from '../../lib/injection-material-settlement.mjs';
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
@@ -282,9 +283,12 @@ export async function POST(request: Request) {
         const changesIdentity=['approved','in_progress'].includes(String(before.status))&&['moldCode','partName','productName','machineCode','materialName','colorName','replacementMoldCode','replacementTargetCount','replacementMaterialName','replacementColorName'].some(key=>String(p[key]||'')!==String(before[key]||''));
         if(changesIdentity){
           if(payload.confirmRemaining!==true)return Response.json({error:'برای بستن برنامه با تعداد تزریق‌شده و لغو تعداد باقی‌مانده، تأیید الزامی است.'},{status:409});
+          const blocked=await planMaterialBlockers(d1,id);
+          if(blocked.length)return Response.json({error:'بستن برنامه متوقف شد. مقدار تحویل‌نشدهٔ درخواست‌های زیر را در «درخواست روزانه مواد تزریق» تعیین تکلیف کنید.',materialBlockers:blocked},{status:409});
           const actual=await d1.prepare(`SELECT COALESCE(SUM(COALESCE(w.accepted_count,0)),0) as injected FROM workflow_records w LEFT JOIN injection_material_program_links ml ON ml.request_id=w.injection_material_request_id LEFT JOIN injection_workflow_program_links wl ON wl.workflow_record_id=w.id WHERE w.form_type='injection' AND w.result<>'cancelled' AND COALESCE(wl.program_row_id,ml.program_row_id)=?`).bind(id).first<{injected:number}>();
           const injected=Number(actual?.injected||0),cancelledRemaining=Math.max(0,Number(before.targetCount||0)-injected);
           const statements:D1PreparedStatement[]=[
+            planMaterialCloseGuard(d1,id),
             d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=? AND week_label=? AND product_name=? AND target_count=? AND machine_code=? AND replacement_mold_code=? AND replacement_target_count=? AND replacement_material_name=? AND replacement_color_name=? AND mold_code=? AND part_name=? AND start_date=? AND end_date=? AND material_name=? AND color_name=? AND protocol_notes=? AND notes=? AND plan_id=? AND batch_id=? AND batch_row_no=? AND estimated_minutes=? AND available_minutes=? AND announced_by_user_id=? AND announced_by_name=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt,before.weekLabel,before.productName,before.targetCount,before.machineCode,before.replacementMoldCode,before.replacementTargetCount,before.replacementMaterialName,before.replacementColorName,before.moldCode,before.partName,before.startDate,before.endDate,before.materialName,before.colorName,before.protocolNotes,before.notes,before.planId,before.batchId,before.batchRowNo,before.estimatedMinutes,before.availableMinutes,before.announcedByUserId,before.announcedByName),
             d1.prepare("UPDATE injection_weekly_plans SET status='completed',updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status=?").bind(user.displayName,id,before.status),
             d1.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END"),
@@ -349,6 +353,10 @@ export async function POST(request: Request) {
       console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:input.length,elapsedMs:Date.now()-started});
       const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});
       } catch(e) {
+      if(e instanceof Error&&/INJECTION_PLAN_MATERIAL_CONFLICT|malformed JSON/.test(e.message)&&phase==='commit-close-identity'){
+        const blockers=await planMaterialBlockers(d1,text('id'));
+        if(blockers.length)return Response.json({error:'درخواست مواد هم‌زمان تغییر کرد. مقدار تحویل‌نشدهٔ درخواست‌های زیر را در «درخواست روزانه مواد تزریق» تعیین تکلیف کنید.',materialBlockers:blockers},{status:409});
+      }
       if(suggestion && ((e instanceof InjectionSupplyError && e.status===409) || (e instanceof Error && /INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message)))) return staleSuggestion(e instanceof InjectionSupplyError ? e.message : undefined);
       if(e instanceof InjectionSupplyError)return Response.json({error:e.message},{status:e.status});if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|INJECTION_SUPPLY_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/.test(e.message))return Response.json({error:'ممکن است دستگاه یا قالب در این بازه در برنامهٔ دیگری باشد یا اطلاعات هم‌زمان تغییر کرده باشد؛ برنامه‌ها را بررسی و فهرست را تازه کنید.'},{status:409});throw e;}
     },async result=>{

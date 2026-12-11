@@ -1,12 +1,13 @@
+import {effectiveInjectionDeliverySql,lateReturnedKgSql} from './injection-material-settlement.mjs';
 import {actualDateError,todayInTehran} from './factory-integrity.mjs';
 import {shiftMass,stockQuantity} from './injection-material-delivery.mjs';
-import {compareExactQuantity,exactQuantityDifference} from './purchase-receipts.mjs';
+import {compareExactQuantity,exactQuantityDifference,exactQuantitySum} from './purchase-receipts.mjs';
 
 const programSql=`SELECT COALESCE(
  (SELECT program_row_id FROM injection_workflow_program_links WHERE workflow_record_id=?),
  (SELECT program_row_id FROM injection_material_program_links WHERE request_id=?),'') AS programId`;
 
-const availableSql=`SELECT r.id,r.request_no AS requestNo,r.status,r.delivered_kg AS deliveredKg,r.consumed_kg AS consumedKg,
+const availableSql=`SELECT r.id,r.request_no AS requestNo,r.status,${lateReturnedKgSql('r')} AS lateReturnedKg,${effectiveInjectionDeliverySql('r')} AS deliveredKg,r.consumed_kg AS consumedKg,
  r.delivery_original_kg AS originalKg,r.delivered_at AS deliveredAt,julianday(r.delivered_at) AS deliveryDay,r.material_lot AS recordedLot,i.id AS stockId
  FROM injection_material_requests r
  JOIN inventory_items i ON i.id=r.material_item_id AND i.lot_number=r.material_lot
@@ -15,7 +16,7 @@ const availableSql=`SELECT r.id,r.request_no AS requestNo,r.status,r.delivered_k
  LEFT JOIN injection_material_program_links p ON p.request_id=r.id
  WHERE i.catalog_item_id=? AND COALESCE(p.program_row_id,'')=?
  AND (?='' OR EXISTS(SELECT 1 FROM injection_return_stock_origins o WHERE o.item_id=i.id AND o.return_audit_id=?))
- AND r.status IN ('delivered','in_use') AND r.delivery_original_kg>0 AND r.delivered_kg>r.consumed_kg
+ AND r.status IN ('delivered','in_use') AND r.delivery_original_kg>0 AND (${effectiveInjectionDeliverySql('r')})>r.consumed_kg
  AND (julianday(r.delivered_at)<=julianday(?) OR julianday(r.delivered_at) IS NULL)
  ORDER BY julianday(r.delivered_at),r.id`;
 
@@ -68,7 +69,9 @@ export async function preparePooledInjectionReturn(d1,user,{report,kg,declaredKg
  for(const line of settlements){
   const source=rows.find(row=>row.id===line.requestId);
   const status=line.afterDeliveredKg===line.consumedKg?(line.consumedKg>0?'consumed':'closed'):source.status;
-  statements.push(d1.prepare('UPDATE injection_material_requests SET delivered_kg=?,status=? WHERE id=?').bind(line.afterDeliveredKg,status,line.requestId));
+  const exact=exactQuantitySum([line.afterDeliveredKg,source.lateReturnedKg]),stored=Number(exact);
+  if(compareExactQuantity(stored,exact)!==0)return err('دقت سهم دفتری برگشت قابل ثبت نیست.');
+  statements.push(d1.prepare('UPDATE injection_material_requests SET delivered_kg=?,status=? WHERE id=?').bind(stored,status,line.requestId));
  }
  statements.push(
   d1.prepare(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,barcode,item_category,unit,supplier,lot_number,current_qty,last_movement_at)

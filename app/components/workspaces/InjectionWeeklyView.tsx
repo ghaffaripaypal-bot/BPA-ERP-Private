@@ -88,6 +88,7 @@ export function InjectionWeeklyView({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [materialBlockers, setMaterialBlockers] = useState<{requestNo:string;undeliveredKg:number}[]>([]);
   const [success,setSuccess]=useState("");
   const capabilities=injectionWorkflowUiCapabilities((scope:string,action:'view'|'record'|'edit'|'approve')=>permissionAllows(currentUser,scope,action));
   const {canManual,canShortage,canEditManual,canEditShortage,canReview,canReviewShortage,canManageOthers,canExecute}=capabilities;
@@ -196,6 +197,7 @@ export function InjectionWeeklyView({
   const startEdit = (notice: InjectionWeeklyPlan) => {
     setDateEditing(null);
     setSourceChoices(null);
+    setMaterialBlockers([]);
     setEditing(notice);
     onTabChange("schedule");
     setError("");
@@ -215,6 +217,7 @@ export function InjectionWeeklyView({
     const form = new FormData(formElement);
     setSaving(true);
     setError("");
+    setMaterialBlockers([]);
     try {
       const response = await injectionOperationFetch("/api/injection-weekly-plans", {
         method: "POST",
@@ -246,8 +249,9 @@ export function InjectionWeeklyView({
           estimatedHours:form.get('estimatedHours')||'',availableHours:form.get('availableHours')||'',
         }),
       },currentUser.id);
-      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[];sourceChoices?:{id:string;name:string;code:string}[];choiceMoldCode?:string;capacity?:{exceeded:boolean;complete:boolean};remainingCancelled?:boolean };
+      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[];sourceChoices?:{id:string;name:string;code:string}[];choiceMoldCode?:string;capacity?:{exceeded:boolean;complete:boolean};remainingCancelled?:boolean;materialBlockers?:typeof materialBlockers };
       if (!response.ok) {
+        if(data.materialBlockers)setMaterialBlockers(data.materialBlockers);
         if(data.sourceChoices?.length&&data.choiceMoldCode)setSourceChoices({moldCode:data.choiceMoldCode,items:data.sourceChoices});
         throw new Error(data.error || "ثبت برنامه تزریق انجام نشد.");
       }
@@ -400,7 +404,7 @@ export function InjectionWeeklyView({
                 type="button"
                 className="secondary"
                 onClick={() => {
-                  setEditing(null);
+                  setEditing(null);setMaterialBlockers([]);
                 }}
               >
                 انصراف از ویرایش
@@ -578,7 +582,12 @@ export function InjectionWeeklyView({
             </label>
           )}
           {editing && ['approved','in_progress'].includes(editing.status) && <label><input type="checkbox" name="confirmRemaining" /> در صورت تغییر مشخصات تولید، برنامه با تعداد تزریق‌شده بسته می‌شود و تعداد باقی‌مانده لغو می‌گردد.</label>}
-          {error && <div className="form-error">{readableError(error)}</div>}
+          {error && <div className="form-error" role="alert">
+            {readableError(error)}
+            {editing&&materialBlockers.length>0&&<ul>
+              {materialBlockers.map(blocker=><li key={blocker.requestNo}><bdi dir="ltr">{blocker.requestNo}</bdi> · {formatNumber(blocker.undeliveredKg)} کیلوگرم تحویل‌نشده</li>)}
+            </ul>}
+          </div>}
           <div className="form-actions">
             <button className="primary" disabled={saving || !moldCode}>
               {saving

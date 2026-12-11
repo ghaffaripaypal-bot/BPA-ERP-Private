@@ -1,3 +1,4 @@
+import {lateReturnedKgSql} from './injection-material-settlement.mjs';
 import {shiftMass,stockQuantity} from './injection-material-delivery.mjs';
 import {exactQuantitySum,compareExactQuantity} from './purchase-receipts.mjs';
 import {todayInTehran} from './factory-integrity.mjs';
@@ -26,7 +27,7 @@ export async function voidInjectionDelivery(db,row,user,reason){
  FROM inventory_movements m LEFT JOIN inventory_items i ON i.id=m.item_id LEFT JOIN warehouses w ON w.id=i.warehouse_id WHERE m.reference_no=?`).bind(row.requestNo).all()).results;
  if(linked.length!==lines.length||new Set(lines.map(l=>l.item)).size!==lines.length)conflict();
  const statements=[fence(db,`EXISTS(SELECT 1 FROM injection_material_requests r WHERE r.id=? AND r.request_no=? AND r.status='delivered' AND r.consumed_kg=0 AND r.delivered_kg=r.delivery_original_kg AND r.delivered_kg=?
- AND r.material_item_id=? AND r.delivered_color_item_id=? AND r.delivered_color_grams=? AND r.delivery_user_id=? AND ${unused})`,row.id,row.requestNo,row.deliveredKg,row.materialItemId,row.deliveredColorItemId,row.deliveredColorGrams,row.deliveryUserId),
+ AND r.material_item_id=? AND r.delivered_color_item_id=? AND r.delivered_color_grams=? AND r.delivery_user_id=? AND (${lateReturnedKgSql('r')})=0 AND ${unused})`,row.id,row.requestNo,row.deliveredKg,row.materialItemId,row.deliveredColorItemId,row.deliveredColorGrams,row.deliveryUserId),
  fence(db,'(SELECT COUNT(*) FROM inventory_movements WHERE reference_no=?)=?',row.requestNo,lines.length)];
  if(hasSoftener)statements.push(softener?fence(db,'EXISTS(SELECT 1 FROM injection_softener_deliveries WHERE request_id=? AND grams=? AND stock_item_id IS ?)',row.id,softener.grams,softener.stock_item_id):fence(db,'NOT EXISTS(SELECT 1 FROM injection_softener_deliveries WHERE request_id=?)',row.id));
  const before=[],after=[],date=todayInTehran();

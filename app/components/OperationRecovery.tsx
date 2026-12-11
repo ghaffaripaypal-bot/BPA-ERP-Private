@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from 'react';
 import {operationFetch} from '../lib/operation-request.mjs';
 
 export function OperationRecovery({endpoint,userId,onResolved,client=operationFetch,canCancel=true,action='create',title='نتیجه ثبت قبلی',documentId}: {
-  endpoint:string; userId:string; onResolved:(result:{status:string;documentId:string})=>void | Promise<void>; client?:typeof operationFetch; canCancel?:boolean;
+  endpoint:string; userId:string; onResolved:(result:{status:string;documentId:string;payloadHash:string})=>void | Promise<void>; client?:typeof operationFetch; canCancel?:boolean;
   action?:string; title?:string; documentId?:string;
 }) {
   const [pending,setPending] = useState<{key:string;hash:string;inFlight:boolean;documentId?:string}|null>(null);

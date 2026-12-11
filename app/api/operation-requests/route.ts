@@ -1,13 +1,14 @@
 import { isModuleCancellationActor, moduleCancellationScope } from '../../lib/module-cancellation-state.mjs';
 import {cartonWarehouseCustody,physicalPackagingCustody} from '../../lib/packaging-custody.mjs';
 import {getD1} from "../../../db";
-import {requireSessionUser, requireRolePermission,hasRolePermission,isProductionPlanner} from "../../../db/auth";
+import {requireSessionUser, requireRolePermission,hasRolePermission,isProductionPlanner,isProductionManager} from "../../../db/auth";
 import {purchaseActionStage,purchaseStageAssigned,purchaseStageAllowsAsync} from '../../lib/purchase-stage-access.mjs';
 import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
 import {operationScopeDefinition} from "../../lib/operation-scopes.mjs";
 import {canManageCleanroomCustody} from '../../lib/cleanroom-custody.mjs';
 import {activeRawPartsRoutes} from '../../lib/raw-parts-cleanroom.mjs';
 import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
+import {explicitInjectionMaterialRequestAuthority} from '../../lib/injection-material-request-access.mjs';
 
 async function handle(request: Request, cancel: boolean) {
   try {
@@ -19,12 +20,18 @@ async function handle(request: Request, cancel: boolean) {
     await requireRolePermission(user, definition.view, 'view');
     if(scope===moduleCancellationScope&&(!isModuleCancellationActor(user)||!await hasRolePermission(user,'module','record')))throw Error('ROLE_PERMISSION_DENIED');
     if(scope==='production-order:create'&&(!isProductionPlanner(user)||!canReadMonthlyPlan(user)))throw Error('ROLE_PERMISSION_DENIED');
-    if(scope==='injection-material:confirm-report-return'){
-      await requireRolePermission(user,'warehouse:injection','approve');
-      await requireRolePermission(user,'warehouse','approve');
+    if(scope==='injection-material:create'){
+      await requireRolePermission(user,'warehouse:injection','record');
+      await requireRolePermission(user,'forms','record');
+      if(!await explicitInjectionMaterialRequestAuthority(getD1(),user,isProductionManager(user)))throw Error('ROLE_PERMISSION_DENIED');
+    }
+    if(scope==='injection-material:confirm-report-return'||scope==='injection-material:return-remainder'){
+      const permission=scope==='injection-material:confirm-report-return'?'approve':'edit';
+      await requireRolePermission(user,'warehouse:injection',permission);
+      await requireRolePermission(user,'warehouse',permission);
       const db=getD1(),raw=await db.prepare("SELECT id FROM warehouses WHERE code='WH-RAW' AND is_active=1").first<{id:string}>();
       const {warehouseActionScope}=await import('../../../db/warehouse-access');
-      if(!raw||!await warehouseActionScope(db,user,raw.id,'approve'))throw Error('ROLE_PERMISSION_DENIED');
+      if(!raw||!await warehouseActionScope(db,user,raw.id,permission))throw Error('ROLE_PERMISSION_DENIED');
     }
     if(scope==='cleanroom:return'){
       await requireRolePermission(user,'cleanroom-requests','approve');

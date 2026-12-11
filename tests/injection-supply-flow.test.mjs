@@ -102,7 +102,7 @@ test('linked started program closes with injected quantity, cancels remaining, a
  fixture();const handler=await api(),oldId=(await(await post(handler,body())).json()).documentId;
  ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(oldId);
  ctx.sql.exec(`INSERT INTO master_definitions(id,category,code,name) VALUES('MAT2','material','MAT2','PC');
- INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,requested_by_user_id,requested_by_name) VALUES('HIST-REQ','HIST-REQ','1405/08/01','M','MAT','ABS',1,'usr-arefnia','عارف‌نیا');
+ INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,delivered_kg,delivery_original_kg,status,requested_by_user_id,requested_by_name) VALUES('HIST-REQ','HIST-REQ','1405/08/01','M','MAT','ABS',1,1,1,'delivered','usr-arefnia','عارف‌نیا');
  INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,work_date,product_name,injection_material_request_id,total_count,accepted_count,created_by_user_id,created_by_name) VALUES('HIST-WF','injection','','','','1405/08/01','قطعه واقعی','HIST-REQ',30,30,'usr-arefnia','عارف‌نیا');
  INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name) VALUES('HIST-Q','HIST-Q','injection','HIST-WF','clean','قطعه واقعی',30,'','usr-arefnia','عارف‌نیا');`);
  ctx.sql.prepare('INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)').run('HIST-REQ',oldId,'usr-arefnia','عارف‌نیا');
@@ -149,6 +149,46 @@ test('a packaging shortage cannot become injection merely by selecting an active
  fixture('EP023');
  const r=await post(await api(),body());assert.equal(r.status,409,await r.clone().text());assert.match((await r.json()).error,/قالب/);
  assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,0);
+});
+
+test('mold change waits for the pending request, partial delivery, and a request approved during closing',async()=>{
+ fixture();
+ const handler=await api(),id=(await(await post(handler,body())).json()).documentId;
+ ctx.sql.prepare("UPDATE injection_weekly_plans SET status='in_progress' WHERE id=?").run(id);
+ const edit={...body(),...body().lines[0],action:'update',id,productName:'قالب دیگر',partName:'قالب دیگر',
+  moldCode:'TM02',confirmRemaining:true,editComment:'تغییر قالب'};
+ const insert=(requestId,status,approvedKg,deliveredKg)=> {
+  ctx.sql.prepare(`INSERT INTO injection_material_requests(id,request_no,request_date,machine_code,material_item_id,material_name,requested_kg,
+   approved_kg,delivered_kg,delivery_original_kg,status,requested_by_user_id,requested_by_name)
+   VALUES(?,?,'1405/08/01','M','MAT','ABS',60,?,?,?,?,'usr-arefnia','عارف‌نیا')`)
+   .run(requestId,requestId,approvedKg,deliveredKg,deliveredKg||null,status);
+  ctx.sql.prepare("INSERT INTO injection_material_program_links(request_id,program_row_id,created_by_user_id,created_by_name) VALUES(?,?,'usr-arefnia','عارف‌نیا')").run(requestId,id);
+ };
+ const check=async(requestNo,undeliveredKg)=>{
+  const response=await post(handler,edit);
+  assert.equal(response.status,409,await response.clone().text());
+  assert.deepEqual((await response.json()).materialBlockers,[{requestNo,undeliveredKg}]);
+  assert.equal(ctx.sql.prepare('SELECT status FROM injection_weekly_plans WHERE id=?').get(id).status,'in_progress');
+ };
+ insert('MR-60','requested',0,0);
+ await check('MR-60',60);
+ ctx.sql.exec("UPDATE injection_material_requests SET approved_kg=60,delivered_kg=20,delivery_original_kg=20,status='delivered' WHERE id='MR-60'");
+ await check('MR-60',40);
+ const settle=requestId=>ctx.sql.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name)
+  VALUES(?,'injection','settle-undelivered','injection_material_request',?,'تغییر قالب','warehouse','انبار')`).run('injection-undelivered:'+requestId,requestId);
+ settle('MR-60');
+ const batch=ctx.db.batch.bind(ctx.db);
+ ctx.db.batch=async statements=>{
+  ctx.db.batch=batch;
+  insert('MR-RACE','approved',60,0);
+  return batch(statements);
+ };
+ await check('MR-RACE',60);
+ settle('MR-RACE');
+ const closed=await post(handler,edit);
+ assert.equal(closed.status,200,await closed.clone().text());
+ assert.equal((await closed.json()).status,'completed');
+ assert.equal(ctx.sql.prepare("SELECT delivered_kg FROM injection_material_requests WHERE id='MR-60'").get().delivered_kg,20);
 });
 
 test('wrong compatible-part mold, replacement mold and disguised steel pin are rejected',async()=>{

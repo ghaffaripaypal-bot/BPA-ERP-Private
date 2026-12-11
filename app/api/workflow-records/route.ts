@@ -1,3 +1,4 @@
+import {effectiveInjectionDeliverySql} from '../../lib/injection-material-settlement.mjs';
 import {progressFilter} from '../../lib/management-report-filters.mjs';
 import {MILAD_DASHBOARD_USER_ID} from '../../lib/milad-dashboard.mjs';
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
@@ -659,7 +660,7 @@ export async function POST(request: Request) {
         return Response.json({ error: "برای ثبت تزریق، درخواست مواد تحویل‌شده، مقدار مصرف و قطعه سالم الزامی است." }, { status: 400 });
       }
       injectionMaterial = await d1.prepare(`SELECT i.id, i.warehouse_id as warehouseId, i.item_name as itemName, i.unit, i.supplier,
-        i.lot_number as lotNumber, COALESCE(c.id,'') AS catalogItemId, (r.delivered_kg - r.consumed_kg) as currentQty,
+        i.lot_number as lotNumber, COALESCE(c.id,'') AS catalogItemId, ((${effectiveInjectionDeliverySql('r')}) - r.consumed_kg) as currentQty,
         w.keeper_user_id as keeperUserId, w.keeper_name as keeperName
         FROM injection_material_requests r JOIN inventory_items i ON i.id = r.material_item_id
         JOIN warehouses w ON w.id = i.warehouse_id LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1

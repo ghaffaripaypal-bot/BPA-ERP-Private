@@ -230,6 +230,50 @@ async function prepareReturnOrigins(d1,target,current,allowed){
   }
   return {target,retainedItems};
 }
+async function prepareInjectionSettlementRestore(d1,target,current,allowed){
+  // The event ledger stays in the server's protected audit table during a JSON restore.
+  const relevant=['injection_material_requests','inventory_items','inventory_movements','workflow_records','record_operation_details','operation_requests'];
+  const retained=new Map(),guards=[];
+  if(!relevant.some(name=>allowed.includes(name))||
+    !await d1.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_events'").first())return {retained,guards};
+  const source="FROM audit_events WHERE entity_type='injection_material_request' AND action IN ('settle_late_return','settle-undelivered')";
+  const {results}=await d1.prepare(`SELECT entity_id AS requestId,action,after_data ${source}`).all();
+  guards.push(d1.prepare(`SELECT CASE WHEN (SELECT COUNT(*) ${source})=? THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(results.length));
+  if(!results.length)return {retained,guards};
+  const ids=new Map(relevant.map(name=>[name,new Set()]));
+  const reject=()=>invalid('پشتیبان نباید سند، موجودی یا گردش مرتبط با تسویهٔ مواد تزریق را بازنویسی کند.');
+  for(const entry of results){
+    ids.get('injection_material_requests').add(entry.requestId);
+    ids.get('operation_requests').add(entry.requestId);
+    if(entry.action==='settle-undelivered')continue;
+    let detail;
+    try{detail=JSON.parse(entry.after_data);}catch{reject();}
+    if(!detail?.movementId||!detail.stockId)reject();
+    ids.get('inventory_items').add(detail.stockId);
+    ids.get('inventory_movements').add(detail.movementId);
+    if(detail.reportId){
+      ids.get('workflow_records').add(detail.reportId);
+      ids.get('record_operation_details').add(detail.reportId);
+      ids.get('operation_requests').add(detail.reportId);
+    }
+    const original=current.data.injection_material_requests?.find(row=>row.id===entry.requestId);
+    for(const move of current.data.inventory_movements||[]){
+      if(move.reference_no===original?.request_no&&move.item_id===detail.stockId&&move.movement_type==='out'){
+        ids.get('inventory_movements').add(move.id);
+      }
+    }
+  }
+  for(const [name,keys] of ids){
+    if(!keys.size||!allowed.includes(name))continue;
+    const field=name==='record_operation_details'?'record_id':name==='operation_requests'?'entity_id':'id';
+    const before=current.data[name],after=target?.data?.[name];
+    if(!Array.isArray(before)||!Array.isArray(after)||
+      !sameRecords(before.filter(row=>keys.has(row[field])),after.filter(row=>keys.has(row[field]))))reject();
+    if(field==='id')retained.set(name,keys);
+  }
+  return {retained,guards};
+}
+
 function validateReceiptSnapshot(data,lotExemptions){
   const fail=()=>invalid('دفتر رسید خرید و موجودی و گردش‌های همان پشتیبان یکسان نیستند.');
   const requests=new Map(data.purchase_requests.map(row=>[row.id,row]));
@@ -479,14 +523,18 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   };
   allowed.forEach(visit);
   const consolidation=await prepareInventoryConsolidationBackup(d1,target,current,allowed);
+  const settlements=await prepareInjectionSettlementRestore(d1,target,current,allowed);
   const retainedById=consolidation.retained;
+  for(const [name,ids] of settlements.retained){
+    retainedById.set(name,new Set([...(retainedById.get(name)??[]),...ids]));
+  }
   const retainedLots=new Set([...origins.retainedItems,...(retainedById.get('inventory_items')??[])]);
   if(retainedLots.size)retainedById.set('inventory_items',retainedLots);
   const changed = new Set(allowed.filter(name => !sameRows(target.data[name], current.data[name], tables.get(name).columns)));
   // Child rows must be removed first when a changed parent is replaced (RESTRICT/CASCADE).
   let expanded = true;
   while (expanded) { expanded = false; for (const name of order) if (!changed.has(name) && tables.get(name).dependencies.some(parent => changed.has(parent))) { changed.add(name); expanded = true; } }
-  const guards = [...consolidation.guards], inserts = [],stagedProcessingReleases=injectionOutputRestoreStaging(target,current);
+  const guards = [...consolidation.guards,...settlements.guards], inserts = [],stagedProcessingReleases=injectionOutputRestoreStaging(target,current);
   for (const name of order) {
     const { columns } = tables.get(name); const fields = columns.map(quote).join(',');
     const currentChunks = chunks(current.data[name]);
