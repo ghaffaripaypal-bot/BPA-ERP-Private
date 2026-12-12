@@ -41,3 +41,9 @@ test('uncertain and legacy purchase coverage stay unknown and restricted referen
  const html=render('SupplyPurchaseBalance',{openPurchases:[{blocked:true,requestId:'PRIVATE-ID',requestNo:'PRIVATE-NO'}]});
  assert.match(html,/دسترسی محدود/);assert.doesNotMatch(html,/PRIVATE/);
 });
+test('a missing split is not evidence that a receipt moved',()=>{
+ const html=render('SupplyPurchaseBalance',{purchaseCoverageLegacyBlocked:true,purchaseCoverageUncertain:true,purchaseUncoveredQuantity:null});
+ assert.match(html,/نامشخص/);
+ assert.match(html,/تفکیک/);
+ assert.doesNotMatch(html,/انتقال رسید|۲۰ عدد/);
+});

@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     const completeStockScope=true;
     const canDraftInjection=permissionAllows(user,'injection-plan','record')&&permissionAllows(user,injectionWorkflowScopes.shortage)&&completeStockScope;
     const injectionMaterialEstimates=await readInjectionMaterialEstimates(d1,supplyProjection,injectionEligibility,reservationStock);
-    const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
+    const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'),supplyProjection);
     const lineIds=workspaceOnly?[...new Set(supplyProjection.orders.flatMap(order=>order.lines.flatMap(line=>line.lineIds)))]:[];
     const details=workspaceOnly?{lines:lineIds.length?(await d1.prepare(`SELECT id,bom_revision_id AS bomRevisionId,section FROM bom_lines
       WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id`).bind(JSON.stringify(lineIds)).all()).results:[]}:

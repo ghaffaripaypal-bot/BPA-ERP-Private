@@ -30,9 +30,14 @@ export function SupplyPurchaseBalance({row,completeStockScope}:{row:BalanceRow;c
  return <div className="supply-purchase-balance">
   <span className="table-subline">ماندهٔ قابل درخواست</span>
   <strong>{known?<>{purchaseShortageDisplay(row.purchaseUncoveredQuantity!,row.unit)} {row.unit}</>:'نامشخص'}</strong>
-  <small className="table-subline">پس از احتساب پوشش معتبر خرید</small>
+  {known&&<small className="table-subline">پس از احتساب پوشش معتبر خرید</small>}
   <SupplyPurchaseReferences row={row}/>
-  {row.purchaseCoverageLegacyBlocked&&<small className="table-subline">پوشش درخواست قدیمی نیازمند بررسی است</small>}
-  {row.purchaseCoverageUncertain&&<small className="table-subline">پوشش خرید نامشخص؛ انتقال رسید نیازمند بررسی است</small>}
+  <SupplyPurchaseWarning row={row}/>
  </div>;
+}
+
+export function SupplyPurchaseWarning({row}:{row:BalanceRow}){
+ if(row.purchaseCoverageLegacyBlocked)return <small className="table-subline">سهم دستورها در درخواست خرید قبلی تفکیک نشده است</small>;
+ if(row.purchaseCoverageUncertain)return <small className="table-subline">پوشش خرید نامشخص است. پیوند درخواست و رسید را بررسی کنید.</small>;
+ return null;
 }

@@ -7,8 +7,9 @@ import '../../app/globals.css';
 import '../../app/release-theme.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const unknown=new URLSearchParams(location.search).has('unknown');
+const legacy=new URLSearchParams(location.search).has('legacy');
 const orders=[{id:'SYN-ORDER',orderCode:'DT-TEST',productName:'محصول آزمایشی الف',bomRevisionId:'R-TEST',bomRevisionNo:2,remainingTarget:80,planId:'SYN-PLAN',issues:[],lines:[
- {catalogItemId:'SYN-PART',itemCode:'PART-TEST',itemName:'قطعهٔ آزمایشی مشترک',unit:'عدد',required:100,moduleOffset:20,rawRequired:80,stock:100,allocated:50,shortage:30,purchaseUncoveredQuantity:20,purchaseEligible:true,lineIds:['L-TEST'],openPurchases:[{requestId:'SYN-PURCHASE',requestNo:'BUY-TEST'}],stockUncertain:unknown},
+ {catalogItemId:'SYN-PART',itemCode:'PART-TEST',itemName:'قطعهٔ آزمایشی مشترک',unit:'عدد',required:100,moduleOffset:20,rawRequired:80,stock:100,allocated:50,shortage:30,purchaseUncoveredQuantity:legacy?null:20,purchaseEligible:!legacy,purchaseCoverageUncertain:legacy,purchaseCoverageLegacyBlocked:legacy,lineIds:['L-TEST'],openPurchases:[{requestId:'SYN-PURCHASE',requestNo:'BUY-TEST'}],stockUncertain:unknown},
  {catalogItemId:'SYN-OK',itemCode:'OK-TEST',itemName:'قطعهٔ بدون کسری',unit:'عدد',required:10,moduleOffset:0,rawRequired:10,stock:20,allocated:10,shortage:0,purchaseUncoveredQuantity:0,purchaseEligible:false,lineIds:['L-OK']},
 ]}];
 window.fetch=async(input,init)=>{

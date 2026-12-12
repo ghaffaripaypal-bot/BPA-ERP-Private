@@ -8,6 +8,7 @@ import {attachWorkflowOrderIds} from '../../lib/report-source-lineage.mjs';
 import {reportWireRows} from '../../lib/report-time.mjs';
 import {optionalConsumptionStatements,readConsumption,attachConsumption,statisticsConsumptionSources,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {readLabelHandoff} from '../../lib/assembly-label-handoff.mjs';
+import {releaseOrderStatements} from '../../lib/production-supply.mjs';
 import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
 import {injectionOutputCreateStatements,InjectionOutputError,resolveInjectionLegacyOutput} from '../../lib/injection-output-stock.mjs';
@@ -789,6 +790,7 @@ export async function POST(request: Request) {
           SELECT COALESCE(SUM(accepted_count + repaired_count), 0) FROM workflow_records
           WHERE form_type = 'production' AND work_order_code = ?
         )`).bind(productionOrderId, actualWorkOrderCode));
+      statements.push(...await releaseOrderStatements(d1,productionOrderId,user,'آزادسازی مانده رزرو پس از رسیدن به هدف تولید',true,[],id));
     }
     if(formType==='injection'){
       statements.push(...await injectionOutputCreateStatements(d1,user,{workflowId:id,requestId:injectionMaterialRequestId,programId:injectionProgramId,moldCode:text('moldCode'),itemName:injectionOutputName,catalogId:injectionOutputCatalogId,lot:outputLotNumber,quantity:acceptedCount,date:text('workDate')}));
