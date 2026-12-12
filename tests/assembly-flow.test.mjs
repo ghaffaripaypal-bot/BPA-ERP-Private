@@ -477,6 +477,7 @@ test('operational conversion consumes the exact approved-count WIP identity of t
  for(const [id,name,family,status,qty] of [['COUNT-VALID','ماندرن سایز 5','trocar','approved_count_baseline',10],['COUNT-OTHER','ماندرن سایز 5','clips','approved_count_baseline',30],['COUNT-WRONG-STAGE','ماندرن سایز 10','trocar','approved_count_baseline',30],['COUNT-UNAPPROVED','ماندرن سایز 5','trocar','linked',30]]){
   const key='count-baseline:'+id;entity.run(version,key,family,name,status);item.run(id,name,qty);link.run(id,version,key);
  }
+ sql.exec("UPDATE inventory_items SET lot_number='VALID-LOT' WHERE id='COUNT-VALID'");
  const request={...params,productName:'تروکار 5 سینگل',moduleName:'بسته بندی سایز 5 سینگل'};
  const preview={inputs:[],issues:[]};
  await assemblyConversionStatements(db,{...request,preview});

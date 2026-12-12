@@ -5,7 +5,7 @@ import {safeBomAmount} from './bom-amount.mjs';
 import {isAuthenticityBomLine} from './bom-authenticity-policy.mjs';
 import {traceableLot} from './factory-integrity.mjs';
 import {assemblyRouteOptions,readAssemblyOperationalDefinitionTree} from './assembly-flow.mjs';
-import {assemblyRawStockSql,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
+import {ambiguousCountLot,assemblyRawStockSql,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
 import {activeModuleRecordSql} from './module-cancellation-state.mjs';
 import {applyPlanningTree} from './production-planning-tree.mjs';
 import {operationalSupplyWarehouseCodes,summarizeSupply} from './production-supply-summary.mjs';
@@ -139,8 +139,17 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  if(cache&&!cache.bomRevisionNo.has(order.bomRevisionId))cache.bomRevisionNo.set(order.bomRevisionId,revision);
  if(!revision||Number(revision.revision_no)!==order.bomRevisionNo)throw Error('نسخهٔ BOM ابلاغ‌شده معتبر نیست.');
  const produced=monthlyDemand?{qty:0}:await db.prepare("SELECT COALESCE(SUM(total_count),0) qty FROM workflow_records WHERE form_type='production' AND result<>'cancelled' AND work_order_code IN (?,?)").bind(order.orderCode,order.id).first();
- const options=await assemblyRouteOptions(db,order.productName),rawCatalog=options.active?await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog'):[];
- const entities=options.active?(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)):[],edges=options.active?await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId):[];
+ // Request-local only: repeated orders may share a route, never an allocation.
+ const options=cache?.assemblyOptions.get(order.productName)??await assemblyRouteOptions(db,order.productName);
+ cache?.assemblyOptions.set(order.productName,options);
+ const rawCatalog=options.active?(cache?(cache.allCatalog??=await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog')):await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog')):[];
+ const entities=options.active?cache?.assemblyEntities.get(options.versionId)??(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)):[];
+ const edges=options.active?cache?.assemblyEdges.get(options.versionId)??await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId):[];
+ if(options.active){
+  cache?.assemblyEntities.set(options.versionId,entities);
+  cache?.assemblyEdges.set(options.versionId,edges);
+ }
+ const reviewCounts=stockScope==='all-active'&&entities.some(e=>e.stock_status==='approved_count_baseline'||e.stock_status==='approved_count_addendum');
  const flow={entities,edges};
  const catalogById=new Map(catalog.map(item=>[item.id,item]));
  const currentSource=source.filter(line=>{
@@ -159,7 +168,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  }
  for(const id of ambiguous)grouped.delete(id);
  if(!currentSource.length)issues.push({lineId:'',itemName:order.productName,reason:'BOM ابلاغ‌شده ردیف مصرف ندارد.'});
- const stocks=(await reservationStock(db,{excludeOrderId:monthlyDemand?'':order.id,stockScope,cache,planningStock:planningInputs})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
+ const stocks=(await reservationStock(db,{excludeOrderId:monthlyDemand?'':order.id,stockScope,cache,planningStock:planningInputs||reviewCounts})).filter(s=>!warehouseIds||warehouseIds.includes(s.warehouse_id)).map(s=>({...s,available:Math.max(0,s.available-(virtualUsed.get(s.id)||0))})),allocations=[];
  if(stockScope==='all-active'){
   const names=new Map(),lotRows=new Map(),stockIssueKeys=new Set();
   const nameKey=value=>String(value||'').normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').trim().replace(/\s+/g,' ');
@@ -231,7 +240,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const byKey=new Map(entities.map(e=>[e.entity_key,e]));
  const clipPress=options.clipPress;
  const allowedNames=new Map();
- if(planningInputs){
+ if(planningInputs||reviewCounts){
   for(const entity of entities){
    if(!allowed.has(entity.entity_key)||entity.kind!=='module')continue;
    const key=JSON.stringify([entity.family,entity.name,entity.unit]);
@@ -245,12 +254,38 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   if(!entity||!s.counted_wip||(entity.family==='clips'&&/^ماژول مونتاژ/.test(entity.name)))return s.entity_key;
   return allowedNames.get(JSON.stringify([entity.family,entity.name,entity.unit]))||s.entity_key;
  };
+ // Check the physical stage across work orders, before filtering ownership.
+ // Assembly cannot draw even the current order's held module stock.
+ const countedStages=new Set();
+ if(reviewCounts){
+  const stages=new Map();
+  for(const s of stocks){
+   if(s.warehouse_code!=='WH-ASSEMBLY'||s.version_id!==options.versionId||s.flow_kind!=='module'||Number(s.current_qty)<=0)continue;
+   const key=canonicalKey(s);
+   if(!allowed.has(key))continue;
+   if(!stages.has(key))stages.set(key,[]);
+   stages.get(key).push(s);
+   if(s.counted_wip)countedStages.add(key);
+  }
+  for(const key of countedStages){
+   const rows=stages.get(key);
+   for(const s of rows){
+    if(s.counted_wip&&ambiguousCountLot(s,rows))s.countLotConflict=true;
+    if(s.ownReserved){
+     s.available=Math.max(0,s.available-s.ownReserved);
+     s.reserved+=s.ownReserved;
+     s.ownReserved=0;
+    }
+   }
+  }
+ }
+ const useTree=planningInputs||countedStages.size>0;
  const ownStageStock=s=>!s.source_work_order||(!monthlyDemand&&[order.id,order.orderCode].includes(s.source_work_order));
  const treeKey=order.productName+'|'+order.bomRevisionId;
  const packaging=options.routes.some(route=>route.group==='packaging');
  const anchored=[...new Set(resolvedSource.map(line=>line.planningTreeRoot).filter(key=>allowed.has(key)))];
  let tree=null;
- if(planningInputs&&remainingTarget>0&&(packaging||anchored.length)){
+ if(useTree&&remainingTarget>0&&(packaging||anchored.length)){
   tree=cache?.planningTrees.get(treeKey);
   if(!tree){
    // Both issued demand and an announcement preview use the work-order recipe,
@@ -260,12 +295,13 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    cache?.planningTrees.set(treeKey,tree);
   }
  }
- if(planningInputs&&!tree&&remainingTarget>0){
+ if(useTree&&!tree&&remainingTarget>0){
   const nestedStageKeys=new Set(edges.filter(edge=>allowed.has(edge.parent_key)&&allowed.has(edge.component_key)
    &&byKey.get(edge.component_key)?.kind==='module'&&Number(edge.quantity)>0)
    .flatMap(edge=>[edge.parent_key,edge.component_key]));
-  const unanchoredKeys=[...new Set(stocks.filter(s=>s.available>0&&s.version_id===options.versionId&&s.warehouse_code==='WH-ASSEMBLY'
-   &&nestedStageKeys.has(canonicalKey(s))&&ownStageStock(s)).map(canonicalKey))];
+  const unanchoredKeys=[...new Set(stocks.filter(s=>s.countLotConflict||
+   (s.available>0&&s.version_id===options.versionId&&s.warehouse_code==='WH-ASSEMBLY'
+    &&nestedStageKeys.has(canonicalKey(s))&&ownStageStock(s))).map(canonicalKey))];
   if(unanchoredKeys.length){
    // The stage links can document which BOM items are affected, even when
    // nothing establishes how many units the product needs from these stages.
@@ -342,6 +378,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
    allocations.push({itemId:s.id,warehouseId:s.warehouse_id,catalogItemId:s.catalog_item_id||'',itemName:s.item_name,unit:s.unit,quantity:qty,kind:'module',entityKey:s.entity_key,available:s.available});for(const[c,q]of s.contents){grouped.get(c).moduleOffset+=q*qty;explain(c,s.warehouse_code,'module',q*qty);}
   }
   }
+  if(!planningInputs&&tree)preproduction=null;
   if(planningInputs){
    const otherAssemblyStock=collectOtherAssemblyStock({stocks,eligibleModules,preproduction,options,allowed,byKey,canonicalKey,allocations});
    if(preproduction||otherAssemblyStock.length){
@@ -355,6 +392,7 @@ export async function supplyForOrder(db,value,supplyOptions={}){
   }
  }
  for(const line of grouped.values()){
+  if(!planningInputs&&line.treeUncertain)line.stockUncertain=true;
   line.rawRequired=Math.max(0,line.required-line.moduleOffset);
   let left=line.rawRequired,physicalStockCeiling=0,sharedAvailable=0;
   for(const s of stocks.filter(s=>!s.supplyIneligible&&s.catalog_item_id===line.catalogItemId&&s.unit===line.unit&&(planningInputs?s.raw_eligible:!s.flow_kind||s.flow_kind==='raw'))){
@@ -393,8 +431,13 @@ export async function supplyForOrder(db,value,supplyOptions={}){
 export async function productionSupplyProjection(db,options={}){
  const {orderId='',planId='',warehouseIds=null,stockScope='operational',explainCoverage=false,cache=createSupplyReadCache()}=options;
  const revision=await cachedInstalled(db,cache)?await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first():null;
- const queue=await productionSupplyQueue(db),virtualUsed=new Map(),result=[];
- for(const row of queue){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds,stockScope,explainCoverage,cache});
+ const queue=await productionSupplyQueue(db),virtualUsed=new Map(),result=[],priorTreeUncertainty=new Set();
+ for(const row of queue){const p=await supplyForOrder(db,row.id,{virtualUsed,warehouseIds,stockScope,explainCoverage,cache,priorTreeUncertainty});
+  for(const line of p.lines){
+   const key=line.catalogItemId+'|'+line.unit;
+   if(line.treeUncertain)priorTreeUncertainty.add(key);
+   else if(line.required>0&&(line.stock>0||line.preproductionCeiling?.size)&&priorTreeUncertainty.has(key))line.stockUncertain=true;
+  }
   for(const a of p.allocations){const own=Number(p.ownReservedByItemId?.get(a.itemId)||0),free=Math.max(0,a.quantity-own);virtualUsed.set(a.itemId,(virtualUsed.get(a.itemId)||0)+free);}result.push({...p,dueDate:row.dueDate,manualPriority:row.manualPriority,priorityRevision:row.priorityRevision});
  }
  if(revision&&(await db.prepare('SELECT revision FROM production_supply_revision WHERE id=1').first()).revision!==revision.revision)throw Error('PRODUCTION_RESERVATION_CONFLICT');

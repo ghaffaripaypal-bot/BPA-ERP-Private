@@ -98,7 +98,7 @@ function verifiedStock(candidates,canonicalKey,nodes){
    &&(!stage.catalogItemId||stage.catalogItemId===stock.catalog_item_id||(stock.counted_wip&&stageId!==stock.entity_key))
    &&(!lot||traceableLot(lot))
    &&(!needsDocumentedContents||sameContents(leaves,stock.contents))
-   &&!stock.recipeRevisionMismatch;
+   &&!stock.recipeRevisionMismatch&&!stock.countLotConflict;
   const row={stock,valid};
   if(!rows.has(stageId))rows.set(stageId,[]);
   rows.get(stageId).push(row);

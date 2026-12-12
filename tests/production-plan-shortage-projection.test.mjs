@@ -356,7 +356,7 @@ test('reviewed assembly count identities supply their approved stage without adm
    VALUES('APPROVED','assembly','COUNT-CAT','شمارش آزمایشی ماژول','assembly_count_baseline','عدد',10),
    ('UNAPPROVED','assembly','COUNT-CAT','شمارش آزمایشی ماژول','assembly_module','عدد',99);
    INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key)
-   VALUES('APPROVED','TREE','count-baseline:approved'),('UNAPPROVED','TREE','count-addendum:wrong-category');`);
+   VALUES('APPROVED','TREE','count-baseline:approved'),('UNAPPROVED','TREE','count-addendum:wrong-category'); UPDATE inventory_items SET lot_number='LOT-A' WHERE id='APPROVED';`);
   const preview=await projection.readProductionOrderShortagePreview(db,{planId:'PLAN',bomRevisionId:'R2',targetCount:3});
   assert.equal(preview.complete,true,JSON.stringify(preview.issues));
   assert.deepEqual(preview.lines.map(line=>[line.moduleOffset,line.allocated,line.shortage]),[[40,4,7]]);

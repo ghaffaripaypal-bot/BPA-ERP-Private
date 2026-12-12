@@ -184,7 +184,7 @@ test('MRP masks inconsistent unit for all roles without revealing hidden warehou
  assert.ok(!JSON.stringify(restricted).includes('انبار لیبل'));
 });
 
-test('the same released BOM and warehouse scope expose the counted-WIP difference between material needs and monthly planning',async()=>{
+test('the same released BOM and warehouse scope align approved counted WIP for material needs and monthly planning',async()=>{
  fixture('ET014');
  ctx.sql.exec(`DELETE FROM production_orders WHERE id='O2';
   UPDATE inventory_items SET current_qty=1 WHERE id='S';
@@ -209,7 +209,7 @@ test('the same released BOM and warehouse scope expose the counted-WIP differenc
   INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES
    ('TREE','root','stage',2,1),('TREE','stage','injection',1,2),('TREE','stage','bought',1,3);
   INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key)
-   VALUES('COUNTED','TREE','count-baseline:stage');`);
+   VALUES('COUNTED','TREE','count-baseline:stage'); UPDATE inventory_items SET lot_number='LOT-A' WHERE id='COUNTED';`);
  const {readProductionPlanShortages}=await import('../app/lib/production-plan-shortages.mjs');
  const {supplyForOrder}=await import('../app/lib/production-supply.mjs');
  const api=await load('app/api/material-needs/route.ts');
@@ -228,7 +228,7 @@ test('the same released BOM and warehouse scope expose the counted-WIP differenc
  for(const code of ['ET014','ET057']){
   const find=result=>result.lines.find(row=>row.itemCode===code);
   const numbers=line=>[line.required,line.moduleOffset,line.allocated,line.shortage];
-  assert.deepEqual(numbers(find(order)),[6,0,1,5],code);
+  assert.deepEqual(numbers(find(order)),[6,2,1,3],code);
   assert.deepEqual(numbers(find(month)),[6,2,1,3],code);
   assert.deepEqual(numbers(find(comparison)),[6,2,1,3],code);
  }
@@ -237,6 +237,6 @@ test('the same released BOM and warehouse scope expose the counted-WIP differenc
  assert.equal(injection.injection.molds[0].code,'TM01');
  assert.equal(injection.purchaseEligible,false);
  assert.equal(purchase.purchaseEligible,true);
- assert.equal(purchase.purchaseUncoveredQuantity,5);
+ assert.equal(purchase.purchaseUncoveredQuantity,3);
  assert.equal(ctx.sql.prepare('SELECT total_changes() n').get().n,before);
 });

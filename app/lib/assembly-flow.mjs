@@ -35,7 +35,7 @@ const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
 const familyOf=name=>/استپلر/.test(name)?'stapler':/کلیپس/.test(name)?'clips':/تروکار/.test(name)?'trocar':'';
 const stockGuard=(db)=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END");
-import {assemblyRawStockSql,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
+import {ambiguousCountLot,assemblyRawStockSql,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
 export {assemblyRawStockSql} from './assembly-stock-stage.mjs';
 
 export async function importAssemblyFlow(db,input,user){
@@ -271,6 +271,22 @@ function definitionTreeInput(input,deferred=false,planning){
   review:input.stock_status!=='linked'||(input.kind==='raw'&&!input.catalog_id)};
 }
 
+// A new sibling can invalidate a previously unique count even when the
+// selected item's own identity is unchanged. Check before the first debit.
+function countLotGuard(db,warehouse,version,stage,physical){
+ const hasCount=physical.some(row=>row.counted_stage);
+ const snapshot=hasCount?physical.map(row=>[row.id,row.entity_key,row.lot_number]):[];
+ return db.prepare(`SELECT CASE WHEN NOT EXISTS(
+  SELECT i.id,s.entity_key,i.lot_number FROM inventory_items i
+  JOIN assembly_flow_stock_entities s ON s.item_id=i.id
+  JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
+  WHERE i.warehouse_id=? AND i.current_qty>0 AND s.version_id=? AND i.unit=?
+   AND ((?=1 AND s.entity_key=?) OR (e.family=? AND e.name=? AND ${countedWipMatchSqlFor('i','e')}))
+  EXCEPT SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]') FROM json_each(?)
+ ) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END`)
+ .bind(warehouse,version,stage.unit,Number(hasCount),stage.entity_key,stage.family,stage.name,JSON.stringify(snapshot));
+}
+
 export async function assemblyConversionStatements(db,p,definitionTree){
  const error=message=>{throw p.captureInputs?new AssemblyInputAuthorityError(message):Error(message);};
  const captured=[];
@@ -406,7 +422,7 @@ export async function assemblyConversionStatements(db,p,definitionTree){
  const washes=(await db.prepare('SELECT item_id,source_product,source_module FROM assembly_module_washes').all()).results;
  const washed=new Map(washes.map(r=>[r.item_id,r]));
  const stock=(await db.prepare(`
-  SELECT i.*,(${assemblyRawStockSql}) AS raw_eligible,s.entity_key,s.version_id AS stock_version,e.family counted_family,e.name counted_stage
+  SELECT i.*,i.current_qty physical_qty,(${assemblyRawStockSql}) AS raw_eligible,s.entity_key,s.version_id AS stock_version,e.family counted_family,e.name counted_stage
   FROM inventory_items i
   LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id
   LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
@@ -475,6 +491,14 @@ export async function assemblyConversionStatements(db,p,definitionTree){
    const countedWip=!needsWash&&e.kind==='module'&&s.counted_family===e.family&&s.counted_stage===e.name&&s.unit===e.unit;
    return (sameIdentity||countedWip)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id));
   });
+  if(e.kind==='module'&&e.need>0&&!needsWash&&!pressInput){
+   const physical=candidates.filter(s=>Number(s.physical_qty)+(p.restored?.get(s.id)||0)>0);
+   if(physical.some(s=>s.counted_stage&&ambiguousCountLot(s,physical))){
+    inputIssues.push(`سری ساخت شمارش «${e.name}» نامعتبر یا تکراری است؛ پیش از مصرف، موجودی این مرحله را تطبیق دهید.`);
+    continue;
+   }
+   if(!p.preview&&!p.captureInputs)statements.unshift(countLotGuard(db,assembly.id,options.versionId,e,physical));
+  }
   let allocated=0;
   if(candidates.some(s=>{
    if(e.need-allocated<=1e-7)return false;

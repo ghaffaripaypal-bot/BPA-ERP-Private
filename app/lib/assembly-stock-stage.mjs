@@ -1,3 +1,12 @@
+import {traceableLot} from './factory-integrity.mjs';
+
+// Callers pass positive physical stock for one assembly stage, before holds.
+export function ambiguousCountLot(row,stageRows){
+ const lot=String(row.lot_number||'').trim();
+ return !traceableLot(lot)||stageRows.some(other=>other.id!==row.id
+  &&String(other.lot_number||'').trim()===lot);
+}
+
 // The same catalog item can label a transferred raw part and an assembled output.
 const rawStockSql = stock => `COALESCE((
   SELECT COALESCE(entity.kind,'')='raw' FROM assembly_flow_stock_entities link
