@@ -444,7 +444,7 @@ export type InventoryItem = {
 
 export type PackagingStockItem = Pick<InventoryItem, "id" | "warehouseId" | "catalogItemId" | "itemName" | "unit" | "lotNumber" | "currentQty"> & {catalogCode?:string};
 
-export type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty"> & { catalogCode?: string };
+export type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty"> & { catalogCode?: string; catalogItemId?:string; warehouseId?:string; availableQty?:number; identified?:number };
 
 export type InventoryCatalogItem = {
   id: string;

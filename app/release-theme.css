@@ -68,6 +68,11 @@ input[aria-invalid="true"] { border-color: var(--danger); background-color: var(
 .table-wrap { overflow-x: auto; max-width: 100%; }
 .cleanroom-request-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
 .cleanroom-request-row > label { min-width: 0; }
+.cleanroom-requests-view .cleanroom-request-row { align-items: start; }
+.cleanroom-requests-view .cleanroom-row-actions:empty { display: none; }
+@media (max-width: 760px) {
+  .cleanroom-requests-view .production-plan-form .warehouse-field-lock .form-actions { position: static; }
+}
 .cleanroom-row-actions { border: 0; margin: 0; padding: 0; }
 @media (max-width: 760px) { .cleanroom-request-row { grid-template-columns: minmax(0, 1fr); } .cleanroom-row-actions { justify-content: flex-start; } }
 thead th { color: var(--muted); background: var(--bg); font-weight: 700; }

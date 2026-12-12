@@ -23,13 +23,15 @@ import {warehouseQuantity,clearDeliveredDraft} from "../../lib/warehouse-form.mj
 import {selectCleanroomRequests} from '../../lib/cleanroom-request-list.mjs';
 import { operationFetch } from "../../lib/operation-request.mjs";
 import { OperationRecovery } from "../../components/OperationRecovery";
-import { cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
+import {parseIntegerInput} from "../../lib/integer-input.mjs";
+import { openDeliveryDraft, cleanroomOptions, cleanroomMatches, validDelivery, deliveryReview } from "../../lib/cleanroom-matching.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import {OPEN_CLEANROOM_STATES} from '../../lib/factory-integrity.mjs';
 import {
   FormEvent,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -52,10 +54,11 @@ import {formatJalaliDateTime} from './WorkspacePrivate';
 type DeliveryValues=Record<string,{inventoryItemId:string;quantity:string;removed?:boolean}>;
 type CancellationValues=Record<string,{reason:string;confirmation:string}>;
 function RequestDraftValues({request,onDelivery,onCancellation,children}:{request:CleanroomMaterialRequest;onDelivery:React.Dispatch<React.SetStateAction<DeliveryValues>>;onCancellation:React.Dispatch<React.SetStateAction<CancellationValues>>;children:(values:{deliveryDraft:DeliveryValues;setDeliveryDraft:React.Dispatch<React.SetStateAction<DeliveryValues>>;closedOrderReasons:Record<string,string>;setClosedOrderReasons:React.Dispatch<React.SetStateAction<Record<string,string>>>;cancelDrafts:CancellationValues;setCancelDrafts:React.Dispatch<React.SetStateAction<CancellationValues>>})=>React.ReactNode}){
- const [deliveryDraft,setDeliveryDraft]=useDraftState<DeliveryValues>(`cleanroom:delivery:${request.id}`,"lines",{});
+ const [savedDelivery,setDeliveryDraft]=useDraftState<DeliveryValues>(`cleanroom:delivery:${request.id}`,"lines",{});
+ const deliveryDraft=useMemo(()=>openDeliveryDraft(request.lines,savedDelivery) as DeliveryValues,[request.lines,savedDelivery]);
  const [closedOrderReasons,setClosedOrderReasons]=useDraftState<Record<string,string>>(`cleanroom:delivery:${request.id}`,"closedOrderReasons",{});
  const [cancelDrafts,setCancelDrafts]=useDraftState<CancellationValues>(`cleanroom:cancel:${request.id}`,"values",{});
- useEffect(()=>{onDelivery(all=>{const next={...all};for(const line of request.lines)delete next[line.id];return {...next,...deliveryDraft};});},[deliveryDraft,request.id,onDelivery]);
+ useEffect(()=>{onDelivery(all=>{const next={...all};for(const line of request.lines)delete next[line.id];return {...next,...deliveryDraft};});},[deliveryDraft,request.lines,onDelivery]);
  useEffect(()=>{onCancellation(all=>({...all,[request.id]:cancelDrafts[request.id]||{reason:"",confirmation:""}}));},[cancelDrafts,request.id,onCancellation]);
  return children({deliveryDraft,setDeliveryDraft,closedOrderReasons,setClosedOrderReasons,cancelDrafts,setCancelDrafts});
 }
@@ -90,7 +93,7 @@ export function CleanroomRequestsView({
   focusToken?: number;
 }) {
   const cancelForms=useRef<Record<string,HTMLFormElement|null>>({});
-  const [requestRows, setRequestRows] = useDraftState("cleanroom:request:new","rows",[
+  const [requestRows, setRequestRows] = useDraftState<{id:string;inventoryItemId:string;count?:string}[]>("cleanroom:request:new","rows",[
     { id: "row-1", inventoryItemId: "" },
   ]);
   const requestDraftActions=useDraftActions("cleanroom:request:new");
@@ -152,16 +155,26 @@ export function CleanroomRequestsView({
   // Cleanroom requests are intentionally inventory-first: the requester chooses
   // from the complete live Cleanroom stock list. Product/module filtering belongs
   // to production planning and must not hide valid warehouse items here.
-  const selectableStock = cleanroomStock;
+  const selectableStock = cleanroomOptions(cleanroomStock);
+  const choices = new Map(selectableStock.map(item=>[item.id,item]));
+  const canCount=(item:CleanroomStockItem|undefined)=>currentUser.id==="usr-azizi" && !productId &&
+    item?.unit==="عدد" && Boolean(item.catalogItemId) && item.identified!==0;
+  const countError=(row:typeof requestRows[number])=>{
+    const item=choices.get(row.inventoryItemId);
+    if(!row.count?.trim())return "";
+    const count=parseIntegerInput(row.count,1);
+    if(!item||!canCount(item)||!count.valid||!count.value)return "تعداد صحیح و مثبت وارد کنید.";
+    return count.value>item.availableQty?"تعداد از موجودی آزاد بیشتر است.":"";
+  };
   
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&
-    requestRows.every((row) => cleanroomStock.some(item=>item.id===row.inventoryItemId&&item.currentQty>0)) &&
+    requestRows.every(row=>(choices.get(row.inventoryItemId)?.availableQty??0)>0 && !countError(row)) &&
     new Set(requestRows.map((row) => row.inventoryItemId)).size === requestRows.length;
   const updateRequestRow = (id: string, value: string) =>
     setRequestRows((rows) =>
-      rows.map((row) => (row.id === id ? { ...row, inventoryItemId: value } : row)),
+      rows.map((row) => (row.id === id ? { ...row, inventoryItemId: value, count:"" } : row)),
     );
   const addRequestRow = () => {
     setRequestRows((rows) => [
@@ -208,7 +221,8 @@ export function CleanroomRequestsView({
           productId,
           neededDate: form.get("neededDate"),
           notes: form.get("notes"),
-          lines: requestRows.map((row) => ({ inventoryItemId: row.inventoryItemId })),
+          lines: requestRows.map((row) => ({ inventoryItemId: row.inventoryItemId,
+            ...(row.count?.trim()?{requestedQty:parseIntegerInput(row.count,1).value,catalogItemId:choices.get(row.inventoryItemId)?.catalogItemId}:{}) })),
         }),
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
@@ -297,7 +311,7 @@ export function CleanroomRequestsView({
           <p className="eyebrow">درخواست قطعه و تحویل به مونتاژ</p>
           <h1>درخواست قطعات از انبار کلین‌روم</h1>
           <p className="muted">
-            همهٔ اقلام موجود انبار کلین‌روم در فهرست دیده می‌شوند. درخواست‌کننده تعداد وارد نمی‌کند؛ مسئول انبار مقدار واقعی تحویل را ثبت می‌کند.
+            همهٔ اقلام موجود انبار کلین‌روم در فهرست دیده می‌شوند. مسئول انبار مقدار واقعی تحویل را به تفکیک سری ثبت می‌کند.
           </p>
         </div>
         <span className="revision-chip">
@@ -360,16 +374,25 @@ export function CleanroomRequestsView({
                       <option
                         key={item.id}
                         value={item.id}
-                        disabled={item.currentQty<=0||requestRows.some(
+                        disabled={item.availableQty<=0||requestRows.some(
                           (other) =>
                             other.id !== row.id && other.inventoryItemId === item.id,
                         )}
                       >
-                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)}{!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lotNumber || "—"}`:""} · موجودی {formatNumber(item.currentQty)} {item.unit}{item.currentQty<=0?' · ناموجود؛ قابل تحویل نیست':''}
+                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)} · کل {formatStockQuantity(item.currentQty)} · آزاد {formatStockQuantity(item.availableQty)} {item.unit}{item.lots&&!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lots}`:""}{item.currentQty<=0?' · ناموجود؛ قابل تحویل نیست':''}
                       </option>
                     ))}
                   </select>
                 </label>
+                {canCount(choices.get(row.inventoryItemId)) && <label>
+                  تعداد درخواستی (اختیاری)
+                  <input inputMode="numeric" value={row.count||""} aria-invalid={Boolean(countError(row))}
+                    aria-describedby={`count-help-${row.id}`}
+                    onChange={event=>{const count=event.currentTarget.value;setRequestRows(rows=>rows.map(r=>r.id===row.id?{...r,count}:r));}}/>
+                  <small id={`count-help-${row.id}`} className={countError(row)?"integer-field-error":"form-hint"}>
+                    {countError(row)||`کل ${formatStockQuantity(choices.get(row.inventoryItemId)?.currentQty)}، آزاد ${formatStockQuantity(choices.get(row.inventoryItemId)?.availableQty)} عدد. با ثبت تعداد، همین مقدار رزرو می‌شود.`}
+                  </small>
+                </label>}
                 <div className="form-actions cleanroom-row-actions">
                   {requestRows.length > 1 && (
                     <button
@@ -438,7 +461,7 @@ export function CleanroomRequestsView({
                 <h3>
                   {<bdi dir="ltr">{request.requestNo}</bdi>} · {request.productName}
                 </h3>
-                <span className="form-hint">{formatNumber(request.lines.length)} قلم · مشاهده جزئیات و تحویل ▾</span>
+                <span className="form-hint">{formatNumber(request.lines.length)} ردیف · مشاهده جزئیات و تحویل ▾</span>
                 <p>
                   {<bdi dir="ltr">{request.orderCode}</bdi>} · نیاز: {displayDigits(request.neededDate)} ·
                   درخواست‌کننده: {request.requestedByName}
@@ -452,7 +475,7 @@ export function CleanroomRequestsView({
               </span>
             </summary>
             <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
-            {userCan(currentUser,'cleanroom-requests','edit')&&request.status!=='cancelled'&&(request.requestedByUserId===currentUser.id||isQaOwner(currentUser)||/مدیر تولید|مدیر کل|ادمین سیستم/.test(currentUser.roleTitle))&&<CleanroomRequestEditor request={request} userId={currentUser.id} stock={cleanroomStock} bomLines={bomLines} onSaved={onChanged} DatePicker={JalaliDatePicker}/>}
+            {userCan(currentUser,'cleanroom-requests','edit')&&request.status!=='cancelled'&&(request.requestedByUserId===currentUser.id||isQaOwner(currentUser)||/مدیر تولید|مدیر کل|ادمین سیستم/.test(currentUser.roleTitle))&&<CleanroomRequestEditor request={request} userId={currentUser.id} stock={selectableStock} bomLines={bomLines} onSaved={onChanged} DatePicker={JalaliDatePicker}/>}
             {['closed','cancelled'].includes(request.productionOrderStatus||'')&&['requested','partially_delivered'].includes(request.status)&&<p className="notice" role="status">دستور مرتبط <bdi dir="ltr">{request.orderCode}</bdi> بسته یا لغو شده، اما این درخواست باز است. واقعیت تحویل باید بررسی شود؛ بدون تحویل واقعی آن را تحویل‌شده نکنید. مدیر مجاز می‌تواند فقط مانده را با ثبت علت لغو کند.</p>}
             <DraftForm draftId={`cleanroom:delivery:${request.id}`} ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request,deliveryDraft,closedOrderReasons[request.id]||'');}} aria-label={`تحویل ${request.requestNo}`}>
             <div className="responsive-table" data-review-target="delivery-start">
@@ -504,7 +527,7 @@ export function CleanroomRequestsView({
                         <td data-label="تحویل‌شده">
                           {formatNumber(line.deliveredQty)}
                           <small className="table-subline">
-                            {line.omitted ? "کنارگذاشته‌شده پیش از تحویل" : line.deliveredQty > 0 ? "تحویل این قلم ثبت شد" : "در انتظار تعیین تعداد توسط انبار"}
+                            {line.omitted ? "کنارگذاشته‌شده پیش از تحویل" : line.deliveredQty > 0 ? "تحویل این قلم ثبت شد" : line.requestedQty>0 ? "در انتظار تحویل" : "در انتظار تعیین تعداد توسط انبار"}
                           </small>
                         </td>
                         <td data-label="مصرف مونتاژ">
@@ -518,7 +541,7 @@ export function CleanroomRequestsView({
                             <td data-label="قلم موجودی کلین‌روم">
                               <select
                                 aria-label={`قلم تحویلی ${line.itemName}`}
-                                disabled={saving || immutable || removed || !cleanroomItems.some(item=>cleanroomMatches(line,item))}
+                                disabled={saving || immutable || removed || line.id.startsWith("CRL-COUNT-") || !cleanroomItems.some(item=>cleanroomMatches(line,item))}
                                 value={draft.inventoryItemId}
                                 data-searchable-select="true"
                                 onChange={event=>{

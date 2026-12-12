@@ -36,6 +36,9 @@ async function components({bomProductId}={}){
  const useDraftState=(draftId,field,initial)=>actualUseDraftState(draftId,field,draftId==='bom-context'&&field==='productId'&&selectedProductId?selectedProductId:initial);
  import {safeBomAmount} from ${JSON.stringify(new URL('app/lib/bom-amount.mjs',root).href)};
  import {BOM_OWNER_ID} from ${JSON.stringify(new URL('app/lib/bom-revision-policy.mjs',root).href)};
+ import {cleanroomOptions} from ${JSON.stringify(new URL('app/lib/cleanroom-matching.mjs',root).href)};
+ import {requestStockLabel} from ${JSON.stringify(new URL('app/lib/production-activity.mjs',root).href)};
+ import {formatStockQuantity} from ${JSON.stringify(new URL('app/lib/stock-quantity.mjs',root).href)};
  import {selectCleanroomRequests} from ${JSON.stringify(new URL('app/lib/cleanroom-request-list.mjs',root).href)};
  const useMasterDefinitions=()=>({active:()=>[]});const useActionDialog=()=>({openDialog:async()=>null,dialogNode:null});const userCan=()=>true;const isQaOwner=u=>u.id==='usr-milad-zamani';const formatNumber=String;const normalizeSelectSearch=s=>String(s||'');const bomReadiness=()=>[];const catalogProductForPlan=(p)=>p[0];const displayDigits=String;const normalizeJalaliDate=String;const toJalaliString=()=> '1405/08/01';const formUnitOptions=[];const formatDate=String;const formatNotificationDate=String;
  const useDiagnosticError=()=>{const [error,setError]=useState('');return [error,setError,'']};const DiagnosticReference=()=>null;const usePlanningWorkspace=()=>null;const useProductionPlanShortages=()=>({summaries:[],loading:false,error:""});const OrderPlanShortage=()=>null;
@@ -66,4 +69,15 @@ test('BOM exception action is shown only when API marks the order unstarted and 
  const yes=renderToStaticMarkup(React.createElement(ProductionOrdersView,{...base,orders:[{...order,canChangeBom:true}]}));
  const no=renderToStaticMarkup(React.createElement(ProductionOrdersView,{...base,orders:[{...order,canChangeBom:false}]}));
  assert.match(yes,/استثنای تغییر BOM/);assert.doesNotMatch(no,/استثنای تغییر BOM/);
+});
+
+test('Azizi sees one option searchable by either lot with total and free stock',async()=>{
+ const {CleanroomRequestsView}=await components();
+ const {filterSelectOptions}=await import('../app/lib/select-search.mjs');
+ const cleanroomStock=[1400,3300].map((currentQty,i)=>({currentQty,availableQty:currentQty-(i?700:0),id:'stock-'+i,lotNumber:'LOT-'+i,itemName:'قطعه آزمون',unit:'عدد',warehouseId:'clean',catalogItemId:'catalog',catalogCode:'TEST-01'}));
+ const html=renderToStaticMarkup(React.createElement(CleanroomRequestsView,{currentUser:{id:'usr-azizi',roleTitle:'کمک‌سرپرست تولید'},products:[],revisions:[],bomLines:[],orders:[],requests:[],history:[],cleanroomStock,onChanged:async()=>{}}));
+ const options=[...html.matchAll(/<option value="(stock-[01])">([^<]+)<\/option>/g)].map(([,value,label])=>({value,label}));
+ assert.equal(options.length,1);
+ for(const q of ['قطعه','test-01','lot-0','LOT-۱'])assert.equal(filterSelectOptions(options,q).total,1);
+ assert.match(options[0].label,/کل ۴٬۷۰۰ · آزاد ۴٬۰۰۰ عدد/);
 });
