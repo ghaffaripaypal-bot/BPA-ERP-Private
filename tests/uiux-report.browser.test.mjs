@@ -39,17 +39,29 @@ test('PDF findings: real typing, loading, denied access, long collections, QC an
   downloads=await mkdtemp(path.join(tmpdir(),'bpa-uiux-report-downloads-'));
   const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
   browser=await chromium.launch({headless:true,channel:'chrome',args:['--no-first-run','--no-default-browser-check','--disable-extensions']});
-  context=await browser.newContext({acceptDownloads:true});const page=await context.newPage();client=await context.newCDPSession(page);
-  client.on('Runtime.exceptionThrown',params=>console.error('Fixture exception:',JSON.stringify(params.exceptionDetails)));
-  await client.send('Runtime.enable');await client.send('Page.enable');
-  const {targetInfo}=await client.send('Target.getTargetInfo');
-  await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads,browserContextId:targetInfo.browserContextId});
-  const navigate=async(scenario,extra='')=>{await evaluate(client,"document.querySelectorAll('form').forEach(form=>form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true})))");await client.send('Page.navigate',{url:`http://127.0.0.1:${port}/tests/fixtures/uiux-report.html?scenario=${scenario}${extra}`});await eventually(()=>evaluate(client,"document.querySelector('.content') !== null"),'fixture root');};
+  context=await browser.newContext({acceptDownloads:true});
+  let page,viewport;
+  const navigate=async(scenario,extra='')=>{
+    // Release Chromium's document mappings between independent fixtures while
+    // retaining the browser context, downloads and the same device dimensions.
+    if(page){
+      await evaluate(client,"document.querySelectorAll('form').forEach(form=>form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true})))");
+      await page.close();
+    }
+    page=await context.newPage();client=await context.newCDPSession(page);
+    client.on('Runtime.exceptionThrown',params=>console.error('Fixture exception:',JSON.stringify(params.exceptionDetails)));
+    await client.send('Runtime.enable');await client.send('Page.enable');
+    const {targetInfo}=await client.send('Target.getTargetInfo');
+    await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads,browserContextId:targetInfo.browserContextId});
+    await client.send('Emulation.setDeviceMetricsOverride',viewport);
+    await client.send('Page.navigate',{url:`http://127.0.0.1:${port}/tests/fixtures/uiux-report.html?scenario=${scenario}${extra}`});
+    await eventually(()=>evaluate(client,"document.querySelector('.content') !== null"),'fixture root');
+  };
   const type=async(selector,value)=>{await evaluate(client,`document.querySelector(${JSON.stringify(selector)}).focus()`);for(const char of value)await client.send('Input.insertText',{text:char});};
   const click=selector=>evaluate(client,`document.querySelector(${JSON.stringify(selector)}).click()`);
   const screenshot=async(label)=>{const dir=path.join(root,'output/release-02224/evidence');await mkdir(dir,{recursive:true});const shot=await client.send('Page.captureScreenshot',{format:'png'});await writeFile(path.join(dir,label+'.png'),Buffer.from(shot.data,'base64'));};
   for(const [name,width,height] of [['desktop',1280,900],['mobile',390,844]]){
-    await client.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});
+    viewport={width,height,deviceScaleFactor:1,mobile:width<600};
     await navigate('injection');await click('.injection-create > summary');
     await type('input[name=weekLabel]','هفتهٔ آزمون');
     await evaluate(client,"document.querySelector('[name=machineCode]').value='TEST-M2';document.querySelector('[name=machineCode]').dispatchEvent(new Event('change',{bubbles:true}))");
