@@ -25,7 +25,7 @@ async function countedInjectionInstalled(db:D1Database){
 function releaseFields(hasQcStatus=true,counted=false){return `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, ${finishedInboundWarehouseSql('w')} AS targetIsFinished,
   EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases parent ON parent.id=n.source_release_id
-    WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND parent.status='received') AS reinspectionOnly,
+    WHERE n.id=q.source_record_id AND q.source_type<>'ncr_disposal' AND parent.status='received') AS reinspectionOnly,
   q.item_name as itemName, q.unit,
   ${counted?`EXISTS(SELECT 1 FROM injection_output_receipts s WHERE s.workflow_record_id=q.source_record_id AND q.source_type='injection') AS countableInjection,
   v.expected_quantity AS expectedQuantity, v.counted_quantity AS countedQuantity, v.reason AS varianceReason, v.actor_name AS varianceActor, v.created_at AS varianceAt, v.status AS varianceStatus, v.closed_by_name AS closedByName, v.closed_at AS closedAt, v.resolution AS resolution,`:''}
@@ -164,7 +164,7 @@ export async function POST(request: Request) {
         original.target_warehouse_id as originalWarehouseId, original.item_name as originalItemName, original.unit as originalUnit,
         original.lot_number as originalLotNumber, original.quantity as originalQuantity
         FROM quality_nonconformities n LEFT JOIN quality_releases original ON original.id=n.source_release_id
-        WHERE n.id=? AND n.followup_release_id=?`).bind(current.sourceRecordId,id)
+        WHERE n.id=?`).bind(current.sourceRecordId)
         .first<{id:string;ncrStatus:string;originalId:string;originalStatus:string;originalWarehouseId:string;originalItemName:string;originalUnit:string;originalLotNumber:string;originalQuantity:number}>();
       if(followup && !followup.originalId){
         const existingStock=await d1.prepare("SELECT id FROM inventory_items WHERE item_name=? AND lot_number=? AND current_qty>0 LIMIT 1").bind(current.itemName,current.lotNumber).first();
@@ -178,9 +178,9 @@ export async function POST(request: Request) {
         // This is a reinspection of already-received stock, not another physical
         // receipt. A sample followup never approves or credits the original lot.
         await d1.batch([
-          d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q JOIN quality_nonconformities n ON n.followup_release_id=q.id
+          d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q JOIN quality_nonconformities n ON n.id=q.source_record_id
             JOIN quality_releases original ON original.id=n.source_release_id WHERE q.id=? AND q.source_record_id=n.id AND ${qcReceiptAllowedSql('q')}
-            AND q.source_type<>'ncr_disposal' AND original.status='received' AND original.id=?
+            AND q.source_type<>'ncr_disposal' AND original.status='received' AND original.id=? AND ${physicalReceiptLineageAvailableSql('q')}
             AND q.quantity<=original.quantity AND q.target_warehouse_id=original.target_warehouse_id AND q.item_name=original.item_name AND q.unit=original.unit AND q.lot_number=original.lot_number)
             THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id,followup.originalId),
           d1.prepare("UPDATE quality_releases SET qc_status=CASE WHEN status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN status WHEN qc_status<>'' THEN qc_status ELSE status END,status='received',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE id=?")
@@ -218,7 +218,7 @@ export async function POST(request: Request) {
       }
       const statements: D1PreparedStatement[] = [...(readyPin?[readyPin.fence(existing?.id||'')]:[]),d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = ? AND q.quantity=? AND q.item_name=? AND q.lot_number=? AND q.target_warehouse_id=? AND q.unit=? AND ${qcReceiptAllowedSql('q')}
         AND ${physicalReceiptLineageAvailableSql('q')}
-        AND NOT EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases original ON original.id=n.source_release_id WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND original.status='received'))
+        AND NOT EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases original ON original.id=n.source_release_id WHERE n.id=q.source_record_id AND original.status='received'))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id,current.quantity,current.itemName,current.lotNumber,current.targetWarehouseId,current.unit)];
       statements.push(...injectionReturnStockOriginGuards(d1,originTable,itemId));
       if(injectionPin)statements.push(injectionPin.destinationFence(existing?.id||''));

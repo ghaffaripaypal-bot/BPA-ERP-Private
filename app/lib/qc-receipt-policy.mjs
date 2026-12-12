@@ -21,14 +21,46 @@ export function releaseCanReceive(status){return OPEN_RELEASE_STATUSES.includes(
 export function qcReceiptAllowedSql(alias='q'){
  return `${alias}.status IN ('pending_qc','qc_approved','qc_rejected','rejected','quarantine','quarantined','hold')`;
 }
-// Physical lineage, independent of QC: a represented batch must not be credited
-// again through its original document or another NCR followup.
-export function physicalReceiptLineageAvailableSql(alias='q'){
- return `NOT EXISTS(SELECT 1 FROM quality_nonconformities lineage_n
- JOIN quality_releases lineage_child ON lineage_child.id=lineage_n.followup_release_id
- WHERE lineage_n.source_release_id=COALESCE((SELECT parent_n.source_release_id FROM quality_nonconformities parent_n
- WHERE parent_n.id=${alias}.source_record_id AND parent_n.followup_release_id=${alias}.id),${alias}.id)
- AND lineage_child.id<>${alias}.id AND lineage_child.status='received')`;
+// The active pointer is cleared after a partial pass, but the child's source survives.
+export function ncrChildLinkSql(ncr,child){
+ return `(${child}.source_record_id=${ncr}.id OR ${child}.id=${ncr}.followup_release_id)`;
+}
+// A current handoff is physical, independent of QC. An older handoff is a
+// distinct portion only when a final pass actually reduced the case balance.
+function distinctPortionSql(n,child){
+ return `(${n}.followup_release_id=${child}.id OR (${child}.source_type<>'ncr_disposal' AND EXISTS(
+   SELECT 1 FROM qc_inspections accepted WHERE accepted.source_release_id=${child}.id
+    AND accepted.finalized_release=1 AND accepted.result='pass' AND accepted.received_qty=${child}.quantity)))`;
+}
+export function physicalReceiptLineageAvailableSql(q='q'){
+ // A received portion excludes the whole original, even after the pointer moves.
+ return `(NOT EXISTS(SELECT 1 FROM quality_nonconformities root_n
+   CROSS JOIN quality_releases credited ON ${ncrChildLinkSql('root_n','credited')}
+   WHERE root_n.source_release_id=${q}.id AND credited.status='received')
+ AND (${q}.source_type<>'ncr_disposal' OR EXISTS(SELECT 1 FROM quality_nonconformities disposal
+   WHERE disposal.id=${q}.source_record_id AND disposal.followup_release_id=${q}.id))
+ AND NOT EXISTS(SELECT 1 FROM quality_nonconformities owner
+   LEFT JOIN quality_releases parent ON parent.id=owner.source_release_id
+   WHERE ${ncrChildLinkSql('owner',q)} AND (
+     owner.id<>${q}.source_record_id OR NOT ${distinctPortionSql('owner',q)}
+     OR typeof(${q}.quantity) NOT IN ('integer','real') OR ${q}.quantity<=0
+     OR (${q}.source_type='ncr_disposal' AND ${q}.quantity<>owner.rejected_qty)
+     OR owner.product_name<>${q}.item_name OR owner.unit<>${q}.unit OR owner.lot_number<>${q}.lot_number
+     OR (owner.source_release_id<>'' AND (
+       parent.id IS NULL OR (parent.status<>'received' AND NOT ${qcReceiptAllowedSql('parent')}) OR parent.unit<>${q}.unit
+       OR parent.item_name<>${q}.item_name OR parent.lot_number<>${q}.lot_number
+       OR (parent.status='received' AND ${q}.source_type='ncr_disposal')
+       OR (${q}.source_type<>'ncr_disposal' AND parent.target_warehouse_id<>${q}.target_warehouse_id)
+       OR EXISTS(SELECT 1 FROM quality_nonconformities sibling_n
+         CROSS JOIN quality_releases sibling ON ${ncrChildLinkSql('sibling_n','sibling')}
+         WHERE sibling_n.source_release_id=owner.source_release_id AND sibling.id<>${q}.id
+           AND sibling.status='received' AND (sibling_n.id<>owner.id OR NOT ${distinctPortionSql('owner','sibling')}))
+       OR ${q}.quantity+(SELECT COALESCE(SUM(part.quantity),0) FROM quality_releases part
+         WHERE part.source_record_id=owner.id AND part.id<>${q}.id AND part.status='received')
+         > MIN(parent.quantity, COALESCE((SELECT MIN(failed.rejected_qty) FROM qc_inspections failed
+           WHERE failed.source_release_id=parent.id AND failed.result='fail'), parent.quantity))
+     ))
+   )))`;
 }
 /** Schema preparation never inserts an activation row. @param {D1Database} d1 */
 export async function ensureQcReceiptSchema(d1){

@@ -5,6 +5,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
 import ts from 'typescript';
 import {todayInTehran,ledgerSignedSql} from '../app/lib/factory-integrity.mjs';
+import {confirmInjectionReportReturn} from '../app/lib/injection-report-return.mjs';
 import {warehouseTransferEvidenceSql} from '../app/lib/warehouse-ledger-filters.mjs';
 import {recordProcessing} from '../app/lib/component-processing-ledger.mjs';
 import {prepareBackupRestore} from '../app/lib/backup-restore-plan.mjs';
@@ -173,6 +174,34 @@ test('TM15 fallback refuses inactive, ambiguous or changed mold and does not gue
  const response=await post(f.workflow,{...payload(),machineCode:'120-2',moldCode:scenario==='different'?'TM16':'TM15',outputItemName:'کانولا ۵'});
  assert.ok([400,409].includes(response.status),scenario+': '+await response.clone().text());assert.ok((await response.json()).error);assert.equal(f.sql.prepare('SELECT count(*) n FROM workflow_records').get().n,0);
  }
+});
+
+test('rework: shot mass, defect evidence, scrap, return and residual material reconcile on the same Lot',async()=>{
+ const f=await fixture();
+ f.sql.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('RAW-CATALOG','RAW-CODE','مواد آزمون','گرم');
+   UPDATE inventory_items SET current_qty=8000,unit='گرم',catalog_item_id='RAW-CATALOG' WHERE id='MAT';
+   UPDATE injection_material_requests SET material_lot='RAW-LOT',delivery_original_kg=2,delivered_kg=2 WHERE id='REQ';
+   INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name)
+     VALUES('DEL','out','RAW','MAT','مواد','گرم',2000,'RAW-LOT','${todayInTehran()}','REQ','تحویل مواد برای برنامه تزریق','RAW-KEEPER','مواد')`);
+ const input={...payload(),totalCount:100,acceptedCount:94,scrapCount:6,returnedMaterialKg:0.25,
+  injectionConsumption:{version:1,pieceWeightGrams:10,cavities:4,shots:25,runnerScrapKg:0.1,clumpKg:0.05}};
+ const key=crypto.randomUUID(),r=await create(f,input,key);
+ await create(f,input,key);
+ const details=JSON.parse(f.sql.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(r.id).details_json).injection;
+ assert.deepEqual([details.consumption.partsKg,details.scrapPartWeightKg,details.runnerScrapKg,details.clumpKg,details.consumption.materialKg],[1,0.06,0.1,0.05,1.15]);
+ assert.equal(balance('WH-INJECTION'),94);
+ assert.equal(balance('WH-RAW'),8000);
+ assert.deepEqual(f.sql.prepare('SELECT request_id,quantity_delta_kg,material_lot FROM injection_material_allocations').all().map(row=>Object.values(row)),[['REQ',1.15,'RAW-LOT']]);
+ const command={reportId:r.id,materialRequestId:'REQ',returnedKg:0.25};
+ const confirm=()=>confirmInjectionReportReturn(f.db,{id:'RAW-KEEPER',displayName:'مواد'},command);
+ const first=await confirm();
+ assert.ok(first.statements,await first.response?.text());
+ await f.db.batch(first.statements);
+ assert.equal((await confirm()).response.status,409);
+ assert.deepEqual(f.sql.prepare(`SELECT unit,lot_number,reference_no,${ledgerSignedSql()} AS delta FROM inventory_movements WHERE item_id='MAT' ORDER BY rowid`).all().map(row=>Object.values(row)),
+   [['گرم','RAW-LOT','REQ',-2000],['گرم','RAW-LOT','REQ',250]]);
+ assert.equal(balance('WH-RAW'),8250);
+ assert.equal(f.sql.prepare("SELECT ROUND(delivered_kg-consumed_kg,9) kg FROM injection_material_requests WHERE id='REQ'").get().kg,0.6);
 });
 
 test('injection consumes the selected document first, then older same-material documents, and revises atomically',async()=>{
@@ -356,6 +385,40 @@ test('destination identity race rolls source and receipt back; NCR followup cann
   response=await receive(f,q.id);assert.equal(response.status,200,await response.clone().text());assert.equal(balance('WH-INJECTION'),0);assert.equal(balance('WH-CLEAN'),8);
  }
  }
+});
+
+test('rework: an injection reinspection cannot credit cleanroom while stock remains in injection',async()=>{
+ const f=await fixture(),r=await create(f),q=good(r.id);
+ f.sql.prepare(`INSERT INTO quality_nonconformities
+   (id,ncr_no,inspection_id,source_release_id,product_name,lot_number,source_type,unit,rejected_qty,status,followup_release_id,created_by_user_id,created_by_name)
+   VALUES('N','N','I',?,'قطعه آزمون','OUT-LOT','injection','عدد',4,'rework_assigned','','qc','کیفیت')`).run(q.id);
+ f.sql.exec(`INSERT INTO quality_releases
+   (id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,unit,lot_number,status,qc_status,created_by_user_id,created_by_name)
+   VALUES('CHILD','CHILD','injection','N','CLEAN','قطعه آزمون',3,'عدد','OUT-LOT','qc_approved','qc_approved','qc','کیفیت');
+   INSERT INTO qc_inspections(id,inspection_no,template_id,template_name,stage,source_release_id,product_name,lot_number,received_qty,accepted_qty,result,finalized_release,inspected_by_user_id,inspected_by_name)
+   VALUES('I2','I2','T','T','final','CHILD','قطعه آزمون','OUT-LOT',3,3,'pass',1,'qc','کیفیت')`);
+ for(const pointer of ['CHILD','']){
+  f.sql.prepare("UPDATE quality_nonconformities SET followup_release_id=? WHERE id='N'").run(pointer);
+  const res=await receive(f,'CHILD');
+  assert.equal(res.status,409,await res.clone().text());
+  assert.match((await res.json()).error,/موجودی انبار تزریق/);
+  assert.equal(balance('WH-INJECTION'),8);
+  assert.equal(balance('WH-CLEAN'),0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE reference_no='CHILD'").get().n,0);
+ }
+ // A measured extra draw belongs to a separate material revision. QC alone
+ // is not evidence that any extra raw stock was used.
+ ctx.user=injector;
+ const key=crypto.randomUUID(),edit={action:'update',id:r.id,expectedRevision:0,materialKg:2.1,reason:'مصرف اضافه اندازه‌گیری‌شده برای اصلاح آزمون N'};
+ for(let i=0;i<2;i++){
+  const res=await post(f.workflow,edit,key);
+  assert.equal(res.status,200,await res.clone().text());
+ }
+ assert.deepEqual(f.sql.prepare('SELECT revision_no,quantity_delta_kg FROM injection_material_allocations WHERE workflow_record_id=? ORDER BY revision_no').all(r.id).map(row=>Object.values(row)),[[0,2],[1,0.1]]);
+ assert.equal(f.sql.prepare("SELECT consumed_kg FROM injection_material_requests WHERE id='REQ'").get().consumed_kg,2.1);
+ assert.equal(balance('WH-INJECTION'),8);
+ assert.equal(balance('WH-CLEAN'),0);
+ assert.equal(balance('WH-RAW'),100);
 });
 
 test('partial JSON restore cannot rewind the received QRL while omitting its injection receipt and handoff evidence',async()=>{

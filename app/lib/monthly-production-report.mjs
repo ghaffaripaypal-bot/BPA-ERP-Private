@@ -32,7 +32,7 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     query(`SELECT id,product_name AS productName,module_name AS moduleName,healthy_count AS healthyCount,scrap_count AS scrapCount,${detailsField} AS operationDetails FROM module_records WHERE ${inPeriodSql('work_date')}${active('module_records.id')}`,args),
     query(`SELECT id,product_name AS productName,packed_qty AS packedQty,scrap_qty AS scrapQty FROM packaging_batches WHERE ${inPeriodSql('packaging_date')}`,args),
     query(`SELECT q.id,q.source_type AS sourceType,q.source_record_id AS sourceRecordId,q.item_name AS productName,q.quantity,q.status,
-      (SELECT COUNT(*) FROM quality_nonconformities n WHERE n.source_release_id=q.id AND n.status NOT LIKE 'closed_%') AS openNcr
+      (SELECT COUNT(*) FROM quality_nonconformities n WHERE n.source_release_id=q.id AND COALESCE(n.status,'') NOT IN ('closed','scrapped') AND COALESCE(n.status,'') NOT GLOB 'closed_*') AS openNcr
       FROM quality_releases q JOIN quality_source_dates s ON s.id=q.id WHERE ${inPeriodSql('s.work_date')}`,args),
     query(`SELECT product_name AS productName,item_name AS itemName,unit,SUM(quantity) AS quantity FROM (
       SELECT m.product_name,v.item_name,v.unit,-v.quantity AS quantity,m.work_date FROM inventory_movements v

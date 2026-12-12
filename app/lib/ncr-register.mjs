@@ -28,8 +28,13 @@ export async function readNcrRegister(fetcher, focusId = '', signal) {
   return {...cases.options,ncrs};
 }
 
+// Historical registers used two terminal names before the closed_* states.
+export function isClosedNcr(status) {
+  return status==='closed'||status==='scrapped'||(typeof status==='string'&&status.startsWith('closed_'));
+}
+
 export function filterNcrCases(ncrs, filter) {
-  return filter==='all'?ncrs:ncrs.filter(row=>(filter==='closed')===row.status.startsWith('closed_'));
+  return filter==='all'?ncrs:ncrs.filter(row=>(filter==='closed')===isClosedNcr(row.status));
 }
 
 export function ncrWorkbookRows(ncrs,formatDate,statusLabels,dispositionLabels) {
@@ -40,7 +45,7 @@ export function ncrWorkbookRows(ncrs,formatDate,statusLabels,dispositionLabels) 
       Lot: ncr.lotNumber,
       تعداد_مردود: ncr.rejectedQty,
       واحد: ncr.unit,
-      وضعیت: statusLabels[ncr.status] || ncr.status,
+      وضعیت: statusLabels[ncr.status] || ncr.status || "نامشخص",
       تعیین_تکلیف: dispositionLabels[ncr.disposition] || ncr.disposition,
       علت: ncr.reason,
       مسئول: ncr.assignedToName,

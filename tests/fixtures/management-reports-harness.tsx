@@ -62,7 +62,9 @@ window.fetch=async(input,init={})=>{
  if(url.pathname==='/api/purchase-requests')return Response.json({requests:[{id:'PR1',subject:'خرید الف',status:'approved',createdAt:'2026-10-19'}],nextCursor:null});
  if(url.pathname==='/api/injection-material-requests')return Response.json({requests:[{id:'MAT1',requestNo:'MAT-1',requestDate:'1405/07/21',partName:'قطعه مستقل',requestedKg:5,deliveredKg:5,consumedKg:2}],nextCursor:null});
  if(url.pathname==='/api/qc-inspections')return Response.json({inspections:[{id:'QC1',inspectionNo:'QC-LOCAL',stage:'incoming',productName:'محصول الف',moduleName:'ورودی',lotNumber:'LOT-LOCAL',productionDate:'1405/07/21',sampleSize:3,acceptedQty:2,rejectedQty:1,result:'fail'}],nextCursor:null});
- if(url.pathname==='/api/nonconformities')return Response.json({ncrs:[]});
+ if(url.pathname==='/api/nonconformities')return Response.json({ncrs:params.has('ncr')?[
+   'closed_disposed','closed_released','closed','scrapped','reopened','awaiting_reinspection'
+  ].map((status,i)=>({id:'NCR-'+i,productName:'محصول الف',createdAt:'1405/07/21',status})):[],nextCursor:null});
  throw Error('Unexpected local API: '+url.pathname);
 };
 const rawFixtureFetch=window.fetch;

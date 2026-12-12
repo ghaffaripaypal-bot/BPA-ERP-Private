@@ -13,7 +13,7 @@ const root=new URL('../',import.meta.url),url=s=>'data:text/javascript;base64,'+
 let db,hook,deny=false;
 const user={id:'QC-GRACE-TEST',displayName:'آزمون محلی',roleTitle:'سرپرست QC'};
 
-const adapter={prepare(sql){let args=[];return {sql,bind(...a){args=a;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(ss){if(hook&&ss.some(s=>/QUALITY_RECEIVE_CONFLICT|QC_MOVEMENT_BLOCKED|QC_SOURCE_CHANGED/.test(s.sql))){const fn=hook;hook=null;await fn();}db.exec('BEGIN');try{const out=[];for(const s of ss)out.push(/^\s*(SELECT|PRAGMA)/.test(s.sql)?await s.all():s.run());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+const adapter={prepare(sql){let args=[];return {sql,bind(...a){args=a;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(ss){if(hook&&ss.some(s=>/QUALITY_RECEIVE_CONFLICT|QC_MOVEMENT_BLOCKED|QC_SOURCE_CHANGED|INSERT INTO quality_releases|UPDATE quality_nonconformities/.test(s.sql))){const fn=hook;hook=null;await fn();}db.exec('BEGIN');try{const out=[];for(const s of ss)out.push(/^\s*(SELECT|PRAGMA)/.test(s.sql)?await s.all():s.run());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__qcGrace={adapter,user,permission(){if(deny)throw Error('ROLE_PERMISSION_DENIED');}};
 async function fixture(type='packaging',status='pending_qc'){
  db?.close();db=new DatabaseSync(':memory:');hook=null;deny=false;
@@ -76,3 +76,292 @@ test('stale stage approval actions cannot fabricate approval or change an operat
 test('NCR disposal records a disposition without manufacturing a passed inspection',async()=>{await fixture();ncr();db.exec("INSERT INTO warehouses(id,code,name) VALUES('S','WH-SCRAP','ضایعات')");const api=await route('nonconformities'),r=await post(api,{action:'set-disposition',id:'N',disposition:'scrap',reason:'آزمون تعیین تکلیف'});assert.equal(r.status,201,await r.clone().text());const q=db.prepare("SELECT status FROM quality_releases WHERE source_type='ncr_disposal'").get();assert.equal(q.status,'pending_qc');assert.equal(db.prepare('SELECT COUNT(*) n FROM qc_inspections').get().n,0);});
 
 test('physical receipt preserves the authoritative rejected result when legacy qc_status disagrees',async()=>{const api=await fixture('packaging','qc_rejected');db.exec("UPDATE quality_releases SET qc_status='qc_approved',qc_comment='original comment',qc_by_name='original inspector',qc_at='2026-10-21'");const r=await receive(api);assert.equal(r.status,200);assert.deepEqual({...db.prepare('SELECT qc_status,qc_comment,qc_by_name,qc_at FROM quality_releases').get()},{qc_status:'qc_rejected',qc_comment:'original comment',qc_by_name:'original inspector',qc_at:'2026-10-21'});});
+
+async function reworkCase(quantity=4) {
+ const stock=await fixture('production'), cases=await route('nonconformities'), qc=await route('qc-inspections');
+ db.prepare('UPDATE quality_releases SET quantity=?').run(quantity);
+ db.exec(`INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('S','WH-SCRAP','ضایعات','QC-GRACE-TEST');
+ INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('PROD','fixture-prod','مسئول آزمون','تولید',1);
+ INSERT INTO products(id,code,name,family,variant) VALUES('PR','TEST','محصول آزمون','test','');
+ INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,module_name,work_date,accepted_count,created_by_user_id,created_by_name)
+ SELECT 'WF','production','','','',item_name,'test-module','1405/07/30',quantity,'PROD','آزمون' FROM quality_releases;
+ INSERT INTO qc_templates(id,name,stage,source_type,product_pattern,module_pattern,product_id,product_family)
+ VALUES('T','قالب آزمون','in_process','production','محصول آزمون','test-module','PR','test');
+ INSERT INTO qc_template_items(id,template_id,criterion,specification,result_type) VALUES('I','T','آزمون','آزمون','pass_fail');
+ INSERT INTO qc_template_versions(template_id,source_reference,approved_by_user_id) VALUES('T','LOCAL-TEST','QC-GRACE-TEST');
+ UPDATE qc_templates SET governance_status='Official Controlled Current',erp_ready=1 WHERE id='T';`);
+ async function inspect(sourceReleaseId,sampleSize,rejectedQty=0,finalizeRelease=true) {
+  user.roleTitle='مسئول QC';
+  try {return await post(qc,{action:'inspect-release',sourceReleaseId,templateId:'T',finalizeRelease,sampleSize,rejectedQty,
+   inspectionDate:sourceReleaseId==='Q'?'1405/07/30':'1405/08/01',inspectionTime:'08:00',
+   results:[{templateItemId:'I',status:rejectedQty?'fail':'pass'}]});}
+  finally {user.roleTitle='سرپرست QC';}
+ }
+ const first=await inspect('Q',quantity,4);
+ assert.equal(first.status,201,await first.clone().text());
+ const id=db.prepare('SELECT id FROM quality_nonconformities').get().id;
+ const read=()=>db.prepare('SELECT * FROM quality_nonconformities WHERE id=?').get(id);
+ const decide=(disposition,reason='علت آزمون')=>post(cases,{action:'set-disposition',id,disposition,assignedToUserId:'PROD',reason,ackOnly:true});
+ const complete=async (quantity=3,role='سرپرست تولید')=>{
+  user.roleTitle=role;
+  try {return await post(cases,{action:'complete-rework',id,quantity,ackOnly:true});}
+  finally {user.roleTitle='سرپرست QC';}
+ };
+ const credit=id=>post(stock,{action:'receive',id});
+ return {stock,cases,qc,read,inspect,decide,complete,credit};
+}
+
+test('NCR rework keeps product identity through final partial inspection, 90 + 6 + 4 becomes 93 + 7 once',async()=>{
+ const f=await reworkCase();
+ db.exec(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,lot_number,created_by_user_id,created_by_name)
+ VALUES('OK','OK','production','WF-OK','F','محصول آزمون',90,'SOURCE-LOT','PROD','آزمون'),
+ ('LOSS','LOSS','production','WF-LOSS','F','محصول آزمون',6,'SOURCE-LOT','PROD','آزمون');
+ INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,module_name,work_date,accepted_count,created_by_user_id,created_by_name)
+ SELECT source_record_id,'production','','','',item_name,'test-module','1405/07/30',quantity,'PROD','آزمون' FROM quality_releases WHERE id IN ('OK','LOSS');`);
+ assert.equal((await f.credit('OK')).status,200);
+ assert.equal((await f.inspect('LOSS',6,6)).status,201);
+ const loss=db.prepare("SELECT id FROM quality_nonconformities WHERE source_release_id='LOSS'").get().id;
+ assert.equal((await post(f.cases,{action:'set-disposition',id:loss,disposition:'scrap',reason:'اتلاف اولیه'})).status,201);
+ assert.equal((await f.credit(db.prepare('SELECT followup_release_id id FROM quality_nonconformities WHERE id=?').get(loss).id)).status,200);
+ const balances=()=>db.prepare("SELECT warehouse_id,current_qty,unit,lot_number FROM inventory_items ORDER BY warehouse_id").all().map(row=>Object.values(row));
+ assert.deepEqual(balances(),[['F',90,'عدد','SOURCE-LOT'],['S',6,'عدد','SOURCE-LOT']]);
+ assert.equal((await f.decide('rework','')).status,400);
+ assert.equal((await f.decide('rework')).status,201);
+ assert.equal((await f.complete(3,'انبار')).status,403);
+ assert.equal((await f.complete(5)).status,400);
+ assert.equal((await f.complete(-1)).status,400);
+ assert.equal((await f.complete()).status,201);
+ const child=f.read().followup_release_id;
+ assert.equal((await f.complete()).status,400);
+ assert.equal(f.read().status,'awaiting_reinspection');
+ assert.equal(f.read().rejected_qty,4);
+ const queue=await (await f.qc.GET(new Request('http://test.invalid/api'))).json();
+ assert.equal(queue.releases.find(q=>q.id===child)?.productId,'PR');
+ assert.equal((await f.inspect(child,3,0,false)).status,201);
+ assert.equal(f.read().rejected_qty,4);
+ const pass=await f.inspect(child,3);
+ assert.equal(pass.status,201,await pass.clone().text());
+ assert.equal((await f.inspect(child,3)).status,400);
+ assert.equal(f.read().rejected_qty,1);
+ assert.equal(f.read().status,'awaiting_disposition');
+ assert.equal((await f.credit(child)).status,200);
+ assert.equal((await f.decide('scrap')).status,201);
+ const disposal=f.read().followup_release_id;
+ assert.equal((await f.credit(disposal)).status,200);
+ assert.equal(f.read().status,'closed_disposed');
+ assert.equal((await f.credit('Q')).status,409);
+ assert.equal((await f.credit('LOSS')).status,409);
+ assert.equal((await (await f.credit(child)).json()).replayed,true);
+ assert.equal((await (await f.credit(disposal)).json()).replayed,true);
+ assert.deepEqual(balances(),[['F',93,'عدد','SOURCE-LOT'],['S',7,'عدد','SOURCE-LOT']]);
+ assert.deepEqual(db.prepare('SELECT movement_type,quantity FROM inventory_movements ORDER BY rowid').all().map(r=>Object.values(r)),[['in',90],['in',6],['in',3],['in',1]]);
+ assert.deepEqual(db.prepare('SELECT action FROM quality_nonconformity_history WHERE ncr_id=? ORDER BY rowid').all(f.read().id).map(r=>r.action),
+  ['created','disposition','rework_completed','reinspection','disposition','warehouse_received']);
+ assert.equal(db.prepare("SELECT rejected_qty FROM qc_inspections WHERE source_release_id='Q'").get().rejected_qty,4);
+});
+
+test('NCR concurrent assignments cannot create duplicate decisions or notifications',async()=>{
+ const f=await reworkCase();
+ hook=async()=>assert.equal((await f.decide('rework')).status,201);
+ const first=await f.decide('rework');
+ assert.equal(first.status,409,await first.clone().text());
+ assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE dedupe_key LIKE 'ncr-assigned:%'").get().n,1);
+ assert.equal(db.prepare("SELECT count(*) n FROM quality_nonconformity_history").get().n,2);
+});
+
+test('NCR partial rework receipt still fences original 94 after the active followup pointer is cleared',async()=>{
+ const f=await reworkCase(94);
+ assert.equal((await f.decide('rework')).status,201);
+ assert.equal((await f.complete()).status,201);
+ const child=f.read().followup_release_id;
+ assert.equal((await f.credit(child)).status,200);
+ assert.equal((await f.credit('Q')).status,409);
+ assert.equal((await f.inspect(child,3)).status,201);
+ assert.equal(f.read().followup_release_id,'');
+ const original=await f.credit('Q');
+ assert.equal(original.status,409,await original.clone().text());
+ assert.equal(db.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,3);
+});
+
+test('NCR original already received before partial acceptance cannot be credited again through an old followup',async()=>{
+ const f=await reworkCase(94);
+ assert.equal((await f.credit('Q')).status,200);
+ assert.equal((await f.decide('rework')).status,201);
+ assert.equal((await f.complete()).status,201);
+ const child=f.read().followup_release_id;
+ assert.equal((await f.inspect(child,3)).status,201);
+ assert.equal(f.read().followup_release_id,'');
+ const result=await f.credit(child);
+ assert.equal(result.status,200,await result.clone().text());
+ assert.equal((await result.json()).reinspectionOnly,true);
+ assert.equal((await f.decide('scrap')).status,201);
+ assert.equal((await f.credit(f.read().followup_release_id)).status,409);
+ assert.equal(db.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,94);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+});
+
+test('NCR stale edited, cancelled or voided source cannot supply new children',async()=>{
+ const f=await reworkCase();
+ assert.equal((await f.decide('rework')).status,201);
+ for(const patch of ["status='cancelled'","status='voided'","unit='kg'","item_name='other'","lot_number='another'","quantity=5"]){
+  db.exec("UPDATE quality_releases SET "+patch+" WHERE id='Q'");
+  const result=await f.complete();
+  assert.equal(result.status,409,patch);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,1);
+  db.exec("UPDATE quality_releases SET status='qc_rejected',unit='عدد',item_name='محصول آزمون',lot_number='SOURCE-LOT',quantity=4 WHERE id='Q'");
+ }
+});
+
+test('NCR two completions of the same rework at the commit boundary yield only one child',async()=>{
+ const f=await reworkCase();
+ assert.equal((await f.decide('rework')).status,201);
+ hook=async()=>assert.equal((await f.complete()).status,201);
+ const result=await f.complete();
+ assert.equal(result.status,409,await result.clone().text());
+ assert.equal(db.prepare('SELECT count(*) n FROM quality_releases WHERE source_record_id=?').get(f.read().id).n,1);
+});
+
+test('NCR failed partial reinspection cannot inflate inventory after another disposition',async()=>{
+ const f=await reworkCase();
+ assert.equal((await f.decide('rework')).status,201);
+ assert.equal((await f.complete()).status,201);
+ const child=f.read().followup_release_id;
+ assert.equal((await f.inspect(child,3,1)).status,201);
+ assert.equal(f.read().status,'reopened');
+ assert.equal(f.read().rejected_qty,4);
+ assert.equal((await f.decide('scrap')).status,201);
+ const scrap=f.read().followup_release_id;
+ assert.equal((await f.credit(child)).status,409);
+ assert.equal((await f.credit(scrap)).status,200);
+ const snapshot=f.read();
+ assert.equal(snapshot.status,'closed_disposed');
+ assert.equal((await f.inspect(scrap,4)).status,400);
+ assert.deepEqual(f.read(),snapshot);
+ assert.equal(db.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,4);
+});
+
+test('NCR two final inspections or concurrent remaining dispositions cannot both commit',async()=>{
+ const f=await reworkCase();
+ assert.equal((await f.decide('rework')).status,201);
+ assert.equal((await f.complete()).status,201);
+ const child=f.read().followup_release_id;
+ hook=async()=>assert.equal((await f.inspect(child,3)).status,201);
+ assert.equal((await f.inspect(child,3)).status,409);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM qc_inspections WHERE source_release_id=?').get(child).n,1);
+ assert.equal(f.read().rejected_qty,1);
+ hook=async()=>assert.equal((await f.decide('scrap')).status,201);
+ assert.equal((await f.decide('scrap')).status,409);
+ const disposal=f.read().followup_release_id;
+ assert.equal((await f.credit(disposal)).status,200);
+ assert.equal((await f.credit(child)).status,200);
+ assert.equal(db.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,4);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM quality_releases WHERE source_type='ncr_disposal'").get().n,1);
+});
+
+test('NCR closed prior month rolls back new work, including the followup and history',async()=>{
+ const f=await reworkCase();
+ assert.equal((await f.decide('rework')).status,201);
+ const before=f.read();
+ db.exec("INSERT INTO monthly_closings(id,close_no,plan_month,status,closed_by_user_id,closed_by_name) VALUES('CM','CM','مهر ۱۴۰۵','closed','owner','owner')");
+ assert.equal((await f.complete()).status,409);
+ assert.deepEqual(f.read(),before);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM quality_nonconformity_history').get().n,2);
+});
+
+test('NCR separate cases for an unsplit source and obsolete links require reconciliation',async()=>{
+ const f=await reworkCase(94);
+ assert.equal((await f.decide('rework')).status,201);
+ assert.equal((await f.complete()).status,201);
+ const child=f.read().followup_release_id;
+ assert.equal((await f.inspect(child,3)).status,201);
+ assert.equal((await f.credit(child)).status,200);
+ ncr();
+ assert.equal((await post(f.cases,{action:'set-disposition',id:'N',disposition:'scrap',reason:'آزمون'})).status,201);
+ const other=db.prepare("SELECT followup_release_id id FROM quality_nonconformities WHERE id='N'").get().id;
+ assert.equal((await f.credit(other)).status,409);
+ db.exec("UPDATE quality_nonconformities SET source_release_id='MISSING' WHERE id='N'");
+ assert.equal((await f.credit(other)).status,409);
+ db.exec("UPDATE quality_nonconformities SET followup_release_id='' WHERE id='N'");
+ assert.equal((await f.credit(other)).status,409);
+ assert.equal(db.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,3);
+});
+
+test('NCR received portions never exceed the original four rejected units of a larger release',async()=>{
+ const f=await reworkCase(94);
+ assert.equal((await f.decide('rework')).status,201);
+ assert.equal((await f.complete()).status,201);
+ const child=f.read().followup_release_id;
+ assert.equal((await f.inspect(child,3)).status,201);
+ assert.equal((await f.credit(child)).status,200);
+ assert.equal((await f.decide('scrap')).status,201);
+ const scrap=f.read().followup_release_id;
+ db.prepare('UPDATE quality_releases SET quantity=2 WHERE id=?').run(scrap);
+ assert.equal((await f.credit(scrap)).status,409);
+ db.exec('UPDATE quality_nonconformities SET rejected_qty=2');
+ assert.equal((await f.credit(scrap)).status,409);
+ assert.equal(db.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,3);
+});
+
+test('NCR legacy invalid balances, ambiguous references and non-QC roles cannot authorize new physical work',async()=>{
+ const f=await reworkCase(94);
+ user.roleTitle='سرپرست تولید';
+ try {assert.equal((await f.decide('scrap')).status,403);}
+ finally {user.roleTitle='سرپرست QC';}
+ for(const quantity of [-1,0,5]){
+  db.prepare('UPDATE quality_nonconformities SET rejected_qty=?').run(quantity);
+  const response=await f.decide('rework');
+  assert.ok([400,409].includes(response.status),quantity+':'+response.status);
+ }
+ db.exec("UPDATE quality_nonconformities SET rejected_qty=4,source_release_id=''");
+ assert.equal((await f.decide('rework')).status,409);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM quality_nonconformity_history').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,1);
+});
+
+test('NCR rework assignment uses the active register list and rechecks eligibility at commit',async()=>{
+ const f=await reworkCase(), before=f.read();
+ const list=async()=>await (await f.cases.GET(new Request('http://test.invalid/api/nonconformities?register=cases'))).json();
+ for(const patch of ["role_title='انبار'", "is_active=0"]){
+  const change=()=>db.exec("UPDATE factory_users SET "+patch+" WHERE id='PROD'");
+  hook=change;
+  assert.equal((await f.decide('rework')).status,409);
+  assert.ok(!(await list()).people.some(row=>row.id==='PROD'));
+  assert.equal((await f.decide('rework')).status,400);
+  assert.deepEqual(f.read(),before);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='PROD'").get().n,0);
+  db.exec("UPDATE factory_users SET role_title='تولید',is_active=1 WHERE id='PROD'");
+ }
+ assert.ok((await list()).people.some(row=>row.id==='PROD'));
+ assert.equal((await f.decide('rework')).status,201);
+});
+
+test('NCR legacy assignment and stale session cannot retain completion after transfer or deactivation',async()=>{
+ const f=await reworkCase();
+ assert.equal((await f.decide('rework')).status,201);
+ const before=f.read(),oldId=user.id;
+ try {
+  user.id='PROD';
+  for(const patch of ["role_title='انبار'", "is_active=0"]){
+   hook=()=>db.exec("UPDATE factory_users SET "+patch+" WHERE id='PROD'");
+   assert.equal((await f.complete(2,'تولید')).status,409);
+   assert.equal((await f.complete(2,'انبار')).status,403);
+   user.roleTitle='انبار';
+   const {permissions}=await (await f.cases.GET(new Request('http://test.invalid/api/nonconformities?register=cases'))).json();
+   assert.equal(permissions.canCompleteAny,false);
+   assert.notEqual(permissions.currentUserId,before.assigned_to_user_id);
+   assert.equal(db.prepare("SELECT COUNT(*) n FROM quality_releases").get().n,1);
+   assert.deepEqual(f.read(),before);
+   db.exec("UPDATE factory_users SET role_title='تولید',is_active=1 WHERE id='PROD'");
+  }
+  assert.equal((await f.complete(2,'تولید')).status,201);
+ } finally {user.id=oldId;user.roleTitle='سرپرست QC';}
+});
+
+test('NCR supervisor can still complete a case assigned to a transferred worker',async()=>{
+ const f=await reworkCase();
+ assert.equal((await f.decide('rework')).status,201);
+ db.exec("UPDATE factory_users SET role_title='انبار' WHERE id='PROD'");
+ assert.equal((await f.complete()).status,201);
+ assert.equal(f.read().status,'awaiting_reinspection');
+});

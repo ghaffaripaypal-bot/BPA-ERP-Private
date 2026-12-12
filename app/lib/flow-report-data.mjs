@@ -7,8 +7,10 @@ const fields={
  products:['id','code','name'],orders:['id','order_code','plan_id','product_name','bom_revision_id','bom_revision_no','work_date','target_count','status'],plans:['id','plan_code','target_count','start_date','due_date'],
  declarations:['id','record_mode','work_order_code','product_name','work_date','accepted_count','repaired_count','total_count','scrap_count','result','bom_revision_id'],
  injections:['id','injection_material_request_id','product_name','work_date','accepted_count','repaired_count','scrap_count','material_kg','result'],
- modules:['id','record_mode','work_order','product_name','module_name','work_date','healthy_count','scrap_count','scrap_details'],
- releases:['id','release_no','source_type','source_record_id','target_warehouse_id','item_name','unit','quantity','status','received_at','created_at'],
+ modules:['id','record_mode','work_order','product_name','module_name','work_date','shift','repaired_count','repair_pending_count','healthy_count','scrap_count','scrap_details'],
+ ncrs:['id','ncr_no','source_release_id','product_name','lot_number','unit','created_at','followup_release_id','disposition','status','rejected_qty'],
+ checks:['id','source_release_id','product_name','lot_number','received_qty','sample_size','accepted_qty','rejected_qty','result','inspected_at','finalized_release'],
+ releases:['id','lot_number','release_no','source_type','source_record_id','target_warehouse_id','item_name','unit','quantity','status','received_at','created_at'],
  receipts:['source_release_id','declared_qty','received_qty','discrepancy_reason','received_at'],
  batches:['id','batch_no','source_release_id','source_workflow_record_id','source_inventory_item_id','product_name','bom_revision_id','bom_revision_no','packed_qty','scrap_qty','returned_to_assembly_qty','delivered_qty','box_scrap_qty','carton_scrap_qty','discrepancy_qty','packaging_date','status'],
  movements:['id','reference_no','movement_type','warehouse_id','item_id','item_name','unit','quantity','lot_number','movement_date'],
@@ -112,8 +114,22 @@ export async function readFlowSnapshot(db,rawScope){
  const ctes=`WITH settings(product,leapYears,fromDay,toDay,utcStart,utcEnd) AS (VALUES(?,?,?,?,?,?)),
  ready_def AS (SELECT json_extract(value,'$.code') code,json_extract(value,'$.bulkCodes') bulk_codes,json_extract(value,'$.legacyCatalogId') legacy_id FROM json_each(?)),
  ready_catalog AS (SELECT rd.code,c.id catalog_id FROM ready_def rd JOIN inventory_catalog c ON c.code IN(SELECT value FROM json_each(rd.bulk_codes)) CROSS JOIN settings s WHERE c.is_active=1 AND c.base_unit='عدد' AND (c.code<>'ITM-E72434FC' OR c.id=rd.legacy_id) AND (SELECT COUNT(*) FROM inventory_catalog cc WHERE cc.code IN(SELECT value FROM json_each(rd.bulk_codes)))=1 AND (s.product='' OR EXISTS(SELECT 1 FROM products p WHERE p.code=rd.code AND p.name=s.product))),
+ scoped_ncr AS MATERIALIZED (
+  SELECT n.* FROM quality_nonconformities n CROSS JOIN settings s
+  WHERE ${product('n.product_name')} AND (n.source_release_id<>'' OR n.followup_release_id<>'') AND (
+   ${range('n.created_at',true)} OR EXISTS (
+    SELECT 1 FROM quality_releases r WHERE r.source_record_id=n.id AND (
+     ${range('r.created_at',true)} OR ${range('r.received_at',true)}
+     OR EXISTS(SELECT 1 FROM qc_inspections i WHERE i.source_release_id=r.id AND ${range('i.inspected_at',true)})
+     OR EXISTS(SELECT 1 FROM inventory_movements m WHERE m.reference_no=r.release_no AND ${range('m.movement_date')})
+    )
+   )
+  )
+ ),
+ ncr_orders AS (SELECT w.work_order_code FROM scoped_ncr n JOIN quality_releases r ON r.id=n.source_release_id
+  JOIN workflow_records w ON w.id=r.source_record_id WHERE r.source_type='production' AND w.form_type='production' AND w.work_order_code<>''),
  scoped_orders AS (SELECT o.* FROM production_orders o CROSS JOIN settings s WHERE ${product('o.product_name')} AND (
- ${range('o.work_date')} OR EXISTS(SELECT 1 FROM workflow_records w WHERE (w.work_order_code=o.order_code OR w.work_order_code=o.id) AND (${range('w.work_date')} OR EXISTS(SELECT 1 FROM quality_releases q LEFT JOIN packaging_receipts r ON r.source_release_id=q.id LEFT JOIN packaging_batches b ON b.source_release_id=q.id WHERE q.source_record_id=w.id AND (${range('r.received_at',true)} OR ${range('b.packaging_date')}))))
+ ${range('o.work_date')} OR o.order_code IN ncr_orders OR o.id IN ncr_orders OR EXISTS(SELECT 1 FROM workflow_records w WHERE (w.work_order_code=o.order_code OR w.work_order_code=o.id) AND (${range('w.work_date')} OR EXISTS(SELECT 1 FROM quality_releases q LEFT JOIN packaging_receipts r ON r.source_release_id=q.id LEFT JOIN packaging_batches b ON b.source_release_id=q.id WHERE q.source_record_id=w.id AND (${range('r.received_at',true)} OR ${range('b.packaging_date')}))))
  OR EXISTS(SELECT 1 FROM module_records m WHERE (m.work_order=o.order_code OR m.work_order=o.id) AND ${range('m.work_date')})
  OR EXISTS(SELECT 1 FROM workflow_records w LEFT JOIN packaging_batches b ON b.source_workflow_record_id=w.id JOIN quality_releases q ON (q.source_type='production' AND q.source_record_id=w.id) OR (q.source_type='packaging' AND q.source_record_id=b.id) WHERE (w.work_order_code=o.order_code OR w.work_order_code=o.id) AND (${range('q.received_at',true)} OR EXISTS(SELECT 1 FROM inventory_movements mv WHERE mv.reference_no=q.release_no AND mv.warehouse_id=q.target_warehouse_id AND ${range('mv.movement_date')})))
  OR EXISTS(SELECT 1 FROM cleanroom_material_requests cr WHERE cr.production_order_id=o.id AND (${range('cr.completed_at',true)} OR EXISTS(SELECT 1 FROM inventory_movements mv WHERE mv.reference_no=cr.request_no AND ${range('mv.movement_date')})))
@@ -121,7 +137,7 @@ export async function readFlowSnapshot(db,rawScope){
  scoped_declarations AS (SELECT w.* FROM workflow_records w CROSS JOIN settings s WHERE w.form_type='production' AND (EXISTS(SELECT 1 FROM scoped_orders o WHERE o.order_code=w.work_order_code OR o.id=w.work_order_code) OR (${product('w.product_name')} AND (${range('w.work_date')} OR trim(w.work_date)=''${optionalActivity('w')})))),
  scoped_modules AS (SELECT m.* FROM module_records m CROSS JOIN settings s WHERE m.id IN(SELECT a.module_id FROM assembly_ready_allocations a JOIN scoped_declarations w ON w.id=a.workflow_id) OR EXISTS(SELECT 1 FROM scoped_orders o WHERE o.order_code=m.work_order OR o.id=m.work_order) OR (${product('m.product_name')} AND (${range('m.work_date')} OR trim(m.work_date)=''${optionalActivity('m')}))),
  scoped_batches AS (SELECT b.* FROM packaging_batches b CROSS JOIN settings s WHERE b.source_workflow_record_id IN(SELECT id FROM scoped_declarations) OR (${product('b.product_name')} AND (${range('b.packaging_date')} OR trim(b.packaging_date)=''))),
- scoped_releases AS (SELECT q.* FROM quality_releases q CROSS JOIN settings s WHERE q.source_record_id IN(SELECT id FROM scoped_declarations) OR q.source_record_id IN(SELECT id FROM scoped_batches) OR (${product('q.item_name')} AND (${range('q.created_at',true)} OR ${range('q.received_at',true)} OR EXISTS(SELECT 1 FROM inventory_movements mv WHERE mv.reference_no=q.release_no AND mv.warehouse_id=q.target_warehouse_id AND mv.unit=q.unit AND ${range('mv.movement_date')}) OR (trim(q.created_at)='' AND trim(q.received_at)='')))),
+ scoped_releases AS (SELECT q.* FROM quality_releases q CROSS JOIN settings s WHERE q.source_record_id IN(SELECT id FROM scoped_ncr) OR q.id IN(SELECT source_release_id FROM scoped_ncr) OR q.source_record_id IN(SELECT id FROM scoped_declarations) OR q.source_record_id IN(SELECT id FROM scoped_batches) OR (${product('q.item_name')} AND (${range('q.created_at',true)} OR ${range('q.received_at',true)} OR EXISTS(SELECT 1 FROM inventory_movements mv WHERE mv.reference_no=q.release_no AND mv.warehouse_id=q.target_warehouse_id AND mv.unit=q.unit AND ${range('mv.movement_date')}) OR (trim(q.created_at)='' AND trim(q.received_at)='')))),
  scoped_dispatch AS (SELECT x.* FROM sterile_dispatches x CROSS JOIN settings s WHERE ${product('x.item_name')} AND (${range('x.dispatch_date')} OR trim(x.dispatch_date)='')),
  scoped_ready_transfers AS (SELECT tr.*,i.catalog_item_id,i.unit source_item_unit,rc.code ready_product_code,p.name ready_product_name FROM warehouse_transfers tr JOIN inventory_items i ON i.id=tr.item_id AND i.warehouse_id=tr.source_warehouse_id JOIN ready_catalog rc ON rc.catalog_id=i.catalog_item_id LEFT JOIN products p ON p.code=rc.code JOIN warehouses wh ON wh.id=tr.target_warehouse_id AND wh.code='WH-PACK' CROSS JOIN settings s WHERE tr.status='received' AND (${range('tr.received_at',true)} OR trim(tr.received_at)='' OR EXISTS(SELECT 1 FROM inventory_movements mv WHERE mv.reference_no=tr.transfer_no AND mv.warehouse_id=tr.target_warehouse_id AND mv.unit=tr.unit AND ${range('mv.movement_date')}))),
  scoped_receipts AS (SELECT r.* FROM packaging_receipts r CROSS JOIN settings s WHERE r.source_release_id IN(SELECT id FROM scoped_releases) OR (NOT EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=r.source_release_id) AND (${range('r.received_at',true)} OR trim(r.received_at)=''))),
@@ -137,6 +153,8 @@ export async function readFlowSnapshot(db,rawScope){
   "'optionalLines',json((SELECT json_group_array(json_object('id',l.id,'receipt_id',l.receipt_id,'movement_id',l.movement_id,'item_id',l.item_id,'warehouse_id',l.warehouse_id,'item_name',l.item_name,'unit',l.unit,'quantity',l.quantity)) FROM production_consumption_lines l))"
  ]:[];
  const arrays=[...optionalArrays,...(hasInjectionAllocations?["'injectionAllocations',json((SELECT json_group_array(json_object('id',a.id,'workflow_record_id',a.workflow_record_id,'request_id',a.request_id,'request_no',r.request_no,'material_lot',a.material_lot,'quantity_delta_kg',a.quantity_delta_kg,'revision_no',a.revision_no)) FROM injection_material_allocations a JOIN injection_material_requests r ON r.id=a.request_id))"]:[]),...(hasOperationDetails?["'operationDetails',json((SELECT json_group_array(json_object('record_id',t.record_id,'details_json',json_object('forcepsDefect',json_extract(t.details_json,'$.forcepsDefect')))) FROM record_operation_details t WHERE CASE WHEN json_valid(t.details_json) THEN json_type(t.details_json,'$.forcepsDefect')='object' ELSE 0 END))"]:[]),
+  jsonRows('ncrs','scoped_ncr'),
+  jsonRows('checks','qc_inspections',"(t.source_release_id IN(SELECT source_release_id FROM scoped_ncr WHERE source_release_id<>'') OR t.source_release_id IN(SELECT id FROM quality_releases WHERE source_record_id IN(SELECT id FROM scoped_ncr))) AND (t.result='fail' OR t.finalized_release=1)"),
   jsonRows('products','products'),jsonRows('orders','scoped_orders'),jsonRows('plans','production_plans'),
   jsonRows('declarations','scoped_declarations'),jsonRows('modules','scoped_modules'),jsonRows('injections','scoped_injections'),jsonRows('releases','all_releases'),
   jsonRows('receipts','scoped_receipts'),jsonRows('batches','scoped_batches'),

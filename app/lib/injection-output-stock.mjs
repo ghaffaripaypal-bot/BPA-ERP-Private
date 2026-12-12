@@ -1,5 +1,6 @@
 import {factoryManagerAccountId,ownerAccountId} from './factory-hr-approval.mjs';
 import {parseIntegerInput} from './integer-input.mjs';
+import {ncrChildLinkSql} from './qc-receipt-policy.mjs';
 import {stockResultGuard} from './stock-transaction-guard.mjs';
 import {exactTransferAvailability} from './warehouse-transfer-exact.mjs';
 import {injectionMoldCatalog,matchesInjectionCatalogItem} from './injection-mold-catalog.mjs';
@@ -161,17 +162,22 @@ export function injectionReceiptCount(payload, expected) {
 }
 /** Pin new cleanroom receipts to the exact production stock, never a name match. */
 export async function injectionOutputReceiptPin(db,current){
- if(current.rawSourceType!=='injection'){
-  // A disposition is still the same physical production batch. It cannot
-  // bypass its source debit by receiving through a second release document.
-  if(await installed(db)){
-   const represented=await db.prepare(`SELECT r.workflow_record_id FROM quality_nonconformities n JOIN quality_releases q ON q.id=n.source_release_id
-   JOIN injection_output_receipts r ON r.workflow_record_id=q.source_record_id WHERE n.id=? AND n.followup_release_id=? AND q.source_type='injection'`).bind(current.sourceRecordId,current.id).first();
-   if(represented)fail('این تعیین تکلیف به موجودی انبار تزریق متصل است؛ دریافت فیزیکی را از سند اصلی انتقال همین تولید ثبت کنید.');
-  }
+ if(current.rawSourceType!=='injection'&&!current.rawSourceType?.startsWith('ncr_'))return null;
+ const r=current.rawSourceType==='injection'?await receipt(db,current.sourceRecordId):null;
+ // Reinspection keeps the original injection source type. Its NCR reference
+ // must not be mistaken for a legacy workflow without a tracked stock receipt.
+ if(!r){
+  if(!await db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name IN
+    ('quality_nonconformities','injection_output_receipts') GROUP BY type HAVING COUNT(*)=2`).first())return null;
+  const represented=await db.prepare(`SELECT r.workflow_record_id FROM quality_releases child
+   JOIN quality_nonconformities n ON ${ncrChildLinkSql('n','child')}
+   JOIN quality_releases q ON q.id=n.source_release_id
+   JOIN injection_output_receipts r ON r.workflow_record_id=q.source_record_id
+   WHERE child.id=? AND q.source_type='injection'`).bind(current.id).first();
+  if(represented)fail('این تعیین تکلیف به موجودی انبار تزریق متصل است؛ دریافت فیزیکی را از سند اصلی انتقال همین تولید ثبت کنید.');
   return null;
  }
- const r=await receipt(db,current.sourceRecordId);if(!r)return null;validReceipt(r);
+ validReceipt(r);
  if(r.current_qty!==Number(r.quantity))fail('ماندهٔ همین رسید تزریق با تولید ثبت‌شده برابر نیست؛ پیش از انتقال، سند اصلاحی مرتبط را بررسی کنید.');
  if(r.item_name!==current.itemName||r.lot_number!==current.lotNumber||current.unit!=='عدد'||Number(r.quantity)!==Number(current.quantity))fail('بچ دریافت با رسید انبار تزریق تطابق ندارد.');
  return {catalogId:r.catalog_item_id,separateUnlottedBatch:r.lot_number==='',destinationFence(itemId){if(r.lot_number==='')return db.prepare('SELECT 1 AS separate_unlotted_batch');return fence(db,`(SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND catalog_item_id=? AND item_name=? AND unit='عدد' AND lot_number=?)=?

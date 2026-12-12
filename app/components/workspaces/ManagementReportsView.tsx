@@ -4,6 +4,7 @@ import {TehranMonthlyCardex} from '../../sections/TehranMonthlyCardex';
 
 import {chartNumber,signedChartNumber} from '../../lib/report-chart.mjs';
 import {ReportSourceLink} from '../../components/ReportSourceLink';
+import {isClosedNcr} from '../../lib/ncr-register.mjs';
 import {canReadFlowReport} from '../../lib/flow-report-policy.mjs';
 import "../../injection-workspace.css";
 import "../../design-system.css";
@@ -646,7 +647,7 @@ export function ManagementReportsView({
             {card(
               "NCR باز",
               qualityNcrs.filter(
-                (row) => !["closed", "scrapped"].includes(row.status),
+                (row) => !isClosedNcr(row.status),
               ).length,
               "عدم انطباق فعال",
             )}

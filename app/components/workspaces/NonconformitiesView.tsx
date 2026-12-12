@@ -7,7 +7,7 @@ import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
-import {readNcrRegister,ncrWorkbookRows,filterNcrCases} from '../../lib/ncr-register.mjs';
+import {readNcrRegister,ncrWorkbookRows,filterNcrCases,isClosedNcr} from '../../lib/ncr-register.mjs';
 import {CollectionTable} from "../../components/CollectionTable";
 import {readableError} from "../../lib/ui-feedback.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
@@ -85,6 +85,8 @@ export function NonconformitiesView({
     awaiting_reinspection: "در انتظار کنترل مجدد",
     awaiting_warehouse: "در انتظار دریافت انبار",
     reopened: "مردود در کنترل مجدد",
+    closed: "بسته",
+    scrapped: "بسته، ضایعات",
     closed_released: "بسته؛ قبول مجدد",
     closed_disposed: "بسته؛ تحویل ضایعات/آسیاب",
   };
@@ -208,7 +210,7 @@ export function NonconformitiesView({
     );
   };
   const openCount = ncrs.filter(
-    (ncr) => !ncr.status.startsWith("closed_"),
+    (ncr) => !isClosedNcr(ncr.status),
   ).length;
   const visibleCases=filterNcrCases(ncrs,caseFilter) as Nonconformity[];
   return (
@@ -251,7 +253,7 @@ export function NonconformitiesView({
           <span>بسته‌شده</span>
           <strong>
             {formatNumber(
-              ncrs.filter((ncr) => ncr.status.startsWith("closed_")).length,
+              ncrs.filter((ncr) => isClosedNcr(ncr.status)).length,
             )}
           </strong>
           <small>قبول مجدد یا تحویل انبار مقصد</small>
@@ -404,9 +406,9 @@ export function NonconformitiesView({
                       </td>
                       <td>
                         <span
-                          className={`status ${ncr.status.startsWith("closed_") ? "done" : ncr.status === "reopened" ? "pending" : "active"}`}
+                          className={`status ${isClosedNcr(ncr.status) ? "done" : ncr.status === "reopened" ? "pending" : "active"}`}
                         >
-                          {statusLabels[ncr.status] || ncr.status}
+                          {statusLabels[ncr.status] || ncr.status || "نامشخص"}
                         </span>
                       </td>
                       <td>

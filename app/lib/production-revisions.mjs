@@ -5,7 +5,7 @@ import {staplerIndicatorReversalFence} from './stapler-indicator-policy.mjs';
 import {dependentLockQcSql,planLockQc} from './stapler-lock-qc.mjs';
 import {ProductionRevisionError} from './production-revision-error.mjs';
 export {ProductionRevisionError} from './production-revision-error.mjs';
-import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
+import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql,ncrChildLinkSql} from './qc-receipt-policy.mjs';
 import {readModuleReceipt,reviseModuleExecution} from './assembly-module-execution.mjs';
 import {usesAssemblyMarking} from './assembly-module-family.mjs';
 import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
@@ -29,9 +29,15 @@ const integer=(input,key)=>{const n=Number(input[key]);if(!['number','string'].i
 const guard=(d1,condition,args=[])=>d1.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...args);
 // A quality decision may change while lifecycle status remains unchanged (for
 // example QC on a received grace-period batch). Fence the whole decision.
-export function qualityReleaseRevisionGuard(d1,release){
+export function qualityReleaseRevisionGuard(d1,release,structural){
  const fields=['status','quantity','lot_number','qc_by_user_id','qc_by_name','qc_at','qc_comment',...(Object.hasOwn(release,'qc_status')?['qc_status']:[])];
- return guard(d1,`EXISTS(SELECT 1 FROM quality_releases revision_release WHERE id=? AND ${fields.map(field=>`${field}=?`).join(' AND ')} AND ${physicalReceiptLineageAvailableSql('revision_release')})`,[release.id,...fields.map(field=>release[field])]);
+ // An NCR alone is informational. Changing the underlying batch would strand
+ // an issued rework/disposal document, even before its physical receipt.
+ const lineage=structural?`NOT EXISTS(SELECT 1 FROM quality_nonconformities n
+  JOIN quality_releases child ON ${ncrChildLinkSql('n','child')}
+  WHERE n.source_release_id=revision_release.id AND child.status NOT IN ('cancelled','voided'))`
+  :physicalReceiptLineageAvailableSql('revision_release');
+ return guard(d1,`EXISTS(SELECT 1 FROM quality_releases revision_release WHERE id=? AND ${fields.map(field=>`${field}=?`).join(' AND ')} AND ${lineage})`,[release.id,...fields.map(field=>release[field])]);
 }
 export function revisionStatements(d1,user,type,before,after,input,savedModuleDetails=false) {
  const revision=Number(input.expectedRevision);
@@ -237,7 +243,7 @@ export async function editProductionOutput(d1,user,input,commit) {
  const nextDetails={...oldDetails,lotNumber:lot,counter:String(input.counter??oldDetails.counter??'').trim(),productionConditions:String(input.productionConditions??oldDetails.productionConditions??'').trim()};
  const statements=revisionStatements(d1,user,'workflow',{...before,inspectionIds,invalidatedInspectionIds:structural?inspectionIds:[],outputLot:release.lot_number,release,operationDetails:details?.details_json||'{}'},{...after,outputLot:lot,operationDetails:JSON.stringify(nextDetails)},input);
  if(order){const hasCompletion=Object.hasOwn(order,'completed_date');statements.push(guard(d1,`EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status=? ${hasCompletion?'AND completed_date=?':''})`,[order.id,order.status,...(hasCompletion?[order.completed_date]:[])]));}
- statements.push(qualityReleaseRevisionGuard(d1,release));
+ statements.push(qualityReleaseRevisionGuard(d1,release,structural));
  if(structural){
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=?)',[before.id]));
   const packed=await d1.prepare('SELECT id FROM packaging_batches WHERE source_workflow_record_id=? LIMIT 1').bind(before.id).first();if(packed)fail('این خروج به بسته‌بندی بعدی متصل است؛ ابتدا سند بسته‌بندی مرتبط را تعیین تکلیف کنید تا Lot و موجودی پایین‌دست خراب نشود.',409);
@@ -304,7 +310,7 @@ export async function cancelDuplicateProduction(d1,user,input,commit){
  statements.push(guard(d1,"COALESCE((SELECT details_json FROM record_operation_details WHERE record_id=?),'{}')=?",[keepId,keptDetails?.details_json||'{}']));
  statements.push(guard(d1,'EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND result<>? AND total_count=? AND work_date=? AND work_order_code=?)',[keepId,'cancelled',keep.total_count,keep.work_date,keep.work_order_code]),guard(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND result<>? AND total_count=?)",[id,'cancelled',before.total_count]),guard(d1,'NOT EXISTS(SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=?)',[id]));
  for(const release of releases){
- statements.push(qualityReleaseRevisionGuard(d1,release),guard(d1,`EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')} AND q.quantity=?)`,[release.id,release.quantity]));
+ statements.push(qualityReleaseRevisionGuard(d1,release,true),guard(d1,`EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')} AND q.quantity=?)`,[release.id,release.quantity]));
  statements.push(d1.prepare(`UPDATE quality_releases SET quantity=0${Object.hasOwn(release,'qc_status')?",qc_status=CASE WHEN status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN status WHEN qc_status<>'' THEN qc_status ELSE status END":''},status='cancelled' WHERE id=?`).bind(release.id));
  }
  const movements=(await d1.prepare('SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id').bind(id).all()).results;

@@ -61,7 +61,7 @@ export async function editInjectionStats(d1,user,input,commit) {
  }
  statements.push(fence(d1,"(SELECT COUNT(*) FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap'))=?",[before.id,releases.length]));
  for(const release of releases){
-  statements.push(qualityReleaseRevisionGuard(d1,release));
+  statements.push(qualityReleaseRevisionGuard(d1,release,structural));
   const quantity=release.source_type==='injection'?after.accepted_count:after.scrap_count;
   if(release.status==='received'&&after.work_date!==before.work_date){const receipt=await d1.prepare('SELECT MIN(movement_date) AS date FROM inventory_movements WHERE reference_no=? AND quantity>0').bind(release.release_no).first();if(!receipt?.date||after.work_date>receipt.date)fail('تاریخ تولید اصلاح‌شده نمی‌تواند پس از تاریخ دریافت انبار باشد.',409);}
   if(!structural)continue;

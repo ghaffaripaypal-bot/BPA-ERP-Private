@@ -2,6 +2,7 @@ import {reportDate,reportRangeError,inReportRange,normalizeReportBound} from './
 import {formatReportInstant} from './report-time.mjs';
 import {approvedBomSource} from './bom-source-approvals.mjs';
 import {safeBomAmount} from './bom-amount.mjs';
+import {addNcrEvidence} from './flow-report-ncr.mjs';
 import {decodeModuleDetails} from './module-context.mjs';
 import {isStatisticsRecord} from './production-record-mode.mjs';
 import {forcepsDefect} from './forceps-defect-report.mjs';
@@ -50,22 +51,40 @@ export function buildFlowReport(input,scope={}){
   add('declaration',w,product&&!matches(w.product_name)?null:value,'عدد محصول',valid?o.id:'',!valid?'مقدار ثبت‌شدهٔ منبع '+String(value??'نامشخص')+'؛ محصول/دستور/نسخه متناقض یا اثبات‌نشده است.':'','اعلام تولید؛ مستقل از دریافت انبار');
   if(number(w.scrap_count)>0)add('scrap',w,w.scrap_count,'عدد محصول',valid?o.id:'','علت در ردیف‌های ضایعات بررسی شود.','ضایعات اعلام تولید');
  }
+ const moduleDetails=(m,oid)=>{
+  const stage=(m.module_name||'ماژول')+(m.shift?' · شیفت '+m.shift:'');
+  if(number(m.repair_pending_count)>0)add('تعمیر در انتظار',m,m.repair_pending_count,'عدد',oid,stage,'هنوز سالم محسوب نشده است.');
+  if(number(m.repaired_count)>0)add('تعمیر انجام‌شده',m,m.repaired_count,'عدد',oid,stage,'زیرمجموعهٔ سالم همین ثبت');
+  let parts;
+  try{parts=JSON.parse(m.scrap_details??'[]');}catch{parts=null;}
+  const {waste}=decodeModuleDetails(parts);
+  const incomplete=!Array.isArray(parts)||parts.some(w=>!w||typeof w.part!=='string'||
+   (w.kind==='waste'&&(!w.part.trim()||!Number.isSafeInteger(w.count)||w.count<=0)))
+   ||(waste.length&&sum(waste,'count')!==number(m.scrap_count));
+  // A legacy projection with no count and no waste detail provides no scrap evidence.
+  if(!incomplete&&m.scrap_count===undefined&&!waste.length)return;
+  if(incomplete||number(m.scrap_count)<0||number(m.scrap_count)===null){
+   issue(m.id,'جزئیات ضایعات قطعه با مقدار ثبت‌شده تطبیق ندارد.','scrap');
+   add('scrap',m,null,'عدد قطعه',oid,stage,'اطلاعات ضایعات ناقص است.');
+  }else if(waste.length){
+   for(const [i,w]of waste.entries())add('scrap',m,w.count,'عدد '+w.part,oid,String(w.reason||'').trim()||'علت ثبت نشده است.','ضایعات قطعه · '+stage,m.work_date,m.id+':waste:'+i);
+  }else if(number(m.scrap_count)>0)add('scrap',m,m.scrap_count,'عدد قطعه',oid,'علت جزئی ثبت نشده است.','ضایعات ماژول · '+stage);
+ };
  const declarationMap=new Map(validDeclarations.filter(w=>!isStatisticsRecord(w)).map(w=>[w.id,w]));
  for(const m of unique(d.modules).filter(m=>matches(m.product_name)||findOrder(m.work_order))){
   const defect=forcepsDefect(d.operationDetails.find(x=>x.record_id===m.id)?.details_json,m.id,d.movements);
   if(defect.present&&!defect.valid)issue(m.id,'رسید محصول معیوب با گردش انبار تطابق ندارد.','scrap');
   if(defect.valid)add('scrap',m,defect.receipt.count,'عدد محصول','', 'کسر مستند محصول معیوب از انبار مونتاژ','ضایعات محصول فورسپس',m.work_date,m.id+':forceps-defect');
-  if(isStatisticsRecord(m)){const applied=consumptionFor(m.id)?.status==='applied';const row=add('module',m,m.healthy_count,'عدد فعالیت '+(m.module_name||'ماژول'),'',defect.valid?'آمار کنترل کیفیت؛ کسر محصول معیوب با رسید جداگانه ثبت شد.':applied?'آمار مستقل ماژول همراه مصرف مستند ورودی؛ خروجی فیزیکی ایجاد نمی‌کند.':'ثبت مستقل آمار ماژول؛ موجودی یا خروجی فیزیکی ایجاد نمی‌کند.',defect.valid?'آمار کنترل کیفیت؛ کسر محصول معیوب مستند':defect.present?'آمار کنترل کیفیت؛ رسید معیوب نیازمند بررسی':applied?'آمار مستقل ماژول؛ مصرف واقعی ورودی ثبت شد':'آمار مستقل ماژول؛ بدون اثر انبار');if(inPeriod(m.work_date))independent.push({...row,id:m.id});continue;}
-  const o=findOrder(m.work_order),oid=o&&o.product_name===m.product_name?o.id:'';if(o&&!oid)brokenOrderIds.add(o.id);
+  const o=isStatisticsRecord(m)?null:findOrder(m.work_order),oid=o&&o.product_name===m.product_name?o.id:'';
+  if(o&&!oid)brokenOrderIds.add(o.id);
+  if(isStatisticsRecord(m)){const applied=consumptionFor(m.id)?.status==='applied';const row=add('module',m,m.healthy_count,'عدد فعالیت '+(m.module_name||'ماژول'),'',defect.valid?'آمار کنترل کیفیت؛ کسر محصول معیوب با رسید جداگانه ثبت شد.':applied?'آمار مستقل ماژول همراه مصرف مستند ورودی؛ خروجی فیزیکی ایجاد نمی‌کند.':'ثبت مستقل آمار ماژول؛ موجودی یا خروجی فیزیکی ایجاد نمی‌کند.',defect.valid?'آمار کنترل کیفیت؛ کسر محصول معیوب مستند':defect.present?'آمار کنترل کیفیت؛ رسید معیوب نیازمند بررسی':applied?'آمار مستقل ماژول؛ مصرف واقعی ورودی ثبت شد':'آمار مستقل ماژول؛ بدون اثر انبار');if(inPeriod(m.work_date))independent.push({...row,id:m.id});moduleDetails(m,oid);continue;}
   const route=d.routes.find(r=>r.record_id===m.id),entity=route&&d.entities.find(e=>e.version_id===route.version_id&&e.entity_key===route.entity_key);
   const output=d.movements.find(v=>v.reference_no===m.id&&v.movement_type==='production_output'&&v.item_id==='ASMOUT-'+m.id&&number(v.quantity)!==null);
   const physical=entity&&['module','ready'].includes(entity.kind)&&output;
   const row=add('module',m,physical?output.quantity:m.healthy_count,'عدد '+(physical?'':'فعالیت ')+(m.module_name||'ماژول'),oid,physical?'':'بدون مسیر و سند خروج معتبر، شمار فعالیت است و WIP اثبات‌شده نیست.',physical?'خروجی موجودی مستند؛ محصول نهایی نیست':'آمار فعالیت؛ موجودی نیست');
   if(!oid&&inPeriod(m.work_date))independent.push({...row,id:m.id,reason:m.work_order?'دستور ثبت‌شده قابل اثبات نیست.':'پیش‌تولید مستقل؛ دستور تخصیص نیافته است.'});
   if(m.work_order&&!oid)issue(m.id,'ارتباط آمار ماژول با دستور معتبر نیست.','module');
-  const details=decodeModuleDetails(m.scrap_details||'[]');
-  if(details.waste?.length)for(const [i,w]of details.waste.entries())add('scrap',m,w.count,'عدد '+w.part,oid,w.reason||'علت ثبت نشده است.','ضایعات قطعه',m.work_date,m.id+':waste:'+i);
-  else if(number(m.scrap_count)>0)add('scrap',m,m.scrap_count,'عدد '+(m.module_name||'ماژول'),oid,'علت جزئی ثبت نشده است.','ضایعات ماژول');
+  moduleDetails(m,oid);
  }
  const consumptionMoves=new Set();
  for(const receipt of unique(d.optionalReceipts).filter(r=>['applied','reversed'].includes(r.status))){
@@ -80,11 +99,12 @@ export function buildFlowReport(input,scope={}){
  const releases=unique(d.releases),releaseMap=new Map(releases.map(q=>[q.id,q])),releaseOrders=new Map();
  for(const q of releases){
   if(q.status==='cancelled')continue;
-  if(q.source_type==='production'){
+  if(q.source_type==='production'&&!d.ncrs.some(n=>n.id===q.source_record_id)){
    const w=declarationMap.get(q.source_record_id);if(w&&w.product_name===q.item_name)releaseOrders.set(q.id,declarationOrder.get(w.id)||'');
    else if(matches(q.item_name))issue(q.id,'منبع اعلام تولید مفقود، ابطال‌شده یا مغایر است.','release');
   }
  }
+ addNcrEvidence({ncrs:d.ncrs,checks:d.checks,releases,movements:d.movements,releaseMap,releaseOrders,add,issue});
  const movementFor=q=>unique(d.movements).filter(m=>m.reference_no===q.release_no&&m.warehouse_id===q.target_warehouse_id&&m.unit===q.unit&&m.movement_type==='in'&&number(m.quantity)>=0);
  for(const r of unique(d.receipts,'source_release_id')){
   const q=releaseMap.get(r.source_release_id);if(!q||q.status==='cancelled'){issue(r.source_release_id,'رسید شمارش‌شده منبع معتبر ندارد؛ واحد و انتساب محصول/دستور نامشخص است.','receipt');add('receipt',r,r.received_qty,'','','منبع و واحد قابل اثبات نیست.','رسید با منبع مفقود',r.received_at,r.source_release_id);continue;}if(!matches(q.item_name))continue;

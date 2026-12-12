@@ -64,6 +64,15 @@ async function loadHistoryPage(d1: D1Database, stage: string, cursorAt: string, 
   };
 }
 
+// Rework references the case, not the original workflow. Use the same exact
+// product and module in the inspection picker and again when saving.
+const releaseProductJoins = `LEFT JOIN quality_nonconformities n ON n.id=q.source_record_id AND n.followup_release_id=q.id
+      LEFT JOIN quality_releases parent ON parent.id=n.source_release_id AND q.source_type=parent.source_type
+        AND q.unit=parent.unit AND q.item_name=parent.item_name AND q.lot_number=parent.lot_number
+      LEFT JOIN workflow_records w ON w.id=COALESCE(parent.source_record_id,q.source_record_id)
+      LEFT JOIN module_records m ON m.id=COALESCE(parent.source_record_id,q.source_record_id)
+      LEFT JOIN products p ON p.name=COALESCE(m.product_name,w.product_name) AND p.is_active=1`;
+
 async function loadData(d1: D1Database) {
   const hasQcStatus=await hasQcStatusColumn(d1);
   const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([
@@ -86,9 +95,7 @@ async function loadData(d1: D1Database) {
       COALESCE(m.module_name, w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,
       q.unit, q.quantity, q.lot_number as lotNumber, q.status, ${effectiveQcStatusSql('q',hasQcStatus)} as qcStatus, q.created_by_name as createdByName,
       q.created_at as createdAt FROM quality_releases q
-      LEFT JOIN workflow_records w ON w.id = q.source_record_id
-      LEFT JOIN module_records m ON m.id = q.source_record_id
-      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1
+      ${releaseProductJoins}
       WHERE ${pendingQcSql('q',hasQcStatus)} ORDER BY q.created_at`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,
       stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber, invoice_no as invoiceNo,
@@ -296,9 +303,7 @@ async function saveInspection(
         q.lot_number as lotNumber, q.status, ${effectiveQcStatusSql('q')} as qcStatus, COALESCE(m.module_name, w.module_name, '') as moduleName,
         COALESCE(p.id, '') as productId, COALESCE(p.name, '') as productMasterName, COALESCE(p.family, '') as productFamily
         FROM quality_releases q
-        LEFT JOIN workflow_records w ON w.id = q.source_record_id
-        LEFT JOIN module_records m ON m.id = q.source_record_id
-      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1
+        ${releaseProductJoins}
         WHERE q.id = ?`).bind(sourceReleaseId)
         .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string; qcStatus:string; moduleName: string; productId: string; productMasterName: string; productFamily: string }>();
       if (!release || release.qcStatus !== "pending_qc" || !['pending_qc','received'].includes(release.status)) return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
@@ -458,7 +463,7 @@ async function saveInspection(
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,
       template_item_id, criterion, specification, result_value, status, notes, visit_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(`QIR-${crypto.randomUUID().slice(0, 10)}`, inspectionId, row.item.id, row.item.criterion, row.item.specification, row.value, row.status, row.notes, row.visitNo ?? null));
-    if(sourceReleaseId)statements.unshift(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=? AND ${pendingQcSql('q')} AND q.quantity=? AND q.lot_number=?) THEN 1 ELSE json('QC_SOURCE_CHANGED') END`).bind(sourceReleaseId,receivedQty,lotNumber));
+    if(sourceReleaseId)statements.unshift(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=? AND ${pendingQcSql('q')} AND q.quantity=? AND q.lot_number=? AND q.item_name=? AND q.unit=?) THEN 1 ELSE json_extract('[]','$..QC_SOURCE_CHANGED') END`).bind(sourceReleaseId,receivedQty,lotNumber,productName,unit));
     if (sourceReleaseId && (overall === "fail" || finalizeRelease)) statements.push(d1.prepare(`UPDATE quality_releases SET status = CASE WHEN status='received' THEN status ELSE ? END, qc_status=?, qc_by_user_id = ?,
       qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ? AND (status='pending_qc' OR (status='received' AND qc_status='pending_qc'))`)
       .bind(overall === "pass" ? "qc_approved" : "qc_rejected",overall === "pass" ? "qc_approved" : "qc_rejected", user.id, user.displayName,
@@ -466,6 +471,9 @@ async function saveInspection(
     const existingNcr = sourceReleaseId ? await d1.prepare(`SELECT id, ncr_no as ncrNo, rejected_qty as rejectedQty FROM quality_nonconformities
       WHERE followup_release_id = ? LIMIT 1`).bind(sourceReleaseId).first<{ id: string; ncrNo: string; rejectedQty: number }>() : null;
     if (existingNcr && (overall === "fail" || finalizeRelease)) {
+      statements.unshift(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_nonconformities
+        WHERE id=? AND followup_release_id=? AND rejected_qty=? AND rejected_qty>=?)
+        THEN 1 ELSE json_extract('[]','$..QC_SOURCE_CHANGED') END`).bind(existingNcr.id,sourceReleaseId,existingNcr.rejectedQty,receivedQty));
       const disposition = ncrReinspectionDisposition({overall, existingRejectedQty: existingNcr.rejectedQty, receivedQty});
       statements.push(
         d1.prepare(`UPDATE quality_nonconformities SET status = ?, inspection_id = ?, rejected_qty = ?, followup_release_id = CASE WHEN ? THEN '' ELSE followup_release_id END, updated_at = CURRENT_TIMESTAMP,

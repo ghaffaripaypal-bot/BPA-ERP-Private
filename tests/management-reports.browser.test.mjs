@@ -145,3 +145,38 @@ test('injection materials have an independent part scope and complete kilogram e
   await page.locator('[name=reportMaterialPart]').selectOption('قطعه مستقل');assert.equal(new URL(page.url()).searchParams.get('part'),'قطعه مستقل');
  }finally{await browser.close();}
 });
+
+test('quality report counts only open cases after reinspection, disposal and legacy closure',async()=>{
+ const browser=await chromium.launch({headless:true});
+ try {
+  for(const width of [1440,390]){
+   const page=await browser.newPage({viewport:{width,height:920}});
+   await page.goto(base+'?report=quality&ncr');
+   const count=page.locator('.report-kpis article').filter({hasText:'NCR باز'}).locator('strong');
+   await count.waitFor();
+   if(process.env.BPA_BROWSER_ARTIFACT_ROOT)await page.screenshot({path:join(process.env.BPA_BROWSER_ARTIFACT_ROOT,'quality-'+width+'.png'),fullPage:true});
+   assert.equal(await count.innerText(),'۲');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await page.goto(base.replace('management-reports.html','uiux-report.html?scenario=ncr&legacy'));
+   const filter=page.locator('.ncr-page select').first();
+   await page.locator('.warehouse-kpis').waitFor();
+   await filter.selectOption('closed');
+   assert.equal(await page.locator('[data-workbench-record]').count(),4);
+   if(process.env.BPA_BROWSER_ARTIFACT_ROOT)await page.screenshot({path:join(process.env.BPA_BROWSER_ARTIFACT_ROOT,'ncr-'+width+'.png'),fullPage:true});
+   await filter.selectOption('open');
+   assert.equal(await page.locator('[data-workbench-record]').count(),2);
+   await page.goto(base.replace('management-reports.html','flow-report.html?report=flow&ncr&from=1405/08/30&to=1405/09/01'));
+   await page.getByText('شواهد و مواد WO',{exact:true}).click();
+   const table=page.locator('.flow-order .flow-table-scroll').first();
+   assert.match(await table.innerText(),/قبول اصلاح/);
+   assert.match(await table.innerText(),/تحویل به انبار ضایعات/);
+   const status=table.locator('td:last-child').filter({hasText:'قبول اصلاح'});
+   await status.scrollIntoViewIfNeeded();
+   assert.ok(await status.isVisible());
+   assert.match(await status.innerText(),/تاریخ ثبت بازرسی/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.BPA_BROWSER_ARTIFACT_ROOT)await page.locator('.flow-order').screenshot({path:join(process.env.BPA_BROWSER_ARTIFACT_ROOT,'flow-'+width+'.png')});
+   await page.close();
+  }
+ }finally{await browser.close();}
+});

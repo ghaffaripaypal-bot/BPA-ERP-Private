@@ -16,8 +16,13 @@ function canView(user: AuthUser) {
   return isProductionManager(user) || (isFactoryManager(user)&&permissionAllows(user,'nonconformities','view')) || /QC|سرپرست تولید|کمک.?سرپرست تولید|تزریق|انبار/.test(user.roleTitle);
 }
 function canDisposition(user: AuthUser) { return user.roleTitle.includes("سرپرست QC") || isQaOwner(user); }
-function canCompleteRework(user: AuthUser, assignedToUserId: string) {
-  return user.id === assignedToUserId || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user);
+const eligibleAssignee = "is_active = 1 AND (role_title LIKE '%تولید%' OR role_title LIKE '%تزریق%')";
+function canCompleteAny(user: AuthUser) {
+  return /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user);
+}
+function assigneeGuard(d1: D1Database, userId: string) {
+  return d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id=? AND ${eligibleAssignee})
+    THEN 1 ELSE json_extract('[]','$..NCR_ASSIGNEE_CHANGED') END`).bind(userId);
 }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 
@@ -27,11 +32,11 @@ const historyFields = `SELECT h.id,h.ncr_id AS ncrId,h.action,h.detail,h.created
 async function registerOptions(d1: D1Database, user: AuthUser) {
   const [people,warehouses]=await Promise.all([
     d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle FROM factory_users
-      WHERE is_active = 1 AND (role_title LIKE '%تولید%' OR role_title LIKE '%تزریق%') ORDER BY display_name`).all(),
+      WHERE ${eligibleAssignee} ORDER BY display_name`).all<{id:string}>(),
     d1.prepare(`SELECT id, code, name FROM warehouses WHERE is_active = 1 AND code IN ('WH-SCRAP','WH-MILL') ORDER BY code`).all(),
   ]);
-  return {people:people.results, warehouses:warehouses.results, permissions:{canDisposition:canDisposition(user),currentUserId:user.id,
-    canCompleteAny:/سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle)||isQaOwner(user)}};
+  return {people:people.results, warehouses:warehouses.results, permissions:{canDisposition:canDisposition(user),currentUserId:people.results.some(row=>row.id===user.id)?user.id:null,
+    canCompleteAny:canCompleteAny(user)}};
 }
 
 // Keep the existing single-response contract for legacy clients and POST callers.
@@ -85,22 +90,42 @@ export async function POST(request: Request) {
     const d1 = getRuntimeD1(); const action = text(payload, "action"); const id = text(payload, "id");
     const current = id ? await d1.prepare(`${ncrFields} WHERE n.id = ?`).bind(id).first<{
       id: string; ncrNo: string; sourceReleaseId: string; sourceType: string; productName: string; lotNumber: string;
-      unit: string; rejectedQty: number; status: string; assignedToUserId: string;
+      unit: string; rejectedQty: number; status: string; assignedToUserId: string; inspectionId: string; followupReleaseId: string;
     }>() : null;
     if (!current) return Response.json({ error: "عدم انطباق پیدا نشد." }, { status: 404 });
+    // Validate the same case and source inside the transaction that creates its child.
+    // Independent inspections have no source release. Old cases may lack an inspection row.
+    const guard = (physical: boolean, destination = "") => d1.prepare(`SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM quality_nonconformities n
+      LEFT JOIN quality_releases q ON q.id=n.source_release_id
+      LEFT JOIN qc_inspections i ON i.id=n.inspection_id AND i.source_release_id=q.id
+      WHERE n.id=? AND n.status=? AND n.rejected_qty=? AND n.assigned_to_user_id=?
+        AND n.inspection_id=? AND n.followup_release_id=? AND n.source_release_id=?
+        AND n.lot_number=? AND n.unit=? AND n.product_name=?
+        AND (?=0 OR n.source_release_id='' OR (
+          q.status IN ('pending_qc','qc_approved','qc_rejected','rejected','quarantine','quarantined','hold','received')
+          AND q.item_name=n.product_name AND q.unit=n.unit AND q.lot_number=n.lot_number
+          AND q.quantity>=n.rejected_qty AND (i.id IS NULL OR (i.received_qty=q.quantity AND i.rejected_qty>=n.rejected_qty))
+          AND (?='' OR q.target_warehouse_id=?)))
+      ) THEN 1 ELSE json_extract('[]','$..NCR_CONFLICT') END`)
+      .bind(id,current.status,current.rejectedQty,current.assignedToUserId,current.inspectionId,current.followupReleaseId,
+        current.sourceReleaseId,current.lotNumber,current.unit,current.productName,Number(physical),destination,destination);
 
     if (action === "set-disposition") {
       if (!canDisposition(user)) return Response.json({ error: "تعیین تکلیف فقط برای سرپرست QC فعال است." }, { status: 403 });
       if (!["awaiting_disposition", "quarantined", "reopened"].includes(current.status)) return Response.json({ error: "این عدم انطباق در مرحله تعیین تکلیف نیست." }, { status: 400 });
       const disposition = text(payload, "disposition"); const reason = text(payload, "reason"); const notes = text(payload, "notes");
       if (!reason || !["quarantine", "rework", "scrap", "mill"].includes(disposition)) return Response.json({ error: "نوع تعیین تکلیف و علت الزامی است." }, { status: 400 });
-      const statements: D1PreparedStatement[] = [];
+      const statements: D1PreparedStatement[] = [guard(disposition !== "quarantine")];
       let assignedToUserId = ""; let assignedToName = ""; let followupReleaseId = ""; let status = "quarantined";
       if (disposition === "rework") {
         if (current.sourceType === "incoming" || current.sourceType.startsWith("injection")) return Response.json({ error: "اقلام ورودی و قطعات تزریقی مسیر اصلاح ندارند؛ فقط قرنطینه یا ضایعات/آسیاب مجاز است." }, { status: 400 });
+        if (!current.sourceReleaseId) return Response.json({ error: "بچ مرجع برای کنترل مجدد مشخص نیست." }, { status: 409 });
+        if (!Number.isFinite(current.rejectedQty) || current.rejectedQty <= 0) return Response.json({ error: "تعداد مردود برای اصلاح باید بیشتر از صفر باشد." }, { status: 400 });
         assignedToUserId = text(payload, "assignedToUserId");
-        const assignee = await d1.prepare("SELECT display_name as displayName FROM factory_users WHERE id = ? AND is_active = 1").bind(assignedToUserId).first<{ displayName: string }>();
+        const assignee = await d1.prepare(`SELECT display_name as displayName FROM factory_users WHERE id = ? AND ${eligibleAssignee}`).bind(assignedToUserId).first<{ displayName: string }>();
         if (!assignee) return Response.json({ error: "مسئول اصلاح را انتخاب کنید." }, { status: 400 });
+        statements.push(assigneeGuard(d1,assignedToUserId));
         assignedToName = assignee.displayName; status = "rework_assigned";
       } else if (disposition === "scrap" || disposition === "mill") {
         if (!Number.isFinite(current.rejectedQty) || current.rejectedQty <= 0) return Response.json({ error: "تعداد Lot ضایعات یا آسیاب باید عدد معتبر بیشتر از صفر باشد." }, { status: 400 });
@@ -108,7 +133,7 @@ export async function POST(request: Request) {
         const code = disposition === "mill" ? "WH-MILL" : "WH-SCRAP";
         const warehouse = await d1.prepare("SELECT id, name FROM warehouses WHERE code = ? AND is_active = 1").bind(code).first<{ id: string; name: string }>();
         if (!warehouse) return Response.json({ error: `انبار مقصد ${disposition === "mill" ? "آسیاب" : "ضایعات"} تعریف نشده است.` }, { status: 400 });
-        followupReleaseId = `QREL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const releaseNo = `QR-${String(Date.now()).slice(-9)}`;
+        followupReleaseId = `QREL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const releaseNo = `QR-${String(Date.now()).slice(-9)}-${followupReleaseId.slice(5,9)}`;
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id,
           target_warehouse_id, item_name, unit, quantity, lot_number, status, qc_by_user_id, qc_by_name, qc_comment,
           qc_at, created_by_user_id, created_by_name) VALUES (?, ?, 'ncr_disposal', ?, ?, ?, ?, ?, ?, 'pending_qc', ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`)
@@ -131,7 +156,8 @@ export async function POST(request: Request) {
       await d1.batch(statements);
     } else if (action === "complete-rework") {
       if (current.status !== "rework_assigned") return Response.json({ error: "این مورد در انتظار تکمیل اصلاح نیست." }, { status: 400 });
-      if (!canCompleteRework(user, current.assignedToUserId)) return Response.json({ error: "ثبت پایان اصلاح فقط برای مسئول تعیین‌شده یا سرپرست واحد فعال است." }, { status: 403 });
+      const assignedOnly = !canCompleteAny(user);
+      if (assignedOnly && (user.id !== current.assignedToUserId || !/تولید|تزریق/.test(user.roleTitle))) return Response.json({ error: "ثبت پایان اصلاح فقط برای مسئول تعیین‌شده یا سرپرست واحد فعال است." }, { status: 403 });
       const original = await d1.prepare(`SELECT source_type as sourceType, target_warehouse_id as targetWarehouseId,
         item_name as itemName, unit, lot_number as lotNumber FROM quality_releases WHERE id = ?`).bind(current.sourceReleaseId)
         .first<{ sourceType: string; targetWarehouseId: string; itemName: string; unit: string; lotNumber: string }>();
@@ -139,8 +165,10 @@ export async function POST(request: Request) {
       const rawQuantity = payload.quantity === undefined ? current.rejectedQty : payload.quantity;
       const quantity = Number(rawQuantity);
       if (!["number", "string"].includes(typeof rawQuantity) || !String(rawQuantity).trim() || !Number.isFinite(quantity) || !Number.isFinite(current.rejectedQty) || !(quantity > 0) || quantity > current.rejectedQty) return Response.json({ error: "تعداد اصلاح‌شده باید عدد معتبر بیشتر از صفر و حداکثر برابر تعداد مردود باشد." }, { status: 400 });
-      const releaseId = `QREL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const releaseNo = `QR-${String(Date.now()).slice(-9)}`;
+      const releaseId = `QREL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const releaseNo = `QR-${String(Date.now()).slice(-9)}-${releaseId.slice(5,9)}`;
       await d1.batch([
+        guard(true, original.targetWarehouseId),
+        ...(assignedOnly ? [assigneeGuard(d1,user.id)] : []),
         d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id,
           item_name, unit, quantity, lot_number, status, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_qc', ?, ?)`).bind(releaseId, releaseNo, original.sourceType, current.id,
@@ -154,6 +182,8 @@ export async function POST(request: Request) {
     } else return Response.json({ error: "عملیات عدم انطباق شناخته نشد." }, { status: 400 });
     return Response.json(payload.ackOnly===true?{ok:true}:await loadData(d1, user), { status: 201 });
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if (error instanceof Error && error.message.includes("NCR_ASSIGNEE_CHANGED")) return Response.json({ error: "دسترسی مسئول اصلاح تغییر کرده است. فهرست را تازه کنید." }, { status: 409 });
+    if (error instanceof Error && error.message.includes("NCR_CONFLICT")) return Response.json({ error: "پرونده یا بچ مرجع تغییر کرده است. وضعیت، تعداد و سری را دوباره بررسی کنید." }, { status: 409 });
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "ثبت اقدام عدم انطباق انجام نشد.") }, { status: unauthorized ? 401 : 500 });
