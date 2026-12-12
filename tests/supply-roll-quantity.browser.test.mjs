@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createServer} from 'vite';import {fileURLToPath} from 'node:url';import {mkdir} from 'node:fs/promises';
 test('fractional roll shortage remains visible in the actual supply UI on desktop and mobile',async t=>{
- const root=fileURLToPath(new URL('../',import.meta.url)),vite=await createServer({root,configFile:root+'tests/fixtures/operation-vite.config.mjs',css:{postcss:{plugins:[]}},cacheDir:root+'output/browser-remediation-cache/supply-roll',optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0}});await vite.listen();let browser;t.after(async()=>{await browser?.close();await vite.close();});
+ const root=fileURLToPath(new URL('../',import.meta.url)),vite=await createServer({root,configFile:root+'tests/fixtures/operation-vite.config.mjs',css:{postcss:{plugins:[]}},cacheDir:root+'output/browser-remediation-cache/supply-roll',optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},server:{host:'127.0.0.1',port:0,watch:null}});await vite.listen();let browser;t.after(async()=>{await browser?.close();await vite.close();});
  const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'chrome',args:['--no-proxy-server']});await mkdir(root+'output/approved-mappings-02261',{recursive:true});
  for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
