@@ -88,8 +88,9 @@ export const initialSupportModules=Object.freeze([
  'app/sections/DailyReportReminder.tsx',
  'app/sections/ManagerOverview.tsx',
  'app/sections/RoleWorkbench.tsx',
- // Already eager. Keep its empty JS initializer with its support importers;
- // leaving this stub in the page chunk creates a reverse-entry init cycle.
+ // Keep eager CSS initializers with their support importers. A stub in the
+ // page chunk makes support import the page while the page is starting.
+ 'app/components/notifications-inbox.css',
  'app/manager-overview.css',
  'app/workbench.css',
 ]);

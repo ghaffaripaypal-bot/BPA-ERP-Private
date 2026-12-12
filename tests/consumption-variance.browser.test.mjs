@@ -1,6 +1,51 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';import {join} from 'node:path';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href);
 const base=(process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:4173')+'/tests/fixtures/consumption-variance.html';
+for(const width of [1440,390]){
+ test(`variance messages follow available orders, output filter and search at ${width}px`,{timeout:45000},async()=>{
+  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});
+  try{
+   const page=await browser.newPage({viewport:{width,height:844}});
+   const filter=page.getByLabel('فقط دستورهای دارای خروجی',{exact:true});
+   const picker=page.getByRole('combobox',{name:'دستور تولید',exact:true});
+   const message=page.locator('.variance-no-output');
+   await page.goto(base+'?orders=none');
+   await message.waitFor();
+   await filter.uncheck();
+   assert.equal(await message.getByRole('status').innerText(),'هیچ دستور تولیدی در فهرست نیست.');
+   await picker.click();
+   await page.getByRole('listbox').getByText('هیچ دستور تولیدی در فهرست نیست.').waitFor();
+   await picker.press('Escape');
+   await filter.check();
+   assert.equal(await message.getByRole('status').innerText(),'هیچ دستور تولیدی در فهرست نیست.');
+   await page.goto(base+'?orders=without-output');
+   await message.waitFor();
+   assert.match(await message.innerText(),/فیلتر.*بردارید/);
+   await filter.uncheck();
+   assert.match(await message.innerText(),/دستور تولید را انتخاب کنید/);
+   assert.doesNotMatch(await message.innerText(),/بردارید/);
+   if(process.env.BPA_BROWSER_ARTIFACT_ROOT){
+    await page.screenshot({path:join(process.env.BPA_BROWSER_ARTIFACT_ROOT,`variance-unfiltered-${width}.png`),fullPage:true});
+   }
+   await picker.fill('NO-MATCH');
+   const list=page.getByRole('listbox');
+   await list.getByText('دستوری با این جستجو وجود ندارد.').waitFor();
+   await picker.fill('WO-EMPTY');
+   await list.getByRole('option',{name:/WO-EMPTY/}).click();
+   await page.locator('.variance-order').waitFor();
+   assert.match(await message.innerText(),/این دستور هنوز خروجی ندارد/);
+   await filter.check();
+   assert.match(await message.innerText(),/خارج از فهرست فیلترشده/);
+   assert.equal(new URL(page.url()).searchParams.get('wo'),'EMPTY');
+   await picker.click();
+   await list.getByText('هیچ دستوری با خروجی قابل قبول یا بسته‌بندی در فهرست نیست.').waitFor();
+   await picker.press('Escape');
+   await filter.uncheck();
+   assert.doesNotMatch(await message.innerText(),/خارج از فهرست فیلترشده|بردارید/);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }finally{await browser.close();}
+ });
+}
 test('variance defaults to output and searchable options retain code product date and output; empty selection is useful',{timeout:90000},async()=>{
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});try{for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base);

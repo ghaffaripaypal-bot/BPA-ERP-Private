@@ -12,6 +12,9 @@ const orders=[
 ].map(o=>({...o,planId:'P',bomRevisionId:'B',bomRevisionNo:1,targetCount:100,responsibleName:'آزمایشی',status:'released',planMonth:'آبان 1405'}));
 if(new URLSearchParams(location.search).has('long'))orders.push(...Array.from({length:80},(_,i)=>({...orders[1],id:'LONG-'+i,orderCode:'WO-LONG-'+i,productName:'محصول فهرست بلند '+i})));
 window.varianceCalls=[];
+const scope=new URLSearchParams(location.search).get('orders');
+if(scope==='none')orders.length=0;
+if(scope==='without-output')orders.length=1;
 window.varianceOrderSearches=[];
 // Test-only completion evidence; no response payload, delay or product behavior changes.
 window.varianceOrderSearchResponses=[];
@@ -25,8 +28,9 @@ window.fetch=async(input,init={})=>{
   const matches=orders.filter(o=>(!outputOnly||o.acceptedQty>0||o.packedQty>0)&&tableSearchText(`${o.orderCode} ${o.productName} ${o.workDate}`).includes(q));
   const start=Number(url.searchParams.get('cursor')||0),page=matches.slice(start,start+50);await new Promise(r=>setTimeout(r,20));const response=Response.json({orders:page,nextCursor:start+50<matches.length?String(start+50):null});window.varianceOrderSearchResponses.push({requestIndex,ok:response.ok,status:response.status,count:page.length});return response;
  }
- const id=url.searchParams.get('orderId')||'ACCEPTED';window.varianceCalls.push(id);
+ const id=url.searchParams.get('orderId')||orders.find(o=>o.acceptedQty>0||o.packedQty>0)?.id||'';window.varianceCalls.push(id);
  await new Promise(resolve=>setTimeout(resolve,id==='PACKED'?140:20));
+ if(!id)return Response.json({orders,selectedId:'',report:null});
  const order=orders.find(o=>o.id===id);if(!order)return Response.json({error:'دستور تولید پیدا نشد.'},{status:404});
  const rows=Array.from({length:8},(_,i)=>({bomLineId:'L'+i,stage:'assembly',section:'مونتاژ',itemName:'قطعه '+i,itemCode:'PART-'+i,bomQuantity:'2',unit:'عدد',perUnitQty:2,basisQty:order.acceptedQty,standardQty:2*order.acceptedQty,actualQty:20,varianceQty:0,variancePercent:0,actualItemName:'',status:order.acceptedQty?'balanced':'no_basis'}));
  const sourceDetails=new URLSearchParams(location.search).get('sourceDetails');

@@ -74,7 +74,7 @@ export function ConsumptionVarianceView() {
   const [stage, setStage] = useState<"all" | "assembly" | "packaging">("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [outputOnly,setOutputOnly]=useState(true);
   const loadSequence=useRef(0);
@@ -261,7 +261,18 @@ export function ConsumptionVarianceView() {
         <div className="panel">در حال محاسبه مصرف استاندارد و واقعی…</div>
       )}
       {error && <div className="form-error">{readableError(error)}</div>}
-      {!report&&!loading&&!error&&<p className="panel variance-no-output">هیچ دستوری با خروجی قابل قبول یا بسته‌بندی در فهرست نیست. برای بررسی دستورهای بدون خروجی، فیلتر «فقط دستورهای دارای خروجی» را بردارید. <a href="?view=forms&form=production">باز کردن فرم ثبت تولید</a></p>}
+      {!report && !loading && !error && (
+        <p className="panel variance-no-output">
+          <span role="status">
+            {!orders.length
+              ? "هیچ دستور تولیدی در فهرست نیست."
+              : outputOnly
+                ? "هیچ دستوری با خروجی قابل قبول یا بسته‌بندی در فهرست نیست. برای بررسی دستورهای بدون خروجی، فیلتر «فقط دستورهای دارای خروجی» را بردارید."
+                : "برای بررسی دستورهای بدون خروجی، از فهرست بالا دستور تولید را انتخاب کنید."}
+          </span>{" "}
+          <a href="?view=forms&form=production">باز کردن فرم ثبت تولید</a>
+        </p>
+      )}
       {report && !loading && !error && (
         <>
           <article className="panel variance-order">
@@ -324,7 +335,14 @@ export function ConsumptionVarianceView() {
               </small>
             </article>
           </div>
-          {!hasOutput&&<article className="panel variance-no-output"><h2>این دستور هنوز خروجی ندارد</h2><p>خروجی قابل قبول یا بسته‌بندی برای این دستور ثبت نشده است؛ مبنای عددی مقایسه مصرف وجود ندارد.</p><a href={'?'+new URLSearchParams({view:'forms',form:'production',order:report.order.id})}>باز کردن فرم ثبت تولید</a></article>}
+          {!hasOutput && (
+            <article className="panel variance-no-output">
+              <h2>این دستور هنوز خروجی ندارد</h2>
+              {outputOnly && <p role="status">دستور انتخاب‌شده خارج از فهرست فیلترشده است.</p>}
+              <p>خروجی قابل قبول یا بسته‌بندی برای این دستور ثبت نشده است؛ مبنای عددی مقایسه مصرف وجود ندارد.</p>
+              <a href={'?'+new URLSearchParams({view:'forms',form:'production',order:report.order.id})}>باز کردن فرم ثبت تولید</a>
+            </article>
+          )}
           {hasOutput&&<><p className="report-empty-help no-print">اگر جست‌وجو نتیجه ندارد، نام یا کد قلم را پاک کنید تا همهٔ اقلام دستور انتخاب‌شده دیده شوند. {query&&<button type="button" className="secondary" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجوی قلم</button>}</p>
       <article className="panel table-panel variance-detail">
             <div className="panel-head">

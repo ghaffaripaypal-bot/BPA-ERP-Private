@@ -46,7 +46,17 @@ export function VarianceOrderPicker({orders,value,outputOnly,onSelect}:{orders:O
    onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();setOpen(true);setActive(n=>Math.max(0,Math.min(filtered.length-1,n+(e.key==='ArrowDown'?1:-1))));}else if(e.key==='Enter'&&open&&filtered[active]){e.preventDefault();choose(filtered[active]);}}}/>
   {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events -- option activation is handled by keyboard navigation on the owning combobox input */}
   {open&&<div className="variance-order-dropdown"><ul id={id+'-list'} role="listbox" tabIndex={-1} aria-label="دستورهای تولید" aria-busy={loading}>{filtered.map((order,i)=><li key={order.id} id={`${id}-${i}`} role="option" aria-selected={order.id===value} className={i===active?'active':''}
-   onMouseDown={e=>e.preventDefault()} onClick={()=>choose(order)}>{label(order)}{!(Number(order.acceptedQty)>0||Number(order.packedQty)>0)&&<span className="variance-no-output-badge">بدون خروجی</span>}</li>)}{!filtered.length&&!loading&&!error&&<li role="status">دستوری با این جستجو وجود ندارد.</li>}</ul>
+   onMouseDown={e=>e.preventDefault()} onClick={()=>choose(order)}>{label(order)}{!(Number(order.acceptedQty)>0||Number(order.packedQty)>0)&&<span className="variance-no-output-badge">بدون خروجی</span>}</li>)}
+   {!filtered.length && !loading && !error && (
+    <li role="status">
+     {terms.length
+      ? 'دستوری با این جستجو وجود ندارد.'
+      : outputOnly && orders.length
+       ? 'هیچ دستوری با خروجی قابل قبول یا بسته‌بندی در فهرست نیست.'
+       : 'هیچ دستور تولیدی در فهرست نیست.'}
+    </li>
+   )}
+  </ul>
    {(loading||nextCursor||error)&&<footer>{loading&&<p role="status">در حال جستجوی دستورها…</p>}{error&&<p role="alert">{error} <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{input.current?.focus();setRetry(n=>n+1);}}>تلاش دوباره</button></p>}{nextCursor&&<button ref={moreButton} type="button" aria-disabled={loading||paging} onMouseDown={e=>e.preventDefault()} onClick={()=>void more()}>{paging?'در حال دریافت…':'دستورهای بیشتر'}</button>}</footer>}
   </div>}
  </div>;

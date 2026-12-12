@@ -28,4 +28,12 @@ test('every grouped source is already in the actual initial page runtime graph',
  const visit=file=>{if(seen.has(file))return;seen.add(file);const output=outputs.get(file);for(const [id,input]of Object.entries(output.inputs))if(input.bytesInOutput>0&&id.startsWith('app/')&&id!=='app/page.tsx')sources.add(id);for(const dependency of output.imports)if(dependency.kind==='import-statement'&&!dependency.external)visit(dependency.path);};
  visit(entries.find(([,value])=>value.entryPoint==='app/page.tsx')[0]);
  assert.deepEqual(initialSupportModules.filter(file=>!file.endsWith('.css')).sort(),[...sources].sort(),'A stale group member would make deferred source eager; review the exact static closure');
+ // CSS produces no esbuild bytes above, but Rolldown still emits an initializer.
+ // Putting the inbox initializer in page makes support import its own caller.
+ const inbox=result.metafile.inputs['app/components/NotificationsInbox.tsx'];
+ const styles=inbox.imports.filter(entry=>entry.kind==='import-statement'&&entry.path.endsWith('.css'));
+ assert.ok(styles.length,'The inbox must retain its eager stylesheet');
+ for(const style of styles){
+  assert.ok(initialSupportModules.includes(style.path),style.path+' must load with NotificationsInbox');
+ }
 });
