@@ -5,6 +5,7 @@ import {readModuleDefinitions,moduleSchemaReady,definitionRevisionGuard,Assembly
 import {canCorrectDirectModuleIdentity,eligibleAssemblyModules} from './assembly-module-eligibility.mjs';
 import {directModuleRequirements,validateAssemblyModuleDefinitions} from './assembly-module-definitions.mjs';
 import {reservationStock} from './production-supply.mjs';
+import {ambiguousCountLot,countedWipMatchSqlFor} from './assembly-stock-stage.mjs';
 import {stockTransactionGuard,stockResultGuard} from './stock-transaction-guard.mjs';
 import {planAssemblyTraceUse,reverseAssemblyTraceUse} from './assembly-module-trace.mjs';
 import {countedHolderSources,countedBaselineIdentities} from './assembly-count-custody.mjs';
@@ -23,6 +24,35 @@ const clipGlueModules=new Set(['clips:ماژول چسب لارج','clips:ماژ�
 const clipGlueUnit=approvedBomUnitConversion('EC013','عدد','رول');
 const sourceGlue=(definition,line)=>clipGlueModules.has(definition.id)&&line.name==='چسب'&&line.unit===clipGlueUnit.from&&!line.catalogItemId&&!line.moduleId;
 const stockRevisionGuard=(db,revision)=>db.prepare("SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=? THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END").bind(revision);
+// Direct statistics also consume receipt outputs that need not have a flow link.
+// Check every positive row before holds, including stock restored by an edit.
+function directCountGuard(db,warehouse,family,line,physical,legacy){
+ const snapshot=physical.map(item=>{
+  const entity=legacy.find(row=>row.item_id===item.id);
+  const counted=['assembly_count_baseline','assembly_stock_addendum'].includes(item.item_category)
+   ||['approved_count_baseline','approved_count_addendum'].includes(entity?.stock_status);
+  if(counted&&!entity?.valid_count)fail(`هویت شمارش «${line.name}» معتبر نیست. سند شمارش و شناسنامهٔ کالا را بررسی کنید.`);
+  if(counted&&ambiguousCountLot(item,physical))fail(`سری ساخت شمارش «${line.name}» نامعتبر یا تکراری است. پیش از مصرف، موجودی این مرحله را تطبیق دهید.`);
+  return [item.id,item.lot_number,item.item_category,item.entity_key,item.version_id,Number(counted)];
+ });
+ // New or changed counts, or another output taking a count's lot, invalidate the plan.
+ return db.prepare(`WITH stage_rows AS (
+  SELECT i.id,i.lot_number,i.item_category,s.entity_key,s.version_id,COALESCE((${countedWipMatchSqlFor('i','e')}),0)
+  FROM inventory_items i
+  LEFT JOIN assembly_module_output_links o ON o.item_id=i.id
+  LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id
+  LEFT JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key
+  LEFT JOIN module_records m ON m.id=CASE WHEN substr(i.id,1,7)='ASMOUT-' THEN substr(i.id,8) END
+  WHERE i.warehouse_id=? AND i.current_qty>0 AND (m.id IS NULL OR m.record_mode='operational') AND (
+   (o.disposition='wip' AND o.family=? AND o.output_name=? AND (?='' OR o.module_id=?))
+   OR (o.item_id IS NULL AND e.kind='module' AND e.family=? AND e.name=? AND e.stock_status<>'counted_recovered_holder'))
+ ) SELECT CASE WHEN (SELECT count(*) FROM stage_rows)=? AND NOT EXISTS(
+  SELECT * FROM stage_rows
+  EXCEPT SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
+   json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]') FROM json_each(?)
+ ) THEN 1 ELSE json('ASSEMBLY_EXECUTION_CONFLICT') END`)
+ .bind(warehouse,family,line.name,line.moduleId||'',line.moduleId||'',family,line.name,snapshot.length,JSON.stringify(snapshot));
+}
 const approvedUnitForAllocation=(receipt,allocation)=>receipt.approvedRawIdentities?.find(identity=>identity.name===allocation.name&&identity.catalogId===allocation.catalogItemId&&identity.unit===allocation.unit)?.unitApproval;
 function convertedBalance(db,item,quantity,delta){
  try{return exactTransferBalance(db,item.id,item.warehouse_id,quantity,delta,true,"json('ASSEMBLY_EXECUTION_CONFLICT')");}
@@ -111,7 +141,10 @@ export async function planModuleExecution(db,user,p,internal={}){
   const readCatalog=()=>all(db,'SELECT id,code,name,base_unit,is_active FROM inventory_catalog');
   const glueCatalog=glueConversion?await readCatalog():null;
   const exactStockCatalogId=glueCatalog?.find(item=>item.is_active===1&&String(item.code).toUpperCase()==='EC013')?.id;
-  const stocks=(await reservationStock(db,{exactStockCatalogId})).filter(s=>s.warehouse_id===assembly.id&&!retiringOutputs.has(s.id)).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links'),legacy=await all(db,'SELECT s.item_id,e.family,e.name,e.kind,e.stock_status FROM assembly_flow_stock_entities s JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key');
+  const stocks=(await reservationStock(db,{exactStockCatalogId})).filter(s=>s.warehouse_id===assembly.id&&!retiringOutputs.has(s.id)).map(s=>({...s,available:s.available+(internal.restored?.get(s.id)||0)})),links=await all(db,'SELECT * FROM assembly_module_output_links');
+  const legacy=await all(db,`SELECT s.item_id,e.family,e.name,e.kind,e.stock_status,(${countedWipMatchSqlFor('i','e')}) valid_count
+   FROM assembly_flow_stock_entities s JOIN inventory_items i ON i.id=s.item_id
+   JOIN assembly_flow_entities e ON e.version_id=s.version_id AND e.entity_key=s.entity_key`);
   const catalog=glueCatalog??await readCatalog(),countIdentities=await countedBaselineIdentities(db),countCustody=definition.family==='stapler'&&definition.reusePredecessor==='دمونتاژ کارتریج'?await countedHolderSources(db,{recordId:p.recordId,restoringMovementIds:internal.restoringMovementIds||[]}):[];
   const flowVersion=!frozen?await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first():null;
   const shortages=[],stockUsedByShortages=new Map();
@@ -189,6 +222,10 @@ export async function planModuleExecution(db,user,p,internal={}){
    });
    for(const item of candidates){const link=links.find(l=>l.item_id===item.id);if(link?.disposition!=='reusable')continue;const row=await db.prepare('SELECT * FROM assembly_module_receipts WHERE id=?').bind(link.receipt_id).first(),latest=await readModuleReceipt(db,row.record_id),source=JSON.parse(row.receipt_json),out=source.outputs.find(o=>o.itemId===item.id);if(!out||latest.id!==row.id||source.status==='cancelled'){item.available=0;continue;}const used=Number((await db.prepare('SELECT COALESCE(SUM(quantity),0) n FROM assembly_module_reuse_claims WHERE item_id=?').bind(item.id).first()).n),restoredClaim=internal.previous?.receipt.allocations.filter(a=>a.itemId===item.id&&a.kind==='reuse_custody').reduce((n,a)=>n+a.quantity,0)||0;const external=Number((await db.prepare(externalReuseSql).bind(item.id).first()).n);item.reuse={receiptId:row.id,capacity:out.quantity-external,used:used-restoredClaim,external};item.available=Math.min(item.available,out.quantity-used-external+restoredClaim);}
    for(const item of candidates){const count=countCustody.find(c=>c.itemId===item.id);if(!count)continue;item.reuse={sourceKind:'count_baseline',sourceCountId:count.sourceCountId,sourceRow:count.sourceRow,capacity:count.capacity,used:count.used,external:count.external,guards:count.guards};item.available=Math.min(item.available,Math.max(0,count.capacity-count.used));}
+   if(isWip&&!line.reuseSource&&line.quantity>0){
+    const physical=candidates.filter(s=>s.current_qty+(internal.restored?.get(s.id)||0)>0);
+    statements.splice(1,0,directCountGuard(db,assembly.id,definition.family,line,physical,legacy));
+   }
    const identities=new Set(candidates.map(s=>s.catalog_item_id).filter(Boolean));const mixedRivet=isWip&&definition.family==='stapler'&&line.name===sideRivetStage&&[...identities].every(id=>catalog.some(c=>c.id===id&&['ES018',sideRivetCode].includes(c.code)&&c.base_unit===line.unit));
    if(identities.size>1&&!mixedRivet)fail('نام جزء «'+line.name+'» به چند کالای پایه متصل است؛ ابتدا هویت را بررسی کنید.');
    const validStock=unitApproval?value=>Number.isFinite(value)&&value<=Number.MAX_SAFE_INTEGER:Number.isSafeInteger;
