@@ -174,7 +174,7 @@ test('view-only transfer UI capabilities and received quality batches fail close
     assert.equal(response.status,200);
     return (await response.json()).permissions;
   };
-  const viewOnly={recordWarehouseIds:[],approveWarehouseIds:[],canQc:false,
+  const viewOnly={recordWarehouseIds:[],approveWarehouseIds:[],canQc:false,returnWarehouseIds:[],
     canRequestRawParts:false,canDeliverRawParts:false,rawPartsSources:[],rawPartsDeliveryWarehouseIds:[]};
   assert.deepEqual(await capabilities(),viewOnly);
   const quality=await route('quality-releases');assert.equal((await post(quality,{action:'receive',id:'MISSING'})).status,403);

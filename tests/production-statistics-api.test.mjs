@@ -35,6 +35,7 @@ async function fixture(t,{portable=false}={}){
  sql.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PERSON-STAT-CI','LOCAL-STAT-CI','آزمون محلی');INSERT OR IGNORE INTO work_shifts(id,code,name,start_time,end_time) VALUES('SHIFT-STAT-CI','1','روز','07:00','17:00')");
  sql.exec("CREATE TABLE IF NOT EXISTS module_inventory_guards(id TEXT PRIMARY KEY,ok INTEGER NOT NULL CHECK(ok=1));INSERT INTO module_inventory_guards VALUES('LOCAL-SENTINEL',1)");
  sql.exec(readFileSync(new URL('drizzle/0157_bom_plan_cutovers.sql',root),'utf8'));
+ sql.exec(readFileSync(new URL('drizzle/0175_module_rate_history.sql',root),'utf8'));
  const migration=new URL('drizzle/0097_production_record_modes.sql',root);if(existsSync(migration))sql.exec(readFileSync(migration,'utf8'));
  let commitHook;
  const d1={prepare(query){let args=[];return{query,bind(...v){args=v;return this;},async all(){return{results:sql.prepare(query).all(...args)};},async first(){return sql.prepare(query).get(...args)||null;},async run(){const st=sql.prepare(query);return st.columns().length?{results:st.all(...args)}:{meta:{changes:st.run(...args).changes}};}};},async batch(ss){if(commitHook&&ss.some(s=>s.query.includes('INSERT INTO operation_requests'))){const hook=commitHook;commitHook=null;hook();}sql.exec('SAVEPOINT statistics_test');try{const r=[];for(const s of ss)r.push(await s.run());sql.exec('RELEASE statistics_test');return r;}catch(e){sql.exec('ROLLBACK TO statistics_test; RELEASE statistics_test');throw e;}}};
