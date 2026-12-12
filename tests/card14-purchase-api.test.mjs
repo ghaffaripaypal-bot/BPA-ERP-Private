@@ -478,3 +478,27 @@ test('cancelled inactive allocation with unexplained received quantity cannot fr
  await expect(supplies,409);
  await expect(needs,409);
 });
+
+test('cancelled source retains independent claim evidence even if archived items are missing or changed',async t=>{
+ const sql=fixture(t);
+ sql.exec(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,min_qty,lot_number)
+  VALUES('M','assembly','C','قطعه واقعی','عدد',0,30,'LOT-4')`);
+ const api=await import(compile('app/api/purchase-minimum/route.ts',imports));
+ const original=(await read()).rows[0];
+ const {purchaseRequest:{id,items}}=await expect(await post(purchase,draft(original,10)),201);
+ const item=JSON.parse(items)[0];
+ const malformed=['[]','malformed','["no item"]',JSON.stringify([null,{...item,minimumSource:{warehouseId:'assembly'}}]),
+  JSON.stringify([{...item,catalogItemId:'other'}]),JSON.stringify([{...item,unit:'رول'}])];
+ for(const active of [1,0]){
+  sql.prepare('UPDATE purchase_shortage_claims SET active=? WHERE request_id=?').run(active,id);
+  for(const body of malformed){
+   sql.prepare("UPDATE purchase_requests SET status='cancelled',items=? WHERE id=?").run(body,id);
+   const row=(await read()).rows[0];
+   const {rows:[minimum]}=await expect(await api.GET(new Request('http://localhost/api/purchase-minimum')));
+   const status=active?(await post(purchase,draft(original,30))).status:null;
+   t.diagnostic(JSON.stringify({active,proposal:row.purchaseUncoveredQuantity,minimumKnown:minimum.known,status}));
+   assert.deepEqual([row.purchaseUncoveredQuantity,minimum.known,status],active?[null,false,409]:[30,true,null]);
+  }
+ }
+ assert.equal(sql.prepare('SELECT count(*) n FROM purchase_requests').get().n,1);
+});

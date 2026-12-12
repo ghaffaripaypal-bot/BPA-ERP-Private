@@ -13,15 +13,22 @@ const all=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).res
 const itemKey=item=>JSON.stringify([item?.catalogItemId,item?.unit]);
 const claimKey=claim=>JSON.stringify([claim.catalog_item_id,claim.unit]);
 // Read from the document as well: an absent claim cannot appear in the coverage ledger.
-const missingClaimsSql=`SELECT json_extract(i.value,'$.catalogItemId') catalog_item_id,json_extract(i.value,'$.unit') unit
+// Also use the independent claim identity when a cancelled document lost its items.
+const missingClaimsSql=`SELECT catalog_item_id,unit FROM (
+ SELECT p.id request_id,json_extract(i.value,'$.catalogItemId') catalog_item_id,json_extract(i.value,'$.unit') unit
  FROM purchase_request_sources s JOIN purchase_requests p ON p.id=s.request_id
- JOIN json_each(p.items) i LEFT JOIN json_each(i.value,'$.workOrderIds') o
- WHERE ((p.status NOT IN (SELECT value FROM json_each(?))
+ JOIN json_each(CASE WHEN p.status='cancelled' AND NOT json_valid(p.items) THEN '[]' ELSE p.items END) i
+ LEFT JOIN json_each(CASE WHEN p.status='cancelled' AND i.type<>'object' THEN '{}' ELSE i.value END,'$.workOrderIds') o
+ WHERE (p.status<>'cancelled' OR i.type='object') AND ((p.status NOT IN (SELECT value FROM json_each(?))
  AND NOT EXISTS (SELECT 1 FROM purchase_shortage_claims c
   WHERE c.request_id=p.id AND c.line_id=json_extract(i.value,'$.lineId') AND c.active=1
   AND c.catalog_item_id=json_extract(i.value,'$.catalogItemId') AND c.unit=json_extract(i.value,'$.unit')
   AND (o.value IS NULL OR c.order_id=o.value)))
-  OR (${cancelledPurchaseConflictSql})) AND p.id<>?`;
+  OR (${cancelledPurchaseConflictSql}))
+ UNION ALL
+ SELECT c.request_id,c.catalog_item_id,c.unit FROM purchase_shortage_claims c
+ JOIN purchase_requests p ON p.id=c.request_id WHERE ${cancelledPurchaseConflictSql}
+ ) WHERE request_id<>?`;
 const terminalStatuses=JSON.stringify(PURCHASE_TERMINAL_STATUSES);
 async function unresolvedSplits(db,coverage,excludeRequest=''){
  const missing=await all(db,missingClaimsSql,terminalStatuses,excludeRequest);
@@ -36,7 +43,7 @@ const sharedShortage=(projection,item)=>exactQuantitySum(projection.orders.flatM
 async function productionPurchaseLimits(db,coverage,items,projection,excludeRequest=''){
  const {snapshot}=await db.prepare(minimumCommitmentSnapshotSql).first(),data=JSON.parse(snapshot),keys=new Map();
  const relevant=new Set(items.map(itemKey));
- for(const request of data.purchases)if(request.id!==excludeRequest&&request.status!=='rejected')for(const item of JSON.parse(request.items))if(item.minimumSource&&relevant.has(itemKey(item)))keys.set(itemKey(item),item);
+ for(const request of data.purchases)if(request.id!==excludeRequest&&request.status!=='rejected')for(const item of JSON.parse(request.items))if(item?.minimumSource&&relevant.has(itemKey(item)))keys.set(itemKey(item),item);
  for(const claim of coverage){
   const key=claimKey(claim);
   if(relevant.has(key))keys.set(key,{catalogItemId:claim.catalog_item_id,unit:claim.unit});

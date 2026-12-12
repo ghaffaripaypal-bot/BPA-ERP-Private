@@ -15,7 +15,9 @@ const cancelledConflict=(claims,coverage)=>`p.status='cancelled' AND (
  OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(p.items) THEN p.items ELSE '[]' END) j
   WHERE j.type='object' AND json_type(j.value,'$.actualPurchaseVersion') IS NOT NULL))`;
 export const cancelledPurchaseConflictSql=cancelledConflict(true,false);
-const cancelledConflicts=(claims,coverage)=>`'cancelledConflicts',json((SELECT json_group_array(p.id) FROM purchase_requests p WHERE ${cancelledConflict(claims,coverage)}))`;
+const cancelledConflicts=(claims,coverage)=>`'cancelledConflicts',json((SELECT json_group_array(p.id) FROM purchase_requests p WHERE ${cancelledConflict(claims,coverage)})),
+ 'cancelledClaims',json(${claims?`(SELECT json_group_array(json_object('requestId',c.request_id,'catalogItemId',c.catalog_item_id))
+ FROM purchase_shortage_claims c JOIN purchase_requests p ON p.id=c.request_id WHERE p.status='cancelled')`:"'[]'"})`;
 
 /** Only explicit catalog identity is used. Text-only history stays unresolved. */
 export function minimumOpenCoverage(snapshot,group,excludeRequest='',minimumOnly=false,includeCustody=true){
@@ -25,9 +27,12 @@ export function minimumOpenCoverage(snapshot,group,excludeRequest='',minimumOnly
   const cancelled=request.status==='cancelled';
   if(cancelled&&!snapshot.cancelledConflicts?.includes(request.id)
     &&!snapshot.receipts?.some(r=>r.request_id===request.id)&&!snapshot.receiptLines?.some(r=>r.request_id===request.id))continue;
+  if(cancelled&&snapshot.cancelledClaims?.some(c=>c.requestId===request.id&&c.catalogItemId===group.catalogItemId))
+   return {known:false,reason:'تخصیص یا رسید درخواست لغوشده نیاز به بررسی دارد.'};
   if(request.status==='received'&&!(snapshot.custody||[]).some(c=>snapshot.receiptLines.some(line=>line.id===c.receipt_line_id&&line.request_id===request.id))&&includeCustody)continue;
   let items;try{items=JSON.parse(request.items);if(!Array.isArray(items))throw Error();}catch{return {known:false,reason:'اقلام درخواست قدیمی قابل خواندن نیست؛ بررسی شناسه لازم است.'};}
   for(const item of items){
+   if(cancelled&&!item)continue;
    if(minimumOnly&&!item.minimumSource)continue;
    if((item.warehouseId||request.warehouse_id)!==group.warehouseId)continue;
    if(!item.catalogItemId&&item.itemName?.trim()===group.itemName.trim())return {known:false,reason:'درخواست قدیمی هم‌نام فاقد شناسه است؛ تطبیق خودکار انجام نشد.'};
@@ -130,7 +135,7 @@ export async function minimumCommitmentState(db,catalogId,unit,excludeRequest=''
  let pending='0';const warehouses=new Set(),receiptLines=[];
  for(const request of data.purchases){
   if(request.id===excludeRequest||request.status==='rejected')continue;
-  for(const item of JSON.parse(request.items))if(item.minimumSource&&item.catalogItemId===catalogId&&item.unit===unit){
+  for(const item of JSON.parse(request.items))if(item?.minimumSource&&item.catalogItemId===catalogId&&item.unit===unit){
    warehouses.add(item.warehouseId);
    receiptLines.push(...data.receiptLines.filter(row=>row.request_id===request.id&&row.request_line_id===item.lineId));
   }
