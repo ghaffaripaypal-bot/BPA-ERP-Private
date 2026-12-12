@@ -45,12 +45,12 @@ window.fetch=async(input,init={})=>{
    if(init.method==='POST'){
     const body=JSON.parse(init.body);
     window.localRate={body,key:new Headers(init.headers).get('Idempotency-Key')};
-    if(params.has('stale'))return Response.json({error:'سابقه تغییر کرده است.'},{status:409});
+    if(params.has('stale') && body.expectedRateIdentity!=='replacement')return Response.json({error:'سابقه تغییر کرده است.',code:'MODULE_RATE_STALE'},{status:409});
     history.push({...body,actorName:'مدیر دوم',createdAt:'2026-11-11T12:00:00Z',revision:2});
     return Response.json({ok:true});
    }
    const product=url.searchParams.get('productName');
-   return Response.json({products,modules:product?[{label:'مرحله مشترک',history:product===products[0]?history:[]}]:[]});
+   return Response.json({products,modules:product?[{label:'مرحله مشترک',rateIdentity:params.has('stale')&&window.localRate?'replacement':'first-stage',history:product===products[0]?history:[]}]:[]});
   }
   if(init.method==='POST'){window.localReview=JSON.parse(init.body);return Response.json({ok:true});}
   const offset=url.searchParams.has('cursor')?100:0;

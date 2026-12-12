@@ -15,7 +15,7 @@ test('ModuleForm preserves requested module and submitted identity across delaye
   for(const width of [1440,390])await t.test(`selection and POST at ${width}px`,async()=>{
     const page=await browser.newPage({viewport:{width,height:1000}});try{
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
-      await page.route('**/api/module-records**',async route=>{const url=new URL(route.request().url()),product=url.searchParams.get('optionsFor');if(!product)return route.fallback();const labels=product==='استپلر 60P'?['QC مرحلهٔ نهایی','ربات سوزن']:['پیش تولید ماژول 1 سایز 5','تست نشتی'];await route.fulfill({json:{active:true,versionId:'LOCAL-TEST',routes:labels.map(label=>({label,title:label,group:'main',parts:[]}))}})});
+      await page.route('**/api/module-records**',async route=>{const url=new URL(route.request().url()),product=url.searchParams.get('optionsFor');if(!product)return route.fallback();const labels=product==='استپلر 60P'?['QC مرحلهٔ نهایی','ربات سوزن']:['پیش تولید ماژول 1 سایز 5','تست نشتی'];await route.fulfill({json:{active:true,versionId:'LOCAL-TEST',routes:labels.map(label=>({label,rateIdentity:'route-'+label,title:label,group:'main',parts:[]}))}})});
       await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/module-transition.html');
       const mode=page.getByRole('group',{name:'نوع ثبت جدید'});if(await mode.count())await mode.getByRole('button',{name:'ثبت آمار',exact:true}).click();
       const form=page.locator('.module-form'),product=form.locator('select').filter({has:page.locator('option[value="استپلر 60P"]')}),mod=form.locator('select[name="moduleName"]');

@@ -1,5 +1,6 @@
 import source from '../data/assembly-module-source.json' with {type:'json'};
 import {buildAssemblyModuleDefinitions,validateAssemblyModuleDefinitions} from './assembly-module-definitions.mjs';
+import {eligibleAssemblyModules} from './assembly-module-eligibility.mjs';
 const defaults=buildAssemblyModuleDefinitions(source);
 // The version pins both the three-file snapshot and owner-approved overrides.
 export const BUNDLED_MODULE_REVISION='assembly-owner-14050814-v1';
@@ -20,6 +21,33 @@ export async function readModuleComponentCatalog(db){
  const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='inventory_catalog'").first();
  if(!exists)return [];
  return (await db.prepare("SELECT id,code,name,base_unit AS unit FROM inventory_catalog WHERE is_active=1 AND base_unit='عدد' ORDER BY code,name,id").all()).results;
+}
+// Rates and production documents are keyed by stage label. A label must not switch owners
+// while the editor is open or between the validation and the revision write.
+async function rateLabelGuard(db,previous,modules){
+ const labels=new Set();
+ for(const next of modules){
+  const before=previous.get(next.id);
+  const old=before?.displayName||before?.name,label=next.displayName||next.name;
+  if(old===label)continue;
+  if(old)labels.add(old);
+  labels.add(label);
+ }
+ if(!labels.size)return null;
+ const {results:tables}=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('module_rate_history','module_records')").all();
+ if(!tables.length)return null;
+ const names=JSON.stringify([...labels]);
+ const query=tables.map(({name})=>`SELECT DISTINCT product_name,module_name FROM ${name} WHERE module_name IN (SELECT value FROM json_each(?))`).join(' UNION ');
+ const args=tables.map(()=>names);
+ const {results}=await db.prepare(query).bind(...args).all();
+ const owner=(definitions,row)=>eligibleAssemblyModules(definitions,row.product_name).find(m=>(m.displayName||m.name)===row.module_name)?.id;
+ const current=[...previous.values()];
+ if(results.some(row=>owner(current,row)!==owner(modules,row)))
+  throw new AssemblyModuleError('تغییر عنوان مرحله‌ای که سابقهٔ نرخ یا سند تولید دارد مجاز نیست.',409,'MODULE_RATE_CONFLICT');
+ // Recheck the actual pairs, since an edit could replace a record at the same count.
+ return db.prepare(`SELECT CASE WHEN NOT EXISTS(${query}
+  EXCEPT SELECT json_extract(value,'$.product_name'),json_extract(value,'$.module_name') FROM json_each(?))
+  THEN 1 ELSE json('ASSEMBLY_DEFINITION_CONFLICT') END`).bind(...args,JSON.stringify(results));
 }
 export async function saveModuleDefinitions(db,user,payload,permissions){
  if(!permissions?.canManage&&!permissions?.canCreate)throw new AssemblyModuleError('مجوز تغییر تعریف ماژول را ندارید.',403,'FORBIDDEN');
@@ -55,9 +83,11 @@ export async function saveModuleDefinitions(db,user,payload,permissions){
   if(!item||item.is_active!==1||item.name!==input.name||item.base_unit!==input.unit)throw new AssemblyModuleError('قطعه انتخاب‌شده فعال نیست یا نام و واحد آن با کاتالوگ مطابقت ندارد.');
   catalogGuards.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_CATALOG_CONFLICT') END").bind(item.id,item.name,item.base_unit));
  }
+ const rateGuard=await rateLabelGuard(db,previous,payload.modules);
  const revisionId='AMREV-'+crypto.randomUUID();
  try{await db.batch([
   definitionRevisionGuard(db,current.revisionId),
+  ...(rateGuard?[rateGuard]:[]),
   ...catalogGuards,
   db.prepare('INSERT INTO assembly_module_revisions(id,parent_revision_id,definitions_json,reason,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?)').bind(revisionId,current.revisionId,JSON.stringify(payload.modules),reason,user.id,user.displayName),
   db.prepare('INSERT INTO assembly_module_head(singleton,revision_id) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET revision_id=excluded.revision_id').bind(revisionId),

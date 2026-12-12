@@ -8,6 +8,7 @@ import { buildModuleContext } from '../app/lib/module-context.mjs';
 import { mergeAssemblyContext } from '../app/lib/assembly-flow.mjs';
 
 async function playwrightModule() {
+  if (process.env.BPA_PLAYWRIGHT_MODULE) return import(process.env.BPA_PLAYWRIGHT_MODULE);
   try { return await import('playwright'); } catch { /* best-effort: failure is intentionally ignored */ }
   const cache = path.join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx');
   for (const folder of await readdir(cache).catch(() => [])) {
@@ -24,7 +25,7 @@ function routeChoices(product) {
   const routes = stapler ? [] : [...base, ...(size === '5' ? [] : ['پیش تولید ولو یک تکه', 'پیش تولید ولو 4 تکه'].map(label => ({ family, label, title: label, group: 'main', parts: [], entityKey: 'trocar:' + label })))];
   if(!stapler&&/دوقلو/.test(product))routes.push({family,label:'بسته بندی سایز '+size+' دوقلو',group:'packaging',parts:[]});
   const flow = { active: true, routes };
-  return { ...flow, routes: mergeAssemblyContext(flow, buildModuleContext(base)) };
+  return { ...flow, routes: mergeAssemblyContext(flow, buildModuleContext(base)).map(row=>({...row,rateIdentity:product+row.label})) };
 }
 
 test('real ModuleForm keeps size-scoped leaks, canonical valve values and packaging operations at desktop and mobile widths', { timeout: 180_000 }, async t => {
@@ -43,7 +44,7 @@ test('real ModuleForm keeps size-scoped leaks, canonical valve values and packag
   let browser;
   t.after(async () => { await browser?.close(); await vite.close(); });
   await vite.listen();
-  browser = await playwright.chromium.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true });
+  browser = await playwright.chromium.launch({ executablePath: process.platform === 'win32' && !process.env.BPA_PLAYWRIGHT_MODULE ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : undefined, headless: true });
   const url = `http://127.0.0.1:${vite.httpServer.address().port}/tests/fixtures/module-regression.html`;
   const directory = path.join(root, 'outputs', 'module-scope-browser'); await mkdir(directory, { recursive: true });
   for (const width of [1440, 390]) await t.test(`module scope at ${width}px`, async () => {
@@ -57,7 +58,7 @@ test('real ModuleForm keeps size-scoped leaks, canonical valve values and packag
       const productChoice=page.getByLabel('محصول',{exact:true});
       await productChoice.locator('option[value="تروکار 5"]').waitFor({state:'attached'});
       const names=await productChoice.locator('option').evaluateAll(rows=>rows.map(row=>row.value).filter(value=>value.startsWith('تروکار')));
-      assert.deepEqual(names,['تروکار 5','تروکار 10','تروکار 12','تروکار 12 اپتیک']);
+      assert.deepEqual(names,['تروکار 10 و 12','تروکار 12 و اپتیکال','تروکار 5','تروکار 10','تروکار 12','تروکار 12 اپتیک']);
       await productChoice.selectOption(product);
       assert.equal(await productChoice.inputValue(),product);
       const mod = page.locator('select[name="moduleName"]');

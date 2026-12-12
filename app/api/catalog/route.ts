@@ -143,16 +143,25 @@ async function assertNoDuplicateBomLine(d1: D1Database, params: { bomRevisionId:
 }
 
 
-async function countProductReferences(d1: D1Database, productName: string) {
-  const candidates = ["production_plans", "production_orders", "workflow_records", "qc_inspections"];
-  const schemaTables=[...candidates,'catalog_identity_events'];
+async function countProductReferences(d1:D1Database,productId:string,productName:string) {
+  const candidates = ["production_plans", "production_orders", "workflow_records", "qc_inspections", "module_records"];
+  const schemaTables=[...candidates,'catalog_identity_events','module_rate_history'];
   const schema = await d1.prepare(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN (${schemaTables.map(() => "?").join(",")})`).bind(...schemaTables).all<{ name: string }>();
   const existingTables = new Set(schema.results.map((row) => row.name));
-  const checks = candidates.filter((table) => existingTables.has(table)).map((table) => d1.prepare(`SELECT COUNT(*) as total FROM ${table} WHERE product_name = ?`).bind(productName));
-  if(existingTables.has('catalog_identity_events'))checks.push(d1.prepare('SELECT COUNT(*) as total FROM catalog_identity_events WHERE product_id IN (SELECT id FROM products WHERE name=?)').bind(productName));
-  if (!checks.length) return 0;
-  const results = await d1.batch(checks);
-  return results.reduce((sum, result) => sum + Number((result.results?.[0] as { total?: number } | undefined)?.total || 0), 0);
+  const checks = candidates.filter(table=>existingTables.has(table)).map(table=>`NOT EXISTS(SELECT 1 FROM ${table} WHERE product_name=?)`);
+  const args=checks.map(()=>productName);
+  if(existingTables.has('catalog_identity_events')){
+    checks.push('NOT EXISTS(SELECT 1 FROM catalog_identity_events WHERE product_id=?)');
+    args.push(productId);
+  }
+  if(existingTables.has('module_rate_history')){
+    checks.push('NOT EXISTS(SELECT 1 FROM module_rate_history WHERE product_key=?)');
+    args.push(JSON.stringify(['product',productId]));
+  }
+  // Evaluate the references in the very batch that removes the BOM and product.
+  return d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE id=? AND name=?)
+    ${checks.map(check=>'AND '+check).join(' ')} THEN 1 ELSE json('PRODUCT_REFERENCED') END`)
+    .bind(productId,productName,...args);
 }
 
 async function readCatalog(d1: D1Database, user?: {id:string}) {
@@ -404,13 +413,18 @@ export async function POST(request: Request) {
       if (!productId) return Response.json({ error: "محصول مشخص نیست." }, { status: 400 });
       const product = await d1.prepare("SELECT name FROM products WHERE id = ?").bind(productId).first<{ name: string }>();
       if (!product) return Response.json({ error: "محصول پیدا نشد." }, { status: 404 });
-      const used = await countProductReferences(d1, product.name);
-      if (used) return Response.json({ error: "این محصول سابقه عملیاتی دارد و قابل حذف دائمی نیست؛ آن را غیرفعال کنید." }, { status: 409 });
-      await d1.batch([
-        d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id IN (SELECT id FROM bom_revisions WHERE product_id = ?)").bind(productId),
-        d1.prepare("DELETE FROM bom_revisions WHERE product_id = ?").bind(productId),
-        d1.prepare("DELETE FROM products WHERE id = ?").bind(productId),
-      ]);
+      try {
+        await d1.batch([
+          await countProductReferences(d1,productId,product.name),
+          d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id IN (SELECT id FROM bom_revisions WHERE product_id = ?)").bind(productId),
+          d1.prepare("DELETE FROM bom_revisions WHERE product_id = ?").bind(productId),
+          d1.prepare("DELETE FROM products WHERE id = ?").bind(productId),
+        ]);
+      } catch(error) {
+        if(error instanceof Error&&/PRODUCT_REFERENCED|malformed JSON/.test(error.message))
+          return Response.json({ error: "این محصول نرخ ثبت‌شده یا سابقه عملیاتی دارد و قابل حذف دائمی نیست؛ آن را غیرفعال کنید." }, { status: 409 });
+        throw error;
+      }
     } else if (action === "deactivate-product" || action === "restore-product") {
       const productId = asText(payload, "productId");
       if (!productId) return Response.json({ error: "محصول مشخص نیست." }, { status: 400 });

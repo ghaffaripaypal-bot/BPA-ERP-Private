@@ -17,6 +17,7 @@ type Band = {minPerHour: number; maxPerHour: number};
 type DatedRate = Band & {effectiveFrom: string};
 type Stage = {
   label: string;
+  rateIdentity: string;
   base?: Band;
   history: (DatedRate & {revision: number; actorName: string; createdAt: string})[];
 };
@@ -42,7 +43,7 @@ function RateEditor() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [effectiveFrom, setDate] = useState("");
-  const [preview, setPreview] = useState<(DatedRate & {key: string}) | null>(null);
+  const [preview, setPreview] = useState<(DatedRate & {key: string; expectedRateIdentity: string; expectedRevision: number}) | null>(null);
   const selected = modules.find(stage => stage.label === moduleName);
   const last = selected?.history.at(-1);
 
@@ -83,13 +84,18 @@ function RateEditor() {
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || saving) return;
+    if (!selected.rateIdentity) {
+      reload();
+      return setError("شناسهٔ محصول و مرحله دریافت نشد. پس از تازه شدن فهرست، دوباره پیش‌نمایش بگیرید.");
+    }
     const fields = new FormData(event.currentTarget);
     const minPerHour = Number(fields.get("minPerHour")), maxPerHour = Number(fields.get("maxPerHour"));
     const validationError = moduleRateError(minPerHour, maxPerHour, effectiveFrom);
     if (validationError) return setError(validationError);
     if (last && effectiveFrom <= last.effectiveFrom) return setError("تاریخ اجرا باید پس از " + displayDigits(last.effectiveFrom) + " باشد.");
     setError("");
-    setPreview({effectiveFrom, minPerHour, maxPerHour, key: crypto.randomUUID()});
+    setPreview({effectiveFrom, minPerHour, maxPerHour, key: crypto.randomUUID(),
+      expectedRateIdentity: selected.rateIdentity, expectedRevision: last?.revision ?? 0});
   }
   async function save() {
     if (!selected || !preview || saving) return;
@@ -100,7 +106,7 @@ function RateEditor() {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: {"Content-Type": "application/json", "Idempotency-Key": key},
-        body: JSON.stringify({action: "set-module-rate", productName, moduleName, ...rate, expectedRevision: last?.revision ?? 0}),
+        body: JSON.stringify({action: "set-module-rate", productName, moduleName, ...rate}),
       });
       const data = await response.json();
       if (!response.ok) {

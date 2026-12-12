@@ -87,7 +87,9 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const storedDefective=await d1.prepare("SELECT details_json FROM record_operation_details WHERE record_type='module' AND record_id=?").bind(before.id).first();
  if(storedDefective?.details_json&&JSON.parse(storedDefective.details_json).forcepsDefect)fail('اصلاح ثبت دارای ضایعات فورسپس تا آماده‌شدن برگشت مستند موجودی مجاز نیست.',409);
  preserveMode(before,input);await preserveConsumption(d1,before,input);
- const context=resolveContext?await resolveContext(before,input):{};
+ const helperRows=(await d1.prepare('SELECT * FROM module_record_helpers WHERE module_record_id=?').bind(before.id).all()).results;
+ const removedLastHelper=helperRows.length>0&&Array.isArray(input.helpers)&&input.helpers.length===0;
+ const context=resolveContext?await resolveContext(before,input,removedLastHelper):{};
  const after={...before,...(context.fields||{})};
  const identityChanged=['module_name','product_name','activity_type','activity_name','work_order'].some(k=>after[k]!==before[k]);
  if(identityChanged&&usesAssemblyMarking(after.product_name,after.module_name))fail('مرحلهٔ لیزر به مشخصات واقعی ردیابی نیاز دارد. آن را از فرم ثبت جدید وارد کنید.',409);
@@ -98,7 +100,6 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  const minutes=time=>/^([01]\d|2[0-3]):[0-5]\d$/.test(time)?Number(time.slice(0,2))*60+Number(time.slice(3)):NaN;
  const start=minutes(after.start_time),end=minutes(after.end_time),elapsed=end>start?end-start:end<start?end+1440-start:0;
  after.actual_minutes=elapsed-after.downtime_minutes;if(!Number.isFinite(start+end)||after.actual_minutes<=0)fail('ساعت شروع، پایان و توقف باید کارکرد مفید مثبت ایجاد کنند.');
- const helperRows=(await d1.prepare('SELECT * FROM module_record_helpers WHERE module_record_id=?').bind(before.id).all()).results;
  let nextHelpers=helperRows;
  if(input.helpers!==undefined){
   if(!Array.isArray(input.helpers)||input.helpers.length>20)fail('فهرست نفرات کمکی معتبر نیست.');

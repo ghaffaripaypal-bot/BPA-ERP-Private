@@ -6,7 +6,7 @@ import {createServer} from 'vite';
 
 const firstModule = 'ربات پوشر';
 const secondModule = 'ربات سوزن';
-const routes = [firstModule, secondModule].map(label => ({label,title:label,group:'main',parts:[]}));
+const routes = [firstModule, secondModule].map(label => ({label,rateIdentity:'route-'+label,title:label,group:'main',parts:[]}));
 const issues = ['کسری قطعهٔ اول', 'کسری قطعهٔ دوم'];
 const blockedIssue = 'شناسنامهٔ قطعهٔ دیگری در مسیر دوم معتبر نیست.';
 const digits = value => String(value).replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit));

@@ -25,7 +25,7 @@ window.fetch=async(input,init)=>{
     const product=url.searchParams.get('optionsFor')!;state.requests.push(product);
     if(state.held.has(product))await new Promise<void>(resolve=>state.pending.push({product,resolve}));
     const labels=product==='استپلر 60P'?['QC مرحلهٔ نهایی','ربات سوزن']:['پیش تولید ماژول 1 سایز 5','تست نشتی'];
-    return Response.json({active:true,versionId:'LOCAL-TEST',routes:labels.map(label=>({label,title:label,group:'main',parts:[]}))});
+    return Response.json({active:true,versionId:'LOCAL-TEST',routes:labels.map(label=>({label,rateIdentity:'route-'+label,title:label,group:'main',parts:[]}))});
   }
   if(path==='/api/payroll')return Response.json({personnel,shifts});
   if(path==='/api/master-definitions')return Response.json({definitions:[]});

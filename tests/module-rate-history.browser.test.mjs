@@ -79,7 +79,7 @@ for(const width of [1440,390])test('Dated rate preview, controls, supervisor fil
   await panel.getByText('مدیر دوم',{exact:true}).waitFor();
   const {body,key}=await page.evaluate(()=>window.localRate);
   assert.ok(key);
-  assert.deepEqual(body,{action:'set-module-rate',productName:'محصول الف',moduleName:'مرحله مشترک',minPerHour:110,maxPerHour:120,effectiveFrom:'1405/09/01',expectedRevision:1});
+  assert.deepEqual(body,{action:'set-module-rate',productName:'محصول الف',moduleName:'مرحله مشترک',minPerHour:110,maxPerHour:120,effectiveFrom:'1405/09/01',expectedRevision:1,expectedRateIdentity:'first-stage'});
   await image(panel,'history');
   await panel.locator('[name=rateProduct]').selectOption('محصول ب');
   await panel.locator('[name=rateModule]').selectOption('مرحله مشترک');
@@ -130,6 +130,18 @@ for(const width of [1440,390])test('Dated rate preview, controls, supervisor fil
   assert.equal(await save.count(),0);
   assert.match(await panel.innerText(),/سابقه تغییر کرده است/);
   assert.equal(await page.evaluate(()=>window.reportCalls.filter(url=>url.includes('rateHistory')&&url.includes('productName')).length),2);
+  const rejected=await page.evaluate(()=>window.localRate);
+  assert.equal(rejected.body.expectedRateIdentity,'first-stage');
+  await date.fill('1405/09/01');
+  await min.fill('۱۱۰');
+  await max.fill('۱۲۰');
+  await preview.click();
+  await save.click();
+  await panel.getByText('مدیر دوم',{exact:true}).waitFor();
+  const retried=await page.evaluate(()=>window.localRate);
+  assert.equal(retried.body.expectedRateIdentity,'replacement');
+  assert.equal(retried.body.expectedRevision,rejected.body.expectedRevision);
+  assert.notEqual(retried.key,rejected.key);
   await page.goto(base.split('?')[0]+'?review&reviewReported&unknownTime');
   await page.locator('[name=reviewStatus]').selectOption('no_standard');
   assert.equal(await panel.count(),0);
@@ -146,11 +158,23 @@ for(const width of [1440,390])test('Module form selects the rate by work date '+
   page.on('pageerror',error=>errors.push(error.message));
   const moduleName='ربات پوشر';
   let month;
+  const posts=[],keys=[];
   await page.route('**/api/**',route=>{
    const url=new URL(route.request().url());
+   if(url.pathname==='/api/payroll')return route.fulfill({json:{personnel:[{id:'P',fullName:'اپراتور آزمون',personnelNo:'P',department:'مونتاژ',jobTitle:'اپراتور مونتاژ',isActive:1}],shifts:[{id:'S',name:'شیفت',code:'1',startTime:'07:00',endTime:'17:00',isActive:1}]}});
+   if(url.pathname==='/api/module-records'&&route.request().method()==='POST'){
+    const body=route.request().postDataJSON();
+    if(body.action==='preview-inventory')return route.fulfill({json:{preview:{issues:[]}}});
+    posts.push(body);
+    const key=route.request().headers()['idempotency-key'];
+    keys.push(key);
+    const headers={'Idempotency-Key':key,'Idempotency-Status':posts.length===1?'rejected':'committed'};
+    if(posts.length===1)return route.fulfill({status:409,headers,json:{code:'MODULE_RATE_STALE',error:'هویت محصول تغییر کرده است.'}});
+    return route.fulfill({status:201,headers,json:{record:{id:'TEST-SAVED'}}});
+   }
    if(url.searchParams.has('optionsFor'))return route.fulfill({json:{
-    active:true,routes:[{label:moduleName,title:moduleName,group:'main',parts:[],observationOnly:true}],
-    rateHistory:[{moduleName,effectiveFrom:month+'01',minPerHour:120,maxPerHour:130},
+    active:true,routes:[{label:moduleName,title:moduleName,group:'main',parts:[],observationOnly:true,operationalInformationOnly:true,rateIdentity:posts.length?'new-id':'old-id'}],
+    rateHistory:[{moduleName,effectiveFrom:month+'01',minPerHour:posts.length?90:120,maxPerHour:posts.length?115:130},
       {moduleName,effectiveFrom:month+'02',minPerHour:110,maxPerHour:120}],
    }});
    return route.fulfill({json:{personnel:[],shifts:[],definitions:[],records:[],items:[],products:[],warehouses:[],events:[],policy:{}}});
@@ -169,6 +193,39 @@ for(const width of [1440,390])test('Module form selects the rate by work date '+
   }
   await noOverflow(page);
   await assessment.screenshot({path:join(artifactRoot,'module-form-'+width+'.png')});
+  await form.locator('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click();
+  await page.locator('[data-personnel-id="P"]').click();
+  await form.locator('#module-total-count').fill('228');
+  await form.locator('#module-healthy-count').fill('228');
+  const submit=form.getByRole('button',{name:'ثبت نهایی فرم',exact:true});
+  await form.getByRole('button',{name:'ذخیره پیش‌نویس',exact:true}).click();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('bpa-module-draft-operational-usr-azizi')).rateIdentity),'old-id');
+  await submit.click();
+  await page.getByText('هویت محصول تغییر کرده است.',{exact:true}).first().waitFor({timeout:5000});
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].expectedRateIdentity,'old-id');
+  await assessment.getByText(/۹۰ تا ۱۱۵/).waitFor();
+  assert.ok(await submit.isDisabled());
+  await noOverflow(page);
+  const confirm=form.getByRole('button',{name:'محصول و مرحله را بررسی کردم'});
+  await confirm.locator('..').screenshot({path:join(artifactRoot,'replacement-'+width+'.png')});
+  await page.reload();
+  await confirm.waitFor({timeout:8000});
+  assert.ok(await submit.isDisabled(),'automatic draft must keep the original identity');
+  await form.getByRole('button',{name:'بازیابی پیش‌نویس',exact:true}).click();
+  await confirm.waitFor({timeout:8000});
+  assert.ok(await submit.isDisabled(),'manual draft must keep the original identity');
+  await assessment.getByText(/۹۰ تا ۱۱۵/).waitFor();
+  assert.equal(posts.length,1);
+  await confirm.click();
+  await Promise.all([page.waitForResponse(r=>r.url().includes('module-records')&&r.status()===201,{timeout:5000}),submit.click()]);
+  assert.equal(posts.length,2);
+  assert.ok(keys[0]&&keys[1]);
+  assert.notEqual(keys[0],keys[1]);
+  assert.equal(posts[1].expectedRateIdentity,'new-id');
+  assert.equal(posts[1].expectedRateDate,posts[0].expectedRateDate);
+  assert.equal(posts[1].healthyCount,posts[0].healthyCount);
+  assert.equal(Number(posts[1].healthyCount),228);
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

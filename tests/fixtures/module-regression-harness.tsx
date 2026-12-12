@@ -48,7 +48,7 @@ window.fetch = async (input, init) => {
   if (path.startsWith("/api/module-records?optionsFor=")) {
     const product = decodeURIComponent(new URL(path, "http://localhost").searchParams.get("optionsFor") || "");
     const labels = product.includes("هموکلیپس") ? ["ماژول مونتاژ Large", "ماژول چسب Large"] : product.includes("تروکار") ? ["ماژول ۳"] : ["ربات پوشر"];
-    return Response.json({ active: true, versionId: "LOCAL-TEST", routes: labels.map(label => ({ label, title: label, group: "main", parts: [] })) });
+    return Response.json({ active: true, versionId: "LOCAL-TEST", routes: labels.map(label => ({ label, rateIdentity:product+label, title: label, group: "main", parts: [] })) });
   }
   if (path === "/api/master-definitions") return Response.json({ definitions: [] });
   if (path === "/api/payroll") return Response.json({ personnel, shifts });

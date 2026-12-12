@@ -329,14 +329,29 @@ export function ModuleForm({
   const readyStatisticsHint=!module||module===READY_PACKAGING_STATISTICS_MODULE
     ? 'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.'
     : forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود.':'این ثبت فقط آمار فعالیت و کارکرد است و گردش انبار ندارد.';
-  const [flowOptions,setFlowOptions]=useState<{rateHistory?:ModuleRate[];productName:string;recordMode:string;active:boolean;fireQcSources?:Array<{id:string;healthyCount:number;workDate:string}>;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId?:string;sourceCountId?:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];wasteParts?:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;requiresOperationalHolder?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
+  const [flowOptions,setFlowOptions]=useState<{rateHistory?:ModuleRate[];productName:string;recordMode:string;active:boolean;fireQcSources?:Array<{id:string;healthyCount:number;workDate:string}>;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId?:string;sourceCountId?:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;rateIdentity?:string;title:string;group:string;parts:string[];wasteParts?:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;requiresOperationalHolder?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowRefresh,setFlowRefresh]=useState(0);
   const [loadedFlowRefresh,setLoadedFlowRefresh]=useState(0);
   const [flowError,setFlowError]=useState('');
-  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions(current=>current.productName===productName&&current.recordMode===selectedRecordMode?current:{productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled){setFlowOptions({...d,productName,recordMode:selectedRecordMode});setLoadedFlowRefresh(flowRefresh);}}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly,flowRefresh]);
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions(current=>current.productName===productName&&current.recordMode===selectedRecordMode?current:{productName,recordMode:selectedRecordMode,active:false,routes:[]});if(!productName||isSupportActivity)return;setLoadedFlowRefresh(-1);fetch('/api/module-records?optionsFor='+encodeURIComponent(productName)+(statisticsOnly?'&recordMode='+RECORD_MODE_STATISTICS:''),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled){setFlowOptions({...d,productName,recordMode:selectedRecordMode});setLoadedFlowRefresh(flowRefresh);}}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity,selectedRecordMode,statisticsOnly,flowRefresh]);
   // Old-product routes must never drive selection during the new product's render.
   const productFlowOptions=flowOptions.productName===productName&&flowOptions.recordMode===selectedRecordMode?flowOptions:null;
   const selectedRoute=productFlowOptions?.routes.find(r=>r.label===module);
+  // A legacy draft has no identity (null) and needs review. Only a fresh selection
+  // made before the server responded ("") may pick up the first returned identity.
+  const [previewIdentity,setPreviewIdentity]=useDraftState<string|null>(moduleDraftId,"rateIdentity",null);
+  const routeIdentity=selectedRoute?.rateIdentity;
+  useEffect(()=>{
+    if(!moduleDraft.hydrating && previewIdentity==="" && routeIdentity && loadedFlowRefresh===flowRefresh)
+      setPreviewIdentity(routeIdentity);
+  },[moduleDraft.hydrating,previewIdentity,routeIdentity,loadedFlowRefresh,flowRefresh,setPreviewIdentity]);
+  const refreshFlow=()=>{
+    setInventoryPreview(null);
+    setFlowRefresh(n=>n+1);
+  };
+  const reviewingRoute=!isSupportActivity && !!module && (
+    loadedFlowRefresh!==flowRefresh || !routeIdentity || previewIdentity!==routeIdentity
+  );
   const selectedDefinition=selectedRoute?.definitionId?selectedRoute:undefined;
   const assemblyObservation=statisticsOnly&&Boolean(selectedRoute?.observationOnly);
   const operationalObservation=!statisticsOnly&&Boolean(selectedRoute?.operationalInformationOnly&&(selectedRoute.observationOnly||module==='چاپ قطعات'));
@@ -524,7 +539,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       moduleDraftKey,
       JSON.stringify({
-        version: 8, printedPartCode, recordMode: statisticsOnly ? RECORD_MODE_STATISTICS : 'operational', supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
+        version: 8, workDate, rateIdentity:previewIdentity || null, printedPartCode, recordMode: statisticsOnly ? RECORD_MODE_STATISTICS : 'operational', supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -573,6 +588,8 @@ export function ModuleForm({
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       pendingDraftFields.current={product:saved.productName,module:String(saved.module||''),values:Object.fromEntries(Object.entries(saved.values||{}).filter(([name])=>name.startsWith('trace')||name.startsWith('moduleReference:')||name==='reusableHolderItemId'))};
       setProductName(saved.productName); setModule(String(saved.module || ""));
+      setPreviewIdentity(typeof saved.rateIdentity==="string" && saved.rateIdentity || null);
+      if(typeof saved.workDate==="string")setWorkDate(saved.workDate);
       setPrintedPartCode(typeof saved.printedPartCode==='string'?saved.printedPartCode:"");
       const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
       setTotal(count(saved.total)); setHealthy(count(saved.healthy)); setRepairRequired(count(saved.repairRequired)); setRepairedCorrected(count(saved.repairedCorrected));
@@ -607,10 +624,10 @@ export function ModuleForm({
   useEffect(()=>{const form=draftForm.current;if(!form)return;const clearLegacy=()=>{try{localStorage.removeItem(moduleDraftKey);setDraftAvailable(false);}catch{/* The automatic store still reports storage errors. */}};form.addEventListener('bpa:form-draft-cleared',clearLegacy);return()=>form.removeEventListener('bpa:form-draft-cleared',clearLegacy);},[moduleDraftKey,draftRevision]);
   const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
 
-  const clearModuleEntry=()=>{setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setDefectiveCount(0);setDefectiveSourceId("");setDefectiveStock(null);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setReviewAttempted(false);setDraftRevision(value=>value+1);};
+  const clearModuleEntry=()=>{setPreviewIdentity("");setPrintedPartCode("");setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setDefectiveCount(0);setDefectiveSourceId("");setDefectiveStock(null);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setReviewAttempted(false);setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if(saving)return;
+    if(saving||reviewingRoute)return;
     setError("");
     if(reviewIssues.length){setReviewAttempted(true);focusReviewTarget(draftForm.current,reviewIssues[0].target);return;}
     setReviewAttempted(false);
@@ -664,6 +681,7 @@ export function ModuleForm({
           ),
           wasteRows: isSupportActivity ? [] : wasteRows,
           needleType: !isSupportActivity && ["ربات سوزن","QC سوزن"].includes(module) ? form.get("needleType") : "",
+          expectedRateIdentity: isSupportActivity ? undefined : previewIdentity,
           expectedRateDate: isSupportActivity || helpers.length ? undefined : performanceStandard?.effectiveFrom || "",
           performanceMinPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
@@ -677,7 +695,7 @@ export function ModuleForm({
         record?: { id?: string;consumption?:ProductionConsumption|null };
       };
       if (!response.ok) {
-        if (data.code === "MODULE_RATE_STALE") setFlowRefresh(n => n + 1);
+        if (data.code === "MODULE_RATE_STALE") refreshFlow();
         setErrors(moduleIssues(data, 'ثبت فرم انجام نشد.'));
         return;
       }
@@ -821,7 +839,7 @@ export function ModuleForm({
                 <option value="support">فعالیت جانبی / پشتیبان</option>
               </select>
             </label>
-            {productFlowOptions?.strictModules&&productFlowOptions.definitionRevisionId&&<><button type="button" className="secondary" onClick={()=>{setInventoryPreview(null);setFlowRefresh(n=>n+1);}}>تازه‌سازی تعریف و مراجع ماژول</button><p className="form-hint">ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود. کسری موجودی ثبت را متوقف می‌کند؛ مواد مراحل قبل دوباره مصرف نمی‌شوند.</p></>}
+            {productFlowOptions?.strictModules&&productFlowOptions.definitionRevisionId&&<><button type="button" className="secondary" onClick={refreshFlow}>تازه‌سازی تعریف و مراجع ماژول</button><p className="form-hint">ورودی‌های مستقیم همین ماژول مصرف و خروجی نیمه‌ساخته ثبت می‌شود. کسری موجودی ثبت را متوقف می‌کند؛ مواد مراحل قبل دوباره مصرف نمی‌شوند.</p></>}
             {operationalObservation&&module==='QC قفل'&&<label>مرجع QC فایر سالم<select name="fireQcRecordId" required defaultValue=""><option value="">انتخاب ثبت فایر</option>{productFlowOptions?.fireQcSources?.map(source=><option key={source.id} value={source.id}>{source.id} · {source.workDate} · سالم {formatNumber(source.healthyCount)}</option>)}</select></label>}
             {(selectedDefinition?.references||[]).map(name=><label key={name}>مرجع {name}<select name={'moduleReference:'+name} required defaultValue=""><option value="">انتخاب مرجع واقعی</option>{productFlowOptions?.referenceOptions?.filter(r=>r.name===name).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>)}
             {(selectedRoute?.requiresOperationalHolder||selectedDefinition?.reusePredecessor)&&<label>هولدر برگشتی · ۱ عدد برای هر واحد<select name={selectedRoute?.requiresOperationalHolder?'operationalHolderItemId':'reusableHolderItemId'} defaultValue="" required><option value="">انتخاب شمارش مصوب یا رسید دمونتاژ</option>{productFlowOptions?.reusableSources?.filter(r=>r.sourceCountId||r.receiptId&&r.moduleName===(selectedDefinition?.reusePredecessor||'دمونتاژ کارتریج')).map(r=><option key={r.itemId} value={r.itemId}>{r.label}</option>)}</select><small>ضریب هولدر ماده خام در فرمول صفر می‌ماند؛ هولدر برگشتی یک‌بار به این مونتاژ منتقل می‌شود.</small></label>}
@@ -1233,6 +1251,13 @@ export function ModuleForm({
           </label>
           </fieldset>
           <p className="form-hint">{reviewIssues.length?`${formatNumber(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ تاریخ و شیفت را بازبینی کنید."}</p>
+          {reviewingRoute && <div className="form-error" role="alert">
+            {flowError ? <>{flowError} <button type="button" className="secondary" onClick={refreshFlow}>تلاش دوباره</button></>
+              : loadedFlowRefresh!==flowRefresh ? "در حال دریافت محصول و مرحله…"
+              : !routeIdentity ? <>محصول یا مرحله در دسترس نیست. انتخاب را بازبینی کنید. <button type="button" className="secondary" onClick={refreshFlow}>تازه‌سازی</button></>
+              : <>{previewIdentity?"شناسهٔ محصول یا مرحله تغییر کرده است.":"پیش‌نویس شناسهٔ معتبر ندارد."} پیش از ثبت، {productName}، {module} و نرخ روز کار را بررسی کنید.{" "}
+                <button type="button" className="secondary" onClick={()=>{setPreviewIdentity(routeIdentity);setErrors([]);}}>محصول و مرحله را بررسی کردم</button></>}
+          </div>}
           {forcepsQC && errors.length > 0 && <div className="form-error" role="alert"><ul>{errors.map(issue => <li key={issue}>{issue}</li>)}</ul></div>}
           <div className="form-actions">
             <button
@@ -1247,7 +1272,7 @@ export function ModuleForm({
               className="primary"
               type="submit"
               disabled={
-                saving ||
+                saving || reviewingRoute ||
                 (!isSupportActivity && (!countsBalanced || !correctedCountValid || previousModuleReturnDetailTotal !== previousModuleReturn))
               }
             >

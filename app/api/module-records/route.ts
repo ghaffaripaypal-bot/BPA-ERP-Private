@@ -13,7 +13,7 @@ import {canExposeModulePersonCodes} from '../../lib/module-labor-report-policy.m
 import {optionalConsumptionStatements,readConsumption as readLegacyConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {readModuleListConsumptions} from '../../lib/module-list-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
-import {previewRates,rateCatalog,saveModuleRate,workRate} from '../../lib/module-rate-store.mjs';
+import {previewRates,rateCatalog,saveModuleRate,staleRateIdentity,workRate} from '../../lib/module-rate-store.mjs';
 import {reportDate} from '../../lib/management-report-filters.mjs';
 import {nextPerformanceState} from '../../lib/assembly-performance-review.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
@@ -400,7 +400,8 @@ async function rateRoutes(d1:D1Database,productName:string){
    if(isSharedTrocar(productName)&&/بسته.?بندی/.test(route.label))continue;
    options.set(route.label,route);
  }
- return [...options.values()];
+ const definitionRevisionId='definitionRevisionId' in stats&&stats.schemaReady?stats.definitionRevisionId:undefined;
+ return [...options.values()].map(option=>({...option,definitionRevisionId}));
 }
 
 async function moduleProductNames(d1:D1Database,productName:string){
@@ -409,7 +410,7 @@ async function moduleProductNames(d1:D1Database,productName:string){
  return results.filter(row=>activityProductMatches(row.name,productName)).map(row=>row.name);
 }
 
-async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id:string}){
+async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id:string},removedLastHelper:boolean){
  const next=(key:string,oldKey:string)=>String(input[key]??before[oldKey]??'').trim();
  const activityType=next('activityType','activity_type'),activityName=activityType==='support'?next('activityName','activity_name'):'';
  if(!['support','production'].includes(activityType)||activityType==='support'&&!supportActivities.includes(activityName))throw new ProductionRevisionError('نوع یا نام فعالیت معتبر نیست.');
@@ -446,7 +447,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
  if((workOrder!==before.work_order||productName!==before.product_name)&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
  const oldParts=decodeModuleDetails(before.scrap_details);
  const workDate=next('workDate','work_date');
- const renewRate=identityChanged||reportDate(workDate)!==reportDate(before.work_date);
+ const renewRate=identityChanged||reportDate(workDate)!==reportDate(before.work_date)||(activityType==='production'&&removedLastHelper);
  const {standard,guard:activeProductGuard}=activityType==='production'&&renewRate
    ?await workRate(d1,productName,selected,workDate):{};
  return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(renewRate?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},activeProductGuard,printingParts:selected?.printingParts||[],observationWasteAllowed:Boolean(selected?.wasteParts?.length),wasteParts:[...moduleWasteParts(productName,moduleName,modules),...(!readyContext&&!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
@@ -508,10 +509,11 @@ export async function GET(request: Request) {
       const revisionOptions=params.get('forRevision')==='1';
       const flow=mode==='operational'?await operationalModuleOptions(d1,optionsFor,true):await moduleFlowOptions(d1,optionsFor,mode);
       const routes=mode==='operational'?flow.routes:await approvedModuleContext(d1,optionsFor,flow,[],mode);
-      return Response.json({...flow,rateHistory:await previewRates(d1,optionsFor),routes:routes.filter((route:ModuleOption)=>
+      const visible=routes.filter((route:ModuleOption)=>
         (revisionOptions||(!isRetiredNewModuleOption(optionsFor,route.label)&&!isSharedTrocarLabelAttachment(optionsFor,route.label)))&&
         !(isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS&&isReadyExtraActivity(route.label))
-      )});
+      );
+      return Response.json({...flow,...await previewRates(d1,optionsFor,visible)},{headers:{'Cache-Control':'private, no-store'}});
     }
     let cursor: string[] = [];
     const rawCursor = params.get("cursor");
@@ -682,9 +684,10 @@ export async function POST(request: Request) {
           if(!identityChanged&&!stage)return [];
           if(restored.size&&!identityChanged&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
           return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged,fallbackPackingRevision});
-        }, (statements,result)=>operation.commit(statements,result), (before,input)=>moduleRevisionContext(d1,before,input,user));
+        }, (statements,result)=>operation.commit(statements,result), (before,input,removedLastHelper)=>moduleRevisionContext(d1,before,input,user,removedLastHelper));
         return Response.json({id});
-      },async result=>Response.json({...result,replayed:true}));
+      },async result=>Response.json({...result,replayed:true}),
+      'ویرایش ذخیره نشد. فهرست را تازه کنید و نسخهٔ سند، نرخ روز کار و موجودی مرتبط را بررسی کنید.');
     }
     await requireRolePermission(user, "module", "record");
     if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
@@ -908,8 +911,10 @@ export async function POST(request: Request) {
       operationDetails.forcepsDefect=plan.receipt;defectiveStatements=plan.statements;
     }
     const individual=!isSupportActivity&&!helperRows.length;
-    const {standard,guard:rateGuard}=individual?await workRate(d1,text('productName'),selectedRoute,workDate):{};
-    if(individual&&payload.expectedRateDate!==undefined&&payload.expectedRateDate!==(standard?.effectiveFrom||''))
+    const previewed=!isSupportActivity&&(payload.expectedRateIdentity!==undefined||payload.expectedRateDate!==undefined);
+    const {standard,guard:rateGuard,identity}=!isSupportActivity?await workRate(d1,text('productName'),selectedRoute,workDate,individual):{};
+    if(previewed&&(!identity||payload.expectedRateIdentity!==identity))return staleRateIdentity();
+    if(individual&&previewed&&payload.expectedRateDate!==(standard?.effectiveFrom||''))
       return Response.json({error:'نرخ این روز تغییر کرد. پیش‌نمایش را تازه و دوباره بررسی کنید.',code:'MODULE_RATE_STALE'},{status:409});
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
@@ -975,7 +980,8 @@ export async function POST(request: Request) {
 
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record:record?{...record,consumption:await readConsumption(d1,id)}:record }, { status: 201 });
-    }, async result => {const record=await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first();return Response.json({record:record?{...record,consumption:await readConsumption(d1,result.id)}:record,replayed:true});});
+    }, async result => {const record=await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first();return Response.json({record:record?{...record,consumption:await readConsumption(d1,result.id)}:record,replayed:true});},
+    'ثبت انجام نشد. فهرست را تازه کنید و محصول، مرحله، نرخ روز کار، موجودی و خروجی مرتبط را بررسی کنید.');
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
     if(error instanceof AssemblyModuleError)return Response.json({error:error.message,code:error.code,...error.details},{status:error.status});
     if(error instanceof ModuleInventoryPlanError)return Response.json({error:error.message,issues:error.issues},{status:error.status});
