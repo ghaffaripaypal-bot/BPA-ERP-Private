@@ -1,0 +1,52 @@
+.module-rate-panel {
+  min-inline-size: 0;
+  overflow: visible;
+}
+.module-rate-panel summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 10px;
+}
+.module-rate-editor {
+  display: grid;
+  gap: 1rem;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.module-rate-editor .rate-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.8rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.module-rate-editor :is(form, label, .jalali-picker, input, select) {min-inline-size: 0}
+.module-rate-editor :is(button, input, select) {min-height: 44px}
+.module-rate-editor button.primary {
+  background: var(--accent, #075e70);
+  color: var(--on-accent, white);
+  padding-inline: 1.25rem;
+}
+.module-rate-editor .rate-history {list-style: none; padding: 0}
+.module-rate-editor .rate-history li {
+  border-block-start: 1px solid var(--border, #b5cbd6);
+  padding-block: .6rem;
+  display: grid;
+  gap: .35rem;
+  grid-template-columns: 1fr 1fr 1fr 1.5fr;
+}
+.module-rate-editor :is(form, .rate-preview) {
+  display: grid;
+  gap: 1rem;
+}
+.module-rate-editor .rate-preview {
+  border-inline-start: .25rem solid var(--accent, #075e70);
+  padding-inline-start: .8rem;
+}
+.module-rate-editor :is(form, .rate-preview) > button {justify-self: start}
+@media (max-width: 700px) {
+  .module-rate-editor .rate-history li {grid-template-columns: 1fr 1fr}
+  .module-rate-editor :is(form, .rate-preview) > button {width: 100%}
+}

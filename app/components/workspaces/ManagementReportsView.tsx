@@ -1,4 +1,6 @@
 "use client";
+import {moduleRateBand} from "./module-rate-format";
+import {ModuleRatePanel} from "./ModuleRatePanel";
 import {authorizedPrint} from '../../lib/access-output-client.mjs';
 import {TehranMonthlyCardex} from '../../sections/TehranMonthlyCardex';
 
@@ -797,6 +799,7 @@ export function ManagementReportsView({
               "پیش از تأیید و بررسی زمان",
             )}
           </div>
+          <ModuleRatePanel user={currentUser}/>
           <ModulePerformanceSummary months={months} days={days}/>
           <article className="panel table-panel">
             <div className="panel-head">
@@ -844,7 +847,7 @@ export function ManagementReportsView({
                         <td>
                           {minimum===null||maximum===null?"—":<>
                             {performanceNumber(minimum)} تا {performanceNumber(maximum)}
-                            <small className="table-subline">ساعتی {performanceNumber(row.performanceMinPerHour)} تا {performanceNumber(row.performanceMaxPerHour)}</small>
+                            <small className="table-subline">ساعتی {moduleRateBand(row.performanceMinPerHour, row.performanceMaxPerHour)}</small>
                           </>}
                         </td>
                         <td

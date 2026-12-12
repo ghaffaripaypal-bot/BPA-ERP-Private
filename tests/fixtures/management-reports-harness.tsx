@@ -11,7 +11,7 @@ const params=new URLSearchParams(location.search),tab=params.get('report')||'pro
 const reviewRecords=[{id:'R1',operatorName:'پرسنل الف',productName:'محصول الف',moduleName:'آزمایشی',workDate:'1405/07/21',actualMinutes:120,healthyCount:10,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'pending_supervisor'},{id:'R2',operatorName:'پرسنل ب',productName:'محصول ب',moduleName:'آزمایشی',workDate:'1405/06/20',actualMinutes:120,healthyCount:9,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'approved'}];
 if(params.has('reviewReported')){
  reviewRecords.push(
-  {id:'REVIEW-OPEN',operatorName:'ثبت بدون استاندارد',productName:'محصول الف',moduleName:'مرحله فاقد استاندارد',activityType:'production',workDate:'1405/07/21',actualMinutes:90,healthyCount:18,performanceMinPerHour:0,performanceMaxPerHour:0,performanceState:'not_applicable'},
+  {id:'REVIEW-OPEN',operatorName:'ثبت بدون استاندارد',productName:'محصول الف',moduleName:'مرحله فاقد استاندارد',activityType:'production',workDate:'1405/07/21',actualMinutes:params.has('unknownTime')?null:90,healthyCount:18,performanceMinPerHour:0,performanceMaxPerHour:0,performanceState:'not_applicable'},
   {id:'REVIEW-TEAM',operatorName:'نفر اصلی',productName:'محصول الف',moduleName:'مرحله گروهی',activityType:'production',workDate:'1405/07/21',actualMinutes:60,healthyCount:30,performanceMinPerHour:0,performanceMaxPerHour:0,performanceState:'not_applicable',helpers:[{personnelId:'HELPER',name:'همکار کمکی',actualMinutes:30}]},
   {id:'REVIEW-SUPPORT',operatorName:'همکار خدمات',productName:'',moduleName:'پاکسازی',activityType:'support',workDate:'1405/07/21',actualMinutes:40,healthyCount:0,performanceMinPerHour:0,performanceMaxPerHour:0,performanceState:'not_applicable'}
  );
@@ -26,10 +26,32 @@ if(params.has('weighted')){
    second,{...shift,id:'W3',endTime:'12:00',performanceState:'pending_supervisor'},
    {...shift,id:'W4',productName:'محصول ب',startTime:'12:00',endTime:'17:00',performanceMinPerHour:0,performanceMaxPerHour:0,performanceState:'not_applicable'});
 }
+const rateManager={id:'LOCAL',roleTitle:'معاونت تولید',accessResolved:true,permissions:['admin','admin:system-owner','factory-manager','module','reports','performance'].map(viewId=>({viewId,canView:1}))};
+const history=[{effectiveFrom:'1405/08/01',minPerHour:120,maxPerHour:130,actorName:'مدیر نمونه',createdAt:'2026-10-10T12:00:00Z',revision:1}];
+if(params.has('rates')){
+ const entry={...reviewRecords[0],moduleName:'مرحله مشترک',healthyCount:228,performanceMinPerHour:110,performanceMaxPerHour:120};
+ reviewRecords.splice(0,reviewRecords.length,
+  {...entry,id:'BEFORE',workDate:'1405/08/30',performanceMinPerHour:120,performanceMaxPerHour:130},
+  {...entry,id:'AFTER'},
+  {...entry,id:'PENDING',startTime:'09:00',endTime:'11:00',performanceState:'pending_supervisor'},
+  {...entry,id:'UNRATED',startTime:'11:00',endTime:'13:00',productName:'محصول ب',performanceState:'not_applicable',performanceMinPerHour:0,performanceMaxPerHour:0});
+}
 window.reportCalls=[];
 window.fetch=async(input,init={})=>{
  const url=new URL(String(input),location.origin);window.reportCalls.push(url.pathname+url.search);
  if(params.has('weighted')&&url.pathname==='/api/module-records'){
+  if(params.has('rates')&&url.searchParams.has('rateHistory')){
+   const products=['محصول الف','محصول ب'];
+   if(init.method==='POST'){
+    const body=JSON.parse(init.body);
+    window.localRate={body,key:new Headers(init.headers).get('Idempotency-Key')};
+    if(params.has('stale'))return Response.json({error:'سابقه تغییر کرده است.'},{status:409});
+    history.push({...body,actorName:'مدیر دوم',createdAt:'2026-11-11T12:00:00Z',revision:2});
+    return Response.json({ok:true});
+   }
+   const product=url.searchParams.get('productName');
+   return Response.json({products,modules:product?[{label:'مرحله مشترک',history:product===products[0]?history:[]}]:[]});
+  }
   if(init.method==='POST'){window.localReview=JSON.parse(init.body);return Response.json({ok:true});}
   const offset=url.searchParams.has('cursor')?100:0;
   return Response.json({records:reviewRecords.slice(offset,offset+100).map(row=>({...row,operatorPersonnelNumber:row.operatorPersonnelId==='A'?'0012':'0023'})),nextCursor:offset?null:'weighted-page2'});
@@ -72,4 +94,4 @@ window.fetch=async(...args)=>{const response=await rawFixtureFetch(...args);if(!
  if(params.has('empty')){for(const key of Object.keys(data))if(Array.isArray(data[key]))data[key]=[];if('target'in data){data.plan_count=0;data.target=0;data.produced=0;data.produced_in_period=0;}}
  if(params.has('unknown')){for(const key of ['records','inspections','items','requests'])for(const row of data[key]||[]){for(const field of ['acceptedCount','repairedCount','scrapCount','acceptedQty','rejectedQty','actualMinutes','healthyCount','performanceMinPerHour','performanceMaxPerHour','currentQty','deliveredKg','consumedKg'])if(field in row)row[field]=null;}if('target'in data){data.target=null;for(const p of data.plans||[])p.target=null;}}
  return Response.json(data,{status:response.status});};
-createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.get('view')==='plan'?<ProductionPlan currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} plans={[{id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30'},{id:'OTHER',planCode:'OTHER-CODE',productName:'نباید انتخاب شود',status:'active'}]} products={[]} revisions={[]} loading={false} loadError="" onChanged={async()=>{}} onRetry={()=>{}}/>:params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',permissions:params.has('weighted')?[{viewId:'module',canView:1},{viewId:'performance',canView:1,canApprove:1}]:[],roleTitle:params.has('reviewReported')?'سرپرست تولید':'مشاهده'}} onChanged={async()=>{}} recordsLoadError={params.has('reviewLoadError')?'خطای آزمایشی دریافت ثبت‌ها':''} canLoadRecords={!params.has('reviewDenied')}/>:<ManagementReportsView currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);
+createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.get('view')==='plan'?<ProductionPlan currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} plans={[{id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30'},{id:'OTHER',planCode:'OTHER-CODE',productName:'نباید انتخاب شود',status:'active'}]} products={[]} revisions={[]} loading={false} loadError="" onChanged={async()=>{}} onRetry={()=>{}}/>:params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',permissions:params.has('weighted')?[{viewId:'module',canView:1},{viewId:'performance',canView:1,canApprove:1}]:[],roleTitle:params.has('reviewReported')?'سرپرست تولید':'مشاهده'}} onChanged={async()=>{}} recordsLoadError={params.has('reviewLoadError')?'خطای آزمایشی دریافت ثبت‌ها':''} canLoadRecords={!params.has('reviewDenied')}/>:<ManagementReportsView currentUser={params.has('rateManager')?rateManager:{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);

@@ -11,7 +11,8 @@ import "../../design-system.css";
 import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
-import {moduleStandard} from '../../lib/production-standards.mjs';
+import {effectiveModuleRate, type ModuleRate} from '../../lib/module-rate-history.mjs';
+import {moduleRateBand} from './module-rate-format';
 import {leakTestParts,supportActivities,supportWorkRequired,disassemblyActivity,activityProductMatches,activityProducts,commonTrocarAssembly,isSharedTrocar,isSharedTrocarLabelAttachment,sharedTrocarName} from '../../lib/production-activity.mjs';
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord,requiresOperationalModuleEntry} from '../../lib/production-record-mode.mjs';
 import {ModuleCancellationControl,ProductionRecordEditor,ProductionEditHistory,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
@@ -57,7 +58,7 @@ import {AssemblyOpeningStock,ComponentProcessing,OperationFeedback,useMasterDefi
 
 type ForcepsStockRow = {id:string;itemName:string;lotNumber:string;sourceReference?:string;availableQty:number;unit:string};
 type ForcepsStockLookup = {productName:string;retry:number;sources:ForcepsStockRow[];error:string};
-type ModuleIssuePayload = { error?: string; issues?: string[] };
+type ModuleIssuePayload = { code?: string; error?: string; issues?: string[] };
 type InventoryPreview = {
   inputs: Array<{ name: string; unit?: string; catalogCode?: string; sourceStage?: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>;
   output: string;
@@ -186,6 +187,7 @@ export function ModuleForm({
   const [physicalMode,setPhysicalMode]=useDraftState(moduleDraftId, "physicalMode", defaultPhysicalMode);
   useEffect(()=>{if(!moduleDraft.hydrating&&!moduleDraft.hasDraft)setPhysicalMode(defaultPhysicalMode);},[currentUser.id,defaultPhysicalMode,moduleDraft.hydrating]);
   const outdatedStatisticsDraft=operationalOnly&&!physicalMode;
+  const [workDate, setWorkDate] = useDraftState(moduleDraftId, "date:workDate", () => toJalaliString(new Date()));
   const [productName, setProductName] = useDraftState(moduleDraftId, "productName", "");
   const [activityType, setActivityType] = useDraftState<"production" | "support">(moduleDraftId, "activityType", "production");
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
@@ -327,7 +329,7 @@ export function ModuleForm({
   const readyStatisticsHint=!module||module===READY_PACKAGING_STATISTICS_MODULE
     ? 'این ثبت فقط آمار بسته‌بندی است؛ عملیات و مصرف واقعی در بخش بسته‌بندی انجام می‌شود.'
     : forcepsQC&&defectiveCount>0?'فورسپس معیوب از ردیف منتخب انبار مونتاژ کسر می‌شود.':'این ثبت فقط آمار فعالیت و کارکرد است و گردش انبار ندارد.';
-  const [flowOptions,setFlowOptions]=useState<{productName:string;recordMode:string;active:boolean;fireQcSources?:Array<{id:string;healthyCount:number;workDate:string}>;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId?:string;sourceCountId?:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];wasteParts?:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;requiresOperationalHolder?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
+  const [flowOptions,setFlowOptions]=useState<{rateHistory?:ModuleRate[];productName:string;recordMode:string;active:boolean;fireQcSources?:Array<{id:string;healthyCount:number;workDate:string}>;strictModules?:boolean;definitionRevisionId?:string;schemaReady?:boolean;trace?:{sources:AssemblyTraceSource[];pairs:AssemblyTracePair[]};reusableSources?:Array<{itemId:string;receiptId?:string;sourceCountId?:string;moduleName:string;available:number;label:string}>;referenceOptions?:Array<{id:string;recordId?:string;itemId?:string;name:string;quantity:number;label:string}>;routes:Array<{label:string;title:string;group:string;parts:string[];wasteParts?:string[];definitionId?:string;kind?:string;observationOnly?:boolean;operationalInformationOnly?:boolean;requiresOperationalHolder?:boolean;references?:string[];reusePredecessor?:string;printingParts?:Array<{code:string;name:string}>}>}>({productName:'',recordMode:'',active:false,routes:[]});
   const [flowRefresh,setFlowRefresh]=useState(0);
   const [loadedFlowRefresh,setLoadedFlowRefresh]=useState(0);
   const [flowError,setFlowError]=useState('');
@@ -414,7 +416,7 @@ export function ModuleForm({
     endTime,
     downtimeMinutes,
   );
-  const performanceStandard = moduleStandard(productName, availableModules.find(row => row.label === module));
+  const performanceStandard = effectiveModuleRate(productFlowOptions?.rateHistory, productName, availableModules.find(row => row.label === module), workDate);
   const performanceOutput = healthy;
   const effectiveHours = actualMinutes / 60;
   const expectedMinimum = performanceStandard
@@ -662,6 +664,7 @@ export function ModuleForm({
           ),
           wasteRows: isSupportActivity ? [] : wasteRows,
           needleType: !isSupportActivity && ["ربات سوزن","QC سوزن"].includes(module) ? form.get("needleType") : "",
+          expectedRateDate: isSupportActivity || helpers.length ? undefined : performanceStandard?.effectiveFrom || "",
           performanceMinPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
@@ -674,6 +677,7 @@ export function ModuleForm({
         record?: { id?: string;consumption?:ProductionConsumption|null };
       };
       if (!response.ok) {
+        if (data.code === "MODULE_RATE_STALE") setFlowRefresh(n => n + 1);
         setErrors(moduleIssues(data, 'ثبت فرم انجام نشد.'));
         return;
       }
@@ -800,7 +804,8 @@ export function ModuleForm({
             <JalaliDatePicker
               label="تاریخ"
               name="workDate"
-              defaultValue={toJalaliString(new Date())}
+              value={workDate}
+              onChange={setWorkDate}
             />
             <label>
               نوع ثبت
@@ -1086,7 +1091,7 @@ export function ModuleForm({
                 {helpers.length > 0
                   ? " برای ثبت چندنفره، استاندارد تیمی یا نفرـساعت باید تأیید شود؛ ارزیابی فردی اعمال نمی‌شود. ثبت آمار و زمان نفرات مجاز است."
                   : performanceStandard
-                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازهٔ اولیه پیش از سرشکن کردن استراحت روزانه: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
+                    ? ` استاندارد: ${moduleRateBand(performanceStandard.minPerHour, performanceStandard.maxPerHour)} عدد سالم در ساعت${performanceStandard.effectiveFrom ? " از " + displayDigits(performanceStandard.effectiveFrom) : ""} · خروجی سالم: ${formatNumber(performanceOutput)} · بازهٔ اولیه پیش از سرشکن کردن استراحت روزانه: ${formatNumber(expectedMinimum)} تا ${formatNumber(expectedMaximum)}`
                     : " برای این ماژول حداقل و حداکثر تعداد سالم در یک ساعت باید تعریف شود؛ برای هر ساعت تعریف جدا لازم نیست. ثبت آمار مجاز است و بدون استاندارد قضاوت عملکرد انجام نمی‌شود."}
               </small>
             </div>

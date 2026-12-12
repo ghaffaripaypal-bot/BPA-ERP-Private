@@ -1,4 +1,6 @@
 "use client";
+import {moduleRateBand} from "./module-rate-format";
+import {ModuleRatePanel} from "./ModuleRatePanel";
 import {modulePerformance, type ModulePerformanceRow} from '../../lib/module-performance.mjs';
 import {laborProduct, laborProductMatches} from '../../lib/module-labor.mjs';
 import {ModulePerformanceSummary,performanceNumber,performanceEffect} from './ModulePerformanceSummary';
@@ -77,7 +79,9 @@ export function ProductionPerformanceReviewView({
     include: (record,index) => (!focusedReview || record.id === focusedReview) &&
       (!legacyRecord || JSON.stringify([record.id,index]) === reviewPerson) &&
       laborProductMatches(record,reviewProduct) &&
-      (!reviewStatus || performanceReviewState(record) === reviewStatus) &&
+      (!reviewStatus || (reviewStatus === "no_standard"
+        ? performanceIneligibilityReason(record) === "no_standard"
+        : performanceReviewState(record) === reviewStatus)) &&
       ((!reviewFrom && !reviewTo) || inReportRange(record.workDate, reviewFrom, reviewTo)),
   }),[records,reviewPerson,reviewProduct,reviewStatus,reviewFrom,reviewTo,focusedReview,legacyRecord]);
   // One decision and one output per source. A person's filter scopes the
@@ -154,15 +158,16 @@ export function ProductionPerformanceReviewView({
         <span className="revision-chip">تأیید انسانی الزامی</span>
       </div>
       {focusedReview&&<div className="panel" role="status">نمایش فقط رکورد ارجاع‌شده از کارهای من؛ جمع‌ها مربوط به همین رکوردند. <button type="button" className="secondary" onClick={()=>setFocusedReview("")}>نمایش همهٔ عملکردها</button></div>}
+      {canLoadRecords && <ModuleRatePanel user={currentUser}/>}
       {canLoadRecords&&<div className="panel report-review-filters no-print">
         <JalaliDatePicker label="از تاریخ عملکرد" name="reviewFrom" value={reviewFrom} onChange={setReviewFrom}/>
         <JalaliDatePicker label="تا تاریخ عملکرد" name="reviewTo" value={reviewTo} onChange={setReviewTo}/>
         <label>پرسنل<select name="reviewPerson" value={reviewPerson} onChange={e=>setReviewPerson(e.target.value)}><option value="">همه پرسنل</option>{reviewPeople.map(({value,label})=><option key={value} value={value}>{label}</option>)}</select></label>
         <label>محصول<select name="reviewProduct" value={reviewProduct} onChange={e=>setReviewProduct(e.target.value)}><option value="">همه محصولات</option>{products.map(name=><option key={name}>{name}</option>)}</select></label>
-        <label>وضعیت بررسی<select name="reviewStatus" value={reviewStatus} onChange={e=>setReviewStatus(e.target.value)}><option value="">همه وضعیت‌ها</option><option value="pending_supervisor">در انتظار سرپرست</option><option value="approved">تأییدشده</option><option value="returned">برگشتی</option><option value="not_applicable">بدون ارزیابی فردی</option></select></label>
+        <label>وضعیت بررسی<select name="reviewStatus" value={reviewStatus} onChange={e=>setReviewStatus(e.target.value)}><option value="">همه وضعیت‌ها</option><option value="pending_supervisor">در انتظار سرپرست</option><option value="approved">تأییدشده</option><option value="returned">برگشتی</option><option value="no_standard">انفرادی بدون نرخ</option><option value="not_applicable">بدون ارزیابی فردی</option></select></label>
         <button type="button" className="secondary" onClick={()=>{setReviewFrom('');setReviewTo('');setReviewPerson('');setReviewStatus('');setReviewProduct('');}}>پاک‌کردن فیلترهای عملکرد</button>
         {reviewRangeError&&<p className="form-error" role="alert">{reviewRangeError}</p>}
-        <p className="form-hint">«بدون ارزیابی فردی» یعنی ثبت گروهی، فعالیت جانبی، یا بدون استاندارد ساعتی است و تأیید نمی‌خواهد. «در انتظار سرپرست» فقط برای ثبت فردی دارای استاندارد است؛ سرپرست تولید با دکمهٔ تأیید یا برگشت وضعیت را مشخص می‌کند و تا تأیید نشود در جمع ماهانه نمی‌آید.</p>
+        <p className="form-hint">«انفرادی بدون نرخ» فقط ثبت فردی فاقد نرخ معتبر را نشان می‌دهد. «بدون ارزیابی فردی» شامل این موارد، ثبت گروهی و فعالیت جانبی است. «در انتظار سرپرست» فقط برای ثبت فردی دارای استاندارد است؛ سرپرست تولید با دکمهٔ تأیید یا برگشت وضعیت را مشخص می‌کند و تا تأیید نشود در جمع ماهانه نمی‌آید.</p>
       </div>}
       {!canLoadRecords&&<p className="panel" role="status">برای این بخش دسترسی مشاهدهٔ ثبت‌های ماژول لازم است.</p>}
       {canLoadRecords&&recordsLoading&&<p role="status">در حال دریافت ثبت‌های ماژول…</p>}
@@ -183,6 +188,11 @@ export function ProductionPerformanceReviewView({
           <span>تأیید شده</span>
           <strong>{formatNumber(approvedCount)}</strong>
           <small>با بررسی هویت، نرخ و زمان</small>
+        </article>
+        <article className="panel">
+          <span>انفرادی بدون نرخ</span>
+          <strong>{formatNumber(filteredRecords.filter(record => performanceIneligibilityReason(record) === "no_standard").length)}</strong>
+          <small>بدون امتیاز مثبت یا منفی</small>
         </article>
       </div>
       <article className="panel table-panel">
@@ -239,7 +249,7 @@ export function ProductionPerformanceReviewView({
                           return <small className="table-subline" key={helper.personnelId}>{helper.name} · {minutes === null ? "نامشخص" : `${performanceNumber(minutes)} دقیقه`}</small>;
                         })}
                       </td>
-                      <td>{standard ? `${formatNumber(record.performanceMinPerHour)} تا ${formatNumber(record.performanceMaxPerHour)}` : "—"}</td>
+                      <td>{standard ? moduleRateBand(record.performanceMinPerHour, record.performanceMaxPerHour) : "—"}</td>
                       <td className="green-text">{evaluation.output === null ? "—" : formatNumber(evaluation.output)}</td>
                       <td>{rate === null ? "—" : rate.toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</td>
                       <td>{evaluation.minimum === null || evaluation.maximum === null ? "—" : `${performanceNumber(evaluation.minimum)} تا ${performanceNumber(evaluation.maximum)}`}</td>

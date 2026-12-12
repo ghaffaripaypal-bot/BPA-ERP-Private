@@ -93,6 +93,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0172-leave-request-sms',file:'0172_leave_request_sms.sql',mode:'additive'},
  {id:'0173-exit-permits',file:'0173_exit_permits.sql',mode:'additive'},
  {id:'0174-qc-invoice-no',file:'0174_qc_invoice_no.sql',mode:'additive'},
+ {id:'0175-module-rate-history',file:'0175_module_rate_history.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 const qcInvoiceTables=['qc_inspections','qc_manual_trace_forms'];
@@ -147,6 +148,7 @@ const reviewedSchemaMigrations = new Map([
  ['0156-bom-revision-amendments',{digest:'d4e9acbeedbabfd566fbb029b1e6ac54ccf87dcb1bfea47ee250655cf6f8613e',error:'BOM_AMENDMENT_SCHEMA_MISMATCH'}],
  ['0157-bom-plan-cutovers',{digest:'f9f8e6fb3917001dfe4432b1cc8155e827a19e1796d99ddd9c2f8d1d34d07d86',error:'BOM_CUTOVER_SCHEMA_MISMATCH'}],
  ['0169-inventory-catalog-consolidations',{digest:'06e41f84ef2473baa41a4562a8541caa564234721893351150f20603c8c27d78',error:'INVENTORY_CATALOG_CONSOLIDATION_SCHEMA_MISMATCH'}],
+ ['0175-module-rate-history',{digest:'856b26d3a67e93fc577168d5efb0c4104d05a5621f956ca82e799947e818ae61',error:'MODULE_RATE_HISTORY_SCHEMA_MISMATCH'}],
 ]);
 function reviewedSchemaDefinitions(source,rule){
  const canonical=source.replaceAll('\r\n','\n');

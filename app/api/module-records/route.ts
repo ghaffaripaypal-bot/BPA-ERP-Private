@@ -13,7 +13,8 @@ import {canExposeModulePersonCodes} from '../../lib/module-labor-report-policy.m
 import {optionalConsumptionStatements,readConsumption as readLegacyConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {readModuleListConsumptions} from '../../lib/module-list-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
-import {moduleStandard} from '../../lib/production-standards.mjs';
+import {previewRates,rateCatalog,saveModuleRate,workRate} from '../../lib/module-rate-store.mjs';
+import {reportDate} from '../../lib/management-report-filters.mjs';
 import {nextPerformanceState} from '../../lib/assembly-performance-review.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
@@ -388,6 +389,20 @@ async function operationalModuleOptions(d1:D1Database,productName:string,withRef
  return {...flow,routes,operationalRecipeRevisionId:recipeState?.revisionId};
 }
 
+// Use the very same selectable routes as operational and independent entries.
+async function rateRoutes(d1:D1Database,productName:string){
+ const operating=await operationalModuleOptions(d1,productName);
+ const stats=await moduleFlowOptions(d1,productName,RECORD_MODE_STATISTICS);
+ const independent=await approvedModuleContext(d1,productName,stats,[],RECORD_MODE_STATISTICS);
+ const options=new Map<string,ModuleOption>();
+ for(const route of [...operating.routes,...independent]){
+   if(isRetiredNewModuleOption(productName,route.label)||isSharedTrocarLabelAttachment(productName,route.label))continue;
+   if(isSharedTrocar(productName)&&/بسته.?بندی/.test(route.label))continue;
+   options.set(route.label,route);
+ }
+ return [...options.values()];
+}
+
 async function moduleProductNames(d1:D1Database,productName:string){
  if(!isSharedTrocar(productName))return [productName];
  const {results}=await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>();
@@ -429,9 +444,12 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
   }
  }
  if((workOrder!==before.work_order||productName!==before.product_name)&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
- const oldParts=decodeModuleDetails(before.scrap_details),standard=identityChanged?moduleStandard(productName,selected):undefined;
- const activeProductGuard=activityType==='production'&&identityChanged?d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?))) THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(JSON.stringify(names)):undefined;
- return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},activeProductGuard,printingParts:selected?.printingParts||[],observationWasteAllowed:Boolean(selected?.wasteParts?.length),wasteParts:[...moduleWasteParts(productName,moduleName,modules),...(!readyContext&&!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
+ const oldParts=decodeModuleDetails(before.scrap_details);
+ const workDate=next('workDate','work_date');
+ const renewRate=identityChanged||reportDate(workDate)!==reportDate(before.work_date);
+ const {standard,guard:activeProductGuard}=activityType==='production'&&renewRate
+   ?await workRate(d1,productName,selected,workDate):{};
+ return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(renewRate?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},activeProductGuard,printingParts:selected?.printingParts||[],observationWasteAllowed:Boolean(selected?.wasteParts?.length),wasteParts:[...moduleWasteParts(productName,moduleName,modules),...(!readyContext&&!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
 }
 
 async function ensureSchema() {
@@ -473,6 +491,11 @@ export async function GET(request: Request) {
     const reportOnly=params.get('report')==='1';
     const includePersonnelCodes=canExposeModulePersonCodes(reportOnly,reportOnly?await hasRolePermission(user,'reports','view'):false);
     const d1 = getRuntimeD1();
+    if(params.get('rateHistory')==='1'){
+      if(!isProductionManager(user))return Response.json({error:'مدیریت نرخ فقط برای مدیر تولید فعال است.'},{status:403});
+      const productName=params.get('productName')||'';
+      return await rateCatalog(d1,productName,()=>rateRoutes(d1,productName));
+    }
     const defectiveSourcesFor=params.get('forcepsDefectiveSources');
     if(defectiveSourcesFor){
       await requireRolePermission(user,'module','record');
@@ -485,7 +508,7 @@ export async function GET(request: Request) {
       const revisionOptions=params.get('forRevision')==='1';
       const flow=mode==='operational'?await operationalModuleOptions(d1,optionsFor,true):await moduleFlowOptions(d1,optionsFor,mode);
       const routes=mode==='operational'?flow.routes:await approvedModuleContext(d1,optionsFor,flow,[],mode);
-      return Response.json({...flow,routes:routes.filter((route:ModuleOption)=>
+      return Response.json({...flow,rateHistory:await previewRates(d1,optionsFor),routes:routes.filter((route:ModuleOption)=>
         (revisionOptions||(!isRetiredNewModuleOption(optionsFor,route.label)&&!isSharedTrocarLabelAttachment(optionsFor,route.label)))&&
         !(isReadyPackagingStatisticsManager(user)&&mode===RECORD_MODE_STATISTICS&&isReadyExtraActivity(route.label))
       )});
@@ -588,6 +611,12 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
+    if(payload.action==='set-module-rate'){
+      await requireRolePermission(user,'module','view');
+      if(!isProductionManager(user))return Response.json({error:'مدیریت نرخ فقط برای مدیر تولید فعال است.'},{status:403});
+      const d1=getRuntimeD1();
+      return await saveModuleRate(d1,request,user,payload,()=>rateRoutes(d1,String(payload.productName)));
+    }
     if(payload.action===moduleCancellationAction){
       if(!isModuleCancellationActor(user))return Response.json({error:'اختیار ابطال این ثبت فقط برای حساب ثبت‌کننده فعال است.'},{status:403});
       await requireRolePermission(user,'module','record');
@@ -811,7 +840,8 @@ export async function POST(request: Request) {
       }
       if(text('workOrder'))return Response.json({error:'آمار مستقل به دستور مصرف متصل نمی‌شود.'},{status:400});
     }
-    const dateError=actualDateError(text("workDate")||new Date().toISOString().slice(0,10));if(dateError)return Response.json({error:dateError},{status:400});
+    const workDate=text("workDate")||new Date().toISOString().slice(0,10);
+    const dateError=actualDateError(workDate);if(dateError)return Response.json({error:dateError},{status:400});
     const requestKey = text("requestKey");
     if (normalizeFa(text("productName")) === normalizeFa(STAPLER_PRODUCT.name) && !requestKey && !request.headers.get("Idempotency-Key")) return Response.json({error:"برای ثبت استپلر صفحه را تازه‌سازی کنید تا شناسه امن درخواست ایجاد شود."}, {status:400});
     if (requestKey && !validModuleRequestKey.test(requestKey)) return Response.json({error:"شناسه درخواست معتبر نیست."}, {status:400});
@@ -877,7 +907,10 @@ export async function POST(request: Request) {
       const plan=await forcepsDefectivePlan(d1,user,{recordId:id,productName:text('productName'),sourceId:text('defectiveSourceId'),count:defectiveCount,workDate:text('workDate')});
       operationDetails.forcepsDefect=plan.receipt;defectiveStatements=plan.statements;
     }
-    const standard=isSupportActivity||helperRows.length?undefined:moduleStandard(text('productName'),selectedRoute);
+    const individual=!isSupportActivity&&!helperRows.length;
+    const {standard,guard:rateGuard}=individual?await workRate(d1,text('productName'),selectedRoute,workDate):{};
+    if(individual&&payload.expectedRateDate!==undefined&&payload.expectedRateDate!==(standard?.effectiveFrom||''))
+      return Response.json({error:'نرخ این روز تغییر کرد. پیش‌نمایش را تازه و دوباره بررسی کنید.',code:'MODULE_RATE_STALE'},{status:409});
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
@@ -885,7 +918,7 @@ export async function POST(request: Request) {
       performance_min_per_hour, performance_max_per_hour, performance_state, notes, record_mode
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
-      text("workDate") || new Date().toISOString().slice(0, 10),
+      workDate,
       primaryId,
       primaryName,
       text("shift") || "1",
@@ -936,7 +969,7 @@ export async function POST(request: Request) {
       inventoryStatements.push(...await planAssemblyMarking(d1,user,{...payload,recordId:id,productName:text('productName'),moduleName:text('moduleName'),totalCount}));
       // QC/laser have no material effect. Existing non-QC ancillary statistics keep their prior policy.
     }else if(statistics&&payload.inventoryPolicy==='if_available'&&!defectiveCount)inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
-    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), ...defectiveStatements.slice(0,2), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...defectiveStatements.slice(2), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+    await operation.commit([...(rateGuard?[rateGuard]:[]),...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), ...defectiveStatements.slice(0,2), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...defectiveStatements.slice(2), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, ...(statistics ? [d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','module',?,'ثبت آمار مستقل ماژول',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName)] : operationalObservation ? [] : [d1.prepare("DELETE FROM module_inventory_guards")])], { id });
 
