@@ -155,7 +155,13 @@ export function buildFlowReport(input,scope={}){
   if(mismatch)issue(s.id,mismatch,'sterile');
   const lot=s.lot_number?'سری ساخت حواله '+s.lot_number:'سری ساخت ثبت نشده در حواله';
   const reason=['مقدار حواله '+String(s.quantity),lot,move?.id&&'سند حرکت '+move.id,mismatch,'موجودی تجمیعی است و سهم هر دستور مستند نیست.'].filter(Boolean).join(' · ');
-  add('sterile',s,mismatch?null:move.quantity,s.unit==='عدد'?'عدد محصول':s.unit,'',reason,mismatch?'حواله بدون اثبات خروج فیزیکی':'خروج فیزیکی مستند',s.dispatch_date);
+  const row=add('sterile',s,mismatch?null:move.quantity,s.unit==='عدد'?'عدد محصول':s.unit,'',reason,mismatch?'حواله بدون اثبات خروج انباری':'خروج انباری مستند',s.dispatch_date);
+  row.dispatchTime=s.dispatch_time||'';
+  if(!mismatch && s.movement_id===move.id && s.actualExitAt){
+   row.actualExitAt=s.actualExitAt;
+   row.gatePermitNo=s.gatePermitNo;
+   row.gateActorName=s.gateActorName;
+  }
  }
  for(const p of unique(d.programs)){
   const links=unique(d.injectionLinks.filter(l=>l.program_row_id===p.id),'order_id'),valid=links.filter(l=>orderMap.has(l.order_id));if(!valid.length&&!matches(p.product_name)&&product)continue;
@@ -248,11 +254,11 @@ export function buildFlowReport(input,scope={}){
   const balance=number(i.current_qty),warehouse=d.warehouses.find(w=>w.id===i.warehouse_id);return {warehouseName:warehouse?.name||warehouse?.code||i.warehouse_id,warehouseCode:warehouse?.code||'',warehouseActive:warehouse?.is_active!==0,id:i.id,itemName:i.item_name,catalogId:i.catalog_item_id,warehouseId:i.warehouse_id,unit:i.unit,physical:balance,reserved:legacy.length||invalid?null:reserved,free:legacy.length||invalid||balance===null?null:Math.max(0,balance-reserved),reason:invalid?'واحد یا مقدار تخصیص رزرو با موجودی تطبیق ندارد.':legacy.length?'رزرو قدیمی بدون تخصیص دقیق به این ردیف موجودی؛ آزاد نامشخص است.':balance===null?'موجودی فیزیکی منبع معتبر نیست.':''};
  });
  const totals={};for(const stage of ['declaration','receipt','packing','fg','sterile']){const rows=evidence.filter(e=>e.stage===stage),uncertain=unplaced.some(e=>e.stage===stage)||rows.some(e=>e.unit!=='عدد محصول');totals[stage]=uncertain?unknown('تاریخ، واحد یا انتساب محصولِ بخشی از اسناد قابل اثبات نیست؛ صفر جایگزین نشده است.'):measured(sum(rows,'quantity'));}
- return {scope:{from,to,product,dateBasis:'فعالیت مستند هر مرحله با تاریخ خودش؛ زمینهٔ کل عمر دستور و موجودی کنونی جداست.'},observedAt:new Date().toISOString(),products:unique(d.products).map(p=>p.name).sort((a,b)=>a.localeCompare(b,'fa')),orders:rows,evidence,unplaced,totals,stock,independent,shared,ready,issues,legacyReservations:d.reservations.filter(r=>!d.allocations.some(a=>a.reservation_id===r.id)).map(r=>({id:r.id,warehouseId:r.warehouse_id,catalogId:r.catalog_item_id,itemName:r.item_name,quantity:number(r.quantity),fulfilled:number(r.fulfilled_qty),status:r.status})),countBasis:'مقادیر مراحل مختلف را با هم جمع نکنید. خروج استریل فقط حواله‌های دارای گردش خروج منطبق را می‌سنجد. مجوز نگهبانی جداگانه بررسی می‌شود. نبود حواله به معنی صفر بودن خروج واقعی کارخانه نیست.'};
+ return {scope:{from,to,product,dateBasis:'فعالیت مستند هر مرحله با تاریخ خودش؛ زمینهٔ کل عمر دستور و موجودی کنونی جداست.'},observedAt:new Date().toISOString(),products:unique(d.products).map(p=>p.name).sort((a,b)=>a.localeCompare(b,'fa')),orders:rows,evidence,unplaced,totals,stock,independent,shared,ready,issues,legacyReservations:d.reservations.filter(r=>!d.allocations.some(a=>a.reservation_id===r.id)).map(r=>({id:r.id,warehouseId:r.warehouse_id,catalogId:r.catalog_item_id,itemName:r.item_name,quantity:number(r.quantity),fulfilled:number(r.fulfilled_qty),status:r.status})),countBasis:'مقادیر مراحل مختلف را با هم جمع نکنید. خروج استریل فقط حواله‌های دارای گردش خروج منطبق را می‌سنجد. زمان عبور در مجوز نگهبانیِ پیوندشده کنار همان حواله می‌آید و خروج تازه‌ای ایجاد نمی‌کند. نبود حواله به معنی صفر بودن خروج واقعی کارخانه نیست.'};
 }
 export function flowReportSheets(r){return [
  {name:'دستورها و وضعیت کل عمر',rows:[['دستور','محصول','برنامه','هدف','تولید کل عمر','مانده کل عمر','علت نامشخص','تاریخ برنامه'],...r.orders.map(o=>[o.orderCode,o.productName,o.planCode,o.target.value,o.lifetimeProduced.value??'نامشخص',o.remaining.value??'نامشخص',o.remaining.reason,o.scheduleDate])]},
- {name:'فعالیت بازه و شواهد',rows:[['مرحله','شناسه سند','مرجع سند','دستور','محصول','تاریخ مرحله','مقدار','واحد','وضعیت','علت'],...r.evidence.map(e=>[e.stage,e.sourceId,e.document,e.orderId||'تخصیص نیافته',e.productName,e.date,e.quantity??'نامشخص',e.unit,e.status,e.reason])]},
+ {name:'فعالیت بازه و شواهد',rows:[['مرحله','شناسه سند','مرجع سند','دستور','محصول','تاریخ مرحله','مقدار','واحد','وضعیت','علت','ساعت حوالهٔ استریل','عبور واقعی','مجوز خروج','مسئول عبور'],...r.evidence.map(e=>[e.stage,e.sourceId,e.document,e.orderId||'تخصیص نیافته',e.productName,e.date,e.quantity??'نامشخص',e.unit,e.status,e.reason,e.dispatchTime||'',e.actualExitAt||'',e.gatePermitNo||'',e.gateActorName||''])]},
  {name:'موجودی کنونی',rows:[['شناسه کالا','کاتالوگ','محصول یا قطعه','انبار','واحد','موجودی فیزیکی','رزرو','آزاد','علت'],...r.stock.map(s=>[s.id,s.catalogId,s.itemName,s.warehouseId,s.unit,s.physical??'نامشخص',s.reserved??'نامشخص',s.free??'نامشخص',s.reason])]},
  {name:'مغایرت منبع',rows:[['شناسه منبع','مرحله','علت'],...r.issues.map(i=>[i.sourceId,i.stage,i.reason])]},
  {name:'مواد و نیاز ناخالص',rows:[['دستور','شناسه منبع BOM','قطعه','واحد','نیاز ناخالص کل هدف','مبنای مقدار'],...r.orders.flatMap(o=>o.materials.map(m=>[o.orderCode,m.sourceId,m.itemName,m.unit,m.required??'نامشخص',m.reason]))]},

@@ -758,3 +758,212 @@ test('unchanged legacy blank lot stays blank through competing gate and return r
   const rows = sql.prepare("SELECT lot_number, movement_type, quantity FROM inventory_movements WHERE id NOT LIKE 'mov-init%' ORDER BY rowid").all();
   assert.deepEqual(rows.map((row) => Object.values(row)), [['', 'out', 3], ['', 'in', 3]]);
 });
+
+async function sterileGate(t, initial = 100, mixed = false) {
+  const { db, sql } = setup();
+  t.after(() => sql.close());
+  seedWarehouseStock(sql);
+  sql.prepare("UPDATE inventory_items SET current_qty=? WHERE id='item-lot-a'").run(initial);
+  sql.prepare("UPDATE inventory_movements SET quantity=? WHERE id='mov-init-a'").run(initial);
+  sql.exec("UPDATE warehouses SET code='WH-FIN' WHERE id='wh-main'");
+  const api = mountRoutes(db);
+  const post = (user, payload, key) => {
+    api.as(user);
+    return api.postPermits(payload, key);
+  };
+  const prepare = async () => {
+    const { id, permit } = await expectJson(await post(requesterUser, {
+      action: 'create', exitTypeId: 'EXITTYPE-PRODUCT', reason: 'آزمون عبور', recipientName: 'مرکز نمونه',
+      plannedExitDate: '1405/09/10',
+      items: [
+        ...(mixed ? [{ warehouseId: 'wh-main', inventoryItemId: 'item-lot-b', quantity: 2 }] : []),
+        { warehouseId: 'wh-main', inventoryItemId: 'item-lot-a', quantity: 20 },
+      ],
+    }), 201);
+    const lineId = permit.items.at(-1).id;
+    const base = { action: 'gate-exit', id, revision: 3, actualExitDate: '1405/09/10', actualExitTime: '11:15' };
+    const detail = async (user = securityUser) => {
+      api.as(user);
+      return (await expectJson(await api.getPermits('?id=' + id), 200)).permit;
+    };
+    const choose = async (dispatchId) => {
+      const row = await detail();
+      const gateLines = row.items.map(line => {
+        if (line.id !== lineId) return { lineId: line.id, ordinary: true };
+        const option = line.sterileOptions.find(o => o.id === dispatchId);
+        assert.ok(option);
+        return { lineId, sterileDispatchId: dispatchId, dispatchVersion: option.version };
+      });
+      return { gateLines };
+    };
+    const exit = (fields, key, user = securityUser) => post(user, { ...base, ...fields }, key);
+    await expectJson(await post(warehouseUser, { id, action: 'warehouse-approve', revision: 0 }), 200);
+    await expectJson(await post(securityUser, { id, action: 'security-approve', revision: 1 }), 200);
+    await expectJson(await exit({ revision: 2 }), 409);
+    await expectJson(await post(managementUser, { id, action: 'management-approve', revision: 2 }), 200);
+    return { exit, choose, lineId, detail, id };
+  };
+  // Only the sterile route's committed state is seeded here. The physical handoff
+  // suite separately checks its real posting and replay, including the stock debit.
+  const dispatch = (id = 'D1') => {
+    sql.prepare(`INSERT INTO sterile_dispatches(id,dispatch_no,warehouse_id,inventory_item_id,item_name,unit,quantity,
+      lot_number,dispatch_date,dispatch_time,destination_name,recipient_name,status,created_by_user_id,created_by_name)
+      SELECT ?,?,warehouse_id,id,item_name,unit,20,lot_number,'1405/09/10','09:20','مرکز نمونه','گیرنده نمونه',
+        'dispatched_open','usr-keeper','انباردار نمونه' FROM inventory_items WHERE id='item-lot-a'`).run(id, 'ST-' + id);
+    sql.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,
+      movement_date,reference_no,created_by_user_id,created_by_name)
+      SELECT ?,'out',warehouse_id,inventory_item_id,item_name,unit,quantity,lot_number,dispatch_date,dispatch_no,
+        created_by_user_id,created_by_name FROM sterile_dispatches WHERE id=?`).run('M-' + id, id);
+    sql.exec("UPDATE inventory_items SET current_qty=current_qty-20 WHERE id='item-lot-a'");
+  };
+  const state = () => [
+    sql.prepare("SELECT current_qty FROM inventory_items WHERE id='item-lot-a'").get().current_qty,
+    sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE item_id='item-lot-a' AND movement_type='out'").get().n,
+    sql.prepare("SELECT COUNT(*) n FROM exit_permit_history WHERE action='gate_exit'").get().n,
+    sql.prepare("SELECT COUNT(*) n FROM sterile_dispatch_events WHERE event_type='gate_exit'").get().n,
+  ];
+  return { db, sql, api, prepare, dispatch, state, ...await prepare() };
+}
+
+test('sterile dispatch 100 → 80, explicit gate passage keeps one debit, audit and two times even on replay', async t => {
+  const { api, sql, exit, detail, dispatch, state, choose, lineId, id } = await sterileGate(t);
+  assert.deepEqual(state(), [100, 0, 0, 0]);
+  dispatch();
+  assert.deepEqual(state(), [80, 1, 0, 0]);
+  assert.equal((await detail(requesterUser)).items[0].sterileOptions, undefined);
+  const line = (await detail()).items[0];
+  assert.equal(line.requiresGateChoice, true);
+  assert.equal(line.sterileOptions[0].dispatchNo, 'ST-D1');
+  const list = await expectJson(await api.getPermits(), 200);
+  assert.deepEqual(list.permits[0].items, [line]);
+  const choice = await choose('D1');
+  await expectJson(await exit(choice, undefined, managementUser), 403);
+  await expectJson(await exit(choice, undefined, noAccessUser), 403);
+  await expectJson(await exit({ ...choice, revision: 2 }), 409);
+  await expectJson(await exit({ ...choice, actualExitTime: '09:19' }), 409);
+  await expectJson(await exit({ ...choice, actualExitDate: '1405/09/09' }), 409);
+  await expectJson(await exit({ action: 'cancel-gate' }), 400);
+  assert.deepEqual(state(), [80, 1, 0, 0]);
+  const key = crypto.randomUUID();
+  const result = await expectJson(await exit(choice, key), 200);
+  const item = result.permit.items[0];
+  assert.deepEqual(item.sterileLink, {
+    lineId, dispatchId: 'D1', dispatchNo: 'ST-D1', dispatchDate: '1405/09/10', dispatchTime: '09:20', movementId: 'M-D1',
+  });
+  assert.equal(item.outMovementId, 'M-D1');
+  assert.equal(result.permit.gateActorId, securityUser.id);
+  assert.equal(result.permit.actualExitAt, '1405/09/10 11:15');
+  assert.deepEqual(result.history.find(h => h.action === 'gate_exit').details.sterileLinks, [item.sterileLink]);
+  const event = sql.prepare("SELECT * FROM sterile_dispatch_events WHERE event_type='gate_exit'").get();
+  assert.equal(event.created_by_user_id, securityUser.id);
+  assert.equal(JSON.parse(event.details_json).permitId, id);
+  const audit = sql.prepare("SELECT * FROM audit_events WHERE action='gate_exit_permit'").get();
+  assert.deepEqual(JSON.parse(audit.after_data).sterileLinks, [item.sterileLink]);
+  await expectJson(await exit(choice, key), 200);
+  await expectJson(await exit(choice), 409);
+  await expectJson(await exit({ action: 'cancel-gate' }), 400);
+  await expectJson(await exit({ action: 'record-return', revision: 4 }, undefined, warehouseUser), 409);
+  assert.deepEqual(state(), [80, 1, 1, 1]);
+  assert.deepEqual(sql.prepare("SELECT movement_type,quantity,unit,lot_number FROM inventory_movements WHERE item_id='item-lot-a' ORDER BY rowid")
+    .all().map(row => Object.values(row)), [['in', 100, 'عدد', 'LOT-A'], ['out', 20, 'عدد', 'LOT-A']]);
+});
+
+test('same-lot dispatches stay independent and competing permits cannot share a gate event', async t => {
+  const { db, prepare, dispatch, state, choose, detail, exit } = await sterileGate(t);
+  const second = await prepare();
+  dispatch();
+  dispatch('D2');
+  assert.deepEqual(state(), [60, 2, 0, 0]);
+  assert.equal((await detail()).items[0].sterileOptions.length, 2);
+  const choice = await choose('D1');
+  const competing = await second.choose('D1');
+  beforeCommit(db, async () => { await expectJson(await second.exit(competing), 200); });
+  await expectJson(await exit(choice), 409);
+  assert.deepEqual(state(), [60, 2, 1, 1]);
+  await expectJson(await exit(choice), 409);
+  assert.deepEqual((await detail()).items[0].sterileOptions.map(o => o.id), ['D2']);
+  const next = await choose('D2');
+  beforeCommit(db, async () => { await expectJson(await exit(next), 200); });
+  await expectJson(await exit(next), 409);
+  assert.deepEqual(state(), [60, 2, 2, 2]);
+});
+
+test('gate rejects stale, ambiguous, invalid, void, mismatched and partial links without fallback to ordinary', async t => {
+  const { sql, db, exit, choose, dispatch, state, lineId } = await sterileGate(t);
+  beforeCommit(db, dispatch);
+  await expectJson(await exit(), 409);
+  assert.deepEqual(state(), [80, 1, 0, 0]);
+  const choice = await choose('D1');
+  const link = choice.gateLines[0];
+  await expectJson(await exit(), 409);
+  for (const gateLines of [null, [], [link, link], [{}], [{ lineId }], [{ ...link, ordinary: true }],
+    [{ ...link, lineId: 'other' }], [{ ...link, dispatchVersion: '' }],
+    ...['', ' ', null, 'D1 ', 'missing', ['D1']].map(sterileDispatchId => [{ ...link, sterileDispatchId }])]) {
+    const response = await exit({ gateLines });
+    assert.ok([400, 409].includes(response.status), JSON.stringify(gateLines));
+  }
+  for (const [table, id, fields] of [
+    ['sterile_dispatches', 'D1', { status: 'cancelled', warehouse_id: 'clean', inventory_item_id: 'item-tool',
+      item_name: 'محصول دیگر', lot_number: 'LOT-B', quantity: 19, unit: 'بسته', dispatch_time: '10:00', dispatch_no: 'ST-Z' }],
+    ['inventory_movements', 'M-D1', { item_id: 'item-tool', warehouse_id: 'clean', lot_number: 'LOT-B',
+      quantity: 19, unit: 'بسته', movement_type: 'in', reference_no: 'wrong', movement_date: '1405/09/09' }],
+    ['inventory_items', 'item-lot-a', { catalog_item_id: 'cat-mold', unit: 'بسته', lot_number: 'LOT-B' }],
+  ]) {
+    for (const [field, value] of Object.entries(fields)) {
+      const original = sql.prepare(`SELECT ${field} value FROM ${table} WHERE id=?`).get(id).value;
+      const change = v => sql.prepare(`UPDATE ${table} SET ${field}=? WHERE id=?`).run(v, id);
+      change(value);
+      await expectJson(await exit(choice), 409);
+      change(original);
+      beforeCommit(db, () => change(value));
+      await expectJson(await exit(choice), 409);
+      change(original);
+      assert.deepEqual(state(), [80, 1, 0, 0]);
+    }
+  }
+  sql.exec("UPDATE sterile_dispatches SET status='dispatched_closed'");
+  await expectJson(await exit(choice), 409);
+  await expectJson(await exit(await choose('D1')), 200);
+  assert.deepEqual(state(), [80, 1, 1, 1]);
+});
+
+test('linked gate permits zero remaining stock, mixed independent lines keep their own debit', async t => {
+  const { sql, choose, exit, dispatch, state } = await sterileGate(t, 20, true);
+  dispatch();
+  await expectJson(await exit(await choose('D1')), 200);
+  assert.deepEqual(state(), [0, 1, 1, 1]);
+  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='item-lot-b'").get().current_qty, 6);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE item_id='item-lot-b' AND movement_type='out'").get().n, 1);
+});
+
+test('explicit unrelated ordinary shipment still debits stock once, with no guessed link', async t => {
+  const { dispatch, state, exit, lineId } = await sterileGate(t);
+  dispatch();
+  const result = await expectJson(await exit({ gateLines: [{ lineId, ordinary: true }] }), 200);
+  assert.equal(result.permit.items[0].sterileLink, undefined);
+  assert.deepEqual(state(), [60, 2, 1, 0]);
+});
+
+test('legacy blank lot needs an exact link and an unambiguous original debit, stale omission never debits', async t => {
+  const { sql, db, choose, exit, detail, dispatch, state, prepare } = await sterileGate(t, 20);
+  const other = await prepare();
+  sql.exec("UPDATE inventory_items SET lot_number='' WHERE id='item-lot-a'; UPDATE exit_permit_items SET lot_number=''");
+  dispatch();
+  const choice = await choose('D1');
+  sql.exec("UPDATE sterile_dispatches SET status='cancelled'");
+  assert.deepEqual((await detail()).items[0].sterileOptions, []);
+  await expectJson(await exit(), 409);
+  sql.exec("UPDATE sterile_dispatches SET status='dispatched_open',lot_number='LOT-A'");
+  await expectJson(await exit(choice), 409);
+  sql.exec("UPDATE sterile_dispatches SET lot_number=''");
+  beforeCommit(db, () => sql.exec("UPDATE inventory_movements SET reference_no='ST-D1' WHERE id='mov-init-a'"));
+  await expectJson(await exit(choice), 409);
+  await expectJson(await exit(choice), 409);
+  sql.exec("UPDATE inventory_movements SET reference_no='' WHERE id='mov-init-a'");
+  assert.deepEqual(state(), [0, 1, 0, 0]);
+  const result = await expectJson(await exit(choice), 200);
+  assert.equal(result.permit.items[0].lotNumber, '');
+  assert.deepEqual((await other.detail()).items[0].sterileOptions, []);
+  await expectJson(await other.exit(), 409);
+  assert.deepEqual(state(), [0, 1, 1, 1]);
+});

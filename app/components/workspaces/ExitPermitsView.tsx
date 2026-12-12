@@ -16,7 +16,7 @@ type TabId = 'list' | 'new' | 'overdue';
 type WarehouseOption = { id: string; code: string; name: string; warehouseType: string };
 type DraftLine = { key: string; warehouseId: string; inventoryItemId: string; quantity: string; notes: string };
 
-const sterileExitNotice = 'اگر همین محموله را با حوالهٔ استریل از موجودی کم کرده‌اید، خروج آن را دوباره ثبت نکنید.';
+const sterileExitNotice = 'اگر همین محموله را با حوالهٔ استریل از موجودی کم کرده‌اید، نگهبان باید هنگام ثبت عبور همان حواله را انتخاب کند. اگر حواله در فهرست نیست، ثبت را متوقف و با انباردار بررسی کنید.';
 
 function canSelectStock(stock: ExitPermitStockOption) {
   return !stock.blocked && stock.maxOutboundQty > 0;
@@ -163,7 +163,7 @@ function PermitStepper({ permit }: { permit: ExitPermitRow }) {
         : permit.status === 'approved_for_exit'
         ? 'current'
         : 'pending',
-      actor: permit.gateActorName || 'ثبت خروج واقعی و کسر موجودی',
+      actor: permit.gateActorName || 'ثبت زمان واقعی عبور',
       time: permit.actualExitAt || '',
     },
     {
@@ -202,6 +202,24 @@ function PermitStepper({ permit }: { permit: ExitPermitRow }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+function DispatchReferences({ permit }: { permit: ExitPermitRow }) {
+  if (!permit.items.some((item) => item.sterileLink)) return null;
+  return (
+    <section className="ep-alert ep-gate-references" data-tone="info" aria-label="عبور با حوالهٔ استریل">
+      {permit.items.map(({ id, lineNo, sterileLink: link }) => link && (
+        <div key={id}>
+          ردیف {formatNumber(lineNo)} · حوالهٔ استریل <bdi dir="ltr">{link.dispatchNo}</bdi> ·
+          زمان حواله <bdi dir="ltr">{link.dispatchDate} {link.dispatchTime}</bdi>
+          {!link.dispatchTime && ' (ساعت ثبت نشده)'}
+        </div>
+      ))}
+      <div>
+        عبور بدون کسر دوباره · زمان واقعی <bdi dir="ltr">{permit.actualExitAt}</bdi> · {permit.gateActorName}
+      </div>
+    </section>
   );
 }
 
@@ -278,6 +296,7 @@ function PrintablePermitSheet({
         )}
       </dl>
 
+      <DispatchReferences permit={permit} />
       <div className="ep-table-wrap">
         <table className="ep-table">
           <thead>
@@ -357,7 +376,7 @@ function PrintablePermitSheet({
           <div className="ep-sig-box">
             <div className="ep-sig-title">
               <span>۴. خروج واقعی در درب (نگهبانی)</span>
-              <span>{permit.actualExitAt ? 'خارج‌شده و کسر موجودی' : 'در انتظار ثبت در درب'}</span>
+              <span>{permit.actualExitAt ? 'عبور ثبت شد' : 'در انتظار ثبت در درب'}</span>
             </div>
             <span className="ep-sig-actor">نگهبان درب: {permit.gateActorName || '—'}</span>
             <span className="ep-sig-time" dir="ltr">
@@ -409,6 +428,8 @@ function PermitDetailPanel({
   const [stageNote, setStageNote] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [gateChoices, setGateChoices] = useState<Record<string, string>>({});
+  const [detailReady, setDetailReady] = useState(false);
   const [actualExitDate, setActualExitDate] = useState(() => toJalaliString(new Date()));
   const [actualExitTime, setActualExitTime] = useState(() => currentTime24());
   const [actualReturnDate, setActualReturnDate] = useState(() => toJalaliString(new Date()));
@@ -418,6 +439,8 @@ function PermitDetailPanel({
 
   const loadDetail = useCallback(async () => {
     setLoadingDetail(true);
+    setDetailReady(false);
+    setGateChoices({});
     setError('');
     try {
       const data = await fetchJson<{ permit: ExitPermitRow; history: ExitPermitHistoryRow[] }>(
@@ -433,6 +456,7 @@ function PermitDetailPanel({
           ])
         )
       );
+      setDetailReady(true);
       if (initialPrint && data.permit.canPrintSheet) setShowPrint(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'دریافت جزئیات مجوز انجام نشد.');
@@ -495,6 +519,19 @@ function PermitDetailPanel({
     return { item, editState, lots, selected, hasAvailableLot: lots.some(canSelectStock) };
   });
   const needsLot = reviewRows.some((row) => !row.selected);
+  // In mixed permits the guard confirms each row. An omitted choice is never a request to debit stock.
+  const hasChoices = permit.items.some((item) => item.requiresGateChoice || item.sterileOptions?.length);
+  const gateRows = permit.items.map((item) => {
+    const options = item.sterileOptions || [];
+    const choice = gateChoices[item.id] || '';
+    const dispatch = options.find((option) => choice === 'dispatch:' + option.id);
+    return { item, choice, options, dispatch };
+  });
+  const incomplete = hasChoices && gateRows.some((row) => row.choice !== 'ordinary' && !row.dispatch);
+  const linkedCount = gateRows.filter((row) => row.dispatch).length;
+  const gateLines = gateRows.map(({ item, choice, dispatch }) => choice === 'ordinary'
+    ? { lineId: item.id, ordinary: true }
+    : { lineId: item.id, sterileDispatchId: dispatch?.id, dispatchVersion: dispatch?.version });
 
   return (
     <section className="ep-detail" aria-label={`جزئیات مجوز خروج ${permit.permitNo}`}>
@@ -609,6 +646,7 @@ function PermitDetailPanel({
         </div>
       )}
 
+      <DispatchReferences permit={permit} />
       <div className="ep-table-wrap">
         <table className="ep-table">
           <thead>
@@ -695,7 +733,7 @@ function PermitDetailPanel({
                         {item.returnMovementId && <bdi dir="ltr">ورود برگشت: {item.returnMovementId}</bdi>}
                       </div>
                     ) : (
-                      <span>کسر نشده</span>
+                      <span>در انتظار ثبت عبور</span>
                     )}
                   </td>
                 </tr>
@@ -834,8 +872,8 @@ function PermitDetailPanel({
         <fieldset className="ep-action-box" disabled={busy}>
           <legend>گام ۴ — امضای نهایی مدیریت و صدور مجوز</legend>
           <p className="muted" style={{ margin: 0 }}>
-            امضای مدیریت مجوز را برای خروج در درب صادر می‌کند؛ کسر موجودی انبار در این مرحله انجام نمی‌شود و فقط پس از
-            ثبت خروج واقعی توسط نگهبانی در درب اعمال می‌گردد.
+            امضای مدیریت اجازهٔ خروج در درب را صادر می‌کند و موجودی را تغییر نمی‌دهد.
+            در نگهبانی، فقط خروج مستقل از موجودی کم می‌شود.
           </p>
           <label>
             یادداشت مدیریت (اختیاری)
@@ -888,14 +926,60 @@ function PermitDetailPanel({
 
       {/* Step 5: Security at Gate — Actual Exit & Stock Deduction */}
       {permit.status === 'approved_for_exit' && capabilities.canSecurity && (
-        <fieldset className="ep-action-box" disabled={busy}>
-          <legend>گام ۵ — نگهبانی در درب (ثبت زمان خروج واقعی و کسر موجودی)</legend>
-          <div className="ep-alert" data-tone="warning">
-            <span>
-              با ثبت خروج واقعی در درب، موجودی اقلام بالا به صورت خودکار از انبار کسر و گردش «خروج» ثبت می‌شود.
-              {' '}{sterileExitNotice}
-            </span>
-          </div>
+        <fieldset className="ep-action-box" disabled={busy || loadingDetail}>
+          <legend>گام ۵ · ثبت عبور در نگهبانی</legend>
+          {!permit.requiresReturn && !linkedCount && (
+            <div className="ep-alert" data-tone={hasChoices ? 'info' : 'warning'}>
+              <span>{sterileExitNotice}</span>
+            </div>
+          )}
+          {hasChoices && gateRows.map(({ item, choice, options, dispatch }) => (
+            <div key={item.id} className="ep-gate-choice">
+              <label>
+                <span>
+                  ردیف {formatNumber(item.lineNo)} · {item.warehouseName} · {item.itemName} · سری{' '}
+                  <bdi dir="ltr">{item.lotNumber || 'ثبت نشده'}</bdi> · {formatNumber(item.approvedQty)} {item.unit}
+                </span>
+                <select
+                  aria-label={`حوالهٔ استریل یا خروج مستقل ردیف ${item.lineNo}`}
+                  required
+                  value={choice}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setGateChoices((previous) => ({ ...previous, [item.id]: value }));
+                  }}
+                >
+                  <option value="">انتخاب حواله یا خروج مستقل</option>
+                  {options.map((option) => (
+                    <option
+                      key={option.id}
+                      value={'dispatch:' + option.id}
+                      disabled={gateRows.some((row) => row.item.id !== item.id && row.dispatch?.id === option.id)}
+                    >
+                      {option.dispatchNo} · {option.dispatchDate} {option.dispatchTime} · {option.destinationName}
+                    </option>
+                  ))}
+                  <option value="ordinary">محمولهٔ مستقل با کسر موجودی</option>
+                </select>
+              </label>
+              {!options.length && <span>حوالهٔ قابل پیوند برای این ردیف یافت نشد.</span>}
+              {dispatch && (
+                <div className="ep-alert" data-tone="info" role="status">
+                  <span>
+                    حوالهٔ استریل <bdi dir="ltr">{dispatch.dispatchNo}</bdi> ·
+                    زمان حواله <bdi dir="ltr">{dispatch.dispatchDate} {dispatch.dispatchTime}</bdi>
+                    {!dispatch.dispatchTime && ' (ساعت ثبت نشده)'}
+                  </span>
+                  <span>مقصد {dispatch.destinationName} · {formatNumber(dispatch.quantity)} {dispatch.unit} قبلاً کسر شده است.</span>
+                </div>
+              )}
+            </div>
+          ))}
+          {!incomplete && linkedCount < gateRows.length && (
+            <div className="ep-alert" data-tone="warning">
+              {linkedCount ? 'فقط ردیف‌های مستقل از موجودی کسر می‌شوند.' : 'با ثبت خروج، تمام اقلام این مجوز از موجودی کسر می‌شوند.'}
+            </div>
+          )}
           <div className="ep-form-grid">
             <JalaliDatePicker
               label="تاریخ خروج واقعی"
@@ -928,15 +1012,23 @@ function PermitDetailPanel({
             <button
               type="button"
               className="primary"
+              disabled={!detailReady || incomplete || !actualExitDate || !actualExitTime.trim()}
               onClick={() =>
                 void runAction('gate-exit', {
+                  ...(hasChoices ? { gateLines } : {}),
                   actualExitDate,
                   actualExitTime,
                   note: stageNote.trim(),
                 })
               }
             >
-              ثبت خروج واقعی و کسر موجودی انبار
+              {incomplete ? 'ابتدا نوع خروج را انتخاب کنید'
+                : !linkedCount ? 'ثبت خروج واقعی و کسر موجودی انبار'
+                : linkedCount === gateRows.length ? 'ثبت عبور بدون کسر دوباره'
+                : 'ثبت عبور و کسر ردیف‌های مستقل'}
+            </button>
+            <button type="button" className="secondary" onClick={() => void loadDetail()}>
+              بازخوانی مجوز و حواله‌ها
             </button>
           </div>
         </fieldset>
@@ -1006,7 +1098,9 @@ function PermitDetailPanel({
             {history.map((entry) => (
               <li key={entry.id}>
                 <span>
-                  {STAGE_NAMES[entry.stage] || entry.stage} · {ACTION_NAMES[entry.action] || entry.action} —{' '}
+                  {STAGE_NAMES[entry.stage] || entry.stage} · {entry.action === 'gate_exit' && Array.isArray(entry.details?.sterileLinks) && entry.details.sterileLinks.length
+                    ? <>ثبت عبور با حوالهٔ استریل <bdi dir="ltr">{entry.details.sterileLinks.map((link) => link?.dispatchNo).join('، ')}</bdi></>
+                    : ACTION_NAMES[entry.action] || entry.action} —{' '}
                   {entry.actorName}
                   {entry.note ? ` · ${entry.note}` : ''}
                 </span>
@@ -1246,7 +1340,7 @@ export function ExitPermitsView({
           <p className="eyebrow">انبار و کنترل خروج کارخانه</p>
           <h1>مجوز خروج کالا</h1>
           <p>
-            زنجیرهٔ اجباری انباردار ← نگهبانی ← مدیریت ← خروج در درب (کسر موجودی در درب و برگشت برای امانی و تعمیر)
+            تأیید انباردار، نگهبانی و مدیریت پیش از عبور الزامی است. حوالهٔ استریل در نگهبانی دوباره از موجودی کم نمی‌شود.
           </p>
         </div>
         <div className="ep-action-row">
@@ -1731,7 +1825,7 @@ export function ExitPermitsView({
                         <div className="ep-card-meta">
                           <span>درخواست‌کننده: {permit.requesterName}</span>
                           <span>
-                            تاریخ خروج: <bdi dir="ltr">{permit.plannedExitDate}</bdi>
+                            تاریخ خروج مقرر: <bdi dir="ltr">{permit.plannedExitDate}</bdi>
                           </span>
                           {permit.expectedReturnDate && (
                             <span>

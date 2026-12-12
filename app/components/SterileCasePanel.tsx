@@ -17,6 +17,16 @@ const number=(n:number)=>new Intl.NumberFormat('fa-IR').format(n);
 const timestamp=(value:string)=>formatEventTime(value);
 function documentLabel(type:string){return sterileDocumentTypes[type as keyof typeof sterileDocumentTypes]||'مدرک تکمیلی';}
 function eventLabel(event:CaseEvent){
+ if(event.eventType==='gate_exit'){
+  const label='عبور از درب بدون کسر دوباره';
+  try{
+   const {permitNo,actualExitAt}=JSON.parse(event.detailsJson);
+   if(typeof permitNo==='string' && typeof actualExitAt==='string'){
+    return <>{label} · مجوز <bdi dir="ltr">{permitNo}</bdi> · زمان واقعی <bdi dir="ltr">{actualExitAt}</bdi></>;
+   }
+  }catch{ return label; }
+  return label;
+ }
  if(event.eventType==='closed')return 'پرونده با مدارک کامل بسته شد';
  if(event.eventType==='document_added'){
   try{return 'افزودن '+documentLabel(JSON.parse(event.detailsJson).documentType);}catch{return 'افزودن مدرک';}

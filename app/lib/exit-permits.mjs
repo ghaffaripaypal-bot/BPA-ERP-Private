@@ -1,4 +1,7 @@
 import { productionDateKey, todayInTehran } from './factory-integrity.mjs';
+import { sterileGateIdentity } from './sterile-gate-identity.mjs';
+import { payloadHash } from './operation-payload.mjs';
+import { sterileCaseEvent } from './sterile-case.mjs';
 import { prepareOutboundLotGuard, readOutboundLotState } from './outbound-lot-metadata.mjs';
 import { requiredOutboundStock } from './outbound-stock-quantity.mjs';
 import { OperationError } from './operation-state.mjs';
@@ -172,7 +175,34 @@ function decoratePermit(row, items, todayJalali) {
   };
 }
 
-async function loadItemsByPermitIds(db, ids) {
+// A dispatch, its sole outgoing movement and the approved line must agree.
+// The same predicate runs inside the write batch, before the movement is claimed.
+const STERILE_MATCH = `
+  FROM exit_permit_items l
+  JOIN exit_permits p ON p.id=l.permit_id AND p.status='approved_for_exit' AND p.requires_return=0
+  JOIN sterile_dispatches d ON d.inventory_item_id=l.inventory_item_id
+  JOIN inventory_movements m ON m.reference_no=d.dispatch_no
+  WHERE l.out_movement_id='' AND ${sterileGateIdentity}
+    AND NOT EXISTS (SELECT 1 FROM exit_permit_items used WHERE used.out_movement_id=m.id)
+    AND NOT EXISTS (SELECT 1 FROM sterile_dispatch_events e WHERE e.dispatch_id=d.id AND e.event_type='gate_exit')`;
+
+async function loadGateOptions(db, lines) {
+  const byId = new Map(lines.map(line => [line.id, line]));
+  if (!byId.size) return;
+  const { results } = await db.prepare(`
+    SELECT l.id AS lineId, d.id, d.dispatch_no AS dispatchNo, d.dispatch_date AS dispatchDate,
+           d.dispatch_time AS dispatchTime, d.status, d.destination_name AS destinationName,
+           d.quantity, d.unit, d.lot_number AS lotNumber, m.id AS movementId
+    ${STERILE_MATCH} AND l.id IN (SELECT value FROM json_each(?))
+    ORDER BY d.dispatch_date DESC, d.created_at DESC, d.id`).bind(JSON.stringify([...byId.keys()])).all();
+  for (const row of results) {
+    if (!productionDateKey(row.dispatchDate)) continue;
+    const line = byId.get(row.lineId);
+    line.sterileOptions.push({ ...row, version: await payloadHash(row) });
+  }
+}
+
+async function loadItemsByPermitIds(db, ids, canSecurity = false) {
   const map = new Map();
   if (!ids.length) return map;
   const rows = (
@@ -183,24 +213,41 @@ async function loadItemsByPermitIds(db, ids) {
                 catalog_item_id AS catalogItemId, item_name AS itemName, unit,
                 lot_number AS lotNumber, requested_qty AS requestedQty,
                 approved_qty AS approvedQty, out_movement_id AS outMovementId,
-                return_movement_id AS returnMovementId, notes
-         FROM exit_permit_items
+                return_movement_id AS returnMovementId, notes,
+                CASE WHEN ? AND EXISTS (
+                  SELECT 1 FROM exit_permits p WHERE p.id=l.permit_id AND p.status='approved_for_exit'
+                    AND p.requires_return=0
+                ) AND EXISTS (SELECT 1 FROM sterile_dispatches d WHERE d.inventory_item_id=l.inventory_item_id)
+                THEN 1 ELSE 0 END AS needsChoice,
+                CASE WHEN out_movement_id<>'' THEN (
+                  SELECT link.value FROM exit_permit_history h,
+                    json_each(CASE WHEN json_valid(h.details_json) THEN h.details_json ELSE '{}' END, '$.sterileLinks') link
+                  WHERE h.permit_id=l.permit_id AND h.action='gate_exit' AND link.type='object'
+                    AND json_extract(link.value,'$.lineId')=l.id AND json_extract(link.value,'$.movementId')=l.out_movement_id
+                ) END AS sterileLinkJson
+         FROM exit_permit_items l
          WHERE permit_id IN (SELECT value FROM json_each(?))
          ORDER BY permit_id, line_no`
       )
-      .bind(JSON.stringify(ids))
+      .bind(Number(canSecurity), JSON.stringify(ids))
       .all()
   ).results;
-  for (const item of rows) {
+  const pending = [];
+  for (const { needsChoice, sterileLinkJson, ...item } of rows) {
     const list = map.get(item.permitId) || [];
-    list.push({
+    const line = {
       ...item,
       lineNo: Number(item.lineNo),
       requestedQty: Number(item.requestedQty),
       approvedQty: Number(item.approvedQty),
-    });
+      ...(sterileLinkJson ? { sterileLink: JSON.parse(sterileLinkJson) } : {}),
+      ...(needsChoice ? { requiresGateChoice: true, sterileOptions: [] } : {}),
+    };
+    if (needsChoice) pending.push(line);
+    list.push(line);
     map.set(item.permitId, list);
   }
+  await loadGateOptions(db, pending);
   return map;
 }
 
@@ -313,7 +360,8 @@ export async function listExitPermits(db, user, options = {}) {
   ).results;
   const itemsMap = await loadItemsByPermitIds(
     db,
-    rows.map((row) => row.id)
+    rows.map((row) => row.id),
+    caps.canSecurity
   );
   let permits = rows.map((row) => decoratePermit(row, itemsMap.get(row.id) || [], todayJalali));
   if (reportMode === 'open-overdue') {
@@ -379,7 +427,7 @@ export async function readExitPermit(db, user, id, options = {}) {
     .bind(...(caps.canSeeAll ? [cleanId] : [cleanId, user.id]))
     .first();
   if (!row) fail('مجوز خروج پیدا نشد.', 404);
-  const itemsMap = await loadItemsByPermitIds(db, [cleanId]);
+  const itemsMap = await loadItemsByPermitIds(db, [cleanId], caps.canSecurity);
   const history = (
     await db
       .prepare(
@@ -996,6 +1044,40 @@ export async function managementRejectExitPermit(db, user, payload) {
   return { id: permit.id, statements };
 }
 
+function gateSelections(permit, payload, actualExitAt) {
+  const { gateLines } = payload;
+  const selected = new Map();
+  if ('sterileDispatchId' in payload || 'dispatchId' in payload) fail('حواله را برای هر ردیف جداگانه انتخاب کنید.');
+  if (gateLines === undefined) {
+    if (permit.items.some(line => line.requiresGateChoice)) {
+      fail('حوالهٔ استریل یا خروج مستقل را برای هر قلم انتخاب کنید. صفحه را تازه‌سازی کنید.', 409);
+    }
+    return selected;
+  }
+  if (!Array.isArray(gateLines) || gateLines.length !== permit.items.length) fail('انتخاب همهٔ ردیف‌های خروج الزامی است.');
+  for (const line of permit.items) {
+    const choice = gateLines.find(entry => entry?.lineId === line.id);
+    if (!choice) fail('ردیف انتخابی با مجوز خروج سازگار نیست.', 409);
+    if (choice.ordinary === true && Object.keys(choice).length === 2) continue;
+    const dispatch = line.sterileOptions?.find(option => option.id === choice.sterileDispatchId);
+    if (!dispatch || !dispatch.id.trim() || dispatch.version !== choice.dispatchVersion || Object.keys(choice).length !== 3) {
+      fail('حوالهٔ استریل معتبر نیست، تغییر کرده یا قبلاً در درب ثبت شده است. فهرست را تازه‌سازی کنید.', 409);
+    }
+    const dispatchAt = `${productionDateKey(dispatch.dispatchDate)} ${normalizeTime24(dispatch.dispatchTime, '00:00')}`;
+    if (actualExitAt < dispatchAt) fail('زمان عبور واقعی نمی‌تواند پیش از حوالهٔ استریل باشد.', 409);
+    selected.set(line.id, dispatch);
+  }
+  return selected;
+}
+
+function linkGateMovement(db, line, movementId) {
+  return [
+    db.prepare("UPDATE exit_permit_items SET out_movement_id = ? WHERE id = ? AND permit_id = ? AND out_movement_id = ''")
+      .bind(movementId, line.id, line.permitId),
+    db.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END"),
+  ];
+}
+
 export async function recordGateExit(db, user, payload) {
   if (!canSecurityExitPermit(user)) fail('ثبت خروج واقعی در درب فقط برای نقش نگهبانی فعال است.', 403);
   const { permit } = await readExitPermit(db, user, payload.id);
@@ -1015,11 +1097,39 @@ export async function recordGateExit(db, user, payload) {
   const actualExitAt = `${actualExitDate} ${actualExitTime}`;
   const note = cleanText(payload.note, 1000);
 
-  const stock = await permitStock(db);
-  const stockStatements = [stock.guard, await permitLinesGuard(db, permit)];
+  const selections = gateSelections(permit, payload, actualExitAt);
+  const stock = selections.size === permit.items.length ? null : await permitStock(db);
+  const stockStatements = [await permitLinesGuard(db, permit)];
+  if (stock) stockStatements.push(stock.guard);
+  // An old form cannot silently debit an item dispatched after that form was read.
+  if (payload.gateLines === undefined && !permit.requiresReturn) {
+    stockStatements.push(db.prepare(`SELECT CASE WHEN NOT EXISTS (
+      SELECT 1 FROM exit_permit_items l JOIN sterile_dispatches d ON d.inventory_item_id=l.inventory_item_id
+      WHERE l.permit_id=?
+    ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(permit.id));
+  }
   const movementIds = [];
+  const sterileLinks = [];
 
   for (const line of permit.items) {
+    const dispatch = selections.get(line.id);
+    if (dispatch) {
+      const { id, dispatchNo, dispatchDate, dispatchTime, movementId, status, destinationName } = dispatch;
+      sterileLinks.push({ lineId: line.id, dispatchId: id, dispatchNo, dispatchDate, dispatchTime, movementId });
+      movementIds.push(movementId);
+      stockStatements.push(
+        db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 ${STERILE_MATCH}
+          AND l.id=? AND d.id=? AND d.dispatch_no=? AND d.dispatch_date=? AND d.dispatch_time=?
+          AND d.status=? AND d.destination_name=? AND m.id=?
+        ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`)
+          .bind(line.id, id, dispatchNo, dispatchDate, dispatchTime, status, destinationName, movementId),
+        ...linkGateMovement(db, line, movementId),
+        sterileCaseEvent(db, id, 'gate_exit', user, {
+          permitId: permit.id, permitNo: permit.permitNo, lineId: line.id, movementId, actualExitAt,
+        })
+      );
+      continue;
+    }
     const stockRow = await db
       .prepare(
         `SELECT i.id, i.warehouse_id AS warehouseId, w.keeper_user_id AS keeperUserId,
@@ -1088,10 +1198,7 @@ export async function recordGateExit(db, user, payload) {
           user.id,
           user.displayName
         ),
-      db
-        .prepare("UPDATE exit_permit_items SET out_movement_id = ? WHERE id = ? AND permit_id = ? AND out_movement_id = ''")
-        .bind(movementId, line.id, permit.id),
-      db.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END")
+      ...linkGateMovement(db, line, movementId)
     );
   }
 
@@ -1100,11 +1207,11 @@ export async function recordGateExit(db, user, payload) {
       .prepare(
         `SELECT CASE WHEN EXISTS(
            SELECT 1 FROM exit_permits
-           WHERE id = ? AND status = 'approved_for_exit' AND revision = ? AND actual_exit_at = ''
+           WHERE id = ? AND status = 'approved_for_exit' AND revision = ? AND actual_exit_at = '' AND requires_return = ?
              AND warehouse_reviewed_at <> '' AND security_reviewed_at <> '' AND management_reviewed_at <> ''
          ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`
       )
-      .bind(permit.id, permit.revision),
+      .bind(permit.id, permit.revision, Number(permit.requiresReturn)),
     ...stockStatements,
     db
       .prepare(
@@ -1125,15 +1232,16 @@ export async function recordGateExit(db, user, payload) {
       actualExitDate,
       actualExitAt,
       movementIds,
+      sterileLinks,
     }),
     auditStatement(
       db,
       user,
       'gate_exit_permit',
       permit.id,
-      `ثبت خروج واقعی در درب و کسر موجودی برای مجوز ${permit.permitNo}`,
+      `ثبت عبور در درب برای مجوز ${permit.permitNo}، ${sterileLinks.length} ردیف استریل و ${movementIds.length - sterileLinks.length} ردیف خروج مستقل`,
       { status: permit.status },
-      { status: 'exited', actualExitDate, actualExitAt, movementIds }
+      { status: 'exited', actualExitDate, actualExitAt, movementIds, sterileLinks }
     ),
   ];
   return { id: permit.id, movementIds, statements };

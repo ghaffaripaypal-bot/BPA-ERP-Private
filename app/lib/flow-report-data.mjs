@@ -1,3 +1,4 @@
+import {sterileGateReportSql} from './sterile-gate-report.mjs';
 import {flowFilter} from './flow-report.mjs';
 import {workDatePredicate,workDateRangeValues} from './management-report-filters.mjs';
 import {readyProducts} from './ready-product-packaging-policy.mjs';
@@ -15,7 +16,7 @@ const fields={
  batches:['id','batch_no','source_release_id','source_workflow_record_id','source_inventory_item_id','product_name','bom_revision_id','bom_revision_no','packed_qty','scrap_qty','returned_to_assembly_qty','delivered_qty','box_scrap_qty','carton_scrap_qty','discrepancy_qty','packaging_date','status'],
  movements:['id','reference_no','movement_type','warehouse_id','item_id','item_name','unit','quantity','lot_number','movement_date'],
  operationDetails:['record_id','details_json'],
- dispatches:['id','dispatch_no','inventory_item_id','warehouse_id','item_name','unit','quantity','lot_number','dispatch_date','status'],
+ dispatches:['id','dispatch_no','inventory_item_id','warehouse_id','item_name','unit','quantity','lot_number','dispatch_date','dispatch_time','status','movement_id','actualExitAt','gatePermitNo','gateActorName'],
  warehouses:['id','code','name','is_active','warehouse_type'],items:['id','catalog_item_id','warehouse_id','item_name','unit','current_qty'],
  reservations:['id','source_type','source_id','warehouse_id','catalog_item_id','item_name','quantity','fulfilled_qty','status'],allocations:['reservation_id','item_id','unit','kind','entity_key','bom_revision_id'],
  revisions:['id','product_id','revision_no'],bom:['id','bom_revision_id','section','item_name','item_code','catalog_item_id','quantity','unit','notes'],catalog:['id','code','name','base_unit','is_active'],el009Policies:['order_id','policy'],el009LinePolicies:['line_id','policy'],
@@ -95,7 +96,7 @@ function scopeFlowSnapshot(snap,product){
  return snap;
 }
 
-export async function readFlowSnapshot(db,rawScope){
+export async function readFlowSnapshot(db,rawScope,user){
  const scope=flowFilter(new URLSearchParams(rawScope));
  const hasConsumption=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'").first();
  const hasOperationDetails=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='record_operation_details'").first();
@@ -138,7 +139,9 @@ export async function readFlowSnapshot(db,rawScope){
  scoped_modules AS (SELECT m.* FROM module_records m CROSS JOIN settings s WHERE m.id IN(SELECT a.module_id FROM assembly_ready_allocations a JOIN scoped_declarations w ON w.id=a.workflow_id) OR EXISTS(SELECT 1 FROM scoped_orders o WHERE o.order_code=m.work_order OR o.id=m.work_order) OR (${product('m.product_name')} AND (${range('m.work_date')} OR trim(m.work_date)=''${optionalActivity('m')}))),
  scoped_batches AS (SELECT b.* FROM packaging_batches b CROSS JOIN settings s WHERE b.source_workflow_record_id IN(SELECT id FROM scoped_declarations) OR (${product('b.product_name')} AND (${range('b.packaging_date')} OR trim(b.packaging_date)=''))),
  scoped_releases AS (SELECT q.* FROM quality_releases q CROSS JOIN settings s WHERE q.source_record_id IN(SELECT id FROM scoped_ncr) OR q.id IN(SELECT source_release_id FROM scoped_ncr) OR q.source_record_id IN(SELECT id FROM scoped_declarations) OR q.source_record_id IN(SELECT id FROM scoped_batches) OR (${product('q.item_name')} AND (${range('q.created_at',true)} OR ${range('q.received_at',true)} OR EXISTS(SELECT 1 FROM inventory_movements mv WHERE mv.reference_no=q.release_no AND mv.warehouse_id=q.target_warehouse_id AND mv.unit=q.unit AND ${range('mv.movement_date')}) OR (trim(q.created_at)='' AND trim(q.received_at)='')))),
- scoped_dispatch AS (SELECT x.* FROM sterile_dispatches x CROSS JOIN settings s WHERE ${product('x.item_name')} AND (${range('x.dispatch_date')} OR trim(x.dispatch_date)='')),
+ scoped_dispatch AS (SELECT x.*,g.movement_id,g.actualExitAt,g.gatePermitNo,g.gateActorName
+   FROM sterile_dispatches x LEFT JOIN (${await sterileGateReportSql(db,user)}) g ON g.dispatch_id=x.id
+   CROSS JOIN settings s WHERE ${product('x.item_name')} AND (${range('x.dispatch_date')} OR trim(x.dispatch_date)='')),
  scoped_ready_transfers AS (SELECT tr.*,i.catalog_item_id,i.unit source_item_unit,rc.code ready_product_code,p.name ready_product_name FROM warehouse_transfers tr JOIN inventory_items i ON i.id=tr.item_id AND i.warehouse_id=tr.source_warehouse_id JOIN ready_catalog rc ON rc.catalog_id=i.catalog_item_id LEFT JOIN products p ON p.code=rc.code JOIN warehouses wh ON wh.id=tr.target_warehouse_id AND wh.code='WH-PACK' CROSS JOIN settings s WHERE tr.status='received' AND (${range('tr.received_at',true)} OR trim(tr.received_at)='' OR EXISTS(SELECT 1 FROM inventory_movements mv WHERE mv.reference_no=tr.transfer_no AND mv.warehouse_id=tr.target_warehouse_id AND mv.unit=tr.unit AND ${range('mv.movement_date')}))),
  scoped_receipts AS (SELECT r.* FROM packaging_receipts r CROSS JOIN settings s WHERE r.source_release_id IN(SELECT id FROM scoped_releases) OR (NOT EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=r.source_release_id) AND (${range('r.received_at',true)} OR trim(r.received_at)=''))),
  scoped_bom AS (SELECT b.* FROM bom_lines b WHERE b.bom_revision_id IN(SELECT bom_revision_id FROM scoped_orders) OR b.bom_revision_id IN(SELECT bom_revision_id FROM scoped_batches)),

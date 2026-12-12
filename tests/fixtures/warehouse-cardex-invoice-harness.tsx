@@ -15,6 +15,12 @@ const user={id:'usr-milad-zamani',displayName:'آزمون',username:'test',roleT
 const warehouse={id:'W1',code:'WH-RAW',name:'انبار مواد اولیه',isActive:1,warehouseType:'raw',keeperUserId:user.id,keeperName:user.displayName};
 const catalogItem={id:'CP',code:'CP',name:'قطعهٔ خرید',baseUnit:'عدد',category:'آزمایشی',isActive:1,onHandQty:12,reservedQty:0,availableQty:12};
 const item={id:'P1',warehouseId:'W1',catalogItemId:'CP',itemName:'قطعهٔ خرید',unit:'عدد',currentQty:12,lotNumber:'LOT-P',minQty:0,reorderQty:0,supplier:'',barcode:'',itemCategory:'آزمایشی',lastMovementAt:'1405/09/02'};
+if(window.sterileCardex){
+ const {entries,balance,catalogItem:product}=window.sterileCardex;
+ Object.assign(warehouse,{name:entries[0].warehouseName,warehouseType:'finished',code:'WH-FP'});
+ Object.assign(catalogItem,{name:product.name,onHandQty:balance,availableQty:balance});
+ Object.assign(item,{itemName:product.name,currentQty:balance,lotNumber:entries[0].lotNumber,lastMovementAt:entries[0].movementDate});
+}
 const cardexEntries=[
  {id:'INV-IN',movementType:'in',ledgerType:'in',warehouseId:'W1',warehouseName:warehouse.name,itemId:'P1',itemName:item.itemName,unit:'عدد',
   quantity:5,incomingQty:5,outgoingQty:0,runningBalance:5,lotNumber:'LOT-P',movementDate:'1405/09/01',referenceNo:'PR-100',invoiceNo:'00034/ب',
@@ -26,7 +32,7 @@ const cardexEntries=[
 window.fetch=async input=>{
  const url=String(input);
  if(url.startsWith('/api/warehouses?catalogItemId=CP')){
-  return Response.json({cardex:{catalogItem,warehouseId:'W1',totalIn:12,totalOut:0,balance:12,ledgerBalance:12,reconciliationDifference:0,reconciliation:[],entries:[...cardexEntries].reverse()}});
+  return Response.json({cardex:window.sterileCardex||{catalogItem,warehouseId:'W1',totalIn:12,totalOut:0,balance:12,ledgerBalance:12,reconciliationDifference:0,reconciliation:[],entries:[...cardexEntries].reverse()}});
  }
  if(url.startsWith('/api/catalog-identities'))return Response.json({catalog:[catalogItem],products:[],links:[],canEdit:false});
  return Response.json({definitions:[],movements:[],total:0});

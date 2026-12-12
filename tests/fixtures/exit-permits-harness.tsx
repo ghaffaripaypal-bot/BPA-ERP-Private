@@ -465,11 +465,17 @@ function listPayload() {
   };
 }
 
+const localFetch = window.fetch.bind(window);
 window.fetch = async (input, options) => {
   const url = new URL(
     typeof input === 'string' ? input : input instanceof Request ? input.url : String(input),
     location.origin
   );
+  // The integration test intercepts these requests and runs both route handlers against one in-memory DB.
+  if (location.hostname === '127.0.0.1' && params.has('sqlite') &&
+      ['/api/auth/me', '/api/profile', '/api/exit-permits', '/api/sterile-dispatches'].includes(url.pathname)) {
+    return localFetch(input, options);
+  }
   const method = options?.method || 'GET';
   const json = (data: unknown, status = 200) =>
     Promise.resolve(

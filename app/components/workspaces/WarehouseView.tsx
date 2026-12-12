@@ -1,5 +1,6 @@
 "use client";
 
+import {SterileGateTimes} from '../SterileGateTimes';
 import { DiagnosticReference, useDiagnosticError } from '../DiagnosticReference';
 import {DraftForm,useDraftState,useDraftActions} from "../FormDraft";
 import {markFormCommitted} from "../../lib/form-draft-events.mjs";
@@ -1315,6 +1316,10 @@ export function WarehouseView({
           ورود: row.incomingQty,
           خروج: row.outgoingQty,
           مانده: row.runningBalance,
+          "ساعت حوالهٔ استریل": row.dispatchTime || "",
+          "عبور واقعی": row.actualExitAt || "",
+          "مجوز خروج": row.gatePermitNo || "",
+          "مسئول عبور": row.gateActorName || "",
           درخواست_کننده: row.requesterName,
           تحویل_دهنده: row.delivererName,
           ثبت_کننده: row.createdByName,
@@ -2774,7 +2779,10 @@ export function WarehouseView({
                         ) : null}
                       </td>
                       <td><bdi dir="ltr">{row.invoiceNo || "—"}</bdi></td>
-                      <td><time dateTime={row.createdAt || undefined}>{formatEventTime(row.createdAt)}</time></td>
+                      <td>
+                        <time dateTime={row.createdAt || undefined}>{formatEventTime(row.createdAt)}</time>
+                        <SterileGateTimes row={row} className="table-subline" />
+                      </td>
                       <td>{historyMovementLabel(row)}</td>
                       <td>{row.lotNumber || "—"}</td>
                       <td className="green-text">

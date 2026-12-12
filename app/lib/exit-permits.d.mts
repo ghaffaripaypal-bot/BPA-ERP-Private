@@ -10,7 +10,29 @@ export type ExitPermitStatus =
   | 'returned'
   | 'rejected';
 
+export type SterileGateOption = {
+  id: string;
+  version: string;
+  dispatchNo: string;
+  dispatchDate: string;
+  dispatchTime: string;
+  destinationName: string;
+  quantity: number;
+  unit: string;
+  lotNumber: string;
+};
+
 export type ExitPermitItemRow = {
+  requiresGateChoice?: boolean;
+  sterileOptions?: SterileGateOption[];
+  sterileLink?: {
+    lineId: string;
+    dispatchId: string;
+    dispatchNo: string;
+    dispatchDate: string;
+    dispatchTime: string;
+    movementId: string;
+  };
   id: string;
   permitId: string;
   lineNo: number;

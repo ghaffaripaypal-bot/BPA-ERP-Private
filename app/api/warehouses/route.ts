@@ -1,3 +1,4 @@
+import {sterileGateReportSql,sterileMovementIdentity} from '../../lib/sterile-gate-report.mjs';
 import {readWarehouseSuggestions} from '../../lib/warehouse-suggestions.mjs';
 import {goodsDelivery} from '../../lib/goods-requests.mjs';
 import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
@@ -540,8 +541,11 @@ export async function GET(request: Request) {
           relatedMovements='AND (i.catalog_item_id<>\'\' OR m.warehouse_id=i.warehouse_id)';
         }
       }
-      const cardexMovements=selectMovements.replace('SELECT m.id,',`SELECT ${ledgerSignedSql('m.')} AS signedQuantity, m.id,`);
+      const cardexMovements=selectMovements.replace('SELECT m.id,',`SELECT ${ledgerSignedSql('m.')} AS signedQuantity,
+        d.dispatch_time AS dispatchTime, g.actualExitAt, g.gatePermitNo, g.gateActorName, m.id,`);
       const rows = await d1.prepare(`${cardexMovements} JOIN inventory_items i ON i.id = m.item_id
+        LEFT JOIN sterile_dispatches d ON ${sterileMovementIdentity}
+        LEFT JOIN (${await sterileGateReportSql(d1,user)}) g ON g.movement_id=m.id AND g.dispatch_id=d.id
         WHERE ${identity} AND (? = '' OR m.warehouse_id = ?) ${relatedMovements}
         ORDER BY ${warehouseLedgerSortDateSql} ASC, julianday(m.created_at) ASC, m.rowid ASC`).bind(...identityArgs, warehouseId, warehouseId).all<Record<string, unknown>>();
       let runningBalance = 0; let totalIn = 0; let totalOut = 0;

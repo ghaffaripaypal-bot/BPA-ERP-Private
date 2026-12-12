@@ -508,6 +508,10 @@ export type InventoryCardex = {
   entries: Array<
     Omit<InventoryMovement,"createdAt"> & {
       createdAt: string | null;
+      dispatchTime?: string | null;
+      actualExitAt?: string | null;
+      gatePermitNo?: string | null;
+      gateActorName?: string | null;
       incomingQty: number;
       outgoingQty: number;
       runningBalance: number;
