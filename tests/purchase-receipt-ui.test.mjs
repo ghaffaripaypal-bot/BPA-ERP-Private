@@ -76,3 +76,37 @@ test('actual manager alerts retain purchased and partial receipts and remove onl
  const complete=render([{id:'P',subject:'تکمیل‌شده',status:'received'}]);assert.doesNotMatch(complete,/خریدهای منتظر تحویل انبار/);assert.match(complete,/هیچ مورد بازی نیازمند اقدام نیست/);
  const mixed=render([{id:'A',subject:'خریدشده',status:'purchased'},{id:'B',subject:'دریافت بخشی نمونه',status:'partially_received'},{id:'C',subject:'نباید در کارت باشد',status:'received'}]);assert.match(mixed,/۲ مورد/);assert.match(mixed,/دریافت بخشی نمونه/);assert.doesNotMatch(mixed,/نباید در کارت باشد/);
 });
+
+const balances = (items, lines, receipts=[], legacy=false) => {
+ const detail={...request,items:JSON.stringify(items),status:legacy?'received':'partially_received',receiptTrackingVersion:legacy?0:1,
+  receiptState:{tracking:legacy?'legacy_unlinked':'tracked',lines,receipts}};
+ const html=renderToStaticMarkup(React.createElement(component.PurchaseReceiptReadback,{request:detail,warehouses:[],formatReceivedAt:()=>''}));
+ return [...html.split('class="purchase-receipt-trace"')[0].matchAll(/<article[^>]*>(.*?)<\/article>/g)].map(([,card])=>card);
+};
+test('balance matches actual purchase, requester, invoice and movement by line, independent of title or position',()=>{
+ const rows=['A','B'].map(lineId=>({lineId,itemName:'یکسان',itemCode:'CODE-'+lineId,unit:'متر',quantity:10,requesterName:'برای '+lineId,actualPurchaseVersion:1,purchasedQuantity:100}));
+ const receipts=[40,35].map((quantity,i)=>({id:'R'+i,receiptNo:'RCV'+i,invoiceNo:'001-'+i,movementDate:'1405/08/05',
+  lines:[{id:'L'+i,requestLineId:'A',itemName:'یکسان',unit:'متر',quantity,lotNumber:'LOT-'+i,movementId:'MOV-'+i}]}));
+ const [b,a]=balances(rows.reverse(),[{lineId:'A',purchasedQuantity:100,receivedQuantity:75,remainingQuantity:25},{lineId:'B',purchasedQuantity:100,receivedQuantity:0,remainingQuantity:100}],receipts);
+ assert.match(a,/CODE-A/);assert.match(a,/برای A/);assert.match(a,/اصل درخواست.*۱۰ متر.*خرید واقعی.*۱۰۰ متر.*دریافت‌شده.*۷۵.*مانده.*۲۵/);
+ assert.match(a,/۴۰ متر.*LOT-0.*001-0/);assert.match(a,/۳۵ متر.*LOT-1.*001-1/);
+ assert.match(a,/aria-controls="[^"]*MOV-0"/);assert.match(a,/aria-controls="[^"]*MOV-1"/);
+ assert.match(b,/CODE-B/);assert.doesNotMatch(b,/MOV-|001-|LOT-|برای A/);
+});
+test('zero actual is not a delivery and historical originals without proof never imply a purchase',()=>{
+ const item={lineId:'A',quantity:1,itemName:'قطعه',unit:'عدد'};
+ const [zero]=balances([{...item,actualPurchaseVersion:1,purchasedQuantity:0}],[{lineId:'A',purchasedQuantity:0,receivedQuantity:0,remainingQuantity:0}]);
+ assert.match(zero,/خرید نشده/);assert.doesNotMatch(zero,/دریافت کامل/);
+ const [legacy]=balances([item],[{lineId:'A',purchasedQuantity:1,receivedQuantity:0,remainingQuantity:1}],[],true);
+ assert.match(legacy,/نامشخص/);assert.doesNotMatch(legacy,/خرید واقعی|aria-controls/);
+});
+test('a cancelled or rejected request retains the original but has no open delivery',()=>{
+ for(const status of ['cancelled','rejected']){
+  const detail={...request,status,items:JSON.stringify([{lineId:'A',itemName:'قطعه',quantity:100,unit:'عدد'}]),
+   receiptState:{tracking:'tracked',lines:[{lineId:'A',receivedQuantity:0,remainingQuantity:100}],receipts:[]}};
+  const html=renderToStaticMarkup(React.createElement(component.PurchaseReceiptReadback,{request:detail,warehouses:[]}));
+  assert.match(html,/اصل درخواست.*۱۰۰ عدد/);
+  assert.match(html,/تحویل باز ندارد/);assert.match(html,/ماندهٔ باز<\/dt><dd>۰/);
+  assert.doesNotMatch(html,/هنوز دریافت نشده|دریافت کامل|مانده<\/dt><dd>۱۰۰/);
+ }
+});

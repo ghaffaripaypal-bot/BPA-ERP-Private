@@ -108,6 +108,11 @@ export function purchaseReceiptInput(request,payload,state,{optionalLotWarehouse
   const item=originals.find(l=>l.lineId===row?.lineId),line=state.lines.find(l=>l.lineId===row?.lineId);
   if(!item||seen.has(row.lineId)||typeof row.quantity!=='number'||!Number.isFinite(row.quantity)||row.quantity<0||row.quantity>0&&compareExactQuantity(line.remainingQuantityText,0)===0)invalid('شناسهٔ ردیف یا مقدار دریافت معتبر نیست؛ برای قلم بسته، دریافت جدید ثبت نمی‌شود.',400);
   seen.add(row.lineId);if(row.quantity>0){
+   if(row.unit!==undefined&&row.unit!==item.unit)invalid('واحد رسید با واحد ردیف خرید یکسان نیست. مقدار را با واحد خرید وارد کنید.');
+   // Older clients omit the balance. A new draft echoes the exact server text
+   // so another receipt cannot silently turn a normal delivery into an overage.
+   if(row.expectedRemainingQuantityText!==undefined&&row.expectedRemainingQuantityText!==line.remainingQuantityText)
+    invalid('ماندهٔ خرید تغییر کرده است. جزئیات درخواست را تازه کنید و مقدار دریافت را دوباره بررسی کنید.');
    const lotRequired=!optionalLotWarehouseId||(item.warehouseId||request.warehouseId)!==optionalLotWarehouseId;
    const lot=typeof row.lotNumber==='string'?row.lotNumber.trim():'';
    if(lotRequired&&!lot)invalid(`Lot دریافتی «${item.itemName}» الزامی است.`,400);

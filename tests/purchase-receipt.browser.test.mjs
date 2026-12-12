@@ -22,6 +22,10 @@ test('assigned buyer writes and reopens the exact discrepancy on desktop and mob
   const first=page.locator('[data-receipt-id=R1] [data-discrepancy-line=LINE-A]');
   const second=page.locator('[data-receipt-id=R2] [data-discrepancy-line=LINE-A]');
   await first.getByText('کم‌دریافتی: ۰.۲ عدد').waitFor();
+  const balance=page.locator('.purchase-receipt-balances article').first();
+  assert.equal(await balance.getByRole('button').count(),2);
+  await balance.getByRole('button').last().click();
+  assert.match(await page.evaluate(()=>document.activeElement.innerText),/MOV-2-0/);
   await second.getByText('بیش‌دریافتی: ۰.۱ عدد').waitFor();
   assert.match(await second.innerText(),/خرید: ۰\.۳ عدد · این رسید: ۰\.۳ عدد · جمع دریافت تا این رسید: ۰\.۴ عدد/);
   const dialog=page.getByRole('dialog',{name:'توضیحات مغایرت تحویل'});
@@ -62,6 +66,35 @@ test('assigned buyer writes and reopens the exact discrepancy on desktop and mob
  }
 });
 
+test('a restored draft cannot post its previous balance after another keeper receives part of it',{timeout:90000},async t=>{
+ const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),
+  css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false,watch:null},optimizeDeps:{entries:['tests/fixtures/purchase-receipt.html']}});
+ t.after(()=>server.close());await server.listen();
+ const url='http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/purchase-receipt.html?mode=draft-';
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:900}});
+ const open=async changed=>{
+  await page.goto(url+(changed?'changed':'first'));
+  await page.locator('.purchase-table').getByRole('button',{name:changed?'دریافت مانده':'تحویل انبار',exact:true}).click();
+ };
+ await open(false);
+ const editor=page.locator('.purchase-receipt-editor'),submit=editor.locator('button[type=submit]');
+ await editor.locator('[name=receiptQuantity_1]').fill('0');
+ await editor.locator('[name=receiptLot_0]').fill('PENDING');
+ await open(false);
+ await editor.getByText(/بازیابی شد/).waitFor();
+ assert.equal(await editor.locator('[name=receiptLot_0]').inputValue(),'PENDING');
+ assert.equal(await submit.isEnabled(),true);
+ await open(true);
+ await editor.getByText(/بازیابی شد/).waitFor();
+ assert.equal(await submit.isDisabled(),true);
+ assert.match(await editor.innerText(),/ماندهٔ پیش‌نویس/);
+ await editor.getByRole('button',{name:'پاک کردن پیش‌نویس'}).click();
+ assert.equal(await editor.locator('[name=receiptQuantity_0]').inputValue(),'0.2');
+ assert.equal(await editor.locator('[name=receiptLot_0]').inputValue(),'');
+ assert.equal(await submit.isEnabled(),true);
+ assert.equal(await page.evaluate(()=>window.__payloads.length),0);
+});
 test('mixed purchase hides Lot only for the consumables line on desktop and mobile',{timeout:120000},async t=>{
  const server=await createServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),
   css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false},optimizeDeps:{entries:['tests/fixtures/purchase-receipt.html']}});
@@ -136,7 +169,7 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
   await set('[name=receiptQuantity_0]','0.1');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");await wait("document.querySelector('.purchase-receipt-editor [role=alert]').textContent.includes('Lot')",'required positive lot');assert.equal(await js('document.body.dataset.posts'),'0');
   await set('[name=receiptLot_0]','LOT-FIRST');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");
   await wait("document.querySelector('.purchase-receipt-trace')?.textContent.includes('MOV-1-0')",'immutable first receipt');console.log('first receipt',width);assert.deepEqual(await js('window.__savedReceipts'),[{dirty:'false'}]);assert.equal(await js("document.querySelector('[data-receipt-id=R1]').textContent.includes('۱۱:۳۰:۰۰')"),true);await page.locator('[data-receipt-id=R1]').screenshot({path:path.join(out,`first-receipt-${width}.png`)});
-  assert.deepEqual(await js('window.__payloads[0].receiptLines'),[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'},{lineId:'legacy:1',quantity:0,lotNumber:''}]);
+  assert.deepEqual(await js('window.__payloads[0].receiptLines'),[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST',expectedRemainingQuantityText:'0.3',unit:'عدد'},{lineId:'legacy:1',quantity:0,lotNumber:''}]);
   assert.equal(await js('window.__payloads[0].invoiceNo'),'00127-A');
   await page.locator('[data-receipt-id=R1]').getByText('00127-A',{exact:true}).waitFor();
   assert.match(await page.locator('[data-receipt-id=R1]').textContent(), /شماره فاکتور\/قبض 00127-A/u);
@@ -166,8 +199,24 @@ test('actual purchase receipt editor, partial refresh, trace and recovery at 144
   assert.equal(await js("document.querySelector('.purchase-receipt-trace [data-receipt-id=R2]').dataset.selected"),'false');
   await page.locator('[data-receipt-id=R1]').screenshot({path:path.join(out,`recovered-receipt-${width}.png`)});
   await navigate('trace&purchaseMovementId=MOV-1-0');await wait("document.querySelector('[data-receipt-id=R1][data-selected=true]')!==null",'exact movement deep link');
+  const jump=page.locator('.purchase-receipt-balances article').last().getByRole('button');
+  assert.equal(await jump.count(),1);
+  assert.match(await jump.innerText(),/LOT-B.*۰۰۲۳\/ب/s);
+  await jump.click();
+  assert.match(await js('document.activeElement.innerText'),/MOV-2-1/);
+  assert.equal(await js("document.querySelector('[data-receipt-id=R2]').dataset.selected"),'true');
+  assert.equal(await js('window.__payloads.length'),0);
   await page.locator('[data-receipt-id=R1]').getByText('00127-A',{exact:true}).waitFor();
   await page.locator('[data-receipt-id=R2]').getByText('۰۰۲۳/ب',{exact:true}).waitFor();
+  await navigate('balance');
+  const cards=page.locator('.purchase-receipt-balances article');
+  await cards.first().waitFor();
+  assert.match(await cards.first().innerText(),/EC1.*تولید آزمایشی.*۹۰ عدد.*۱۰۰ عدد.*۷۵.*۲۵.*۴۰ عدد.*LOT-A.*00127-A.*۳۵ عدد.*LOT-B.*00128-B/s);
+  assert.match(await cards.last().innerText(),/EC2.*خرید نشده/s);
+  assert.equal(await cards.last().getByRole('button').count(),0);
+  assert.ok(await page.locator('.detail-drawer').evaluate(element=>element.scrollWidth<=element.clientWidth+1));
+  await cards.first().getByRole('button').first().click();
+  assert.match(await js('document.activeElement.innerText'),/MOV-1-0/);
  }
  }catch(error){console.log('BROWSER ASSERTION',String(error),'ERRORS',errors,'BODY',await page.locator('body').innerText());throw error;}
  assert.deepEqual(errors,[]);

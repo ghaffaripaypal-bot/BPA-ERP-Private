@@ -440,7 +440,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       const fail=()=>invalid('اقلام و ادعاهای کسری خرید در همین پشتیبان یکسان نیستند.');
       let items;try{items=JSON.parse(request.items);}catch{fail();}
       if(source.source_type!=='production_shortage'||!Array.isArray(items)||!items.length)fail();
-      const active=['pending','under_review','approved','purchasing','awaiting_confirmation','purchased','partially_received'].includes(request.status)?1:['rejected','received'].includes(request.status)?0:null;
+      const active=['pending','under_review','approved','purchasing','awaiting_confirmation','purchased','partially_received'].includes(request.status)?1:['rejected','received','cancelled'].includes(request.status)?0:null;
       if(active===null)fail();
       const claims=target.data.purchase_shortage_claims.filter(row=>row?.request_id===request.id),expected=new Set();
       for(const item of items){

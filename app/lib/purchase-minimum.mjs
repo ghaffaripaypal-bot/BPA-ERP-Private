@@ -5,11 +5,26 @@ import {purchasedQuantity} from './purchase-actual-quantities.mjs';
 const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const fail=message=>{throw new OperationError(message,409)};
 
+// Cancelled is an archive state, not evidence that a receipt was reversed.
+// Recheck contradictory claims in the same snapshots that authorize new purchases.
+const cancelledConflict=(claims,coverage)=>`p.status='cancelled' AND (
+ ${claims?'EXISTS(SELECT 1 FROM purchase_shortage_claims c WHERE c.request_id=p.id AND c.active=1) OR ':''}
+ ${coverage?"EXISTS(SELECT 1 FROM purchase_shortage_coverage q WHERE q.request_id=p.id AND q.received_quantity_text<>'0') OR ":''}
+ EXISTS(SELECT 1 FROM purchase_receipts h WHERE h.request_id=p.id)
+ OR EXISTS(SELECT 1 FROM purchase_receipt_lines r WHERE r.request_id=p.id)
+ OR EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(p.items) THEN p.items ELSE '[]' END) j
+  WHERE j.type='object' AND json_type(j.value,'$.actualPurchaseVersion') IS NOT NULL))`;
+export const cancelledPurchaseConflictSql=cancelledConflict(true,false);
+const cancelledConflicts=(claims,coverage)=>`'cancelledConflicts',json((SELECT json_group_array(p.id) FROM purchase_requests p WHERE ${cancelledConflict(claims,coverage)}))`;
+
 /** Only explicit catalog identity is used. Text-only history stays unresolved. */
 export function minimumOpenCoverage(snapshot,group,excludeRequest='',minimumOnly=false,includeCustody=true){
  let covered='0';
  for(const request of snapshot.purchases){
   if(request.id===excludeRequest||request.status==='rejected')continue;
+  const cancelled=request.status==='cancelled';
+  if(cancelled&&!snapshot.cancelledConflicts?.includes(request.id)
+    &&!snapshot.receipts?.some(r=>r.request_id===request.id)&&!snapshot.receiptLines?.some(r=>r.request_id===request.id))continue;
   if(request.status==='received'&&!(snapshot.custody||[]).some(c=>snapshot.receiptLines.some(line=>line.id===c.receipt_line_id&&line.request_id===request.id))&&includeCustody)continue;
   let items;try{items=JSON.parse(request.items);if(!Array.isArray(items))throw Error();}catch{return {known:false,reason:'اقلام درخواست قدیمی قابل خواندن نیست؛ بررسی شناسه لازم است.'};}
   for(const item of items){
@@ -17,6 +32,7 @@ export function minimumOpenCoverage(snapshot,group,excludeRequest='',minimumOnly
    if((item.warehouseId||request.warehouse_id)!==group.warehouseId)continue;
    if(!item.catalogItemId&&item.itemName?.trim()===group.itemName.trim())return {known:false,reason:'درخواست قدیمی هم‌نام فاقد شناسه است؛ تطبیق خودکار انجام نشد.'};
    if(item.catalogItemId!==group.catalogItemId)continue;
+   if(cancelled)return {known:false,reason:'درخواست لغوشده با سابقهٔ خرید، تخصیص یا رسید سازگار نیست.'};
    if(item.unit!==group.unit||!valid(Number(item.quantity))||Number(item.quantity)<=0)return {known:false,reason:'واحد یا مقدار پوشش خرید روشن نیست.'};
    let remaining=String(purchasedQuantity(item));
    if(['purchased','partially_received','received'].includes(request.status)){
@@ -92,19 +108,23 @@ const columns={
  warehouse_transfers:['id','item_id','target_warehouse_id','status'],
 };
 const names=['warehouses','catalog','items','reservations','allocations','purchases','receipts','receiptLines','access','custody','handoffs','counts','transfers'];
-export const minimumSnapshotSql=`SELECT json_object(${Object.entries(columns).map(([table,fields],index)=>`'${names[index]}',json((SELECT json_group_array(json_object(${fields.map(f=>`'${f}',${f}`).join(',')})) FROM (SELECT * FROM ${table} ORDER BY rowid)))`).join(',')}) AS snapshot`;
+const minimumQuery=(claims,coverage)=>`SELECT json_object(${cancelledConflicts(claims,coverage)},${Object.entries(columns).map(([table,fields],index)=>`'${names[index]}',json((SELECT json_group_array(json_object(${fields.map(f=>`'${f}',${f}`).join(',')})) FROM (SELECT * FROM ${table} ORDER BY rowid)))`).join(',')}) AS snapshot`;
 
+export const minimumSnapshotSql=minimumQuery(true,true);
 export async function readMinimumPurchases(db,warehouseIds=null,excludeRequest=''){
- const {snapshot}=await db.prepare(minimumSnapshotSql).first();
+ const tables=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_shortage_claims','purchase_shortage_coverage')").all();
+ const installed=new Set(tables.results.map(t=>t.name));
+ const snapshotSql=minimumQuery(installed.has('purchase_shortage_claims'),installed.has('purchase_shortage_coverage'));
+ const {snapshot}=await db.prepare(snapshotSql).first();
  const basis=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(snapshot))),byte=>byte.toString(16).padStart(2,'0')).join('');
- return {snapshot,basis,rows:projectMinimumPurchases(JSON.parse(snapshot),warehouseIds,excludeRequest).map(row=>({...row,minimumSource:{warehouseId:row.warehouseId,basis}}))};
+ return {snapshot,snapshotSql,basis,rows:projectMinimumPurchases(JSON.parse(snapshot),warehouseIds,excludeRequest).map(row=>({...row,minimumSource:{warehouseId:row.warehouseId,basis}}))};
 }
 
 // Minimum purchases have no invented work-order allocation. Their remaining
 // commitment still participates in the factory-wide cap on production buys.
-const minimumRequestIds=`SELECT p.id FROM purchase_requests p WHERE json_valid(p.items) AND EXISTS(SELECT 1 FROM json_each(p.items) i WHERE json_type(i.value,'$.minimumSource')='object')`;
+const minimumRequestIds=`SELECT p.id FROM purchase_requests p WHERE json_valid(p.items) AND EXISTS(SELECT 1 FROM json_each(p.items) i WHERE i.type='object' AND json_type(i.value,'$.minimumSource')='object')`;
 const commitmentTables=['purchase_requests','purchase_receipts','purchase_receipt_lines'];
-export const minimumCommitmentSnapshotSql=`SELECT json_object(${commitmentTables.map((table,index)=>`'${['purchases','receipts','receiptLines'][index]}',json((SELECT json_group_array(json_object(${columns[table].map(f=>`'${f}',${f}`).join(',')})) FROM (SELECT * FROM ${table} WHERE ${index?'request_id':'id'} IN (${minimumRequestIds}) ORDER BY rowid)))`).join(',')}) AS snapshot`;
+export const minimumCommitmentSnapshotSql=`SELECT json_object(${cancelledConflicts(false,false)},${commitmentTables.map((table,index)=>`'${['purchases','receipts','receiptLines'][index]}',json((SELECT json_group_array(json_object(${columns[table].map(f=>`'${f}',${f}`).join(',')})) FROM (SELECT * FROM ${table} WHERE ${index?'request_id':'id'} IN (${minimumRequestIds}) ORDER BY rowid)))`).join(',')}) AS snapshot`;
 export async function minimumCommitmentState(db,catalogId,unit,excludeRequest=''){
  const {snapshot}=await db.prepare(minimumCommitmentSnapshotSql).first(),data=JSON.parse(snapshot);
  let pending='0';const warehouses=new Set(),receiptLines=[];
@@ -135,5 +155,5 @@ export async function minimumPurchaseStatements(db,{items,previous=[],warehouseI
   const row=state.rows.find(row=>row.catalogItemId===item.catalogItemId&&row.unit===item.unit&&row.warehouseId===item.warehouseId);
   if(!row?.eligible||item.minimumSource?.warehouseId!==item.warehouseId||item.minimumSource?.basis!==state.basis||compareExactQuantity(item.quantity,row.quantity)>0)fail('کسری حداقل موجودی یا پوشش خرید باز تغییر کرده است؛ مبنا را تازه‌سازی و دوباره بررسی کنید.');
  }
- return [db.prepare(`SELECT CASE WHEN (${minimumSnapshotSql.replace(/^SELECT /,'').replace(/ AS snapshot$/,'')})=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(state.snapshot)];
+ return [db.prepare(`SELECT CASE WHEN (${state.snapshotSql.replace(/^SELECT /,'').replace(/ AS snapshot$/,'')})=? THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(state.snapshot)];
 }

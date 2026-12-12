@@ -3,7 +3,7 @@ import {exactQuantitySum,exactQuantityDifference,compareExactQuantity} from './p
 import {purchaseGlobalCoverageState,purchaseCoverageSnapshotGuard,validatePurchaseCoverageLedger,remainingPurchaseCoverage,allocatePurchaseCoverage,purchaseCoverageInstalled,purchaseCoverageRows,uncoveredPurchaseQuantity,purchaseItemNeedsCoverageLedger} from './purchase-shortage-coverage.mjs';
 import {OperationError} from './operation-state.mjs';
 import {productionSupplyProjection} from './production-supply.mjs';
-import {minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
+import {cancelledPurchaseConflictSql,minimumCommitmentSnapshotSql} from './purchase-minimum.mjs';
 import {isMoldedCatalogItem} from './injection-mold-catalog.mjs';
 import {purchasedOrderQuantity} from './purchase-actual-quantities.mjs';
 import {purchaseShortageOrderQuantity} from './purchase-shortage-presentation.mjs';
@@ -16,11 +16,12 @@ const claimKey=claim=>JSON.stringify([claim.catalog_item_id,claim.unit]);
 const missingClaimsSql=`SELECT json_extract(i.value,'$.catalogItemId') catalog_item_id,json_extract(i.value,'$.unit') unit
  FROM purchase_request_sources s JOIN purchase_requests p ON p.id=s.request_id
  JOIN json_each(p.items) i LEFT JOIN json_each(i.value,'$.workOrderIds') o
- WHERE p.status NOT IN (SELECT value FROM json_each(?)) AND p.id<>?
+ WHERE ((p.status NOT IN (SELECT value FROM json_each(?))
  AND NOT EXISTS (SELECT 1 FROM purchase_shortage_claims c
   WHERE c.request_id=p.id AND c.line_id=json_extract(i.value,'$.lineId') AND c.active=1
   AND c.catalog_item_id=json_extract(i.value,'$.catalogItemId') AND c.unit=json_extract(i.value,'$.unit')
-  AND (o.value IS NULL OR c.order_id=o.value))`;
+  AND (o.value IS NULL OR c.order_id=o.value)))
+  OR (${cancelledPurchaseConflictSql})) AND p.id<>?`;
 const terminalStatuses=JSON.stringify(PURCHASE_TERMINAL_STATUSES);
 async function unresolvedSplits(db,coverage,excludeRequest=''){
  const missing=await all(db,missingClaimsSql,terminalStatuses,excludeRequest);
@@ -58,7 +59,7 @@ export async function purchaseSourceWarehouses(db,user,isProductionManager){
 }
 /** @param {any} db @param {any[]} orders @param {{sql:string,args:string[]}} purchaseScope @param {{orders:any[]}|null} [fullProjection] */
 export async function decoratePurchaseSupply(db,orders,purchaseScope={sql:'0',args:[]},fullProjection=null){
- const installed=await purchaseSourceInstalled(db),coverageReady=installed&&await purchaseCoverageInstalled(db),claims=installed?await all(db,`SELECT c.catalog_item_id,c.unit,c.order_id,c.line_id,c.active,p.id,p.request_no,CASE WHEN (${purchaseScope.sql}) THEN 1 ELSE 0 END visible FROM purchase_shortage_claims c JOIN purchase_requests p ON p.id=c.request_id ${coverageReady?'LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id)':''} WHERE ${coverageReady?"p.status<>'rejected' AND (c.active=1 OR q.quantity_text IS NOT NULL)":'c.active=1'}`, ...purchaseScope.args):[];
+ const installed=await purchaseSourceInstalled(db),coverageReady=installed&&await purchaseCoverageInstalled(db),claims=installed?await all(db,`SELECT c.catalog_item_id,c.unit,c.order_id,c.line_id,c.active,p.id,p.request_no,CASE WHEN (${purchaseScope.sql}) THEN 1 ELSE 0 END visible FROM purchase_shortage_claims c JOIN purchase_requests p ON p.id=c.request_id ${coverageReady?'LEFT JOIN purchase_shortage_coverage q USING(request_id,line_id,order_id)':''} WHERE p.status NOT IN ('rejected','cancelled') AND ${coverageReady?'(c.active=1 OR q.quantity_text IS NOT NULL)':'c.active=1'}`, ...purchaseScope.args):[];
  const coverage=coverageReady?await purchaseCoverageRows(db):null;
  const projection=fullProjection??await productionSupplyProjection(db,{stockScope:'all-active'});
  const limits=await productionPurchaseLimits(db,coverage||[],orders.flatMap(order=>order.lines),projection);

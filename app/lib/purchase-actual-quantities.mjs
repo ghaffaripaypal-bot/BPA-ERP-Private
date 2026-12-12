@@ -22,6 +22,7 @@ export function purchaseActualItems(request,payload){
  if(!Array.isArray(rows)||rows.length!==originals.length||new Set(rows.map(r=>r?.lineId)).size!==rows.length)fail('مقدار واقعی همهٔ ردیف‌ها را با شناسهٔ یکتا ثبت کنید.');
  const updated=originals.map(item=>{
   const row=rows.find(r=>r?.lineId===item.lineId);if(!row||!valid(row.quantity,item.unit))fail();
+  if(row.unit!==undefined&&row.unit!==item.unit)fail('واحد خرید با واحد ردیف درخواست یکسان نیست. مقدار را با واحد درخواست وارد کنید.',409);
   const source=originalAllocations(item);let allocations=row.orderQuantities;
   if(item.workOrderIds?.length>1&&!source.length)fail('تفکیک اصل درخواست قدیمی چنددستوری مشخص نیست؛ پیش از ثبت مقدار واقعی بررسی کنید.',409);
   if(source.length===1&&allocations===undefined)allocations=[{orderId:source[0].orderId,quantity:compareExactQuantity(row.quantity,source[0].quantity)<0?row.quantity:source[0].quantity}];

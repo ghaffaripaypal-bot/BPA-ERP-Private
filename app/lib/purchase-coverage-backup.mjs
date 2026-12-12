@@ -8,7 +8,7 @@ export const purchaseCoverageLineKey=(requestId,lineId)=>JSON.stringify([request
 export function legacyActualCoverageScopes(data){
  const scopes=new Map(),rows=data.purchase_shortage_coverage||[],claims=data.purchase_shortage_claims||[],receipts=data.purchase_receipt_lines||[],evidence=data.purchase_shortage_receipt_coverage||[];
  for(const request of data.purchase_requests||[]){let items;try{items=JSON.parse(request.items)}catch{continue}if(!Array.isArray(items))continue;
-  for(const item of items){if(item.actualPurchaseVersion!==1||item.orderQuantities?.length||item.workOrderIds?.length!==1||rows.some(r=>r.request_id===request.id&&r.line_id===item.lineId))continue;
+  for(const item of items){if(item?.actualPurchaseVersion!==1||item.orderQuantities?.length||item.workOrderIds?.length!==1||rows.some(r=>r.request_id===request.id&&r.line_id===item.lineId))continue;
    purchasedQuantity(item);const matches=claims.filter(c=>c.request_id===request.id&&c.line_id===item.lineId),orderId=item.workOrderIds[0];
    if(matches.length!==1||matches[0].order_id!==orderId||!item.catalogItemId||matches[0].catalog_item_id!==item.catalogItemId||matches[0].unit!==item.unit)fail();
    const received=receipts.filter(r=>r.request_id===request.id&&r.request_line_id===item.lineId),entries=evidence.filter(e=>received.some(r=>r.id===e.receipt_line_id));

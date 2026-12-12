@@ -260,3 +260,115 @@ test('purchase approval retains an unknown SMS receipt and never resends on requ
   const replay=await post(body,key);assert.equal(replay.status,200);assert.equal(calls,1);
  }finally{delete globalThis.__shortagePurchase.sendSms;}
 });
+
+async function openHundred() {
+ const {id,requestNo}=await buying([{...line,quantity:100}]);
+ const [{lineId}]=stored(id);
+ const purchase=await post({action:'mark-purchased',id,purchasedItems:[{lineId,quantity:100,unit:line.unit}]});
+ assert.equal(purchase.status,200,await purchase.clone().text());
+ assignStage('receive','usr-ghavamzadeh');
+ const delivery=(quantity,remaining,lotNumber,invoiceNo)=>({
+  action:'mark-received',id,invoiceNo,
+  receiptLines:[{lineId,quantity,lotNumber,unit:line.unit,expectedRemainingQuantityText:String(remaining)}],
+ });
+ return {id,requestNo,lineId,delivery};
+}
+
+test('receipt trace: actual purchase cannot reinterpret packages as individual pieces',async()=>{
+ const {id}=await buying();
+ const original=stored(id);
+ const response=await post({action:'mark-purchased',id,purchasedItems:[{lineId:original[0].lineId,quantity:2,unit:'بسته'}]});
+ assert.equal(response.status,409);
+ assert.match((await response.json()).error,/واحد/);
+ assert.deepEqual(stored(id),original);
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'purchasing');
+});
+
+test('receipt trace: explicitly inconsistent unit is never converted or added to stock',async()=>{
+ const {delivery}=await openHundred();
+ const payload=delivery(2,100,'A','001');
+ payload.receiptLines[0].unit='بسته';
+ const response=await post(payload);
+ assert.equal(response.status,409);
+ assert.match((await response.json()).error,/واحد/);
+ for(const table of ['purchase_receipts','purchase_receipt_lines','inventory_movements','inventory_items'])assert.equal(n(table),0);
+});
+
+test('receipt trace: stale 100 after 40 is rejected, deliberately receiving 61 against refreshed 60 records one extra',async()=>{
+ const {delivery}=await openHundred();
+ const stale=delivery(100,100,'B','002');
+ assert.equal((await post(delivery(40,100,'A','001'))).status,200);
+ const snapshot=()=>['purchase_receipts','purchase_receipt_lines','inventory_movements','inventory_items','purchase_request_history','operation_requests']
+  .map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());
+ const before=snapshot();
+ const response=await post(stale);
+ assert.equal(response.status,409);
+ assert.equal(response.headers.get('Idempotency-Status'),'rejected');
+ assert.match((await response.json()).error,/مانده/);
+ assert.deepEqual(snapshot(),before);
+ const corrected=await post(delivery(61,60,'B','002'));
+ assert.equal(corrected.status,200);
+ const {purchaseRequest,receipt}=await corrected.json();
+ assert.equal(receipt.lines[0].overageQuantityText,'1');
+ assert.equal(purchaseRequest.receiptState.lines[0].remainingQuantity,0);
+ assert.equal(db.prepare('SELECT SUM(current_qty) AS qty FROM inventory_items').get().qty,101);
+});
+
+test('receipt trace: 40 plus 35 plus competing final 25, replay, same-name stock, history and invoice per lot',async()=>{
+ const {delivery,id,lineId,requestNo}=await openHundred();
+ const original=stored(id);
+ db.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('OTHER','W','D','قطعه','عدد','A',7)");
+ const first=delivery(40,100,'A','001'),second=delivery(35,60,'B','002'),last=delivery(25,25,'A','003');
+ assignStage('buy','usr-saghian');
+ assert.equal((await post(first)).status,403);
+ assignStage('receive','usr-ghavamzadeh');
+ assert.equal((await api.POST(new Request('http://localhost/api/purchase-requests',{method:'POST',body:JSON.stringify(first)}))).status,400);
+ assert.equal(n('inventory_movements'),0);
+ assert.equal((await post(first)).status,200);
+ const progress=await post(second);
+ assert.equal(progress.status,200);
+ const partial=(await progress.json()).purchaseRequest.receiptState.lines[0];
+ assert.deepEqual([partial.orderedQuantity,partial.purchasedQuantity,partial.receivedQuantity,partial.remainingQuantity],[100,100,75,25]);
+ const attempts=await Promise.all([post(last),post(last)]);
+ assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);
+ const accepted=attempts.find(r=>r.ok);
+ const key=accepted.headers.get('Idempotency-Key');
+ assert.equal(accepted.headers.get('Idempotency-Status'),'committed');
+ const {receipt,purchaseRequest}=await accepted.json();
+ const final=purchaseRequest.receiptState.lines[0];
+ assert.deepEqual([final.orderedQuantity,final.purchasedQuantity,final.receivedQuantity,final.remainingQuantity],[100,100,100,0]);
+ assert.equal(purchaseRequest.status,'received');
+ const replay=await post(last,key);
+ assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await replay.json()).receipt.id,receipt.id);
+ assert.equal((await post({...last,invoiceNo:'004'},key)).status,409);
+ assert.equal((await post(last)).status,409);
+ assignStage('receive','usr-ghavamzadeh',0);
+ assert.equal((await post(last,key)).status,403);
+ assignStage('buy','usr-saghian');
+ const reverse=await api.GET(new Request('http://localhost/api/purchase-requests?movementId='+receipt.lines[0].movementId));
+ assert.equal(reverse.status,200);
+ const {requests}=await reverse.json();
+ assert.deepEqual(requests.map(r=>r.id),[id]);
+ const receipts=requests[0].receiptState.receipts;
+ assert.deepEqual(receipts.map(r=>r.invoiceNo),['001','002','003']);
+ assert.deepEqual(stored(id),original);
+ assert.equal(n('inventory_movements'),3);
+ assert.equal(n('purchase_receipt_lines'),3);
+ const history=db.prepare("SELECT comment,created_by_user_id FROM purchase_request_history WHERE action='mark-received' ORDER BY rowid").all();
+ assert.equal(history.length,3);
+ for(const [index,r] of receipts.entries()){
+  assert.ok(history[index].comment.includes(r.receiptNo));
+  assert.equal(history[index].created_by_user_id,'usr-ghavamzadeh');
+  const [detail]=r.lines;
+  assert.equal(detail.requestLineId,lineId);
+  const movement=db.prepare('SELECT * FROM inventory_movements WHERE id=?').get(detail.movementId);
+  assert.deepEqual([movement.warehouse_id,detail.warehouseId,detail.catalogItemId],[line.warehouseId,line.warehouseId,line.catalogItemId]);
+  assert.deepEqual([movement.reference_no,movement.invoice_no,movement.item_id,movement.requester_user_id],
+   [requestNo,r.invoiceNo,detail.inventoryItemId,original[0].requesterUserId]);
+  assert.deepEqual([movement.movement_type,movement.quantity,movement.unit,movement.lot_number],
+   ['in',[40,35,25][index],line.unit,['A','B','A'][index]]);
+ }
+ const stock=db.prepare('SELECT catalog_item_id,lot_number,current_qty FROM inventory_items ORDER BY catalog_item_id,lot_number').all();
+ assert.deepEqual(stock.map(row=>Object.values(row)),[['C','A',65],['C','B',35],['D','A',7]]);
+});

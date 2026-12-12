@@ -100,3 +100,14 @@ test('malformed or non-array purchase items cannot establish legacy absence or c
  assert.equal(snap().data.purchase_shortage_claims.length,0);assert.equal(snap().data.purchase_request_sources.length,0);
  assert.equal(JSON.stringify(snap().data.purchase_requests),JSON.stringify(legacy.data.purchase_requests));
 });
+
+test('a cancelled linked purchase restores only with inactive claims',async t=>{
+ const {db,d1,snap}=fixture();t.after(()=>db.close());
+ const target=snap();
+ target.data.purchase_requests.find(row=>row.id==='R').status='cancelled';
+ await assert.rejects(()=>prepareBackupRestore(d1,target,snap(),names),/خرید/);
+ target.data.purchase_shortage_claims[0].active=0;
+ await d1.batch((await prepareBackupRestore(d1,target,snap(),names)).statements);
+ assert.equal(db.prepare("SELECT status FROM purchase_requests WHERE id='R'").get().status,'cancelled');
+ assert.equal(db.prepare('SELECT active FROM purchase_shortage_claims').get().active,0);
+});

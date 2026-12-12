@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- ERP record payloads from the untyped domain modules/API are dynamic; a shared domain model is the proper follow-up */
+import {OperationError} from '../../lib/operation-state.mjs';
 import {purchaseReadScope} from '../../../db/purchase-access';
 import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
@@ -90,6 +91,7 @@ export async function GET(request: Request) {
       ...details,stockScope:'aggregate-active-warehouses-excluding-finished-goods',
       }, {headers:{'Cache-Control':'private, no-store','Vary':'X-BPA-Material-Projection'}});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
+    if(error instanceof OperationError && error.status===409)return Response.json({error:error.message},{status:409});
     const message=error instanceof Error?error.message:"دریافت اطلاعات کسری مواد انجام نشد.";
     if(message==='PRODUCTION_RESERVATION_CONFLICT')return Response.json({error:'موجودی یا اولویت‌ها تغییر کرده‌اند. کسری مواد را تازه کنید.'},{status:409});
     return Response.json({error:message==="ROLE_PERMISSION_DENIED"?"دسترسی مشاهده کسری مواد برای شما فعال نیست.":message},

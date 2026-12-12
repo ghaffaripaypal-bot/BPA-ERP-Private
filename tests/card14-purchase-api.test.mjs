@@ -73,13 +73,13 @@ const draft=({catalogItemId,itemName,unit,workOrderIds,expectedShortage,readRevi
  action:'create',sourceType:'production_shortage',items:[{sourceType:'production_shortage',warehouseId:'assembly',
  catalogItemId,itemName,unit,workOrderIds,expectedShortage,readRevision,quantity}]
 });
-async function openPurchase(row) {
- const {purchaseRequest:{id,items}}=await expect(await post(purchase,draft(row,10)),201);
+async function openPurchase(row,quantity=10) {
+ const {purchaseRequest:{id,items}}=await expect(await post(purchase,draft(row,quantity)),201);
  const {lineId}=JSON.parse(items)[0];
  await expect(await post(purchase,{action:'approve',id}));
  stage('buy');
  await expect(await post(purchase,{action:'start-purchase',id}));
- await expect(await post(purchase,{action:'mark-purchased',id,purchasedItems:[{lineId,quantity:10}]}));
+ await expect(await post(purchase,{action:'mark-purchased',id,purchasedItems:[{lineId,quantity}]}));
  stage();
  return {action:'mark-received',id,receiptLines:[{lineId,quantity:4,lotNumber:'LOT-4'}]};
 }
@@ -251,4 +251,230 @@ test('open source line missing both claim and coverage cannot fund another purch
  assert.equal(sql.prepare('SELECT count(*) n FROM purchase_requests').get().n,2);
  await expect(await post(purchase,{action:'reject',id:first.id,approvalComment:'آزمون'}));
  assert.equal((await read()).rows[0].purchaseUncoveredQuantity,25);
+});
+
+test('archived cancelled coverage cannot hide the shortage or block a new linked purchase',async t=>{
+ const sql=fixture(t);
+ const {purchaseRequest:{id,requestNo}}=await expect(await post(purchase,draft((await read()).rows[0],10)),201);
+ assert.equal((await read()).rows[0].purchaseUncoveredQuantity,20);
+ // Historical archive fixture only. There is no cancel transition in the purchase API.
+ sql.prepare("UPDATE purchase_requests SET status='cancelled' WHERE id=?").run(id);
+ sql.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').run(id);
+ const row=(await read()).rows[0];
+ t.diagnostic(JSON.stringify({requestNo,status:'cancelled',shortage:row.shortage,proposal:row.purchaseUncoveredQuantity}));
+ const open=(await read()).orders.find(o=>o.id==='O2').lines[0].openPurchases;
+ const accepted=await post(purchase,draft(row,30));
+ t.diagnostic(JSON.stringify({open,create:accepted.status}));
+ await expect(accepted,201);
+ assert.equal(row.purchaseUncoveredQuantity,30);
+ assert.deepEqual(open,[]);
+ assert.equal((await read()).rows[0].purchaseUncoveredQuantity,0);
+ assert.equal(sql.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);
+});
+
+test('archived cancelled minimum request leaves no commitment in either proposal',async t=>{
+ const sql=fixture(t);
+ const api=await import(compile('app/api/purchase-minimum/route.ts',imports));
+ sql.exec("UPDATE inventory_items SET min_qty=110 WHERE id='S'");
+ const minimum=async()=>(await expect(await api.GET(new Request('http://localhost/api/purchase-minimum')))).rows[0];
+ const {catalogItemId,warehouseId,itemName,unit,minimumSource}=await minimum();
+ const {purchaseRequest:{id,requestNo}}=await expect(await post(purchase,{action:'create',items:[{catalogItemId,warehouseId,itemName,unit,minimumSource,quantity:10}]}),201);
+ assert.equal((await read()).rows[0].purchaseUncoveredQuantity,20);
+ sql.prepare("UPDATE purchase_requests SET status='cancelled' WHERE id=?").run(id);
+ const row=(await read()).rows[0];
+ const suggestion=await minimum();
+ t.diagnostic(JSON.stringify({requestNo,proposal:row.purchaseUncoveredQuantity,minimum:suggestion.quantity,open:suggestion.openPurchaseQuantity}));
+ const accepted=await post(purchase,{action:'create',items:[{catalogItemId,warehouseId,itemName,unit,minimumSource:suggestion.minimumSource,quantity:30}]});
+ t.diagnostic(JSON.stringify({minimumCreate:accepted.status}));
+ await expect(accepted,201);
+ assert.deepEqual([row.purchaseUncoveredQuantity,suggestion.quantity,suggestion.openPurchaseQuantity],[30,30,0]);
+ assert.equal((await read()).rows[0].purchaseUncoveredQuantity,0);
+});
+
+test('manager rejection releases only the pending purchase, without a receipt or a stock movement',async t=>{
+ const sql=fixture(t);
+ const {purchaseRequest:{id,requestNo}}=await expect(await post(purchase,draft((await read()).rows[0],10)),201);
+ assert.equal((await read()).rows[0].purchaseUncoveredQuantity,20);
+ await expect(await post(purchase,{action:'reject',id,approvalComment:'آزمون'}));
+ const row=(await read()).rows[0];
+ t.diagnostic(JSON.stringify({requestNo,status:'rejected',shortage:row.shortage,proposal:row.purchaseUncoveredQuantity}));
+ assert.deepEqual([row.shortage,row.purchaseUncoveredQuantity],[30,30]);
+ assert.equal(sql.prepare("SELECT count(*) n FROM purchase_request_history WHERE purchase_request_id=? AND action='reject' AND created_by_user_id=?").get(id,globalThis.card14.user.id).n,1);
+ assert.equal(sql.prepare('SELECT active FROM purchase_shortage_claims WHERE request_id=?').get(id).active,0);
+ assert.equal(sql.prepare('SELECT count(*) n FROM purchase_receipts').get().n,0);
+ assert.equal(sql.prepare('SELECT sum(current_qty) q FROM inventory_items').get().q,100);
+});
+
+test('incoming QC rejection and ordinary warehouse return keep the purchase receipt intact',async t=>{
+ const sql=fixture(t);
+ const binding=data('export const getD1=()=>globalThis.card14.db;');
+ const warehouse=await import(compile('app/api/warehouses/route.ts',{...imports,
+  '../../../db':binding,'../../../db/audit':compile('db/audit.ts',{'.':binding})}));
+ const qc=await import(compile('app/api/qc-inspections/route.ts',{...imports,
+  '../../../db/qc-definitions':data('export class QcDefinitionError extends Error {};export const handleQcDefinition=()=>{throw Error("unexpected template edit")}')}));
+ const request=await openPurchase((await read()).rows[0]);
+ stage('receive');
+ const {receipt,purchaseRequest:{id,requestNo}}=await expect(await post(purchase,{...request,invoiceNo:'00127-A'}));
+ const {movementId,inventoryItemId,itemName,unit,lotNumber,warehouseId,catalogItemId}=receipt.lines[0];
+ const trace=async event=>{
+  stage();
+  globalThis.card14.user.permissions.push(...['warehouse','warehouse:history','warehouse:return'].map(viewId=>({viewId,canView:1,canRecord:1})));
+  const {cardex}=await expect(await warehouse.GET(new Request('http://localhost/api/warehouses?'+new URLSearchParams({warehouseId,catalogItemId}))));
+  const {requests:[{receiptState}]}=await expect(await purchase.GET(new Request('http://localhost/api/purchase-requests?requestId='+id)));
+  const line=receiptState.lines[0], row=(await read()).rows[0];
+  const {balance,ledgerBalance,reconciliationDifference,entries}=cardex;
+  const stock=sql.prepare('SELECT sum(current_qty) q FROM inventory_items').get().q;
+  t.diagnostic(JSON.stringify({event,requestNo,receiptNo:receipt.receiptNo,stock,balance,received:line.receivedQuantity,open:line.remainingQuantity,proposal:row.purchaseUncoveredQuantity}));
+  assert.deepEqual([receiptState.receipts.length,line.receivedQuantity,line.remainingQuantity],[1,4,6]);
+  assert.deepEqual([ledgerBalance,reconciliationDifference,stock],[balance,0,100+balance]);
+  const m=entries.find(x=>x.id===movementId);
+  assert.deepEqual([m.referenceNo,m.invoiceNo,m.lotNumber,m.incomingQty,m.outgoingQty],[requestNo,receipt.invoiceNo,lotNumber,4,0]);
+  assert.equal(sql.prepare('SELECT count(*) n FROM purchase_request_history WHERE purchase_request_id=?').get(id).n,5);
+  return [balance,row.shortage,row.purchaseUncoveredQuantity,entries.length];
+ };
+ assert.deepEqual(await trace('partial'),[4,26,20,1]);
+ const before=(await read()).rows[0];
+ // Unsupported commands must not reverse the receipt. Manager rejection is pre-approval only.
+ for(const action of ['cancel','void-receipt','return-receipt'])await expect(await post(purchase,{action,id,receiptId:receipt.id}),400);
+ assert.ok([400,409].includes((await post(purchase,{action:'reject',id,approvalComment:'آزمون'})).status));
+ assert.deepEqual(await trace('unsupported reversal'),[4,26,20,1]);
+
+ sql.prepare("INSERT INTO qc_templates(id,name,stage,source_type,product_pattern) VALUES('T','آزمون','incoming','incoming',?)").run(itemName);
+ sql.exec(`INSERT INTO qc_template_items(id,template_id,criterion,specification) VALUES('Q','T','آزمون','آزمون');
+ INSERT INTO qc_template_versions(template_id,source_reference,approved_by_user_id) VALUES('T','Fixture','fixture');
+ UPDATE qc_templates SET governance_status='Official Controlled Current',erp_ready=1 WHERE id='T';`);
+ const inspect=()=>qc.POST(new Request('http://localhost/api/qc-inspections',{method:'POST',body:JSON.stringify({
+  action:'inspect-incoming',templateId:'T',productName:itemName,unit,lotNumber,invoiceNo:receipt.invoiceNo,traceReference:receipt.receiptNo,
+  receivedQty:4,sampleSize:4,rejectedQty:1,productionDate:receipt.movementDate,inspectionTime:'10:00',results:[{templateItemId:'Q',status:'fail'}]})}));
+ await expect(await inspect(),403);
+ globalThis.card14.user={id:'fixture-qc',roleTitle:'مسئول QC',displayName:'Fixture',accessResolved:true,permissions:[{viewId:'qc-inspections',canView:1,canRecord:1}]};
+ await expect(await inspect(),201);
+ const rejection=sql.prepare(`SELECT q.inspection_no,q.invoice_no,q.trace_reference,q.lot_number,q.result,n.ncr_no,n.rejected_qty,n.status
+ FROM qc_inspections q JOIN quality_nonconformities n ON n.inspection_id=q.id WHERE q.inspected_by_user_id=?`).get(globalThis.card14.user.id);
+ t.diagnostic(JSON.stringify(rejection));
+ assert.deepEqual([rejection.result,rejection.invoice_no,rejection.trace_reference,rejection.lot_number,rejection.rejected_qty],['fail',receipt.invoiceNo,receipt.receiptNo,lotNumber,1]);
+ assert.deepEqual(await trace('incoming rejected'),[4,26,20,1]);
+
+ // Ordinary return is inbound to the warehouse, not a supplier debit.
+ stage('receive');
+ globalThis.card14.user.roleTitle='سرپرست انبارها';
+ globalThis.card14.user.permissions.push(...['warehouse','warehouse:return'].map(viewId=>({viewId,canView:1,canRecord:1})));
+ await expect(await warehouse.POST(new Request('http://localhost/api/warehouses',{method:'POST',body:JSON.stringify({
+  action:'record-movement',movementType:'return',warehouseId,itemId:inventoryItemId,quantity:2,
+  movementDate:receipt.movementDate,referenceNo:'RETURN-2',lotNumber,unit})})),201);
+ const returned=sql.prepare(`SELECT m.id,m.reference_no,m.quantity,m.lot_number,m.unit FROM inventory_movements m
+ JOIN audit_events a ON a.entity_id=m.id AND a.action='record_movement' WHERE m.movement_type='return' AND m.item_id=?`).get(inventoryItemId);
+ t.diagnostic(JSON.stringify(returned));
+ assert.deepEqual([returned.reference_no,returned.quantity,returned.lot_number,returned.unit],['RETURN-2',2,lotNumber,unit]);
+ assert.deepEqual(await trace('ordinary return'),[6,24,18,2]);
+ await expect(await post(purchase,draft(before,20)),409);
+ assert.equal(sql.prepare('SELECT count(*) n FROM purchase_requests').get().n,1);
+});
+
+test('cancelled source with an active claim or a receipt stays unresolved and cannot authorize a duplicate',async t=>{
+ const sql=fixture(t);
+ const original=(await read()).rows[0];
+ const {purchaseRequest:{id,items}}=await expect(await post(purchase,draft(original,10)),201);
+ const receipt={action:'mark-received',id,receiptLines:[{lineId:JSON.parse(items)[0].lineId,quantity:4,lotNumber:'LOT-4'}]};
+ const setStatus=status=>sql.prepare('UPDATE purchase_requests SET status=? WHERE id=?').run(status,receipt.id);
+ const blocked=async()=>{
+  const row=(await read()).rows[0];
+  const response=await post(purchase,draft({...row,expectedShortage:row.shortage,workOrderIds:['O2']},1));
+  t.diagnostic(JSON.stringify({proposal:row.purchaseUncoveredQuantity,create:response.status}));
+  assert.deepEqual([row.purchaseUncoveredQuantity,row.purchaseEligible,response.status],[null,false,409]);
+ };
+ setStatus('cancelled');
+ await blocked();
+ setStatus('pending');
+ await expect(await post(purchase,{action:'approve',id}));
+ stage('buy');
+ await expect(await post(purchase,{action:'start-purchase',id}));
+ await expect(await post(purchase,{action:'mark-purchased',id}));
+ stage('receive');
+ await expect(await post(purchase,receipt));
+ stage();
+ sql.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').run(receipt.id);
+ setStatus('cancelled');
+ await blocked();
+ sql.exec("UPDATE inventory_items SET min_qty=30 WHERE warehouse_id='assembly'");
+ const api=await import(compile('app/api/purchase-minimum/route.ts',imports));
+ const {rows:[minimum]}=await expect(await api.GET(new Request('http://localhost/api/purchase-minimum')));
+ assert.deepEqual([minimum.known,minimum.eligible],[false,false]);
+ assert.equal(sql.prepare('SELECT count(*) n FROM inventory_movements').get().n,1);
+});
+
+test('linked purchase of 100 covers a shortage of 120 exactly once through receipts of 40, 35 and 25',async t=>{
+ const sql=fixture(t);
+ sql.exec("UPDATE production_orders SET target_count=140 WHERE id='O2'");
+ const original=(await read()).rows[0];
+ assert.equal(original.shortage,120);
+ const payload=await openPurchase(original,100);
+ assert.equal((await read()).rows[0].purchaseUncoveredQuantity,20);
+ const seen=[];
+ for(const [quantity,remaining] of [[40,60],[35,25],[25,0]]){
+  stage('receive');
+  const invoiceNo='00'+quantity;
+  const {receipt,purchaseRequest:{requestNo,receiptState}}=await expect(await post(purchase,{...payload,invoiceNo,
+   receiptLines:[{...payload.receiptLines[0],quantity,lotNumber:'LOT-'+quantity}]}));
+  const line=receiptState.lines[0];
+  stage();
+  const row=(await read()).rows[0];
+  const movement=sql.prepare(`SELECT m.id,m.reference_no,m.invoice_no,m.quantity,m.lot_number,m.movement_type,r.receipt_no
+   FROM purchase_receipt_lines l JOIN purchase_receipts r ON r.id=l.receipt_id JOIN inventory_movements m ON m.id=l.movement_id
+   WHERE l.request_id=? AND l.request_line_id=? AND r.id=?`).get(payload.id,line.lineId,receipt.id);
+  t.diagnostic(JSON.stringify({movement,received:line.receivedQuantity,remaining:line.remainingQuantity,shortage:row.shortage,proposal:row.purchaseUncoveredQuantity}));
+  assert.deepEqual(Object.values(movement),[receipt.lines[0].movementId,requestNo,invoiceNo,quantity,'LOT-'+quantity,'in',receipt.receiptNo]);
+  assert.deepEqual([line.orderedQuantity,line.purchasedQuantity,line.receivedQuantity,line.remainingQuantity],[100,100,100-remaining,remaining]);
+  assert.deepEqual([row.shortage,row.purchaseUncoveredQuantity],[20+remaining,20]);
+  seen.push(receipt.receiptNo);
+  assert.deepEqual(receiptState.receipts.map(r=>r.receiptNo),seen);
+ }
+ assert.equal(sql.prepare('SELECT count(*) n FROM inventory_movements').get().n,3);
+ assert.equal(sql.prepare('SELECT sum(current_qty) q FROM inventory_items').get().q,200);
+ await expect(await post(purchase,draft((await read()).rows[0],21)),409);
+});
+
+test('unlinked cancelled archive with unreadable items cannot break unrelated suggestions',async t=>{
+ const sql=fixture(t);
+ sql.exec("UPDATE inventory_items SET min_qty=110 WHERE id='S'");
+ const api=await import(compile('app/api/purchase-minimum/route.ts',imports));
+ for(const items of ['malformed','["no item"]','[null]']){
+  sql.prepare("INSERT INTO purchase_requests(id,request_no,status,subject,items,requested_by_user_id,requested_by_name) VALUES(?,?,'cancelled','archive',?,'T','T')").run(items,items,items);
+  const {rows:[minimum]}=await expect(await api.GET(new Request('http://localhost/api/purchase-minimum')));
+  assert.equal(minimum.quantity,30);
+  assert.equal((await read()).rows[0].purchaseUncoveredQuantity,30);
+ }
+});
+
+test('legacy schema without linked purchases still supports unrelated minimum reads',async t=>{
+ const sql=fixture(t);
+ sql.exec(`DROP TABLE purchase_shortage_receipt_coverage; DROP TABLE purchase_shortage_coverage;
+  DROP TABLE purchase_shortage_claims; DROP TABLE purchase_request_sources;
+  UPDATE inventory_items SET min_qty=110 WHERE id='S'`);
+ const api=await import(compile('app/api/purchase-minimum/route.ts',imports));
+ const {rows:[minimum]}=await expect(await api.GET(new Request('http://localhost/api/purchase-minimum')));
+ assert.equal(minimum.quantity,30);
+ assert.equal((await read()).rows[0].purchaseUncoveredQuantity,30);
+});
+
+test('cancelled inactive allocation with unexplained received quantity cannot free a minimum purchase',async t=>{
+ const sql=fixture(t);
+ sql.exec(`INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,min_qty,lot_number)
+  VALUES('M','assembly','C','قطعه واقعی','عدد',0,30,'LOT-4')`);
+ const original=(await read()).rows[0];
+ const {purchaseRequest:{id}}=await expect(await post(purchase,draft(original,10)),201);
+ sql.prepare("UPDATE purchase_requests SET status='cancelled' WHERE id=?").run(id);
+ sql.prepare("UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?").run(id);
+ sql.prepare("UPDATE purchase_shortage_coverage SET received_quantity_text='1' WHERE request_id=?").run(id);
+ const api=await import(compile('app/api/purchase-minimum/route.ts',imports));
+ const {rows:[minimum]}=await expect(await api.GET(new Request('http://localhost/api/purchase-minimum')));
+ assert.deepEqual([minimum.known,minimum.eligible],[false,false]);
+ const response=await post(purchase,draft(original,1));
+ t.diagnostic(JSON.stringify({create:response.status,minimumKnown:minimum.known}));
+ await expect(response,409);
+ const supplies=await supply.GET(supplyRequest());
+ const needs=await material.GET(new Request('http://localhost/api/material-needs',{headers:{'X-BPA-Material-Projection':'workspace'}}));
+ t.diagnostic(JSON.stringify({supply:supplies.status,material:needs.status}));
+ await expect(supplies,409);
+ await expect(needs,409);
 });

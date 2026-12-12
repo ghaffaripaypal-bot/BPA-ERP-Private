@@ -1,3 +1,4 @@
+import {OperationError} from '../../lib/operation-state.mjs';
 import {purchaseReadScope} from '../../../db/purchase-access';
 import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
 import {getRuntimeD1} from "../../../db/runtime-schema";
@@ -22,7 +23,9 @@ export async function GET(request:Request){
   const after=await db.prepare('SELECT (SELECT revision FROM production_supply_revision WHERE id=1) supply,(SELECT revision FROM operation_revision WHERE id=1) operation').first<{supply:number;operation:number}>();
   if(before?.supply!==after?.supply||before?.operation!==after?.operation)throw Error('PRODUCTION_RESERVATION_CONFLICT');
   return Response.json({...projection,completeStockScope,rows:summarizeSupply(decorated).map((row:SupplyLine)=>redact(row)),orders:decorated.map(({dueDate,manualPriority,priorityRevision,...row}:SupplyOrder)=>{delete row.allocations;return {...row,lines:row.lines.map((line:SupplyLine)=>redact(line,row.unresolvedPreproduction)),...(canReadMonthlyPlan(user)?{dueDate,manualPriority,priorityRevision}:{})}}),canReserve:false,canCancelOrder:planner&&await hasRolePermission(user,'work-orders','record')&&await hasRolePermission(user,'work-orders','delete'),canEditPriority:planner&&await hasRolePermission(user,'work-orders','edit'),basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
- }catch(e){if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const m=message(e);if(m==='PRODUCTION_RESERVATION_CONFLICT')return Response.json({error:'موجودی یا اولویت‌ها تغییر کرده‌اند. کسری مواد را تازه کنید.'},{status:409});return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}
+ }catch(e){
+  if(e instanceof OperationError && e.status===409)return Response.json({error:e.message},{status:409});
+  if((e as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});const m=message(e);if(m==='PRODUCTION_RESERVATION_CONFLICT')return Response.json({error:'موجودی یا اولویت‌ها تغییر کرده‌اند. کسری مواد را تازه کنید.'},{status:409});return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}
 }
 export async function POST(request:Request){
  try{
