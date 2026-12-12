@@ -139,8 +139,33 @@ test('synthetic Azizi production follows the signed counted handoff to final sto
  assert.equal(item.warehouseId,'F');
  await call(actor.packing,'sterile-dispatches',403);
  const dispatch={inventoryItemId:item.id,quantity:2,dispatchDate:date,destinationName:'آزمون ایزوله',recipientName:'آزمون ایزوله'},dispatchKey=randomUUID();
- await call(actor.final,'sterile-dispatches',201,dispatch,dispatchKey);
- await call(actor.final,'sterile-dispatches',201,dispatch,dispatchKey);
+ // A concurrent edit after the item read must not debit the new identity
+ // while writing the old identity to the sterile case and movement.
+ const batchWrite=db.batch.bind(db);
+ for(const [field,value] of [['lot_number','SYN-CHANGED'],['item_name','محصول دیگر'],['catalog_item_id','C-B'],['unit','بسته']]){
+  const original=sql.prepare('SELECT * FROM inventory_items WHERE id=?').get(item.id);
+  db.batch=async statements=>{
+   if(statements.some(s=>s.sql.includes('INSERT INTO sterile_dispatches'))){
+    db.batch=batchWrite;
+    sql.prepare('UPDATE inventory_items SET '+field+'=? WHERE id=?').run(value,item.id);
+   }
+   return batchWrite(statements);
+  };
+  await call(actor.final,'sterile-dispatches',409,dispatch,dispatchKey);
+  const updated=sql.prepare('SELECT * FROM inventory_items WHERE id=?').get(item.id);
+  assert.equal(updated[field],value);
+  assert.equal(updated.current_qty,2);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,0);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM sterile_dispatch_events').get().n,0);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE item_id=? AND movement_type='out'").get(item.id).n,0);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM operation_requests WHERE request_key=?').get(dispatchKey).n,0);
+  sql.prepare('UPDATE inventory_items SET '+field+'=? WHERE id=?').run(original[field],item.id);
+ }
+ const sent=await call(actor.final,'sterile-dispatches',201,dispatch,dispatchKey);
+ const replay=await call(actor.final,'sterile-dispatches',201,dispatch,dispatchKey);
+ assert.equal(replay.replayed,true);
+ assert.equal(replay.dispatches[0].id,sent.dispatches[0].id);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM sterile_dispatch_events').get().n,1);
  assert.equal(stock('F','C-F'),0);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM sterile_dispatches WHERE inventory_item_id=? AND lot_number=?').get(item.id,lot).n,1);
  assert.deepEqual(sql.prepare("SELECT movement_type,quantity FROM inventory_movements WHERE item_id=? ORDER BY rowid").all(item.id).map(r=>[r.movement_type,r.quantity]),[['in',2],['out',2]]);

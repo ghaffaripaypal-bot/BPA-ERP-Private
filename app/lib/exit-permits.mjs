@@ -1,11 +1,13 @@
 import { productionDateKey, todayInTehran } from './factory-integrity.mjs';
-import { prepareOutboundLotGuard } from './outbound-lot-metadata.mjs';
+import { prepareOutboundLotGuard, readOutboundLotState } from './outbound-lot-metadata.mjs';
 import { requiredOutboundStock } from './outbound-stock-quantity.mjs';
 import { OperationError } from './operation-state.mjs';
 import { purchaseCreateQuantity, purchaseCreateQuantityIssues } from './purchase-form.mjs';
+import { compareExactQuantity, exactQuantitySum } from './purchase-receipts.mjs';
 import { qcStockMovementGuard } from './qc-receipt-policy.mjs';
 import { stockResultGuard, stockTransactionGuard } from './stock-transaction-guard.mjs';
 import { dayDiff, jalaliToIso } from './task-dates.mjs';
+import { indexWarehouseOutboundAvailability } from './warehouse-outbound-availability.mjs';
 import { exactTransferBalance } from './warehouse-transfer-exact.mjs';
 import {
   canCreateExitPermit,
@@ -217,59 +219,63 @@ async function generatePermitNo(db, plannedDate) {
   return `${prefix}${String(nextSeq).padStart(4, '0')}`;
 }
 
+// Use the warehouse ledger's exact Lot and pooled floors from one consistent read.
+// The supply revision tracks changes to stock, reservations, allocations and catalog.
+async function permitStock(db) {
+  const row = await db.prepare(`SELECT revision,
+    (SELECT json_group_array(json_object(
+      'id',i.id,'warehouse_id',i.warehouse_id,'warehouse_name',w.name,'active',w.is_active,
+      'catalog_item_id',i.catalog_item_id,'item_name',i.item_name,'unit',i.unit,
+      'current_qty',i.current_qty,'lot_number',i.lot_number)
+      ORDER BY w.name,i.item_name,i.lot_number) FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id) AS items,
+    (SELECT json_group_array(json_object('id',id,'name',name,'base_unit',base_unit)) FROM inventory_catalog) AS catalog,
+    (SELECT json_group_array(json_object(
+      'id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,
+      'quantity',quantity,'fulfilled_qty',fulfilled_qty,'status',status,'source_type',source_type,'source_line_id',source_line_id))
+      FROM stock_reservations WHERE status='active') AS holds,
+    (SELECT json_group_array(json_object('reservation_id',reservation_id,'item_id',item_id,'unit',unit))
+      FROM production_stock_allocations) AS allocations
+    FROM production_supply_revision WHERE id=1`).first();
+  if (!row) fail('ماندهٔ آزاد انبار قابل بررسی نیست.', 409);
+  const items = JSON.parse(row.items);
+  const availability = indexWarehouseOutboundAvailability({
+    inventoryItems: items, catalog: JSON.parse(row.catalog), reservations: JSON.parse(row.holds),
+    allocations: JSON.parse(row.allocations), complete: true,
+  });
+  const guard = db.prepare(`SELECT CASE WHEN (SELECT revision FROM production_supply_revision WHERE id=1)=?
+    THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(row.revision);
+  return { items, availability, guard, requested: new Map() };
+}
+
 export async function listExitPermitStockOptions(db) {
   const warehouses = (
     await db
       .prepare('SELECT id, code, name, warehouse_type AS warehouseType FROM warehouses WHERE is_active = 1 ORDER BY name')
       .all()
   ).results;
-  const rawItems = (
-    await db
-      .prepare(
-        `SELECT i.id, i.warehouse_id AS warehouseId, w.name AS warehouseName,
-                i.catalog_item_id AS catalogItemId, i.item_name AS itemName,
-                i.unit, i.lot_number AS lotNumber, i.current_qty AS currentQty,
-                COALESCE((SELECT SUM(MAX(r.quantity - r.fulfilled_qty, 0))
-                  FROM stock_reservations r
-                  WHERE r.warehouse_id = i.warehouse_id AND r.item_name = i.item_name AND r.status = 'active'), 0) AS pooledReservedQty,
-                (SELECT COALESCE(SUM(j.current_qty), 0)
-                  FROM inventory_items j
-                  WHERE j.warehouse_id = i.warehouse_id AND j.item_name = i.item_name) AS pooledOnHandQty
-         FROM inventory_items i
-         JOIN warehouses w ON w.id = i.warehouse_id AND w.is_active = 1
-         WHERE i.current_qty > 0
-         ORDER BY w.name, i.item_name, i.lot_number`
-      )
-      .all()
-  ).results;
-  const items = [];
-  for (const row of rawItems) {
-    const currentQty = Number(row.currentQty || 0);
-    const pooledFree = Math.max(0, Number(row.pooledOnHandQty || 0) - Number(row.pooledReservedQty || 0));
-    const maxOutboundQty = Math.max(0, Number(Math.min(currentQty, pooledFree).toFixed(3)));
-    let blocked = false;
-    let blockReason = '';
-    try {
-      const { metadata } = await prepareOutboundLotGuard(db, row.id, { includeBlocked: true });
-      blocked = Boolean(metadata?.blocked);
-      blockReason = String(metadata?.reason || '');
-    } catch {
-      blocked = false;
-    }
-    items.push({
+  const stock = await permitStock(db);
+  const rawItems = stock.items.filter((row) => row.active && row.current_qty > 0);
+  // Listing needs a single snapshot. Approvals and gate writes still prepare their own guards.
+  const lotState = rawItems.length ? await readOutboundLotState(db) : null;
+  const items = rawItems.map((row) => {
+    const free = stock.availability(row.id);
+    const maxOutboundQty = free.maxOutboundQty ?? 0;
+    const metadata = lotState?.metadata.get(row.id);
+    const unavailable = free.reason || (maxOutboundQty <= 0 ? 'موجودی آزاد برای این سری وجود ندارد.' : '');
+    return {
       id: row.id,
-      warehouseId: row.warehouseId,
-      warehouseName: row.warehouseName,
-      catalogItemId: row.catalogItemId || '',
-      itemName: row.itemName,
+      warehouseId: row.warehouse_id,
+      warehouseName: row.warehouse_name,
+      catalogItemId: row.catalog_item_id || '',
+      itemName: row.item_name,
       unit: row.unit,
-      lotNumber: row.lotNumber || '',
-      currentQty,
+      lotNumber: row.lot_number || '',
+      currentQty: row.current_qty,
       maxOutboundQty,
-      blocked,
-      blockReason,
-    });
-  }
+      blocked: Boolean(metadata?.blocked || unavailable),
+      blockReason: String(metadata?.reason || unavailable),
+    };
+  });
   return { warehouses, items };
 }
 
@@ -403,24 +409,57 @@ export async function readExitPermit(db, user, id, options = {}) {
   };
 }
 
-async function checkOutboundAvailability(db, itemRow, qty) {
+// Verify the same document, lines, stock and (for a loan) original debit again
+// inside the write batch. An old line with a missing link cannot be guessed.
+async function permitLinesGuard(db, permit, { returning = false, approval = false } = {}) {
+  const lines = permit.items;
+  if (!lines.length || new Set(lines.map((line) => line.inventoryItemId)).size !== lines.length) {
+    fail('ردیف‌های مجوز خالی یا تکراری هستند.', 409);
+  }
+  const linkedDebit = returning ? `AND l.out_movement_id <> '' AND p.actual_exit_date <> ''
+    AND EXISTS (SELECT 1 FROM inventory_movements m
+      WHERE m.id=l.out_movement_id AND m.movement_type='out' AND m.reference_no=p.permit_no
+        AND m.movement_date=p.actual_exit_date AND m.item_id=l.inventory_item_id
+        AND m.warehouse_id=l.warehouse_id AND m.item_name=l.item_name AND m.unit=l.unit
+        AND m.lot_number=l.lot_number AND m.quantity=l.approved_qty)` : "AND l.out_movement_id=''";
+  const stockMatch = approval ? '' : `AND EXISTS (SELECT 1 FROM inventory_items i
+    WHERE i.id=l.inventory_item_id AND i.warehouse_id=l.warehouse_id AND i.catalog_item_id=l.catalog_item_id
+      AND i.item_name=l.item_name AND i.unit=l.unit AND i.lot_number=l.lot_number)`;
+  const condition = `(SELECT COUNT(*) FROM exit_permit_items WHERE permit_id=?)=?
+    AND (SELECT COUNT(*) FROM json_each(?) j
+      JOIN exit_permit_items l ON l.id=json_extract(j.value,'$.id')
+      JOIN exit_permits p ON p.id=l.permit_id
+      JOIN warehouses w ON w.id=l.warehouse_id AND w.is_active=1
+      WHERE p.id=? AND p.permit_no=? AND p.actual_exit_date=?
+        AND l.warehouse_id=json_extract(j.value,'$.warehouseId')
+        AND l.inventory_item_id=json_extract(j.value,'$.inventoryItemId')
+        AND l.catalog_item_id=json_extract(j.value,'$.catalogItemId')
+        AND l.item_name=json_extract(j.value,'$.itemName') AND l.unit=json_extract(j.value,'$.unit')
+        AND l.lot_number=json_extract(j.value,'$.lotNumber') AND l.approved_qty=json_extract(j.value,'$.approvedQty')
+        AND l.out_movement_id=json_extract(j.value,'$.outMovementId') AND l.return_movement_id=''
+        ${linkedDebit} ${stockMatch})=?`;
+  const args = [permit.id, lines.length, JSON.stringify(lines), permit.id, permit.permitNo, permit.actualExitDate, lines.length];
+  if (!(await db.prepare(`SELECT 1 WHERE ${condition}`).bind(...args).first())) {
+    fail(returning ? 'سند خروج، سری یا واحد کالا با مجوز برگشت تطابق ندارد.' : 'ردیف‌های مجوز با موجودی انبار تطابق ندارند.', 409);
+  }
+  return db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(...args);
+}
+
+async function checkOutboundAvailability(db, stock, itemRow, qty) {
   if (Number(itemRow.currentQty) < qty) {
     fail(
       `موجودی «${itemRow.itemName}» (Lot: ${itemRow.lotNumber || 'ثبت‌نشده'}) کافی نیست؛ ماندهٔ فعلی ${itemRow.currentQty} ${itemRow.unit} است.`,
       422
     );
   }
-  const totals = await db
-    .prepare(
-      `SELECT
-        (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) AS onHand,
-        (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') AS reserved`
-    )
-    .bind(itemRow.warehouseId, itemRow.itemName, itemRow.warehouseId, itemRow.itemName)
-    .first();
-  if (Number(totals?.onHand || 0) - Number(totals?.reserved || 0) < qty) {
-    fail(`بخشی از موجودی «${itemRow.itemName}» رزرو شده و قابل خروج آزاد نیست.`, 409);
+  const free = stock.availability(itemRow.id);
+  if (free.status !== 'known') fail(free.reason, 409);
+  const key = JSON.stringify([itemRow.warehouseId, itemRow.itemName]);
+  const total = exactQuantitySum([stock.requested.get(key) || 0, qty]);
+  if (qty > free.maxOutboundQty || compareExactQuantity(total, free.pooledAvailableQty) > 0) {
+    fail(`مقدار درخواستی «${itemRow.itemName}» از ماندهٔ آزاد سری یا انبار بیشتر است.`, 409);
   }
+  stock.requested.set(key, total);
   const lotGuard = await prepareOutboundLotGuard(db, itemRow.id, { includeBlocked: true });
   if (lotGuard.metadata?.blocked) {
     fail(lotGuard.metadata.reason || `Lot کالای «${itemRow.itemName}» برای خروج مسدود است.`, 409);
@@ -641,6 +680,8 @@ export async function warehouseApproveExitPermit(db, user, payload) {
   const adjustments = Array.isArray(payload.items) ? payload.items : [];
   const adjustById = new Map(adjustments.map((entry) => [String(entry?.id || ''), entry]));
 
+  const stock = await permitStock(db);
+  const guards = [stock.guard, await permitLinesGuard(db, permit, { approval: true })];
   const updatedItems = [];
   const seenStockIds = new Set();
   const changesSummary = [];
@@ -665,6 +706,10 @@ export async function warehouseApproveExitPermit(db, user, payload) {
       .bind(nextStockId, existing.warehouseId)
       .first();
     if (!stockRow) fail(`ردیف موجودی انتخاب‌شده برای «${existing.itemName}» در انبار مربوطه پیدا نشد.`, 400);
+    if (stockRow.itemName !== existing.itemName || (stockRow.catalogItemId || '') !== existing.catalogItemId ||
+        (nextStockId === existing.inventoryItemId && (stockRow.lotNumber || '') !== existing.lotNumber)) {
+      fail(`فقط انتخاب سری دیگری از همان کالای «${existing.itemName}» مجاز است.`, 409);
+    }
     if (stockRow.unit !== existing.unit) {
       fail(`واحد ردیف انتخاب‌شده برای «${existing.itemName}» باید «${existing.unit}» باشد.`, 400);
     }
@@ -672,7 +717,8 @@ export async function warehouseApproveExitPermit(db, user, payload) {
     const nextQty = patch && patch.approvedQty !== undefined
       ? parseQuantity(patch.approvedQty, stockRow.unit)
       : existing.approvedQty;
-    await checkOutboundAvailability(db, stockRow, nextQty);
+    const lot = await checkOutboundAvailability(db, stock, stockRow, requiredOutboundStock(String(nextQty), nextQty));
+    guards.push(lot.guard);
 
     if (nextQty !== existing.approvedQty || nextStockId !== existing.inventoryItemId) {
       changesSummary.push({
@@ -702,6 +748,7 @@ export async function warehouseApproveExitPermit(db, user, payload) {
          ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`
       )
       .bind(permit.id, permit.revision),
+    ...guards,
     ...updatedItems.map((line) =>
       db
         .prepare(
@@ -968,7 +1015,8 @@ export async function recordGateExit(db, user, payload) {
   const actualExitAt = `${actualExitDate} ${actualExitTime}`;
   const note = cleanText(payload.note, 1000);
 
-  const stockStatements = [];
+  const stock = await permitStock(db);
+  const stockStatements = [stock.guard, await permitLinesGuard(db, permit)];
   const movementIds = [];
 
   for (const line of permit.items) {
@@ -989,28 +1037,13 @@ export async function recordGateExit(db, user, payload) {
     }
     const qty = Number(line.approvedQty);
     const requiredQty = requiredOutboundStock(String(qty), qty);
-    const lotGuard = await checkOutboundAvailability(db, stockRow, requiredQty);
+    const lotGuard = await checkOutboundAvailability(db, stock, stockRow, requiredQty);
     const balance = exactTransferBalance(db, stockRow.id, stockRow.warehouseId, Number(stockRow.currentQty), -qty, true);
     const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     movementIds.push(movementId);
     const movementNote = `مجوز خروج ${permit.permitNo} (${permit.exitTypeName}) — گیرنده: ${permit.recipientName}${note ? ' · ' + note : ''}`;
 
     stockStatements.push(
-      db
-        .prepare(
-          `SELECT CASE WHEN EXISTS(
-             SELECT 1 FROM inventory_items
-             WHERE id = ? AND warehouse_id = ? AND catalog_item_id = ? AND item_name = ? AND lot_number = ? AND unit = ?
-           ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`
-        )
-        .bind(
-          stockRow.id,
-          stockRow.warehouseId,
-          stockRow.catalogItemId || '',
-          stockRow.itemName,
-          stockRow.lotNumber || '',
-          stockRow.unit
-        ),
       await qcStockMovementGuard(db, stockRow.itemName, stockRow.lotNumber || ''),
       lotGuard.guard,
       stockResultGuard(db, stockRow.id, stockRow.warehouseId, -qty),
@@ -1039,10 +1072,10 @@ export async function recordGateExit(db, user, payload) {
           movementId,
           stockRow.warehouseId,
           stockRow.id,
-          stockRow.itemName,
-          stockRow.unit,
+          line.itemName,
+          line.unit,
           qty,
-          stockRow.lotNumber || '',
+          line.lotNumber,
           actualExitDate,
           permit.requesterUserId,
           permit.requesterName,
@@ -1124,15 +1157,14 @@ export async function recordExitPermitReturn(db, user, payload) {
   }
   const note = cleanText(payload.note, 1000);
 
-  const stockStatements = [];
+  const stockStatements = [await permitLinesGuard(db, permit, { returning: true })];
   const movementIds = [];
 
   for (const line of permit.items) {
     const stockRow = await db
       .prepare(
         `SELECT i.id, i.warehouse_id AS warehouseId, w.keeper_user_id AS keeperUserId,
-                w.keeper_name AS keeperName, i.item_name AS itemName, i.unit,
-                i.lot_number AS lotNumber, i.current_qty AS currentQty
+                w.keeper_name AS keeperName, i.current_qty AS currentQty
          FROM inventory_items i
          JOIN warehouses w ON w.id = i.warehouse_id AND w.is_active = 1
          WHERE i.id = ? AND i.warehouse_id = ?`
@@ -1149,13 +1181,6 @@ export async function recordExitPermitReturn(db, user, payload) {
     const movementNote = `برگشت مجوز خروج ${permit.permitNo} (${permit.exitTypeName})${note ? ' · ' + note : ''}`;
 
     stockStatements.push(
-      db
-        .prepare(
-          `SELECT CASE WHEN EXISTS(
-             SELECT 1 FROM inventory_items WHERE id = ? AND warehouse_id = ? AND unit = ?
-           ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`
-        )
-        .bind(stockRow.id, stockRow.warehouseId, stockRow.unit),
       stockResultGuard(db, stockRow.id, stockRow.warehouseId, qty),
       balance.guard,
       db
@@ -1173,10 +1198,10 @@ export async function recordExitPermitReturn(db, user, payload) {
           movementId,
           stockRow.warehouseId,
           stockRow.id,
-          stockRow.itemName,
-          stockRow.unit,
+          line.itemName,
+          line.unit,
           qty,
-          stockRow.lotNumber || '',
+          line.lotNumber,
           actualReturnDate,
           permit.requesterUserId,
           permit.requesterName,

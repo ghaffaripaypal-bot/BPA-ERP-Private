@@ -115,6 +115,34 @@ test('cancelled modules and their historical debits do not inflate current flow 
   assert.equal(JSON.stringify(snapshot).includes('دلیل داخلی نمونه'),false);
 });
 
+test('sterile dispatch keeps its lot and stays unknown on a conflicting OUT even beyond the report day',async()=>{
+ const scope={from:'1405/09/02',to:'1405/09/02',product:'محصول آزمون استریل'};
+ const item={warehouse_id:'ST-WH',item_name:scope.product,unit:'عدد',lot_number:'001A'};
+ insert('warehouses',{id:item.warehouse_id,code:'ST-WH',warehouse_type:'finished'});
+ insert('inventory_items',{...item,id:'ST-I',current_qty:5});
+ insert('sterile_dispatches',{...item,id:'ST-D',inventory_item_id:'ST-I',dispatch_no:'ST-DOC',quantity:4,dispatch_date:scope.from,status:'dispatched_open',destination_name:'مقصد خصوصی'});
+ insert('inventory_movements',{...item,id:'ST-M',item_id:'ST-I',reference_no:'ST-DOC',quantity:4,movement_type:'out',movement_date:'۱۴۰۵/۹/۲'});
+ const snapshot=await readFlowSnapshot(adapter,scope);
+ const report=buildFlowReport(snapshot,scope);
+ assert.equal(report.totals.sterile.value,4);
+ assert.equal(snapshot.dispatches[0].lot_number,'001A');
+ assert.match(report.evidence.find(e=>e.stage==='sterile').reason,/001A.*ST-M/);
+ assert.equal(JSON.stringify(snapshot).includes('مقصد خصوصی'),false);
+ for(const [change,reason] of [
+  [{lot_number:'001B'},/سری/],[{lot_number:''},/سری/],[{movement_date:'1405/09/03'},/تاریخ/],
+  [{item_name:'محصول دیگر'},/نام/],[{item_name:''},/نام/],[{quantity:5},/مقدار/],[{unit:'بسته'},/واحد/]
+ ]){
+  const rows=snapshot.movements.map(m=>m.id==='ST-M'?{...m,...change}:m);
+  const result=buildFlowReport({...snapshot,movements:rows},scope);
+  assert.equal(result.totals.sterile.value,null,JSON.stringify(change));
+  assert.match(result.issues.find(i=>i.sourceId==='ST-D').reason,reason);
+  const source=result.evidence.find(e=>e.stage==='sterile');
+  assert.equal(source.quantity,null);
+  assert.equal(source.date,scope.from);
+  assert.equal(flowReportSheets(result).find(s=>s.name==='فعالیت بازه و شواهد').rows.find(row=>row[1]==='ST-D')[6],'نامشخص');
+ }
+});
+
 test('missing required source schema fails explicitly and never returns empty measured totals or repairs schema',async()=>{
  d.exec('DROP TABLE ready_packaging_evidence');await assert.rejects(()=>readFlowSnapshot(adapter,{from:'',to:'',product:''}),/no such table/);assert.equal(d.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='ready_packaging_evidence'").get().n,0);
 });

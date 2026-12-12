@@ -110,9 +110,9 @@ export async function POST(request: Request) {
     const warehouseKeeperName = access.warehouse.keeperName;
     const operation = await beginOperation(d1, request, user.id, "sterile:create", payload);
     return await operation.run(async () => {
-    const item = await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
+    const item = await d1.prepare(`SELECT id, catalog_item_id as catalogItemId, item_name as itemName, unit, lot_number as lotNumber,
       current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ? LIMIT 1`)
-      .bind(inventoryItemId, warehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
+      .bind(inventoryItemId, warehouseId).first<{ id: string; catalogItemId: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
     if (!item || Number(item.currentQty) < requiredStock) return Response.json({ error: "موجودی Lot انتخاب‌شده برای این خروج کافی نیست." }, { status: 400 });
     if (item.unit === "عدد" && !Number.isInteger(quantity)) return Response.json({ error: "تعداد خروج برای واحد «عدد» باید عدد صحیح باشد." }, { status: 400 });
     const id = `STD-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
@@ -125,6 +125,11 @@ export async function POST(request: Request) {
       warehouseGuard,
       await qcStockMovementGuard(d1,item.itemName,item.lotNumber),
       stockTransactionGuard(d1, item.id, warehouseId, requiredStock),
+      d1.prepare(`SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND catalog_item_id=?
+          AND item_name=? AND unit=? AND lot_number=?
+      ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`)
+        .bind(item.id, warehouseId, item.catalogItemId, item.itemName, item.unit, item.lotNumber),
       d1.prepare(`INSERT INTO sterile_dispatches (id, dispatch_no, warehouse_id, inventory_item_id,
         item_name, unit, quantity, lot_number, dispatch_date, dispatch_time, destination_name,
         waybill_no, recipient_name, driver_name, vehicle_plate, notes, created_by_user_id, created_by_name,status)

@@ -11,6 +11,18 @@ const sum=(rows,key)=>rows.some(r=>number(r[key])===null)?null:rows.reduce((n,r)
 const measured=(value,unit='عدد محصول')=>value===null?{value:null,unit,state:'unknown',reason:'مقدار منبع ناقص یا نامعتبر است.'}:{value,unit,state:'measured',reason:''};
 const unknown=reason=>({value:null,unit:'عدد محصول',state:'unknown',reason});
 const na=()=>({value:null,unit:'',state:'not_applicable',reason:'این مسیر مرحلهٔ تولید/مونتاژ ندارد.'});
+function sterileMismatch(s,move,item){
+ if(!move?.id)return 'گردش خروج یکتا برای حواله پیدا نشد.';
+ if(!item||!s.inventory_item_id||move.item_id!==s.inventory_item_id)return 'ردیف کالا با حواله تطابق ندارد.';
+ if(!s.warehouse_id||item.warehouse_id!==s.warehouse_id||move.warehouse_id!==s.warehouse_id)return 'انبار خروج با حواله تطابق ندارد.';
+ if(!s.unit||item.unit!==s.unit||move.unit!==s.unit)return 'واحد خروج با حواله تطابق ندارد.';
+ if(!s.item_name||s.item_name!==move.item_name)return 'نام کالا با حواله تطابق ندارد.';
+ if((s.lot_number||'')!==(move.lot_number||''))return 'سری ساخت گردش خروج و حواله یکسان نیست.';
+ const day=reportDate(s.dispatch_date);
+ if(!day||day!==reportDate(move.movement_date))return 'تاریخ خروج و حواله تطابق ندارد یا معتبر نیست.';
+ if(!(number(s.quantity)>0)||number(move.quantity)!==number(s.quantity))return 'مقدار خروج و حواله تطابق ندارد یا معتبر نیست.';
+ return '';
+}
 export function flowFilter(params){
  const from=normalizeReportBound(params.get('from')),to=normalizeReportBound(params.get('to')),product=(params.get('product')||'').trim();
  const error=reportRangeError(from,to);if(error)throw Error(error);if(product.length>200)throw Error('محصول معتبر انتخاب کنید.');return {from,to,product};
@@ -115,9 +127,15 @@ export function buildFlowReport(input,scope={}){
   for(const m of movementFor(q)){if(fgIds.has(m.id))continue;fgIds.add(m.id);add('fg',{...m,item_name:q.item_name,release_no:q.release_no},m.quantity,q.unit==='عدد'?'عدد محصول':q.unit,oid,q.source_type==='module_stapler_packaging'?'منبع قدیمی استپلر؛ دستور تخصیص نیافته است.':'','رسید فیزیکی انبار محصول نهایی');}
  }
  for(const s of unique(d.dispatches).filter(s=>s.status!=='cancelled'&&matches(s.item_name))){
-  const item=d.items.find(i=>i.id===s.inventory_item_id&&i.warehouse_id===s.warehouse_id&&i.unit===s.unit),moves=unique(d.movements).filter(m=>m.reference_no===s.dispatch_no&&m.movement_type==='out'&&m.warehouse_id===s.warehouse_id&&m.item_id===s.inventory_item_id&&m.unit===s.unit),valid=Boolean(item)&&moves.length===1&&number(moves[0].quantity)===number(s.quantity)&&d.dispatches.filter(t=>t.dispatch_no===s.dispatch_no).length===1;
-  if(!valid)issue(s.id,'خروج فیزیکی با سند حواله، کالا، انبار، واحد و حرکت خروج یکتا اثبات نشده است.','sterile');
-  add('sterile',s,valid?number(moves[0].quantity):null,s.unit==='عدد'?'عدد محصول':s.unit,'','مقدار حواله '+String(s.quantity)+'؛ '+(valid?'سند حرکت '+moves[0].id+'؛ ':'خروج فیزیکی نامشخص؛ ')+'موجودی تجمیعی است؛ سهم هر دستور مستند نیست.',valid?'خروج فیزیکی مستند':'حواله بدون اثبات خروج فیزیکی',valid?moves[0].movement_date:s.dispatch_date);
+  const moves=unique(d.movements.filter(m=>m.reference_no===s.dispatch_no&&m.movement_type==='out'));
+  const move=moves.length===1?moves[0]:null;
+  const mismatch=!s.dispatch_no||d.dispatches.filter(t=>t.dispatch_no===s.dispatch_no).length!==1
+   ?'شمارهٔ حوالهٔ استریل خالی یا تکراری است.'
+   :sterileMismatch(s,move,d.items.find(i=>i.id===s.inventory_item_id));
+  if(mismatch)issue(s.id,mismatch,'sterile');
+  const lot=s.lot_number?'سری ساخت حواله '+s.lot_number:'سری ساخت ثبت نشده در حواله';
+  const reason=['مقدار حواله '+String(s.quantity),lot,move?.id&&'سند حرکت '+move.id,mismatch,'موجودی تجمیعی است و سهم هر دستور مستند نیست.'].filter(Boolean).join(' · ');
+  add('sterile',s,mismatch?null:move.quantity,s.unit==='عدد'?'عدد محصول':s.unit,'',reason,mismatch?'حواله بدون اثبات خروج فیزیکی':'خروج فیزیکی مستند',s.dispatch_date);
  }
  for(const p of unique(d.programs)){
   const links=unique(d.injectionLinks.filter(l=>l.program_row_id===p.id),'order_id'),valid=links.filter(l=>orderMap.has(l.order_id));if(!valid.length&&!matches(p.product_name)&&product)continue;
@@ -210,7 +228,7 @@ export function buildFlowReport(input,scope={}){
   const balance=number(i.current_qty),warehouse=d.warehouses.find(w=>w.id===i.warehouse_id);return {warehouseName:warehouse?.name||warehouse?.code||i.warehouse_id,warehouseCode:warehouse?.code||'',warehouseActive:warehouse?.is_active!==0,id:i.id,itemName:i.item_name,catalogId:i.catalog_item_id,warehouseId:i.warehouse_id,unit:i.unit,physical:balance,reserved:legacy.length||invalid?null:reserved,free:legacy.length||invalid||balance===null?null:Math.max(0,balance-reserved),reason:invalid?'واحد یا مقدار تخصیص رزرو با موجودی تطبیق ندارد.':legacy.length?'رزرو قدیمی بدون تخصیص دقیق به این ردیف موجودی؛ آزاد نامشخص است.':balance===null?'موجودی فیزیکی منبع معتبر نیست.':''};
  });
  const totals={};for(const stage of ['declaration','receipt','packing','fg','sterile']){const rows=evidence.filter(e=>e.stage===stage),uncertain=unplaced.some(e=>e.stage===stage)||rows.some(e=>e.unit!=='عدد محصول');totals[stage]=uncertain?unknown('تاریخ، واحد یا انتساب محصولِ بخشی از اسناد قابل اثبات نیست؛ صفر جایگزین نشده است.'):measured(sum(rows,'quantity'));}
- return {scope:{from,to,product,dateBasis:'فعالیت مستند هر مرحله با تاریخ خودش؛ زمینهٔ کل عمر دستور و موجودی کنونی جداست.'},observedAt:new Date().toISOString(),products:unique(d.products).map(p=>p.name).sort((a,b)=>a.localeCompare(b,'fa')),orders:rows,evidence,unplaced,totals,stock,independent,shared,ready,issues,legacyReservations:d.reservations.filter(r=>!d.allocations.some(a=>a.reservation_id===r.id)).map(r=>({id:r.id,warehouseId:r.warehouse_id,catalogId:r.catalog_item_id,itemName:r.item_name,quantity:number(r.quantity),fulfilled:number(r.fulfilled_qty),status:r.status})),countBasis:'جمع هر مرحله فقط اسناد همان مرحله است؛ جمع مراحل با یکدیگر مجاز نیست.'};
+ return {scope:{from,to,product,dateBasis:'فعالیت مستند هر مرحله با تاریخ خودش؛ زمینهٔ کل عمر دستور و موجودی کنونی جداست.'},observedAt:new Date().toISOString(),products:unique(d.products).map(p=>p.name).sort((a,b)=>a.localeCompare(b,'fa')),orders:rows,evidence,unplaced,totals,stock,independent,shared,ready,issues,legacyReservations:d.reservations.filter(r=>!d.allocations.some(a=>a.reservation_id===r.id)).map(r=>({id:r.id,warehouseId:r.warehouse_id,catalogId:r.catalog_item_id,itemName:r.item_name,quantity:number(r.quantity),fulfilled:number(r.fulfilled_qty),status:r.status})),countBasis:'مقادیر مراحل مختلف را با هم جمع نکنید. خروج استریل فقط حواله‌های دارای گردش خروج منطبق را می‌سنجد. مجوز نگهبانی جداگانه بررسی می‌شود. نبود حواله به معنی صفر بودن خروج واقعی کارخانه نیست.'};
 }
 export function flowReportSheets(r){return [
  {name:'دستورها و وضعیت کل عمر',rows:[['دستور','محصول','برنامه','هدف','تولید کل عمر','مانده کل عمر','علت نامشخص','تاریخ برنامه'],...r.orders.map(o=>[o.orderCode,o.productName,o.planCode,o.target.value,o.lifetimeProduced.value??'نامشخص',o.remaining.value??'نامشخص',o.remaining.reason,o.scheduleDate])]},

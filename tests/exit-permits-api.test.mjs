@@ -568,3 +568,193 @@ test('0173 exit permits migration is identical in both directories, replay-safe,
   sql.exec('ALTER TABLE exit_permits ADD COLUMN unexpected_col TEXT');
   await assert.rejects(applyPublisherReleaseMigrations(sql, options), /EXIT_PERMITS_SCHEMA_MISMATCH/);
 });
+
+test('permit list reads Lot history once per request and keeps receipt status scoped to its exact item', async (t) => {
+  const { db, sql } = setup();
+  t.after(() => sql.close());
+  seedWarehouseStock(sql);
+  sql.exec(`
+    UPDATE inventory_movements SET reference_no='QA' WHERE id='mov-init-a';
+    INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,
+      item_name,unit,quantity,lot_number,status,qc_status,created_by_user_id,created_by_name)
+    VALUES('QA','QA','packaging','batch-a','wh-main','تروکار ۱۰ دوقلو','عدد',10,
+      'LOT-A','received','qc_rejected','fixture','fixture');
+  `);
+  const prepare = db.prepare.bind(db);
+  let historyReads = 0;
+  db.prepare = (query) => {
+    if (query.includes('AS snapshot') && query.includes('inventory_movements')) historyReads++;
+    return prepare(query);
+  };
+  const api = mountRoutes(db);
+  api.as(warehouseUser);
+  const list = async () => (await expectJson(await api.getPermits('?includeStock=1'), 200)).stockItems;
+  const rows = await list();
+  const a = rows.find((row) => row.id === 'item-lot-a');
+  assert.equal(a.blocked, true);
+  assert.ok(a.blockReason);
+  assert.equal(rows.find((row) => row.id === 'item-lot-b').blocked, false);
+  assert.equal(historyReads, 1);
+  sql.exec("UPDATE quality_releases SET qc_status='pending_qc' WHERE id='QA'");
+  assert.equal((await list()).find((row) => row.id === 'item-lot-a').blocked, false);
+  assert.equal(historyReads, 2);
+});
+
+async function requestLoan(t, itemIds = ['item-lot-a']) {
+  const { db, sql } = setup();
+  t.after(() => sql.close());
+  seedWarehouseStock(sql);
+  const api = mountRoutes(db);
+  const { id, permit } = await expectJson(await api.postPermits({
+    action: 'create', exitTypeId: 'EXITTYPE-LOAN', reason: 'آزمایش گردش امانی',
+    recipientName: 'مقصد آزمایشی', plannedExitDate: '1405/09/10', expectedReturnDate: '1405/09/20',
+    items: itemIds.map((inventoryItemId) => ({ warehouseId: 'wh-main', inventoryItemId, quantity: 3 })),
+  }), 201);
+  const post = (user, action, revision, fields, key) => {
+    api.as(user);
+    return api.postPermits({ id, action, revision, ...fields }, key);
+  };
+  return {
+    api, db, sql,
+    approve: (inventoryItemId) => post(warehouseUser, 'warehouse-approve', 0,
+      inventoryItemId ? { items: [{ id: permit.items[0].id, inventoryItemId }] } : {}),
+    async sign() {
+      await expectJson(await post(securityUser, 'security-approve', 1), 200);
+      await expectJson(await post(managementUser, 'management-approve', 2), 200);
+    },
+    exit: (key) => post(securityUser, 'gate-exit', 3, { actualExitDate: '1405/09/12', actualExitTime: '11:15' }, key),
+    receive: (key) => post(warehouseUser, 'record-return', 4, { actualReturnDate: '1405/09/15' }, key),
+    state: () => [
+      sql.prepare('SELECT status FROM exit_permits WHERE id=?').get(id).status,
+      sql.prepare("SELECT current_qty FROM inventory_items WHERE id='item-lot-a'").get().current_qty,
+      sql.prepare("SELECT COUNT(*) AS n FROM inventory_movements WHERE id NOT LIKE 'mov-init%'").get().n,
+      sql.prepare('SELECT COUNT(*) AS n FROM exit_permit_history WHERE permit_id=?').get(id).n,
+    ],
+  };
+}
+
+function beforeCommit(db, change) {
+  const batch = db.batch.bind(db);
+  db.batch = async (statements) => {
+    if (statements.length > 5) {
+      db.batch = batch;
+      await change();
+    }
+    return batch(statements);
+  };
+}
+
+const reserveA = `
+  INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,quantity,fulfilled_qty,
+    source_type,source_id,source_line_id,status,created_by_user_id,created_by_name)
+  VALUES('hold','wh-main','cat-trocar','تروکار ۱۰ دوقلو',10,0,'production','test','line','active','f','f');
+  INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,unit)
+  VALUES('hold','item-lot-a','test','raw','عدد');`;
+
+test('permit approval allows another lot of the requested item only and respects its exact free balance', async (t) => {
+  const { sql, db, api, approve, sign, exit, receive, state } = await requestLoan(t);
+  await expectJson(await approve('item-tool'), 409);
+  sql.exec("UPDATE inventory_items SET lot_number='LOT-Z' WHERE id='item-lot-a'");
+  await expectJson(await approve(), 409);
+  sql.exec("UPDATE inventory_items SET lot_number='LOT-A' WHERE id='item-lot-a'");
+  beforeCommit(db, () => sql.exec(reserveA));
+  await expectJson(await approve(), 409);
+  const options = async () => (await expectJson(await api.getPermits('?includeStock=1'), 200)).stockItems;
+  const rows = await options();
+  const a = rows.find((item) => item.id === 'item-lot-a');
+  assert.equal(a.maxOutboundQty, 0);
+  assert.equal(a.blocked, true);
+  assert.equal(rows.find((item) => item.id === 'item-lot-b').maxOutboundQty, 8);
+  await expectJson(await approve(), 409);
+  sql.exec("UPDATE stock_reservations SET fulfilled_qty=2 WHERE id='hold'");
+  assert.equal((await options()).find((item) => item.id === 'item-lot-a').maxOutboundQty, 2);
+  await expectJson(await approve(), 409);
+  assert.deepEqual(state(), ['pending_warehouse', 10, 0, 1]);
+  const result = await expectJson(await approve('item-lot-b'), 200);
+  assert.equal(result.permit.items[0].lotNumber, 'LOT-B');
+  await sign();
+  await expectJson(await exit(), 200);
+  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='item-lot-b'").get().current_qty, 5);
+  await expectJson(await receive(), 200);
+  assert.deepEqual(state(), ['returned', 10, 2, 6]);
+  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='item-lot-b'").get().current_qty, 8);
+});
+
+test('permit approval cannot spend the same pooled free balance across two lots', async (t) => {
+  const { sql, approve, sign, exit, receive, state } = await requestLoan(t, ['item-lot-a', 'item-lot-b']);
+  sql.exec(reserveA + "DELETE FROM production_stock_allocations WHERE reservation_id='hold'; UPDATE stock_reservations SET quantity=13 WHERE id='hold'");
+  await expectJson(await approve(), 409);
+  assert.deepEqual(state(), ['pending_warehouse', 10, 0, 1]);
+  sql.exec("UPDATE stock_reservations SET quantity=12 WHERE id='hold'");
+  await expectJson(await approve(), 200);
+  await sign();
+  await expectJson(await exit(), 200);
+  assert.deepEqual(state(), ['exited', 7, 2, 5]);
+  sql.exec("UPDATE exit_permit_items SET out_movement_id='' WHERE line_no=2");
+  await expectJson(await receive(), 409);
+  assert.deepEqual(state(), ['exited', 7, 2, 5]);
+  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='item-lot-b'").get().current_qty, 5);
+});
+
+test('permit gate and loan return reject identity drift, stale lines and unmatched original movements atomically', async (t) => {
+  const { sql, db, approve, sign, exit, receive, state } = await requestLoan(t);
+  await expectJson(await approve(), 200);
+  await sign();
+  const stock = (change) => sql.exec("UPDATE inventory_items SET " + change + " WHERE id='item-lot-a'");
+  const drifts = ["lot_number='LOT-Z'", "unit='بسته'", "catalog_item_id='cat-mold'", "item_name='کالای دیگر'"];
+  const restore = () => stock("lot_number='LOT-A', unit='عدد', catalog_item_id='cat-trocar', item_name='تروکار ۱۰ دوقلو'");
+  for (const change of drifts) {
+    stock(change);
+    await expectJson(await exit(), 409);
+    restore();
+  }
+  beforeCommit(db, () => sql.exec('UPDATE exit_permit_items SET approved_qty=4'));
+  await expectJson(await exit(), 409);
+  sql.exec('UPDATE exit_permit_items SET approved_qty=3');
+  assert.deepEqual(state(), ['approved_for_exit', 10, 0, 4]);
+  const exitKey = crypto.randomUUID();
+  await expectJson(await exit(exitKey), 200);
+  await expectJson(await exit(exitKey), 200);
+  await expectJson(await exit(), 409);
+  for (const change of drifts) {
+    stock(change);
+    await expectJson(await receive(), 409);
+    restore();
+  }
+  const link = sql.prepare('SELECT out_movement_id AS id FROM exit_permit_items').get().id;
+  for (const wrongId of ['', 'mov-init-a', 'missing']) {
+    sql.prepare('UPDATE exit_permit_items SET out_movement_id=?').run(wrongId);
+    await expectJson(await receive(), 409);
+  }
+  sql.prepare('UPDATE exit_permit_items SET out_movement_id=?').run(link);
+  sql.prepare("UPDATE inventory_movements SET quantity=4 WHERE id=?").run(link);
+  await expectJson(await receive(), 409);
+  sql.prepare("UPDATE inventory_movements SET quantity=3 WHERE id=?").run(link);
+  beforeCommit(db, () => sql.prepare("UPDATE inventory_movements SET lot_number='LOT-Z' WHERE id=?").run(link));
+  await expectJson(await receive(), 409);
+  sql.prepare("UPDATE inventory_movements SET lot_number='LOT-A' WHERE id=?").run(link);
+  beforeCommit(db, () => stock("lot_number='LOT-Z'"));
+  await expectJson(await receive(), 409);
+  restore();
+  assert.deepEqual(state(), ['exited', 7, 1, 5]);
+  const key = crypto.randomUUID();
+  await expectJson(await receive(key), 200);
+  await expectJson(await receive(key), 200);
+  await expectJson(await receive(), 409);
+  assert.deepEqual(state(), ['returned', 10, 2, 6]);
+});
+
+test('unchanged legacy blank lot stays blank through competing gate and return requests', async (t) => {
+  const { sql, db, approve, sign, exit, receive, state } = await requestLoan(t);
+  sql.exec("UPDATE inventory_items SET lot_number='' WHERE id='item-lot-a'; UPDATE exit_permit_items SET lot_number=''");
+  await expectJson(await approve(), 200);
+  await sign();
+  beforeCommit(db, async () => { await expectJson(await exit(), 200); });
+  await expectJson(await exit(), 409);
+  assert.deepEqual(state(), ['exited', 7, 1, 5]);
+  beforeCommit(db, async () => { await expectJson(await receive(), 200); });
+  await expectJson(await receive(), 409);
+  assert.deepEqual(state(), ['returned', 10, 2, 6]);
+  const rows = sql.prepare("SELECT lot_number, movement_type, quantity FROM inventory_movements WHERE id NOT LIKE 'mov-init%' ORDER BY rowid").all();
+  assert.deepEqual(rows.map((row) => Object.values(row)), [['', 'out', 3], ['', 'in', 3]]);
+});

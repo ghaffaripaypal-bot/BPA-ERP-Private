@@ -13,7 +13,7 @@ const fields={
  batches:['id','batch_no','source_release_id','source_workflow_record_id','source_inventory_item_id','product_name','bom_revision_id','bom_revision_no','packed_qty','scrap_qty','returned_to_assembly_qty','delivered_qty','box_scrap_qty','carton_scrap_qty','discrepancy_qty','packaging_date','status'],
  movements:['id','reference_no','movement_type','warehouse_id','item_id','item_name','unit','quantity','lot_number','movement_date'],
  operationDetails:['record_id','details_json'],
- dispatches:['id','dispatch_no','inventory_item_id','warehouse_id','item_name','unit','quantity','dispatch_date','status'],
+ dispatches:['id','dispatch_no','inventory_item_id','warehouse_id','item_name','unit','quantity','lot_number','dispatch_date','status'],
  warehouses:['id','code','name','is_active','warehouse_type'],items:['id','catalog_item_id','warehouse_id','item_name','unit','current_qty'],
  reservations:['id','source_type','source_id','warehouse_id','catalog_item_id','item_name','quantity','fulfilled_qty','status'],allocations:['reservation_id','item_id','unit','kind','entity_key','bom_revision_id'],
  revisions:['id','product_id','revision_no'],bom:['id','bom_revision_id','section','item_name','item_code','catalog_item_id','quantity','unit','notes'],catalog:['id','code','name','base_unit','is_active'],el009Policies:['order_id','policy'],el009LinePolicies:['line_id','policy'],

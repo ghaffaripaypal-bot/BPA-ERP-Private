@@ -36,6 +36,32 @@ test('exit permit list, overdue report, mandatory return date form, gate exit/re
       isMobile: viewport.isMobile,
     });
     try {
+      // The requested stock row changed lot. Do not silently select any other row.
+      await page.goto(`${origin}/tests/fixtures/exit-permits.html?view=exit-permits&role=keeper`);
+      await page.getByRole('button', { name: /EP-1405-0004/ }).click();
+      const lots = page.getByLabel(/انتخاب Lot برای تروکار/);
+      const approval = page.getByRole('button', { name: 'تأیید انبار و ارسال به نگهبانی' });
+      await lots.waitFor();
+      assert.deepEqual(await lots.evaluate(el => [...el.options].map(o => o.value)), ['', 'reserved', 'alternative']);
+      assert.equal(await lots.inputValue(), '');
+      const displayedLots = page.locator('.ep-detail td small bdi[dir="ltr"]');
+      assert.deepEqual(await displayedLots.allTextContents(), ['TR10-1405-09A', 'CAL-042']);
+      assert.equal(await displayedLots.evaluateAll(nodes => nodes.every(node =>
+        node.getBoundingClientRect().width > 0 && node.parentElement.scrollWidth <= node.parentElement.clientWidth + 1
+      )), true);
+      assert.equal(await approval.isDisabled(), true);
+      assert.equal(await lots.locator('option[value="reserved"]').isDisabled(), true);
+      const legacy = page.getByLabel(/انتخاب Lot برای گیج/);
+      assert.equal(await legacy.inputValue(), 'item-2');
+      assert.equal(await legacy.locator('option[value="different-identity"]').count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+      await lots.selectOption('alternative');
+      assert.deepEqual(await displayedLots.allTextContents(), ['FREE', 'CAL-042']);
+      assert.equal(await approval.isEnabled(), true);
+      await approval.click();
+      await page.getByText('عملیات با موفقیت ثبت شد.').waitFor();
+      assert.deepEqual(await page.evaluate(() => window.approvedItems.map(row => row.inventoryItemId)), ['alternative', 'item-2']);
+
       // 1) List + Overdue report
       await page.goto(`${origin}/tests/fixtures/exit-permits.html?view=exit-permits&role=owner`, {
         waitUntil: 'domcontentloaded',
@@ -63,6 +89,7 @@ test('exit permit list, overdue report, mandatory return date form, gate exit/re
       await page.getByRole('tab', { name: 'ثبت مجوز خروج جدید' }).click();
       await page.getByRole('heading', { name: /ثبت مجوز خروج جدید/ }).waitFor();
       const typeSelect = page.getByLabel('نوع خروج');
+      assert.equal(await page.getByText(/اگر همین محموله را با حوالهٔ استریل/).isVisible(), true);
       await typeSelect.selectOption('EXITTYPE-PRODUCT');
       await page.getByText('تاریخ برگشت (اختیاری)').waitFor();
       await typeSelect.selectOption('EXITTYPE-LOAN');
@@ -75,6 +102,7 @@ test('exit permit list, overdue report, mandatory return date form, gate exit/re
       await page.getByRole('tab', { name: /فهرست مجوزها/ }).click();
       await page.getByRole('button', { name: /EP-1405-0003/ }).click();
       await page.getByRole('list', { name: 'زنجیرهٔ تأیید مجوز خروج' }).waitFor();
+      assert.equal(await page.getByText(/اگر همین محموله را با حوالهٔ استریل/).isVisible(), true);
       await page.getByRole('button', { name: 'ثبت خروج واقعی و کسر موجودی انبار' }).click();
       await page.getByText('عملیات با موفقیت ثبت شد.').waitFor();
 
@@ -85,6 +113,10 @@ test('exit permit list, overdue report, mandatory return date form, gate exit/re
       await page.getByText('۲. تأیید نگهبانی (کنترل بار و گیرنده)').waitFor();
       await page.getByText('۳. امضای نهایی مدیریت (صدور مجوز)').waitFor();
       await page.getByText('۴. خروج واقعی در درب (نگهبانی)').waitFor();
+
+      await page.goto(`${origin}/tests/fixtures/sterile-lot.html`);
+      await page.getByRole('heading', { name: 'حواله خروج جدید' }).waitFor();
+      assert.equal(await page.getByText(/اگر خروج همین محموله را در نگهبانی/).isVisible(), true);
 
       // 5) Base definitions -> Exit permit types management
       await page.goto(

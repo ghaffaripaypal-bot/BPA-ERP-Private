@@ -16,6 +16,12 @@ type TabId = 'list' | 'new' | 'overdue';
 type WarehouseOption = { id: string; code: string; name: string; warehouseType: string };
 type DraftLine = { key: string; warehouseId: string; inventoryItemId: string; quantity: string; notes: string };
 
+const sterileExitNotice = 'اگر همین محموله را با حوالهٔ استریل از موجودی کم کرده‌اید، خروج آن را دوباره ثبت نکنید.';
+
+function canSelectStock(stock: ExitPermitStockOption) {
+  return !stock.blocked && stock.maxOutboundQty > 0;
+}
+
 const STATUS_FILTERS: readonly [string, string][] = [
   ['', 'همه'],
   ['pending_warehouse', 'منتظر انباردار'],
@@ -477,6 +483,19 @@ function PermitDetailPanel({
     return <PrintablePermitSheet permit={permit} onClose={() => setShowPrint(false)} />;
   }
 
+  const editable = permit.status === 'pending_warehouse' && capabilities.canWarehouse;
+  const reviewRows = permit.items.map((item) => {
+    const editState = lineEdits[item.id];
+    const lots = editable ? stockItems.filter((stock) =>
+      stock.warehouseId === item.warehouseId && stock.unit === item.unit &&
+      (stock.catalogItemId || '') === (item.catalogItemId || '') && stock.itemName === item.itemName &&
+      (stock.id !== item.inventoryItemId || (stock.lotNumber || '') === (item.lotNumber || ''))
+    ) : [];
+    const selected = lots.find((stock) => stock.id === editState?.inventoryItemId && canSelectStock(stock));
+    return { item, editState, lots, selected, hasAvailableLot: lots.some(canSelectStock) };
+  });
+  const needsLot = reviewRows.some((row) => !row.selected);
+
   return (
     <section className="ep-detail" aria-label={`جزئیات مجوز خروج ${permit.permitNo}`}>
       <div className="ep-detail-bar">
@@ -605,34 +624,33 @@ function PermitDetailPanel({
             </tr>
           </thead>
           <tbody>
-            {permit.items.map((item) => {
-              const editState = lineEdits[item.id];
-              const sameWarehouseLots = stockItems.filter(
-                (stock) => stock.warehouseId === item.warehouseId && stock.unit === item.unit
-              );
-              const editable = permit.status === 'pending_warehouse' && capabilities.canWarehouse;
+            {reviewRows.map(({ item, editState, lots, selected, hasAvailableLot }) => {
               return (
                 <tr key={item.id}>
                   <td>{formatNumber(item.lineNo)}</td>
                   <td>{item.warehouseName}</td>
                   <td>{item.itemName}</td>
                   <td dir="ltr">
-                    {editable && sameWarehouseLots.length > 0 ? (
+                    {editable ? (
                       <select
                         aria-label={`انتخاب Lot برای ${item.itemName}`}
-                        value={editState?.inventoryItemId || item.inventoryItemId}
+                        value={selected?.id ?? ''}
+                        disabled={loadingDetail || busy || !hasAvailableLot}
                         onChange={(event) =>
                           setLineEdits((prev) => ({
                             ...prev,
                             [item.id]: {
-                              approvedQty: prev[item.id]?.approvedQty || String(item.approvedQty),
+                              approvedQty: prev[item.id]?.approvedQty ?? String(item.approvedQty),
                               inventoryItemId: event.target.value,
                             },
                           }))
                         }
                       >
-                        {sameWarehouseLots.map((option) => (
-                          <option key={option.id} value={option.id} disabled={option.blocked}>
+                        <option value="" disabled>
+                          {hasAvailableLot ? 'انتخاب سری ساخت' : 'سری قابل خروج موجود نیست'}
+                        </option>
+                        {lots.map((option) => (
+                          <option key={option.id} value={option.id} disabled={!canSelectStock(option)}>
                             {option.itemName} · {option.lotNumber || 'بدون Lot'} ({formatNumber(option.maxOutboundQty)}{' '}
                             {option.unit})
                           </option>
@@ -640,6 +658,11 @@ function PermitDetailPanel({
                       </select>
                     ) : (
                       <bdi dir="ltr">{item.lotNumber || '—'}</bdi>
+                    )}
+                    {editable && (selected ?? item).lotNumber && (
+                      <small dir="rtl" style={{ display: 'block', overflowWrap: 'anywhere' }}>
+                        {selected ? 'سری انتخابی' : 'سری درخواستی'} <bdi dir="ltr">{(selected ?? item).lotNumber}</bdi>
+                      </small>
                     )}
                   </td>
                   <td>{formatNumber(item.requestedQty)}</td>
@@ -683,12 +706,17 @@ function PermitDetailPanel({
       </div>
 
       {/* Step 2: Warehouse Action */}
-      {permit.status === 'pending_warehouse' && capabilities.canWarehouse && (
+      {editable && (
         <fieldset className="ep-action-box" disabled={busy}>
           <legend>گام ۲ — اقدام انباردار (کنترل موجودی و Lot)</legend>
           <p className="muted" style={{ margin: 0 }}>
             مقدار یا Lot قابل تحویل را در جدول بالا در صورت نیاز اصلاح کنید؛ کسر موجودی در این مرحله انجام نمی‌شود.
           </p>
+          {!loadingDetail && needsLot && (
+            <div className="ep-alert" data-tone="warning">
+              برای تأیید، در هر ردیف یک سری قابل خروج از همان کالا انتخاب کنید.
+            </div>
+          )}
           <label>
             یادداشت انباردار (اختیاری)
             <input
@@ -702,13 +730,14 @@ function PermitDetailPanel({
             <button
               type="button"
               className="primary"
+              disabled={loadingDetail || needsLot}
               onClick={() =>
                 void runAction('warehouse-approve', {
                   note: stageNote.trim(),
-                  items: permit.items.map((item) => ({
+                  items: reviewRows.map(({ item, editState, selected }) => ({
                     id: item.id,
-                    inventoryItemId: lineEdits[item.id]?.inventoryItemId || item.inventoryItemId,
-                    approvedQty: lineEdits[item.id]?.approvedQty ?? String(item.approvedQty),
+                    inventoryItemId: selected?.id,
+                    approvedQty: editState?.approvedQty ?? String(item.approvedQty),
                   })),
                 })
               }
@@ -864,6 +893,7 @@ function PermitDetailPanel({
           <div className="ep-alert" data-tone="warning">
             <span>
               با ثبت خروج واقعی در درب، موجودی اقلام بالا به صورت خودکار از انبار کسر و گردش «خروج» ثبت می‌شود.
+              {' '}{sterileExitNotice}
             </span>
           </div>
           <div className="ep-form-grid">
@@ -1276,6 +1306,7 @@ export function ExitPermitsView({
               <p>
                 انواع خروج از «تعاریف پایه ← انواع مجوز خروج» خوانده می‌شوند. پس از ثبت، سند به کارتابل انباردار می‌رود.
               </p>
+              <p>{sterileExitNotice}</p>
             </div>
           </div>
 
@@ -1428,7 +1459,7 @@ export function ExitPermitsView({
                           {line.warehouseId ? 'انتخاب کالا و Lot' : 'ابتدا انبار را انتخاب کنید'}
                         </option>
                         {whStock.map((item) => (
-                          <option key={item.id} value={item.id} disabled={item.blocked}>
+                          <option key={item.id} value={item.id} disabled={!canSelectStock(item)}>
                             {item.itemName} · Lot: {item.lotNumber || 'ندارد'} · قابل خروج{' '}
                             {formatNumber(item.maxOutboundQty)} {item.unit}
                             {item.blocked ? ` · مسدود: ${item.blockReason}` : ''}

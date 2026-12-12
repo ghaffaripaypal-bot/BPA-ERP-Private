@@ -388,6 +388,31 @@ const permits: Record<string, any> = {
   },
 };
 
+if (roleKey === 'keeper') {
+  const original = stockItems[0];
+  const gauge = stockItems[1];
+  const draft = permits['ep-ready-gate'];
+  permits['ep-warehouse'] = {
+    ...draft, id: 'ep-warehouse', permitNo: 'EP-1405-0004',
+    status: 'pending_warehouse', statusLabel: 'منتظر انباردار', revision: 1,
+    warehouseReviewedAt: '', securityReviewedAt: '', managementReviewedAt: '', canPrintSheet: false,
+    items: [
+      { ...draft.items[0], id: 'line-1', permitId: 'ep-warehouse' },
+      { ...permits['ep-overdue-loan'].items[0], id: 'line-2', lineNo: 2, permitId: 'ep-warehouse',
+        catalogItemId: '', outMovementId: '' },
+    ],
+  };
+  original.lotNumber = 'CHANGED';
+  gauge.catalogItemId = '';
+  stockItems.push(
+    { ...original, id: 'different-catalog', catalogItemId: 'CAT-X' },
+    { ...original, id: 'different-name', itemName: 'کالای دیگر' },
+    { ...original, id: 'reserved', lotNumber: 'FULL', maxOutboundQty: 0 },
+    { ...original, id: 'alternative', lotNumber: 'FREE' },
+    { ...gauge, id: 'different-identity', catalogItemId: 'CAT-2' }
+  );
+}
+
 const histories: Record<string, any[]> = {
   'ep-overdue-loan': [
     { id: 'h1', permitId: 'ep-overdue-loan', stage: 'requester', action: 'create', actorUserId: 'usr-req', actorName: 'سارا محمدی', note: 'ارسال امانی برای ارزیابی بالینی', details: {}, createdAt: '1405/09/05 08:40' },
@@ -527,6 +552,13 @@ window.fetch = async (input, options) => {
     }
     if (method === 'POST') {
       const body = JSON.parse(String(options?.body || '{}'));
+      if (body.action === 'warehouse-approve') {
+        Object.assign(window, { approvedItems: body.items });
+        const target = permits[body.id];
+        target.status = 'pending_security';
+        target.statusLabel = 'منتظر نگهبانی';
+        return json({ permit: target, history: [] });
+      }
       if (body.action === 'gate-exit') {
         const target = permits[body.id];
         target.status = 'exited';

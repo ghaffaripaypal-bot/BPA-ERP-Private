@@ -1,5 +1,6 @@
 import * as moduleCancellationState from '../app/lib/module-cancellation-state.mjs';
 import * as rawPartsCleanroom from '../app/lib/raw-parts-cleanroom.mjs';
+import * as injectionMaterialRequestAccess from '../app/lib/injection-material-request-access.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -16,6 +17,7 @@ for(const [scope,warehouseId] of [['packaging:receive','WH-PACK'],['packaging:ca
  const mocks={
   '../../lib/module-cancellation-state.mjs':moduleCancellationState,
   '../../lib/raw-parts-cleanroom.mjs':rawPartsCleanroom,
+  '../../lib/injection-material-request-access.mjs':injectionMaterialRequestAccess,
   '../../../db':{getD1:()=>({})},
   '../../../db/auth':{
    requireSessionUser:async()=>actor,hasRolePermission:async()=>true,

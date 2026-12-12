@@ -106,3 +106,21 @@ test('processing precedes receipt, grandfathered receipt uses physical IN, expli
 test('sterile document without matching OUT item/warehouse/unit is unverified, not measured physical dispatch',()=>{
  const d=flowFixture();d.movements=d.movements.filter(m=>m.id!=='MOUT');let r=buildFlowReport(d,scope);assert.equal(r.totals.sterile.value,null);assert.equal(r.evidence.find(e=>e.stage==='sterile').quantity,null);d.movements.push({id:'BAD-OUT',reference_no:'SD1',movement_type:'out',warehouse_id:'OTHER',item_id:'IF',unit:'عدد',quantity:5,movement_date:'1405/08/02'});r=buildFlowReport(d,scope);assert.equal(r.totals.sterile.value,null);
 });
+test('legacy sterile dispatch without a lot has no inferred lot and an ambiguous OUT is not counted',()=>{
+ const d=flowFixture(),out=d.movements.find(m=>m.id==='MOUT');
+ d.dispatches[0].status='dispatched_closed';
+ d.items.find(i=>i.id==='IF').lot_number='NEW-LOT';
+ const legacy=buildFlowReport(d,scope);
+ assert.equal(legacy.totals.sterile.value,5);
+ const evidence=legacy.evidence.find(e=>e.stage==='sterile');
+ assert.match(evidence.reason,/سری ساخت ثبت نشده/);
+ assert.doesNotMatch(evidence.reason,/NEW-LOT/);
+ d.movements.push({...out,id:'UNRELATED',reference_no:'GATE-DOC'});
+ assert.equal(buildFlowReport(d,scope).totals.sterile.value,5);
+ const noDispatch=buildFlowReport({...d,dispatches:[]},scope);
+ assert.equal(noDispatch.totals.sterile.value,0);
+ assert.match(noDispatch.countBasis,/خروج استریل.*مجوز نگهبانی.*صفر/);
+ assert.equal(flowReportSheets(noDispatch).find(s=>s.name==='دامنه گزارش').rows.find(row=>row[0]==='مبنای تعداد')[1],noDispatch.countBasis);
+ d.movements.push({...out,id:'ANOTHER',item_id:'OTHER'});
+ assert.equal(buildFlowReport(d,scope).totals.sterile.value,null);
+});
