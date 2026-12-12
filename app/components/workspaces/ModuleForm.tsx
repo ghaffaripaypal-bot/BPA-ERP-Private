@@ -11,7 +11,7 @@ import "../../design-system.css";
 import "../../reports-uiux.css";
 import '../../components/collection-filter-status.css';
 import {SortableTable} from '../../components/SortableTable';
-import {performanceStandards} from '../../lib/production-standards.mjs';
+import {moduleStandard} from '../../lib/production-standards.mjs';
 import {leakTestParts,supportActivities,supportWorkRequired,disassemblyActivity,activityProductMatches,activityProducts,commonTrocarAssembly,isSharedTrocar,isSharedTrocarLabelAttachment,sharedTrocarName} from '../../lib/production-activity.mjs';
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord,requiresOperationalModuleEntry} from '../../lib/production-record-mode.mjs';
 import {ModuleCancellationControl,ProductionRecordEditor,ProductionEditHistory,ProductionConsumptionStatus,type ProductionConsumption} from '../../sections/ProductionEdits';
@@ -414,9 +414,7 @@ export function ModuleForm({
     endTime,
     downtimeMinutes,
   );
-  const performanceStandard = performanceStandards.find(
-    (standard) => standard.moduleName === module || standard.moduleName === availableModules.find(row => row.label === module)?.title,
-  );
+  const performanceStandard = moduleStandard(productName, availableModules.find(row => row.label === module));
   const performanceOutput = healthy;
   const effectiveHours = actualMinutes / 60;
   const expectedMinimum = performanceStandard
@@ -1088,7 +1086,7 @@ export function ModuleForm({
                 {helpers.length > 0
                   ? " برای ثبت چندنفره، استاندارد تیمی یا نفرـساعت باید تأیید شود؛ ارزیابی فردی اعمال نمی‌شود. ثبت آمار و زمان نفرات مجاز است."
                   : performanceStandard
-                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازهٔ ارزیابی این زمان (مانع ثبت نیست): ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
+                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازهٔ اولیه پیش از سرشکن کردن استراحت روزانه: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
                     : " برای این ماژول حداقل و حداکثر تعداد سالم در یک ساعت باید تعریف شود؛ برای هر ساعت تعریف جدا لازم نیست. ثبت آمار مجاز است و بدون استاندارد قضاوت عملکرد انجام نمی‌شود."}
               </small>
             </div>

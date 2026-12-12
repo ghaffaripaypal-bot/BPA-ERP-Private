@@ -2300,7 +2300,7 @@ export default function Home() {
         let cursor: string | null = null;
         const seenCursors = new Set<string>();
         do {
-          const response = await fetch(`/api/module-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
+          const response = await fetch(`/api/module-records?performance=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
           const data = await response.json() as { records?: ModuleRecord[]; nextCursor?: string | null; error?: string };
           if (!response.ok) throw new Error(data.error || "دریافت آمار ماژول انجام نشد.");
           allRecords.push(...(data.records || []));

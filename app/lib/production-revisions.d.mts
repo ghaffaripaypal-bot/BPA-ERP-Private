@@ -6,3 +6,4 @@ export function editModuleRecord(d1:D1Database,user:{id:string;displayName:strin
 export function editProductionOutput(d1:D1Database,user:{id:string;displayName:string},input:Record<string,unknown>,commit:(statements:D1PreparedStatement[],result:{id:string})=>Promise<void>):Promise<string>;
 
 export function cancelDuplicateProduction(d1:any,user:any,input:any,commit:any):Promise<string>;
+export function reviewModulePerformance(d1:D1Database,user:{id:string;displayName:string},input:{recordId:string;performanceState:string;expectedRevision:unknown},commit:(statements:D1PreparedStatement[],result:{id:string})=>Promise<void>):Promise<void>;

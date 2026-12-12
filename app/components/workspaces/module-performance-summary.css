@@ -1,0 +1,39 @@
+.module-performance-summary {
+  scroll-margin-block-start: 6rem;
+  min-inline-size: 0;
+}
+.module-performance-summary .row-actions button[aria-pressed] {
+  border: 1px solid var(--border, #b5cbd6);
+  min-height: 44px;
+}
+.module-performance-summary .row-actions button[aria-pressed="true"] {
+  background: var(--accent, #075e70);
+  color: var(--on-accent, white);
+}
+.module-performance-summary .mobile-card-table tbody tr {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+.module-performance-summary .mobile-card-table td bdi {white-space:nowrap}
+@media (min-width:701px) {
+  .module-performance-summary .collection-table .mobile-card-table :is(td,th) {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  .module-performance-summary .collection-table .table-sort {
+    padding-inline: 0;
+    gap: 3px;
+    white-space: normal;
+    line-height: 1.65;
+  }
+  .module-performance-summary .mobile-card-table td:nth-child(3) {min-width: 7rem}
+}
+@media (max-width:700px) {
+  .module-performance-summary .panel-head .row-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .management-reports .module-performance-summary tr:not(.report-expanded)>td:nth-child(n+5):nth-child(-n+8),
+  .production-performance-report .module-performance-summary .report-more-cell {display:flex}
+  .production-performance-report .module-performance-summary tr:not(.report-expanded)>td:nth-child(n+9):not(.report-more-cell){display:none}
+}

@@ -1,5 +1,5 @@
 import {chartNumber} from './report-chart.mjs';
-const time = value => {
+export const time = value => {
   const match = /^(\d{2}):(\d{2})$/.exec(String(value));
   return match && +match[1] < 24 && +match[2] < 60 ? +match[1] * 60 + +match[2] : null;
 };
@@ -20,7 +20,7 @@ export function moduleParticipants(record) {
 export function moduleLaborMinutes(record) { return moduleParticipants(record).reduce((sum, row) => sum + Number(row.actualMinutes || 0), 0); }
 
 // Project the whole report population before filtering a product, activity or person.
-export function productLaborRecords(records) {
+export function productLaborRecords(records, {fractionalShares=false}={}) {
   const days = new Map();
   const projected = records.map(record => {
     const row = {...record, helpers:(record.helpers || []).map(helper => ({...helper}))};
@@ -33,7 +33,11 @@ export function productLaborRecords(records) {
       if (!id || !Number.isSafeInteger(minutes) || minutes<=0) return;
       const key=JSON.stringify([row.workDate,id]);
       if (!days.has(key)) days.set(key,[]);
-      days.get(key).push({person,minutes,allowance,span,tie:String(row.id)});
+      // actualMinutes already excludes downtime. Only explicit rest is a
+      // credit toward the shift allowance, never a guess about a helper.
+      const rest=person.downtimeReason?.trim()==='استراحت' && Number.isSafeInteger(person.downtimeMinutes)
+        ? Math.max(0,person.downtimeMinutes) : 0;
+      days.get(key).push({person,minutes,allowance,span,rest,tie:String(row.id)});
     }
     collect(row,row.operatorPersonnelId || row.operatorUserId);
     for (const helper of row.helpers) collect(helper,helper.verifiedPersonnelId || helper.personnelId);
@@ -41,8 +45,16 @@ export function productLaborRecords(records) {
   });
   for (const entries of days.values()) {
     const minutes=entries.reduce((n,e)=>n+e.minutes,0);
-    const earnedBreak=entries.reduce((n,e)=>n+e.minutes*e.allowance/e.span,0);
-    const dailyBreak=Math.min(minutes,Math.round(earnedBreak),entries.reduce((n,e)=>Math.max(n,e.allowance),0));
+    const earnedBreak=entries.reduce((n,e)=>n+(e.minutes+e.rest)*e.allowance/e.span,0);
+    const alreadyDeducted=entries.reduce((n,e)=>n+e.rest,0);
+    const target=Math.min(Math.round(earnedBreak),entries.reduce((n,e)=>Math.max(n,e.allowance),0));
+    const dailyBreak=Math.min(minutes,Math.max(0,target-alreadyDeducted));
+    // Labor tables display whole minutes. For scoring, rounding the individual
+    // shares can turn a neutral time split into both a surplus and a deficit.
+    if(fractionalShares){
+      for(const entry of entries)entry.person.actualMinutes=entry.minutes*(minutes-dailyBreak)/minutes;
+      continue;
+    }
     let unallocated=dailyBreak;
     for (const entry of entries) {
       const numerator=dailyBreak*entry.minutes;
@@ -96,8 +108,8 @@ export function performanceParticipants(records, {person=''} = {}) {
       const hours = minutes === null ? null : minutes / 60;
       const isPrimary = p.role === 'اصلی';
       const output = isPrimary && !support ? chartNumber(row.healthyCount) : null;
-      const minimum = !team && !support && hours !== null && Number(row.performanceMinPerHour)>0 ? hours * Number(row.performanceMinPerHour) : null;
-      const maximum = !team && !support && hours !== null && Number(row.performanceMaxPerHour)>0 ? hours * Number(row.performanceMaxPerHour) : null;
+      const minimum = !team && !support && hours !== null && Number(row.performanceMinPerHour)>0 ? minutes * Number(row.performanceMinPerHour) / 60 : null;
+      const maximum = !team && !support && hours !== null && Number(row.performanceMaxPerHour)>0 ? minutes * Number(row.performanceMaxPerHour) / 60 : null;
       const result = support ? 'فعالیت جانبی؛ بدون ارزیابی تولید' : team ? 'گروهی؛ بدون ارزیابی فردی' : output===null || minimum===null || maximum===null ? 'بدون استاندارد' : output < minimum ? 'کمتر از حداقل' : output > maximum ? 'بالاتر از حداکثر' : 'داخل بازه';
       return {row, name:p.personnelId?`${p.name||'نامشخص'} · ${p.personnelNumber||'شماره پرسنلی نامشخص'}`:`${p.name||'نامشخص'} · هویت نامشخص`, role:p.role, key:`${row.id}:${p.role}:${p.personnelId || index}`, minutes, hours, output, minimum, maximum, result, team, support};
     });

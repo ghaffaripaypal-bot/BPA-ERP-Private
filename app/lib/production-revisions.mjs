@@ -50,6 +50,31 @@ export function stockAdjustment(d1,user,item,delta,date,reference,notes,movement
  d1.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(delta,date,item.id),
  d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),movementType,item.warehouse_id,item.id,item.item_name,item.unit,delta,item.lot_number,date,reference,notes,user.id,user.displayName)];
 }
+// Review is itself a revision so an editor holding the pre-review version
+// cannot silently discard a concurrent supervisor decision.
+export async function reviewModulePerformance(d1,user,input,commit) {
+ const {recordId,performanceState,expectedRevision}=input;
+ if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0)fail('نسخهٔ ثبت معتبر نیست. فهرست را تازه کنید.',409);
+ const before=await d1.prepare('SELECT * FROM module_records WHERE id=?').bind(recordId).first();
+ if(!before)fail('ثبت ماژول پیدا نشد.',404);
+ const reason=performanceState==='approved'?'تأیید عملکرد توسط سرپرست':'برگشت عملکرد برای بررسی';
+ const at=new Date().toISOString().slice(0,19).replace('T',' ');
+ const after={...before,performance_state:performanceState,supervisor_review_name:user.displayName,supervisor_review_at:at};
+ const eligible=`EXISTS(SELECT 1 FROM module_records m
+   WHERE m.id=? AND ${activeModuleRecordSql('m.id')}
+     AND m.activity_type='production' AND m.performance_state='pending_supervisor'
+     AND m.performance_min_per_hour>0 AND m.performance_max_per_hour>=m.performance_min_per_hour
+     AND m.actual_minutes>0 AND m.healthy_count BETWEEN 0 AND m.total_count
+     AND EXISTS(SELECT 1 FROM personnel p WHERE p.id=m.operator_user_id)
+     AND NOT EXISTS(SELECT 1 FROM module_record_helpers h WHERE h.module_record_id=m.id))`;
+ await commit([
+   guard(d1,eligible,[recordId]),
+   ...revisionStatements(d1,user,'module',before,after,{expectedRevision,reason}),
+   d1.prepare(`UPDATE module_records SET performance_state=?,supervisor_review_name=?,supervisor_review_at=? WHERE id=?`)
+     .bind(performanceState,user.displayName,at,recordId)
+ ],{id:recordId});
+}
+
 export async function editModuleRecord(d1,user,input,rebuild,commit,resolveContext) {
  const before=await d1.prepare('SELECT * FROM module_records WHERE id=?').bind(String(input.id||'')).first();if(!before)fail('آمار ماژول پیدا نشد.',404);
  if(!await d1.prepare(`SELECT 1 WHERE ${activeModuleRecordSql("?")}`).bind(before.id).first())fail("ثبت ابطال‌شده قابل ویرایش نیست.",409);
@@ -90,7 +115,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  after.scrap_details=encodeModuleDetails(returns,waste);after.scrap_count=waste.reduce((sum,row)=>sum+row.count,0);after.returned_count=returns.reduce((sum,row)=>sum+row.count,0);
  const changedCounts=identityChanged||after.total_count!==before.total_count||after.healthy_count!==before.healthy_count||JSON.stringify(waste)!==JSON.stringify(oldParts.waste);
  if(changedCounts&&await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_trace_pairs'").first()&&(await d1.prepare('SELECT 1 FROM assembly_module_trace_pairs WHERE record_id=? LIMIT 1').bind(before.id).first()||await d1.prepare('SELECT 1 FROM assembly_module_brand_marks WHERE record_id=? LIMIT 1').bind(before.id).first()||await d1.prepare("SELECT 1 FROM assembly_module_trace_uses WHERE record_id=? AND event='mark' LIMIT 1").bind(before.id).first()))fail('این آمار دارای علامت‌گذاری یا هویت ردیابی است؛ تعداد و هویت آن قابل بازنویسی نیست.',409);
- after.performance_state=nextPerformanceState({activityType:after.activity_type,helperCount:nextHelpers.length,maxPerHour:after.performance_max_per_hour});after.supervisor_review_name='';after.supervisor_review_at='';
+ after.performance_state=nextPerformanceState({activityType:after.activity_type,helperCount:nextHelpers.length,minPerHour:after.performance_min_per_hour,maxPerHour:after.performance_max_per_hour});after.supervisor_review_name='';after.supervisor_review_at='';
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
@@ -175,7 +200,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
   for(const row of consumed)statements.push(d1.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),before.id,row.production_order_id,row.cleanroom_request_id,row.request_line_id,row.item_name,row.unit,-row.quantity,user.id,user.displayName));
   statements.push(...await rebuild(before,after,restored,movements.some(item=>Number(item.net)>0)));
  }
- after.performance_state=nextPerformanceState({activityType:after.activity_type,helperCount:nextHelpers.length,maxPerHour:after.performance_max_per_hour});after.supervisor_review_name='';after.supervisor_review_at='';
+ after.performance_state=nextPerformanceState({activityType:after.activity_type,helperCount:nextHelpers.length,minPerHour:after.performance_min_per_hour,maxPerHour:after.performance_max_per_hour});after.supervisor_review_name='';after.supervisor_review_at='';
  const keys=['operator_user_id','operator_name','product_name','module_name','activity_type','activity_name','work_order','shift','performance_min_per_hour','performance_max_per_hour','total_count','healthy_count','repair_pending_count','repaired_count','washing_count','downtime_minutes','work_date','start_time','end_time','notes','downtime_reason','actual_minutes','performance_state','supervisor_review_name','supervisor_review_at','scrap_details','scrap_count','returned_count'];
  if(input.helpers!==undefined){statements.push(d1.prepare('DELETE FROM module_record_helpers WHERE module_record_id=?').bind(before.id));for(const row of nextHelpers)statements.push(d1.prepare('INSERT INTO module_record_helpers(id,module_record_id,personnel_id,name_snapshot,start_time,end_time,downtime_minutes,actual_minutes,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),before.id,row.personnel_id,row.name_snapshot,row.start_time,row.end_time,row.downtime_minutes,row.actual_minutes,user.id));}
  statements.push(d1.prepare(`UPDATE module_records SET ${keys.map(k=>k+'=?').join(',')} WHERE id=?`).bind(...keys.map(k=>after[k]),before.id));

@@ -1,5 +1,7 @@
 "use client";
-import {chartNumber} from '../../lib/report-chart.mjs';
+import {modulePerformance, type ModulePerformanceRow} from '../../lib/module-performance.mjs';
+import {laborProduct, laborProductMatches} from '../../lib/module-labor.mjs';
+import {ModulePerformanceSummary,performanceNumber,performanceEffect} from './ModulePerformanceSummary';
 import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
@@ -8,20 +10,36 @@ import {reportRangeError,inReportRange} from '../../lib/management-report-filter
 import {ReportTable} from '../../components/ReportTable';
 import {readableError} from "../../lib/ui-feedback.mjs";
 import { displayDigits } from "../../lib/display-format.mjs";
-import { isQaOwner } from "../../lib/qa-role.mjs";
+import {permissionAllows} from "../../lib/access-policy.mjs";
 import {hasIndividualStandard,performanceIneligibilityLabel,performanceIneligibilityReason,performanceReviewState} from "../../lib/assembly-performance-review.mjs";
 import {
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import type {ModuleRecord,FactoryUser} from './WorkspaceTypes';
 import {formatNumber,JalaliDatePicker} from "./WorkspaceShared";
 
 
-const recordedMinutes = (record: ModuleRecord) => [
-  chartNumber(record.actualMinutes),
-  ...(record.helpers || []).map(helper => chartNumber(helper.actualMinutes)),
-];
+// A legacy name is a label for one record only. It never establishes identity.
+function reviewPeopleFor(records: ModuleRecord[]) {
+  const people = new Map<string,{name:string;recordId?:string}>();
+  for (const row of records) {
+    const entries = [[row.operatorPersonnelId, row.operatorName], ...(row.helpers || []).map(h => [h.verifiedPersonnelId,h.name])];
+    entries.forEach(([id, name], index) => {
+      const key = id ? 'id:'+id : JSON.stringify([row.id,index]);
+      if (!people.has(key)) people.set(key,{name:name || "هویت نامشخص",recordId:id ? undefined : row.id});
+    });
+  }
+  const occurrences = new Map<string,number>();
+  const ordinals = new Map<string,number>();
+  for (const {name} of people.values()) occurrences.set(name,(occurrences.get(name) || 0)+1);
+  return [...people].map(([value,{name,recordId}])=>{
+    const ordinal=(ordinals.get(name)||0)+1;
+    ordinals.set(name,ordinal);
+    return {value,recordId,label:occurrences.get(name)===1 ? name : name+' · هم‌نام '+formatNumber(ordinal)};
+  }).sort((a,b)=>a.label.localeCompare(b.label,"fa"));
+}
 
 export function ProductionPerformanceReviewView({
   records,
@@ -45,20 +63,35 @@ export function ProductionPerformanceReviewView({
   const [reviewFrom,setReviewFrom]=useState(''),[reviewTo,setReviewTo]=useState('');
   const [reviewPerson,setReviewPerson]=useState(''),[reviewStatus,setReviewStatus]=useState('');
   const reviewRangeError=reportRangeError(reviewFrom,reviewTo);
-  const reviewPeople = [...new Set(records.flatMap(record => [
-    record.operatorName, ...(record.helpers || []).map(helper => helper.name),
-  ]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fa"));
+  const [reviewProduct,setReviewProduct] = useState('');
+  const active = useMemo(()=>records.filter(r=>r.cancellation?.status!=="cancelled"),[records]);
+  const reviewPeople = useMemo(()=>reviewPeopleFor(active),[active]);
+  const labels = new Map(reviewPeople.map(({value,label})=>[value,label]));
+  const products = [...new Set(active.map(laborProduct).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"fa"));
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState("");
-  const canReview =
-    currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
-    currentUser.roleTitle.includes("سرپرست تولید");
-  const filteredRecords = records.filter(record =>
-    (!focusedReview || record.id === focusedReview) &&
-    (!reviewPerson || record.operatorName === reviewPerson || record.helpers?.some(helper => helper.name === reviewPerson)) &&
-    (!reviewStatus || performanceReviewState(record) === reviewStatus) &&
-    inReportRange(record.workDate, reviewFrom, reviewTo),
-  );
+  const canReview = permissionAllows(currentUser,"module") && permissionAllows(currentUser,"performance","approve");
+  const legacyRecord = reviewPeople.find(option=>option.value===reviewPerson)?.recordId;
+  const {rows,days,months} = useMemo(()=>modulePerformance(records,{
+    person: legacyRecord ? 'unknown' : reviewPerson,
+    include: (record,index) => (!focusedReview || record.id === focusedReview) &&
+      (!legacyRecord || JSON.stringify([record.id,index]) === reviewPerson) &&
+      laborProductMatches(record,reviewProduct) &&
+      (!reviewStatus || performanceReviewState(record) === reviewStatus) &&
+      ((!reviewFrom && !reviewTo) || inReportRange(record.workDate, reviewFrom, reviewTo)),
+  }),[records,reviewPerson,reviewProduct,reviewStatus,reviewFrom,reviewTo,focusedReview,legacyRecord]);
+  // One decision and one output per source. A person's filter scopes the
+  // summary, while the review still shows the whole team's contribution.
+  const entries = useMemo(()=>{
+    const map = new Map<string,ModulePerformanceRow[]>();
+    for (const entry of (reviewPerson ? modulePerformance(records).rows : rows)) {
+      const group = map.get(entry.row.id) || [];
+      group.push(entry);
+      map.set(entry.row.id,group);
+    }
+    return map;
+  },[records,reviewPerson,rows]);
+  const filteredRecords = [...new Set(rows.map(entry=>entry.row))];
   const performanceRecords = filteredRecords.filter(hasIndividualStandard);
   const pendingCount = performanceRecords.filter(
     (record) => record.performanceState === "pending_supervisor",
@@ -68,18 +101,19 @@ export function ProductionPerformanceReviewView({
   ).length;
 
   const review = async (
-    recordId: string,
+    record: ModuleRecord,
     performanceState: "approved" | "returned",
   ) => {
-    setSavingId(recordId);
+    setSavingId(record.id);
     setError("");
     try {
       const response = await fetch("/api/module-records", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({
           action: "review-performance",
-          recordId,
+          recordId:record.id,
+          expectedRevision:record.revision ?? 0,
           performanceState,
         }),
       });
@@ -97,26 +131,6 @@ export function ProductionPerformanceReviewView({
     }
   };
 
-  const resultFor = (record: ModuleRecord) => {
-    const support = record.activityType === "support";
-    const team = Boolean(record.helpers?.length);
-    const output = support ? null : chartNumber(record.healthyCount);
-    const minutes = recordedMinutes(record);
-    const total = minutes.every(value => value !== null) ? minutes.reduce((sum, value) => sum + value, 0) : null;
-    const rate = output !== null && total !== null && total > 0 ? output * 60 / total : null;
-    const standard = hasIndividualStandard(record);
-    const effectiveHours = standard && total !== null && total > 0 ? total / 60 : null;
-    const minimum = effectiveHours === null ? null : Number(record.performanceMinPerHour || 0) * effectiveHours;
-    const maximum = effectiveHours === null ? null : Number(record.performanceMaxPerHour) * effectiveHours;
-    const result = support ? "فعالیت جانبی؛ بدون ارزیابی تولید"
-      : team ? "ثبت گروهی؛ بدون ارزیابی فردی"
-      : !standard ? "بدون استاندارد"
-      : output === null || minimum === null || maximum === null ? "زمان یا خروجی نامشخص"
-      : output < minimum ? "کمتر از حداقل"
-      : output > maximum ? "بالاتر از حداکثر"
-      : "داخل بازه";
-    return { output, rate, minutes, minimum, maximum, result };
-  };
   const stateLabel = (state: ModuleRecord["performanceState"]) =>
     state === "approved"
       ? "تأیید شده"
@@ -125,28 +139,6 @@ export function ProductionPerformanceReviewView({
         : state === "pending_supervisor"
           ? "در انتظار تأیید"
           : "بدون استاندارد";
-  const approvedSummary = Array.from(
-    performanceRecords
-      .filter((record) => record.performanceState === "approved")
-      .reduce((map, record) => {
-        const evaluation = resultFor(record);
-        if (evaluation.minimum === null || evaluation.maximum === null || evaluation.output === null) return map;
-        const current = map.get(record.operatorName) || {
-          minutes: 0,
-          below: 0,
-          inside: 0,
-          above: 0,
-        };
-        current.minutes += Number(record.actualMinutes || 0);
-        if (evaluation.result === "کمتر از حداقل") current.below += 1;
-        else if (evaluation.result === "بالاتر از حداکثر") current.above += 1;
-        else current.inside += 1;
-        map.set(record.operatorName, current);
-        return map;
-      }, new Map<string, { minutes: number; below: number; inside: number; above: number }>())
-      .entries(),
-  );
-
   return (
     <section className="production-performance-report">
       <div className="welcome-row compact">
@@ -165,9 +157,10 @@ export function ProductionPerformanceReviewView({
       {canLoadRecords&&<div className="panel report-review-filters no-print">
         <JalaliDatePicker label="از تاریخ عملکرد" name="reviewFrom" value={reviewFrom} onChange={setReviewFrom}/>
         <JalaliDatePicker label="تا تاریخ عملکرد" name="reviewTo" value={reviewTo} onChange={setReviewTo}/>
-        <label>پرسنل<select name="reviewPerson" value={reviewPerson} onChange={e=>setReviewPerson(e.target.value)}><option value="">همه پرسنل</option>{reviewPeople.map(name=><option key={name}>{name}</option>)}</select></label>
+        <label>پرسنل<select name="reviewPerson" value={reviewPerson} onChange={e=>setReviewPerson(e.target.value)}><option value="">همه پرسنل</option>{reviewPeople.map(({value,label})=><option key={value} value={value}>{label}</option>)}</select></label>
+        <label>محصول<select name="reviewProduct" value={reviewProduct} onChange={e=>setReviewProduct(e.target.value)}><option value="">همه محصولات</option>{products.map(name=><option key={name}>{name}</option>)}</select></label>
         <label>وضعیت بررسی<select name="reviewStatus" value={reviewStatus} onChange={e=>setReviewStatus(e.target.value)}><option value="">همه وضعیت‌ها</option><option value="pending_supervisor">در انتظار سرپرست</option><option value="approved">تأییدشده</option><option value="returned">برگشتی</option><option value="not_applicable">بدون ارزیابی فردی</option></select></label>
-        <button type="button" className="secondary" onClick={()=>{setReviewFrom('');setReviewTo('');setReviewPerson('');setReviewStatus('');}}>پاک‌کردن فیلترهای عملکرد</button>
+        <button type="button" className="secondary" onClick={()=>{setReviewFrom('');setReviewTo('');setReviewPerson('');setReviewStatus('');setReviewProduct('');}}>پاک‌کردن فیلترهای عملکرد</button>
         {reviewRangeError&&<p className="form-error" role="alert">{reviewRangeError}</p>}
         <p className="form-hint">«بدون ارزیابی فردی» یعنی ثبت گروهی، فعالیت جانبی، یا بدون استاندارد ساعتی است و تأیید نمی‌خواهد. «در انتظار سرپرست» فقط برای ثبت فردی دارای استاندارد است؛ سرپرست تولید با دکمهٔ تأیید یا برگشت وضعیت را مشخص می‌کند و تا تأیید نشود در جمع ماهانه نمی‌آید.</p>
       </div>}
@@ -189,13 +182,14 @@ export function ProductionPerformanceReviewView({
         <article className="panel">
           <span>تأیید شده</span>
           <strong>{formatNumber(approvedCount)}</strong>
-          <small>قابل استفاده در گزارش ماهانه</small>
+          <small>با بررسی هویت، نرخ و زمان</small>
         </article>
       </div>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h2>ثبت‌های عملکرد و وضعیت بررسی</h2>
+            <a className="no-print" href="#module-performance-summary">مشاهدهٔ راندمان ماهانه و روزانه</a>
             <p>
               خروجی سالم هر ماژول یک‌بار نمایش داده می‌شود. نرخ واقعی ثبت گروهی بر پایهٔ مجموع زمان مفید نفرات است. تأیید برای ثبت فردی دارای استاندارد انجام می‌شود.
             </p>
@@ -220,7 +214,11 @@ export function ProductionPerformanceReviewView({
             <tbody>
               {filteredRecords.length ? (
                 filteredRecords.map((record) => {
-                  const evaluation = resultFor(record);
+                  const participants = entries.get(record.id)!;
+                  const [evaluation] = participants;
+                  const minutes = participants.map(p=>p.minutes);
+                  const total = minutes.every(n=>n!==null) ? minutes.reduce((sum,n)=>sum+n,0) : null;
+                  const rate = evaluation.output!==null && total!==null && total>0 ? evaluation.output*60/total : null;
                   const standard = hasIndividualStandard(record);
                   return (
                     <tr key={record.id} data-workbench-record={record.id} tabIndex={-1}>
@@ -228,29 +226,32 @@ export function ProductionPerformanceReviewView({
                       <td>
                         <b>{record.operatorName}</b>
                         <small className="table-subline">
-                          {record.moduleName}
+                          {record.moduleName} · {laborProduct(record) || "محصول نامشخص"}
                         </small>
                         {record.helpers?.map(helper=><small className="table-subline" key={helper.personnelId}>{helper.name} (کمکی)</small>)}
                       </td>
                       <td>
-                        {evaluation.minutes[0] === null ? "نامشخص" : `${formatNumber(evaluation.minutes[0])} دقیقه`}
+                        {evaluation.minutes === null ? "نامشخص" : `${performanceNumber(evaluation.minutes)} دقیقه`}
+                        {Boolean(evaluation.breakMinutes) && <small className="table-subline">استراحت تکمیلی {performanceNumber(evaluation.breakMinutes)} دقیقه</small>}
+                        {Boolean(evaluation.overlapMinutes) && <small className="table-subline">هم‌پوشانی {performanceNumber(evaluation.overlapMinutes)} دقیقه</small>}
                         {record.helpers?.map((helper,index)=>{
-                          const minutes = evaluation.minutes[index+1];
-                          return <small className="table-subline" key={helper.personnelId}>{helper.name} · {minutes === null ? "نامشخص" : `${formatNumber(minutes)} دقیقه`}</small>;
+                          const minutes = participants[index+1].minutes;
+                          return <small className="table-subline" key={helper.personnelId}>{helper.name} · {minutes === null ? "نامشخص" : `${performanceNumber(minutes)} دقیقه`}</small>;
                         })}
                       </td>
                       <td>{standard ? `${formatNumber(record.performanceMinPerHour)} تا ${formatNumber(record.performanceMaxPerHour)}` : "—"}</td>
                       <td className="green-text">{evaluation.output === null ? "—" : formatNumber(evaluation.output)}</td>
-                      <td>{evaluation.rate === null ? "—" : evaluation.rate.toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</td>
-                      <td>{evaluation.minimum === null || evaluation.maximum === null ? "—" : `${formatNumber(Math.round(evaluation.minimum))} تا ${formatNumber(Math.round(evaluation.maximum))}`}</td>
+                      <td>{rate === null ? "—" : rate.toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</td>
+                      <td>{evaluation.minimum === null || evaluation.maximum === null ? "—" : `${performanceNumber(evaluation.minimum)} تا ${performanceNumber(evaluation.maximum)}`}</td>
                       <td
                         className={
-                          evaluation.result === "داخل بازه"
+                          evaluation.result === "داخل بازه" || evaluation.result === "بالاتر از حداکثر"
                             ? "green-text"
-                            : evaluation.result === "کمتر از حداقل" || evaluation.result === "بالاتر از حداکثر" ? "red-text" : "muted"
+                            : evaluation.result === "کمتر از حداقل" ? "red-text" : "muted"
                         }
                       >
                         {evaluation.result}
+                        <small className="table-subline">{performanceEffect(evaluation)}</small>
                       </td>
                       <td>
                         {standard&&<span
@@ -270,15 +271,15 @@ export function ProductionPerformanceReviewView({
                             {record.supervisorReviewName}
                           </small>
                         )}
-                        {standard && canReview &&
+                        {standard && canReview && evaluation.personnelId &&
                           record.performanceState === "pending_supervisor" && (
                             <span className="row-actions">
                               <button
                                 type="button"
                                 className="row-edit"
-                                disabled={savingId === record.id}
+                                disabled={Boolean(savingId)}
                                 onClick={() =>
-                                  void review(record.id, "approved")
+                                  void review(record, "approved")
                                 }
                               >
                                 تأیید
@@ -286,9 +287,9 @@ export function ProductionPerformanceReviewView({
                               <button
                                 type="button"
                                 className="row-delete"
-                                disabled={savingId === record.id}
+                                disabled={Boolean(savingId)}
                                 onClick={() =>
-                                  void review(record.id, "returned")
+                                  void review(record, "returned")
                                 }
                               >
                                 برگشت
@@ -310,64 +311,7 @@ export function ProductionPerformanceReviewView({
           </ReportTable>
         </div>
       </article>
-      <article className="panel table-panel">
-        <div className="panel-head">
-          <div>
-            <h2>جمع‌بندی پیشنهادی پاداش و کسری</h2>
-            <p>
-              فقط ثبت‌های تأییدشدهٔ سرپرست وارد این جدول می‌شوند. این گزارش مبلغ
-              حقوق محاسبه نمی‌کند.
-            </p>
-          </div>
-          <span className="badge amber">نیازمند تصمیم مدیریت</span>
-        </div>
-        <div className="responsive-table">
-          <ReportTable label="عملکرد پرسنل مونتاژ">
-            <thead>
-              <tr>
-                <th>پرسنل</th>
-                <th>ساعت مفید تأییدشده</th>
-                <th>داخل بازه</th>
-                <th>کمتر از حداقل</th>
-                <th>بالاتر از حداکثر</th>
-                <th>پیشنهاد بررسی</th>
-              </tr>
-            </thead>
-            <tbody>
-              {approvedSummary.length ? (
-                approvedSummary.map(([name, item]) => (
-                  <tr key={name}>
-                    <td>
-                      <b>{name}</b>
-                    </td>
-                    <td>
-                      {(item.minutes / 60).toLocaleString("fa-IR", {
-                        maximumFractionDigits: 1,
-                      })}
-                    </td>
-                    <td className="green-text">{formatNumber(item.inside)}</td>
-                    <td className="red-text">{formatNumber(item.below)}</td>
-                    <td className="green-text">{formatNumber(item.above)}</td>
-                    <td>
-                      {item.below
-                        ? "بررسی کسری"
-                        : item.above
-                          ? "بررسی پاداش"
-                          : "مطابق بازه"}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={6} className="empty-cell">
-                    پس از تأیید سرپرست، جمع‌بندی ماهانه اینجا ظاهر می‌شود.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </ReportTable>
-        </div>
-      </article>
+      <ModulePerformanceSummary days={days} months={months} supervisorLabels={labels}/>
       </>}
     </section>
   );

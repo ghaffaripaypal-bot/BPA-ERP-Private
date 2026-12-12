@@ -21,7 +21,9 @@ import {LazyDetails} from "../../components/LazyDetails";
 import {readableError} from "../../lib/ui-feedback.mjs";
 import {pushAppLocation} from "../../lib/app-history.mjs";
 import {ProductionProgressReport} from '../../sections/ProductionProgressReport';
-import { laborSummary, laborProduct, laborProductMatches, performanceParticipants, laborPeople, formatLaborTime, productLaborRecords } from "../../lib/module-labor.mjs";
+import {modulePerformance} from "../../lib/module-performance.mjs";
+import {ModulePerformanceSummary, performanceNumber, performanceEffect, performanceGroupSheet} from "./ModulePerformanceSummary";
+import { laborSummary, laborProduct, laborProductMatches, laborPeople, formatLaborTime, productLaborRecords } from "../../lib/module-labor.mjs";
 import { displayDigits, reportFilterSummary } from "../../lib/display-format.mjs";
 import {cleanroomProductionQuantity,cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from '../../lib/cleanroom-production-report.mjs';
 import {OPEN_PURCHASE_STATES} from '../../lib/factory-integrity.mjs';
@@ -172,11 +174,6 @@ export function ManagementReportsView({
       row.result !== "cancelled" && inRange(row.workDate || row.createdAt) &&
       (!product || row.productName === product),
   );
-  const filteredModules = records.filter(
-    (row) =>
-      inRange(row.workDate || row.createdAt) &&
-      laborProductMatches(row,product),
-  );
   const injectionRows = filteredWorkflow.filter(
     (row) => row.formType === "injection" && (!reportMachine || row.machineCode === reportMachine || Boolean(reportMachineAlias&&row.machineCode===reportMachineAlias)),
   );
@@ -205,7 +202,9 @@ export function ManagementReportsView({
   const reportValue=(value:unknown,signed=false)=>(signed?signedChartNumber(value):chartNumber(value))??'نامشخص';
   const reportTotal=(values:unknown[])=>{const known=values.map(chartNumber);return known.some(n=>n===null)?null:known.reduce<number>((sum,n)=>sum+(n??0),0);};
   const materialRemaining=(row:InjectionMaterialRequest)=>{const delivered=chartNumber(row.deliveredKg),consumed=chartNumber(row.consumedKg);return delivered===null||consumed===null?null:Math.max(0,delivered-consumed);};
-  const performanceRows: Array<{row:ModuleRecord;name:string;role:string;key:string;minutes:number|null;hours:number|null;output:number|null;minimum:number|null;maximum:number|null;result:string;team:boolean;support:boolean}> = performanceParticipants(filteredModules,{person});
+  const {rows:performanceRows,days,months} = useMemo(() => modulePerformance(tab === "performance" ? records : [], {
+    person, include: row => ((!fromDate && !toDate) || inReportRange(row.workDate,fromDate,toDate)) && laborProductMatches(row,product),
+  }), [records,tab,person,fromDate,toDate,product]);
   const exportRows = async () => {
     const XLSX = await loadXlsx();
     if(tab==='cleanroom'){
@@ -308,10 +307,12 @@ export function ManagementReportsView({
                       "حداقل",
                       "حداکثر",
                       "نتیجه",
-                      "تأیید",
+                      "تأیید", "شناسه ثبت", "کف ساعتی", "سقف ساعتی", "ثبت پس از توقف", "استراحت تکمیلی", "مفید", "هم‌پوشانی",
+                      "قابل ارزیابی", "مثبت", "منفی", "خالص", "راندمان (درصد)", "علت خروج از محاسبه",
                     ],
                     ...performanceRows.map(
-                      ({ row, name, role, hours, output, minimum, maximum, result, team, support }) => [
+                      ({ row, name, role, hours, output, minimum, maximum, result, team, support, state, recordedMinutes,
+                        breakMinutes, minutes, overlapMinutes, eligibleMinutes, positiveMinutes, negativeMinutes, netMinutes, efficiency, reason }) => [
                         row.workDate,
                         name,
                         role,
@@ -322,7 +323,9 @@ export function ManagementReportsView({
                         minimum??"نامشخص",
                         maximum??"نامشخص",
                         result,
-                        row.performanceState,
+                        state, row.id, minimum===null?"—":row.performanceMinPerHour, maximum===null?"—":row.performanceMaxPerHour,
+                        recordedMinutes??"نامشخص", breakMinutes??"نامشخص", minutes??"نامشخص", overlapMinutes, eligibleMinutes,
+                        eligibleMinutes?positiveMinutes:"—", eligibleMinutes?negativeMinutes:"—", eligibleMinutes?netMinutes:"—", efficiency??"—", reason,
                       ],
                     ),
                   ]
@@ -345,6 +348,10 @@ export function ManagementReportsView({
       XLSX.utils.aoa_to_sheet(rows),
       "گزارش",
     );
+    if(tab==="performance"){
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(performanceGroupSheet(months)),"ماهانه");
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(performanceGroupSheet(days)),"روزانه");
+    }
     if(tab==='injection')XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
       ['شماره درخواست','تاریخ','دستگاه','قالب','قطعه','مواد','Lot','درخواست (کیلوگرم)','تحویل (کیلوگرم)','مصرف (کیلوگرم)','مانده (کیلوگرم)'],
       ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,reportValue(r.requestedKg),reportValue(r.deliveredKg),reportValue(r.consumedKg),materialRemaining(r)??"نامشخص"])
@@ -353,7 +360,7 @@ export function ManagementReportsView({
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),reportTimestamp(r.createdAt)])]),'خرید باز لحظه‌ای');
       XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
     }
-    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['پرسنل',tab==='performance'?personLabel:'—'],['دستگاه آمار تزریق',tab==='injection'?[reportMachine,reportMachineAlias].filter(Boolean).join(' / ')||'همه':'—'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)]]),'دامنه گزارش');
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['پرسنل',tab==='performance'?personLabel:'—'],['دستگاه آمار تزریق',tab==='injection'?[reportMachine,reportMachineAlias].filter(Boolean).join(' / ')||'همه':'—'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',formatReportInstant(loadedInstant)],...(tab==='performance' ? [['واحد زمان','دقیقه در جمع‌ها و ستون‌های زمانی، به‌جز ستون ساعت مفید'],['دامنه محاسبه','مرجع و هم‌پوشانی بر اساس کل روز ثبت‌شده، راندمان فقط بر اساس زمان قابل ارزیابی تأییدشده در فیلتر انتخابی']] : [])]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
@@ -780,15 +787,16 @@ export function ManagementReportsView({
               "کمتر از حداقل",
               performanceRows.filter((row) => row.result === "کمتر از حداقل")
                 .length,
-              "برای بررسی کسری",
+              "پیش از تأیید و بررسی زمان",
             )}
             {card(
               "بالاتر از حداکثر",
               performanceRows.filter((row) => row.result === "بالاتر از حداکثر")
                 .length,
-              "برای بررسی پاداش",
+              "پیش از تأیید و بررسی زمان",
             )}
           </div>
+          <ModulePerformanceSummary months={months} days={days}/>
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
@@ -810,11 +818,13 @@ export function ManagementReportsView({
                     <th>بازهٔ استاندارد</th>
                     <th>نتیجه</th>
                     <th>تأیید</th>
+                    <th>اثر در راندمان</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {performanceRows.map(
-                    ({ row, name, role, key, minutes, output, minimum, maximum, result, team, support }) => (
+                  {performanceRows.map(entry => {
+                    const { row, name, role, key, minutes, output, minimum, maximum, result, team, support, state } = entry;
+                    return (
                       <tr key={key} data-chart-key={key}>
                         <td>{displayDigits(row.workDate)}</td>
                         <td>
@@ -825,33 +835,38 @@ export function ManagementReportsView({
                         </td>
                         <td>{support?row.activityName||row.moduleName:row.moduleName}</td>
                         <td>
-                          <bdi dir="ltr">{formatLaborTime(minutes)}</bdi>
+                          {minutes!==null&&!Number.isInteger(minutes)?performanceNumber(minutes)+" دقیقه":<bdi dir="ltr">{formatLaborTime(minutes)}</bdi>}
+                          {Boolean(entry.breakMinutes) && <small className="table-subline">استراحت تکمیلی {performanceNumber(entry.breakMinutes)} دقیقه</small>}
+                          {Boolean(entry.overlapMinutes) && <small className="table-subline">هم‌پوشانی {performanceNumber(entry.overlapMinutes)} دقیقه</small>}
                         </td>
                         <td>{output===null&&(team||support)?"—":reportNumber(output)}{team&&output!==null&&<small className="table-subline">خروجی گروه</small>}</td>
                         <td>
-                          {reportNumber(minimum===null?null:Math.round(minimum))} تا{" "}
-                          {reportNumber(maximum===null?null:Math.round(maximum))}
+                          {minimum===null||maximum===null?"—":<>
+                            {performanceNumber(minimum)} تا {performanceNumber(maximum)}
+                            <small className="table-subline">ساعتی {performanceNumber(row.performanceMinPerHour)} تا {performanceNumber(row.performanceMaxPerHour)}</small>
+                          </>}
                         </td>
                         <td
                           className={
                             result === "داخل بازه" ||
                             result === "بالاتر از حداکثر"
                               ? "green-text"
-                              : "red-text"
+                              : result === "کمتر از حداقل" ? "red-text" : "muted"
                           }
                         >
                           {result}
                         </td>
                         <td>
-                          {row.performanceState === "not_applicable" || support ? "—" : row.performanceState === "approved"
+                          {state === "not_applicable" || support ? "—" : state === "approved"
                             ? "تأییدشده"
-                            : row.performanceState === "returned"
+                            : state === "returned"
                               ? "برگشتی"
                               : "در انتظار"}
                         </td>
+                        <td>{performanceEffect(entry)}</td>
                       </tr>
-                    ),
-                  )}
+                    );
+                  })}
                 </tbody>
               </ReportTable>
             </div>

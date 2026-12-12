@@ -13,14 +13,14 @@ import {canExposeModulePersonCodes} from '../../lib/module-labor-report-policy.m
 import {optionalConsumptionStatements,readConsumption as readLegacyConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {readModuleListConsumptions} from '../../lib/module-list-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
-import {performanceStandards} from '../../lib/production-standards.mjs';
+import {moduleStandard} from '../../lib/production-standards.mjs';
 import {nextPerformanceState} from '../../lib/assembly-performance-review.mjs';
 import {resolvePrintingStatisticPart} from '../../lib/printing-statistics.mjs';
 import {readyProductCodes} from '../../lib/ready-product-identity.mjs';
 import {assemblyStatisticsObservations,hasValvePressStatistics,isAssemblyStatisticsObservation} from '../../lib/assembly-statistics-observations.mjs';
 import {readyPackagingStatisticsContext,READY_PACKAGING_STATISTICS_MODULE,LABEL_ATTACHMENT_MODULE,isLabelAttachmentModule,isReadyExtraActivity,isReadyPackagingStatisticsManager,managerReadyPackagingStatistics} from '../../lib/ready-packaging-statistics.mjs';
 import {activityProductMatches,activityProducts,commonTrocarAssembly,isSharedTrocar,isSharedTrocarLabelAttachment,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
-import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
+import {ensureProductionRevisions,revisionFields,reviewModulePerformance,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { activeModuleRecordSql, aziziModuleRegistrations, canMonitorModuleCancellations, isModuleCancellationActor, moduleCancellationAction, moduleCancellationScope } from '../../lib/module-cancellation-state.mjs';
@@ -429,7 +429,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any,user:{id
   }
  }
  if((workOrder!==before.work_order||productName!==before.product_name)&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
- const oldParts=decodeModuleDetails(before.scrap_details),standard=performanceStandards.find(r=>r.moduleName===moduleName||r.moduleName===selected?.title||(moduleName==='QC مرحلهٔ نهایی'&&r.moduleName==='QC نهایی'));
+ const oldParts=decodeModuleDetails(before.scrap_details),standard=identityChanged?moduleStandard(productName,selected):undefined;
  const activeProductGuard=activityType==='production'&&identityChanged?d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?))) THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(JSON.stringify(names)):undefined;
  return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},activeProductGuard,printingParts:selected?.printingParts||[],observationWasteAllowed:Boolean(selected?.wasteParts?.length),wasteParts:[...moduleWasteParts(productName,moduleName,modules),...(!readyContext&&!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:readyContext?[]:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
 }
@@ -534,8 +534,9 @@ export async function GET(request: Request) {
       .bind(JSON.stringify(records.results.map(record => record.id))).all() : { results: [] };
     // Old records may contain account IDs or an unlinked name in operator_user_id.
     // Only ID and personnel number are needed; never load private profile fields.
-    const candidateIds=includePersonnelCodes?[...new Set([...records.results.map(record=>String(record.operatorUserId||'')),...helpers.results.map(helper=>String(helper.personnelId||''))].filter(Boolean))]:[];
-    const personnelIds=candidateIds.length?(await d1.prepare('SELECT id, personnel_no AS personnelNo FROM personnel WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(candidateIds)).all()).results:[];
+    const verifyPersonnel=includePersonnelCodes||(!reportOnly&&params.get('performance')==='1'&&await hasRolePermission(user,'performance','view'));
+    const candidateIds=verifyPersonnel?[...new Set([...records.results.map(record=>String(record.operatorUserId||'')),...helpers.results.map(helper=>String(helper.personnelId||''))].filter(Boolean))]:[];
+    const personnelIds=candidateIds.length?(await d1.prepare(`SELECT id, ${includePersonnelCodes?'personnel_no':'NULL'} AS personnelNo FROM personnel WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(candidateIds)).all()).results:[];
     const verifiedIds=new Map(personnelIds.map(row=>[String(row.id),String(row.personnelNo||'')]));
     const canMonitor=canMonitorModuleCancellations(user);
     const canRecord=recordId===null&&!reportOnly&&isModuleCancellationActor(user)&&await hasRolePermission(user,'module','record');
@@ -562,9 +563,13 @@ export async function GET(request: Request) {
     const visibleRecords = records.results.map((record,index) => ({
       ...record,
       ...preparedRecords[index],
-      ...(includePersonnelCodes?{operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null,operatorPersonnelNumber:verifiedIds.get(String(record.operatorUserId||''))||null}:{}),
+      ...(verifyPersonnel?{operatorPersonnelId:verifiedIds.has(String(record.operatorUserId||''))?record.operatorUserId:null}:{}),
+      ...(includePersonnelCodes?{operatorPersonnelNumber:verifiedIds.get(String(record.operatorUserId||''))||null}:{}),
       consumption:consumptions.get(String(record.id))||null,
-      helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>includePersonnelCodes?{...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null}:helper),
+      helpers: helpers.results.filter(helper => helper.recordId === record.id).map(helper=>verifyPersonnel?{
+        ...helper,verifiedPersonnelId:verifiedIds.has(String(helper.personnelId||''))?helper.personnelId:null,
+        ...(includePersonnelCodes?{verifiedPersonnelNumber:verifiedIds.get(String(helper.personnelId||''))||null}:{})
+      }:helper),
     }));
     return Response.json({nextCursor,records:reportOnly?reportWireRows(visibleRecords,['createdAt','supervisorReviewAt']).map(record=>({...record,consumption:record.consumption?{...record.consumption,at:reportInstantIso(record.consumption.at),history:reportWireRows(record.consumption.history||[],['at'])}:record.consumption})):visibleRecords},recordId===null?undefined:{headers:recordHeaders});
   } catch (error) {if((error as {code?:string})?.code==='ACCESS_OPERATION_DENIED')return Response.json({error:'سطح دسترسی این عملیات فعال نیست.'},{status:403});
@@ -608,6 +613,7 @@ export async function POST(request: Request) {
       return resetModuleRecords(String(payload.resetKey ?? ""));
     }
     if (payload.action === "review-performance") {
+      await requireRolePermission(user, "module", "view");
       await requireRolePermission(user, "performance", "approve");
       const recordId = String(payload.recordId ?? "").trim();
       const state = String(payload.performanceState ?? "").trim();
@@ -615,10 +621,13 @@ export async function POST(request: Request) {
         return Response.json({ error: "وضعیت تأیید معتبر نیست." }, { status: 400 });
       }
       const d1 = getRuntimeD1();
-      await d1.prepare(`UPDATE module_records
-        SET performance_state = ?, supervisor_review_name = ?, supervisor_review_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND ${activeModuleRecordSql("module_records.id")}`).bind(state, user.displayName, recordId).run();
-      return Response.json({ ok: true });
+      const operation=await beginOperation(d1,request,user.id,'module:review-performance',payload);
+      return await operation.run(async()=>{
+        await reviewModulePerformance(d1,user,{recordId,performanceState:state,expectedRevision:payload.expectedRevision},
+          (statements,result)=>operation.commit(statements,result));
+        return Response.json({ok:true});
+      },async()=>Response.json({ok:true,replayed:true}),
+      'این نسخه تغییر کرده یا شرایط ارزیابی فردی را ندارد. فهرست را تازه کنید.');
     }
     if(payload.action==='update'){
       await requireRolePermission(user,'module','edit');const d1=await ensureSchema();
@@ -656,6 +665,7 @@ export async function POST(request: Request) {
       return Response.json({error:'ثبت مشترک ماژول فقط در فرم عملیاتی و بدون اتصال به دستور یک محصول انجام می‌شود.'},{status:422});
     }
     let operationalObservation:ModuleOption|undefined;
+    let selectedRoute:ModuleOption|undefined;
     if(statistics&&requiresOperationalModuleEntry(user))return await replayHistoricalModuleStatistics(request,user.id,payload);
     if(isSharedTrocarLabelAttachment(String(payload.productName??''),String(payload.moduleName??'')))return Response.json({error:'برای ثبت چسباندن لیبل، محصول بسته‌بندی را انتخاب کنید.'},{status:422});
     if(!statistics&&
@@ -663,6 +673,7 @@ export async function POST(request: Request) {
         const productName=String(payload.productName??'').trim(),options=await operationalModuleOptions(getRuntimeD1(),productName,false,!String(payload.workOrder??'').trim());
         const name=String(payload.moduleName??'').trim(),route=options.routes.find(item=>normalizeFa(item.label)===normalizeFa(name));
         if(!route)return Response.json({error:'برای این محصول و ماژول مسیر عملیاتی مصوب وجود ندارد؛ ثبت انجام نشد.',code:'MODULE_OPERATIONAL_ROUTE_REQUIRED'},{status:422});
+        selectedRoute=route;
         if(route.operationalInformationOnly&&(route.label==='چاپ قطعات'||route.observationOnly)){
           if(route.label!==name)return Response.json({error:'فعالیت را از فهرست مصوب انتخاب کنید.'},{status:422});
           operationalObservation=route;
@@ -794,8 +805,9 @@ export async function POST(request: Request) {
         if((readyContext||isAssemblyStatisticsObservation(text('productName'),text('moduleName')))&&text('actualConsumptionSource'))return Response.json({error:'این آمار ماژول منبع مصرف ندارد.'},{status:400});
         const flow=await moduleFlowOptions(d1,text('productName'),RECORD_MODE_STATISTICS);
         const modules=await approvedModuleContext(d1,text('productName'),flow,[],RECORD_MODE_STATISTICS);
-        if(!modules.some((m:any)=>m.label===text('moduleName'))||(isSharedTrocar(text('productName'))&&/بسته.?بندی/.test(text('moduleName'))))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});
-        printingParts=modules.find((m:ModuleOption)=>m.label===text('moduleName'))?.printingParts||[];
+        selectedRoute=modules.find((m:ModuleOption)=>m.label===text('moduleName'));
+        if(!selectedRoute||(isSharedTrocar(text('productName'))&&/بسته.?بندی/.test(text('moduleName'))))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});
+        printingParts=selectedRoute.printingParts||[];
       }
       if(text('workOrder'))return Response.json({error:'آمار مستقل به دستور مصرف متصل نمی‌شود.'},{status:400});
     }
@@ -865,6 +877,7 @@ export async function POST(request: Request) {
       const plan=await forcepsDefectivePlan(d1,user,{recordId:id,productName:text('productName'),sourceId:text('defectiveSourceId'),count:defectiveCount,workDate:text('workDate')});
       operationDetails.forcepsDefect=plan.receipt;defectiveStatements=plan.statements;
     }
+    const standard=isSupportActivity||helperRows.length?undefined:moduleStandard(text('productName'),selectedRoute);
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
@@ -894,9 +907,9 @@ export async function POST(request: Request) {
       downtimeMinutes,
       text("downtimeReason"),
       isSupportActivity ? "[]" : encodeModuleDetails(previousModuleReturnDetails, wasteRows),
-      isSupportActivity || helperRows.length ? 0 : number("performanceMinPerHour"),
-      isSupportActivity || helperRows.length ? 0 : number("performanceMaxPerHour"),
-      nextPerformanceState({activityType: isSupportActivity ? "support" : "production", helperCount: helperRows.length, maxPerHour: number("performanceMaxPerHour")}),
+      standard?.minPerHour||0,
+      standard?.maxPerHour||0,
+      nextPerformanceState({activityType: isSupportActivity ? "support" : "production", helperCount: helperRows.length, minPerHour: standard?.minPerHour||0, maxPerHour: standard?.maxPerHour||0}),
       text("notes"),
       statistics ? RECORD_MODE_STATISTICS : 'operational',
     );

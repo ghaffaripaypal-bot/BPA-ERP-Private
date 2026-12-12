@@ -16,9 +16,24 @@ if(params.has('reviewReported')){
   {id:'REVIEW-SUPPORT',operatorName:'همکار خدمات',productName:'',moduleName:'پاکسازی',activityType:'support',workDate:'1405/07/21',actualMinutes:40,healthyCount:0,performanceMinPerHour:0,performanceMaxPerHour:0,performanceState:'not_applicable'}
  );
 }
+if(params.has('weighted')){
+ const base={operatorUserId:'A',operatorPersonnelId:'A',operatorName:'اپراتور آزمایشی',workDate:'1405/09/01',activityType:'production',downtimeMinutes:0,performanceState:'approved',revision:4,laborShiftStart:'07:00',laborShiftEnd:'15:00',laborShiftBreak:0};
+ const first={...base,id:'W1',moduleName:'مرحله اول',productName:'محصول الف',startTime:'07:00',endTime:'09:00',actualMinutes:120,healthyCount:220,performanceMinPerHour:100,performanceMaxPerHour:100};
+ const second={...base,id:'W2',moduleName:'مرحله دوم',productName:'محصول ب',startTime:'09:00',endTime:'15:00',actualMinutes:360,healthyCount:108,performanceMinPerHour:20,performanceMaxPerHour:20};
+ const shift={...first,workDate:'1405/09/02',laborShiftEnd:'17:00',laborShiftBreak:90,actualMinutes:300,healthyCount:425};
+ reviewRecords.splice(0,reviewRecords.length,first,
+   ...Array.from({length:99},(_,i)=>({...first,id:'OLD'+i,operatorPersonnelId:'B',operatorUserId:'B',workDate:'1405/08/30',performanceState:'pending_supervisor'})),
+   second,{...shift,id:'W3',endTime:'12:00',performanceState:'pending_supervisor'},
+   {...shift,id:'W4',productName:'محصول ب',startTime:'12:00',endTime:'17:00',performanceMinPerHour:0,performanceMaxPerHour:0,performanceState:'not_applicable'});
+}
 window.reportCalls=[];
 window.fetch=async(input,init={})=>{
  const url=new URL(String(input),location.origin);window.reportCalls.push(url.pathname+url.search);
+ if(params.has('weighted')&&url.pathname==='/api/module-records'){
+  if(init.method==='POST'){window.localReview=JSON.parse(init.body);return Response.json({ok:true});}
+  const offset=url.searchParams.has('cursor')?100:0;
+  return Response.json({records:reviewRecords.slice(offset,offset+100).map(row=>({...row,operatorPersonnelNumber:row.operatorPersonnelId==='A'?'0012':'0023'})),nextCursor:offset?null:'weighted-page2'});
+ }
  if(init.method&&init.method!=='GET')throw Error('Fixture forbids mutations');
  await new Promise(r=>setTimeout(r,180));
  if(params.has('error'))return Response.json({error:'دریافت داده آزمایشی رد شد.'},{status:403});
@@ -55,4 +70,4 @@ window.fetch=async(...args)=>{const response=await rawFixtureFetch(...args);if(!
  if(params.has('empty')){for(const key of Object.keys(data))if(Array.isArray(data[key]))data[key]=[];if('target'in data){data.plan_count=0;data.target=0;data.produced=0;data.produced_in_period=0;}}
  if(params.has('unknown')){for(const key of ['records','inspections','items','requests'])for(const row of data[key]||[]){for(const field of ['acceptedCount','repairedCount','scrapCount','acceptedQty','rejectedQty','actualMinutes','healthyCount','performanceMinPerHour','performanceMaxPerHour','currentQty','deliveredKg','consumedKg'])if(field in row)row[field]=null;}if('target'in data){data.target=null;for(const p of data.plans||[])p.target=null;}}
  return Response.json(data,{status:response.status});};
-createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.get('view')==='plan'?<ProductionPlan currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} plans={[{id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30'},{id:'OTHER',planCode:'OTHER-CODE',productName:'نباید انتخاب شود',status:'active'}]} products={[]} revisions={[]} loading={false} loadError="" onChanged={async()=>{}} onRetry={()=>{}}/>:params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',roleTitle:params.has('reviewReported')?'سرپرست تولید':'مشاهده'}} onChanged={async()=>{}} recordsLoadError={params.has('reviewLoadError')?'خطای آزمایشی دریافت ثبت‌ها':''} canLoadRecords={!params.has('reviewDenied')}/>:<ManagementReportsView currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);
+createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.get('view')==='plan'?<ProductionPlan currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} plans={[{id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30'},{id:'OTHER',planCode:'OTHER-CODE',productName:'نباید انتخاب شود',status:'active'}]} products={[]} revisions={[]} loading={false} loadError="" onChanged={async()=>{}} onRetry={()=>{}}/>:params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',permissions:params.has('weighted')?[{viewId:'module',canView:1},{viewId:'performance',canView:1,canApprove:1}]:[],roleTitle:params.has('reviewReported')?'سرپرست تولید':'مشاهده'}} onChanged={async()=>{}} recordsLoadError={params.has('reviewLoadError')?'خطای آزمایشی دریافت ثبت‌ها':''} canLoadRecords={!params.has('reviewDenied')}/>:<ManagementReportsView currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه',accessResolved:true,permissions:[{viewId:'plan',canView:1,canRecord:1,canEdit:1,canApprove:1},{viewId:'plan:monthly',canView:1,canRecord:1,canEdit:1,canApprove:1}]}} initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);
