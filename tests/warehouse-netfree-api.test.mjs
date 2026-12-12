@@ -6,7 +6,7 @@ import ts from 'typescript';
 import {permissionAllows,resolveAccess} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,writes=0,denied="",beforeBatch;
-const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeBatch&&(!beforeBatch.match||items.some(s=>beforeBatch.match.test(s.sql)))){const hook=beforeBatch;beforeBatch=null;hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={audit:0,adapter,get user(){return actor;},allow(v,a='view'){return `${v}:${a}`!==denied&&(!actor?.accessResolved||permissionAllows(actor,v,a));}};
 
 const auth=data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__crCustody.allow(v,a))throw new Error("ROLE_PERMISSION_DENIED")};export const hasRolePermission=async(u,v,a)=>globalThis.__crCustody.allow(v,a);export const isProductionManager=u=>u.id==="manager";export const roleAllowsWorkflow=(u,t)=>u.roleTitle==="تزریق"&&t==="injection";');
@@ -138,4 +138,42 @@ test('batch suggestions require warehouse, section and forms read grants and app
  assert.equal((await allowed.json()).suggestions[0].sourceId,'source');
  actor={...actor,id:'other'};assert.deepEqual((await(await request()).json()).suggestions,[]);
  assert.equal(writes,writeCount);assert.deepEqual(snapshot(),before);
+});
+
+function reservedLots(){
+ fixture();
+ db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','C','قطعه','عدد');
+ UPDATE inventory_items SET catalog_item_id='C' WHERE id='stock';
+ INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty,lot_number) VALUES('B','clean','C','قطعه','عدد',50,'L2');
+ INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,quantity,fulfilled_qty,source_type,source_id,source_line_id,status,created_by_user_id,created_by_name)
+ VALUES('hold','clean','C','قطعه',100,0,'production','test','line','active','f','f');
+ INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,unit) VALUES('hold','stock','test','raw','عدد')`);
+ assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='production_reserved_stock_guard'").get());
+}
+const caps=async()=>{const items=await rows();return ['stock','B'].map(id=>items.find(row=>row.id===id).outboundAvailability.maxOutboundQty);};
+const take=itemId=>post(api,{...movement(),movementType:'out',itemId,quantity:40,referenceNo:'OUT40'});
+test('allocated Lot remains protected when another Lot has enough free stock',async()=>{
+ reservedLots();
+ assert.deepEqual(await caps(),[0,50]);
+ const inventory=()=>snapshot().tables.filter(([name])=>['inventory_items','inventory_movements','stock_reservations','operation_requests'].includes(name));
+ const before=inventory(),blocked=await take('stock');
+ assert.deepEqual(inventory(),before);
+ assert.equal(blocked.status,409,await blocked.text());
+ const accepted=await take('B');assert.equal(accepted.status,201,await accepted.text());
+ assert.deepEqual(db.prepare('SELECT current_qty FROM inventory_items ORDER BY rowid').all().map(r=>r.current_qty),[100,10]);
+ assert.deepEqual(db.prepare('SELECT item_id,lot_number,movement_type,quantity,unit FROM inventory_movements').all().map(Object.values),[['B','L2','out',40,'عدد']]);
+});
+for(const when of ['before submit','after preflight'])test('new allocation on the selected Lot blocks the stale quantity '+when,async()=>{
+ reservedLots();
+ assert.deepEqual(await caps(),[0,50]);
+ const allocate=()=>db.exec(`INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,quantity,fulfilled_qty,source_type,source_id,source_line_id,status,created_by_user_id,created_by_name)
+ VALUES('late','clean','C','قطعه',20,0,'production','test','late','active','f','f');
+ INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,unit) VALUES('late','B','test','raw','عدد')`);
+ if(when==='before submit')allocate();else beforeBatch=Object.assign(allocate,{match:/INSERT INTO inventory_movements/});
+ const r=await take('B');
+ assert.equal(r.status,409,await r.clone().text());
+ assert.equal((await r.json()).code,'STOCK_TRANSACTION_CONFLICT');
+ assert.deepEqual(await caps(),[0,30]);
+ assert.equal(db.prepare('SELECT count(*) n FROM inventory_movements').get().n,0);
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='B'").get().q,50);
 });

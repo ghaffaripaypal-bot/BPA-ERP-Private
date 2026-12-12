@@ -8,7 +8,7 @@ test('actual WarehouseView pooled cap, Lot, refresh, unknown fallback and stale 
 });
 
 test('coded outbound conflict reloads the same stock once and keeps the entered quantity',{timeout:180000},async t=>{
- const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:'output/warehouse-netfree-promoted/conflict-vite-cache',configFile:false,appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0,watch:null}});
+ const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:'output/warehouse-netfree-promoted/conflict-vite-cache',configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-netfree.html']},server:{host:'127.0.0.1',port:0,watch:null}});
  await vite.listen();
  t.after(()=>vite.close());
  const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});

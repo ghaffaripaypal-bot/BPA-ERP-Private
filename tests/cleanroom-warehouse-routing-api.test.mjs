@@ -8,7 +8,7 @@ import {enforceRequestOperation,warehouseInventoryOutputScope} from '../app/lib/
 import {permissionAllows} from '../app/lib/access-policy.mjs';
 const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,actor,beforeDispatchCommit,writes=0,denied="",strictOperations=false;
-const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>/BPA_TRANSFER_DISPATCH_STATE|TRANSFER_STATE_CONFLICT/.test(item.sql))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){if(beforeDispatchCommit&&items.some(item=>/BPA_TRANSFER_DISPATCH_STATE|TRANSFER_STATE_CONFLICT|TRANSFER_RECEIVE_CONFLICT|TRANSFER_RETURN_CONFLICT/.test(item.sql))){const hook=beforeDispatchCommit;beforeDispatchCommit=null;await hook();}db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__crCustody={adapter,get user(){return actor;},allow(v,a){return `${v}:${a}`!==denied;},
   authorize(request){return strictOperations?enforceRequestOperation(actor,request,permissionAllows):undefined;}};
 
@@ -613,4 +613,180 @@ test('existing conventional reverse transfer from cleanroom to rework retains di
   assert.equal((await rawPost({action:'receive',id:'legacy-reverse',movementDate:'1405/08/01'})).status,200);
   assert.equal(countMovements(),2);
   assert.equal(db.prepare("SELECT status FROM warehouse_transfers WHERE id='legacy-reverse'").get().status,'received');
+});
+
+test('one Lot stays in transit until an authorized receiver wins the race, then can be transferred back',async()=>{
+ fixture();
+ const sender=actor, keeper={id:'receiver',displayName:'مقصد',roleTitle:'انباردار'};
+ db.exec(`UPDATE inventory_items SET current_qty=75 WHERE id='stock';
+ UPDATE warehouses SET keeper_user_id='receiver' WHERE id='assembly';
+ INSERT INTO factory_users(id,username,display_name,role_title) VALUES('receiver','receiver','مقصد','انباردار');
+ INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_edit,can_approve)
+ VALUES('reader','assembly','usr-vahedi',1,0,0,0)`);
+ const create=async(sourceWarehouseId,targetWarehouseId,itemId)=>{
+  const r=await post(transfers,{action:'create',sourceWarehouseId,targetWarehouseId,itemId,quantity:20,movementDate:'1405/08/01'});
+  assert.equal(r.status,200,await r.clone().text());return (await r.json()).documentId;
+ };
+ const act=(id,action)=>post(transfers,{id,action,movementDate:'1405/08/01'});
+ const state=()=>db.prepare(`SELECT (SELECT current_qty FROM inventory_items WHERE id='stock') a,
+ (SELECT coalesce(sum(quantity),0) FROM warehouse_transfers WHERE status='dispatched') road,
+ (SELECT coalesce(sum(current_qty),0) FROM inventory_items WHERE warehouse_id='assembly') b,
+ (SELECT count(*) FROM inventory_movements) n`).get();
+ const check=(...values)=>assert.deepEqual(Object.values(state()),values);
+ const race=async(id,action,other)=>{
+  let winner;
+  beforeDispatchCommit=async()=>{actor=other;winner=await act(id,action);};
+  const loser=await act(id,action);
+  assert.equal(winner?.status,200,winner&&await winner.text());
+  assert.equal(loser.status,409,await loser.text());
+  assert.equal((await act(id,action)).status,400);
+ };
+ const id=await create('clean','assembly','stock');
+ await race(id,'dispatch',sender);
+ check(55,20,0,1);
+ assert.equal((await act(id,'receive')).status,403);
+ actor=keeper;
+ denied='transfer:approve';
+ assert.equal((await act(id,'receive')).status,403);
+ denied='';
+ for(const op of ['reject','return','cancel'])assert.equal((await act(id,op)).status,400);
+ assert.equal((await act(id,'qc-reject')).status,409);
+ const pending=(await (await get(transfers)).json()).transfers.find(t=>t.id===id);
+ assert.deepEqual([pending.status,pending.quantity,pending.lotNumber],['dispatched',20,'L1']);
+ check(55,20,0,1);
+ await race(id,'receive',{id:'usr-ghavamzadeh',displayName:'قوام',roleTitle:'سرپرست انبارها'});
+ check(55,0,20,2);
+ actor=keeper;
+ const back=await create('assembly','clean',db.prepare("SELECT id FROM inventory_items WHERE warehouse_id='assembly'").get().id);
+ const sent=await act(back,'dispatch');assert.equal(sent.status,200,await sent.text());
+ check(55,20,0,3);
+ actor=sender;
+ assert.equal((await act(back,'receive')).status,200);
+ check(75,0,0,4);
+ for(const document of [id,back]){
+  const rows=db.prepare(`SELECT m.movement_type,m.quantity,m.unit,m.lot_number FROM inventory_movements m
+  JOIN warehouse_transfers t ON t.transfer_no=m.reference_no WHERE t.id=? ORDER BY m.rowid`).all(document);
+  assert.deepEqual(rows.map(Object.values),[['out',20,'عدد','L1'],['in',20,'عدد','L1']]);
+ }
+});
+
+async function pendingReturn(){
+ fixture();
+ const sender=actor,receiver={id:'receiver',displayName:'انباردار مقصد',roleTitle:'انباردار'};
+ db.exec(`UPDATE inventory_items SET current_qty=75,catalog_item_id='TEST' WHERE id='stock';
+ INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST','TEST','قطعه','عدد');
+ INSERT INTO factory_users(id,username,display_name,role_title) VALUES('receiver','receiver','انباردار مقصد','انباردار');
+ UPDATE warehouses SET keeper_user_id='receiver' WHERE id='assembly';
+ INSERT INTO inventory_movements(id,movement_type,item_id,item_name,unit,quantity,warehouse_id,lot_number,movement_date,created_by_user_id,created_by_name)
+ VALUES('OPEN','in','stock','قطعه','عدد',75,'clean','L1','1405/07/30','usr-vahedi','آزمون')`);
+ const created=await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity:20,movementDate:'1405/08/01'});
+ assert.equal(created.status,200,await created.clone().text());
+ const id=(await created.json()).documentId;
+ const send=(action,extra={},key=crypto.randomUUID())=>transfers.POST(new Request('http://localhost/api/warehouse-transfers',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify({id,action,movementDate:'1405/08/01',...extra})}));
+ const dispatch=await send('dispatch');assert.equal(dispatch.status,200,await dispatch.text());
+ const reject=()=>send('reject-delivery',{reason:'بسته آسیب دیده'});
+ const confirm=(key)=>send('confirm-return',{},key);
+ const state=()=>Object.values(db.prepare(`SELECT status,(SELECT current_qty FROM inventory_items WHERE id='stock'),
+ (SELECT coalesce(sum(current_qty),0) FROM inventory_items WHERE warehouse_id='assembly'),
+ (SELECT count(*) FROM inventory_movements WHERE reference_no=transfer_no) FROM warehouse_transfers WHERE id=?`).get(id));
+ const view=async()=> (await (await get(transfers)).json()).transfers.find(t=>t.id===id);
+ return {id,sender,receiver,send,reject,confirm,state,view};
+}
+test('return custody: reject and receive race, receipt replay, access and exact ledger',async()=>{
+ const {id,sender,receiver,send,reject,confirm,state,view}=await pendingReturn();
+ assert.equal((await reject()).status,403);
+ actor={id:'usr-ghavamzadeh',displayName:'سرپرست',roleTitle:'سرپرست انبارها'};
+ assert.equal((await reject()).status,403);
+ actor=receiver;
+ denied='transfer:view';assert.equal((await reject()).status,403);
+ denied='transfer:approve';assert.equal((await reject()).status,403);denied='';
+ for(const invalid of [{},{reason:'  '},{reason:42},{reason:'رد',quantity:1}])assert.equal((await send('reject-delivery',invalid)).status,400);
+ let winner;
+ beforeDispatchCommit=async()=>{winner=await reject();};
+ const loser=await send('receive');
+ assert.equal(winner?.status,200,winner&&await winner.text());
+ assert.equal(loser.status,409);
+ assert.deepEqual(state(),['returning',55,0,1]);
+ assert.equal((await send('receive')).status,400);
+ assert.equal((await reject()).status,409);
+ assert.equal((await confirm()).status,403);
+ const pending=await view();
+ assert.equal(pending.returnReason,'بسته آسیب دیده');assert.equal(pending.rejectedByName,receiver.displayName);assert.ok(pending.rejectedAt);
+ actor=sender;
+ denied='transfer:approve';assert.equal((await confirm()).status,403);denied='';
+ const key=crypto.randomUUID();
+ beforeDispatchCommit=async()=>{winner=await confirm(key);};
+ const duplicate=await confirm();
+ assert.equal(winner.status,200,await winner.text());assert.equal(duplicate.status,409,await duplicate.text());
+ assert.equal((await confirm(key)).status,200);
+ assert.equal((await confirm()).status,409);
+ assert.deepEqual(state(),['returned',75,0,2]);
+ const done=await view();assert.equal(done.returnedByName,sender.displayName);assert.ok(done.returnedAt);assert.equal(done.receivedAt,'');
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE entity_type='warehouse_transfer' AND entity_id=?").get(id).n,2);
+ const query=async q=>(await api.GET(new Request('http://localhost/api/warehouses?warehouseId=clean&'+q))).json();
+ const history=await query('action=movement-history&type=transfer');
+ assert.equal(history.total,2);
+ assert.deepEqual(history.movements.map(m=>[m.itemId,m.lotNumber,m.quantity,m.unit,m.referenceNo]),Array(2).fill(['stock','L1',20,'عدد',done.transferNo]));
+ const {cardex}=await query('catalogItemId=TEST');
+ assert.deepEqual([cardex.totalIn,cardex.totalOut,cardex.balance,cardex.reconciliationDifference],[95,20,75,0]);
+});
+test('return custody: normal receipt wins before rejection, no extra credit',async()=>{
+ const {receiver,sender,send,reject,confirm,state}=await pendingReturn();
+ actor=receiver;
+ beforeDispatchCommit=async()=>{const r=await send('receive');assert.equal(r.status,200,await r.text());};
+ assert.equal((await reject()).status,409);
+ actor=sender;assert.equal((await confirm()).status,409);
+ assert.deepEqual(state(),['received',55,20,2]);
+});
+test('return custody: legacy missing dispatch evidence, stock identity drift and revoked keeper fail closed',async()=>{
+ const {sender,receiver,reject,confirm,state}=await pendingReturn();
+ actor=receiver;
+ db.exec("UPDATE inventory_movements SET reference_no='lost' WHERE movement_type='out'");
+ assert.equal((await reject()).status,409);
+ db.exec("UPDATE inventory_movements SET reference_no=(SELECT transfer_no FROM warehouse_transfers) WHERE movement_type='out'");
+ assert.equal((await reject()).status,200);
+ actor=sender;
+ for(const column of ['unit','lot_number','catalog_item_id']){
+  const old=db.prepare('SELECT '+column+' value FROM inventory_items WHERE id=?').get('stock').value;
+  db.prepare('UPDATE inventory_items SET '+column+'=? WHERE id=?').run('changed','stock');
+  assert.equal((await confirm()).status,409);
+  db.prepare('UPDATE inventory_items SET '+column+'=? WHERE id=?').run(old,'stock');
+ }
+ beforeDispatchCommit=async()=>db.exec("UPDATE warehouses SET keeper_user_id='' WHERE id='clean'");
+ assert.equal((await confirm()).status,409);
+ assert.deepEqual(state(),['returning',55,0,1]);
+});
+
+test('return custody: old fractional dispatch without a request receipt credits only its original row',async()=>{
+ const {id,receiver,sender,reject,confirm,state}=await pendingReturn();
+ // Simulate a pre-idempotency document with a matching dispatch and later stock in another Lot.
+ db.exec(`DELETE FROM operation_requests;
+ UPDATE inventory_catalog SET base_unit='کیلوگرم' WHERE id='TEST';
+ UPDATE inventory_items SET unit='کیلوگرم',current_qty=2.375 WHERE id='stock';
+ UPDATE inventory_movements SET unit='کیلوگرم',quantity=CASE WHEN movement_type='out' THEN 0.125 ELSE 2.5 END;
+ UPDATE warehouse_transfers SET unit='کیلوگرم',quantity=0.125;
+ INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number,catalog_item_id)
+ VALUES('other','clean','قطعه','کیلوگرم',7,'L2','TEST')`);
+ actor=receiver;
+ const rejected=await reject();assert.equal(rejected.status,200,await rejected.text());
+ assert.deepEqual(state(),['returning',2.375,0,1]);
+ actor=sender;
+ const credited=await confirm();assert.equal(credited.status,200,await credited.text());
+ assert.deepEqual(state(),['returned',2.5,0,2]);
+ assert.deepEqual(Object.values(db.prepare("SELECT item_id,unit,quantity,lot_number FROM inventory_movements WHERE id=?").get('MOV-RETURN-'+id)),['stock','کیلوگرم',0.125,'L1']);
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='other'").get().q,7);
+});
+test('return custody: late audit failure rolls back the receipt and allows retry with the same key',async()=>{
+ const {id,receiver,sender,reject,confirm,state}=await pendingReturn();
+ actor=receiver;assert.equal((await reject()).status,200);
+ actor=sender;
+ db.exec("CREATE TRIGGER fail_return BEFORE INSERT ON audit_events WHEN NEW.action='confirm-return' BEGIN SELECT RAISE(ABORT,'TRANSFER_RETURN_CONFLICT'); END");
+ const key=crypto.randomUUID();
+ assert.equal((await confirm(key)).status,409);
+ assert.deepEqual(state(),['returning',55,0,1]);
+ assert.equal(db.prepare("SELECT count(*) n FROM operation_requests WHERE request_key=?").get(key).n,0);
+ db.exec("DROP TRIGGER fail_return");
+ assert.equal((await confirm(key)).status,200);
+ assert.deepEqual(state(),['returned',75,0,2]);
+ assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE entity_id=? AND action='confirm-return'").get(id).n,1);
 });

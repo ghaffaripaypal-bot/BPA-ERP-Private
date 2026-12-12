@@ -9,7 +9,7 @@ import {loadWarehouseLedgerExport} from '../../lib/warehouse-ledger-export.mjs';
 import {productionConsumptionMovementLabel,readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from '../../lib/warehouse-ledger-filters.mjs';
 import {flushSync} from "react-dom";
 import {formatStockQuantity} from '../../lib/stock-quantity.mjs';
-import {formatEventTime} from '../../lib/locale-format.mjs';
+import {formatBusinessDate,formatEventTime} from '../../lib/locale-format.mjs';
 import "../../injection-workspace.css";
 import "../../design-system.css";
 import "../../reports-uiux.css";
@@ -52,6 +52,78 @@ type WarehouseSuggestion={
   id:string;sourceId:string;releaseNo:string|null;releaseStatus:string|null;target:string;kind:string;
   workDate:string;itemName:string;lotNumber:string;unit:string;quantity:number;received:number;expected:number;
 };
+
+type UnlinkedRow = {
+  id:string; referenceNo:string; invoiceNo:string; movementDate:string; createdAt:string|null;
+  lotNumber:string; itemName:string; unit:string; signedQuantity:number;
+  linkIssue:'missing'|'invalid'; candidateCount:number;
+};
+
+function UnlinkedReview({row,warehouseId,filters,filterError,children}:{
+  row:NonNullable<InventoryCardex['reconciliation']>[number]; warehouseId:string;
+  filters:WarehouseLedgerFilters; filterError:string; children:React.ReactNode;
+}) {
+  const [page,setPage]=useState<number|null>(null);
+  const [result,setResult]=useState<{movements:UnlinkedRow[];total:number}|null>(null);
+  const [error,setError]=useState('');
+  const pageSize=10;
+  const blocked=filterError || (filters.warehouseId && filters.warehouseId!==warehouseId
+    ? 'انبار فیلتر گردش با انبار کاردکس متفاوت است.' : '');
+  function show(next:number|null) {
+    setResult(null);
+    setError('');
+    setPage(next);
+  }
+  useEffect(()=>{
+    if(page===null || blocked)return;
+    const controller=new AbortController();
+    const params=writeWarehouseLedgerFilters(new URLSearchParams({
+      action:'unlinked-movements',reviewItemId:row.id,page:String(page),pageSize:String(pageSize),
+    }),{...filters,warehouseId});
+    async function read() {
+      try {
+        const response=await fetch('/api/warehouses?'+params,{cache:'no-store',signal:controller.signal});
+        const data=await response.json();
+        if(!response.ok || !Array.isArray(data.movements))throw Error(data.error||'دریافت گردش‌ها انجام نشد.');
+        if(!controller.signal.aborted)setResult(data);
+      } catch(e) {
+        if(!controller.signal.aborted)setError(readableError(e));
+      }
+    }
+    void read();
+    return ()=>controller.abort();
+  },[page,blocked,filters,row.id,warehouseId]);
+  return <div className="cardex-review">
+    <div className="notice">
+      <span>سری <bdi dir="ltr">{row.lotNumber||'ثبت نشده'}</bdi> · اختلاف اسناد {formatNumber(row.difference)} {row.unit}</span>
+      <button type="button" className="secondary" aria-expanded={page!==null}
+        onClick={()=>show(page===null?0:null)}>{page===null?'بررسی گردش‌های بدون پیوند':'بستن بررسی'}</button>
+      {children}
+    </div>
+    {page!==null && <section aria-label="گردش‌های بدون پیوند" className="unlinked-review">
+      <strong>گردش‌های بدون پیوند قطعی {result && !blocked && <span className="badge">{formatNumber(result.total)} گردش</span>}</strong>
+      <p>این گردش‌ها با ردیف انتخابی هم‌نام و هم‌سری هستند. به این کالا نسبت داده نشده‌اند و در ماندهٔ کاردکس محاسبه نمی‌شوند.</p>
+      {blocked||error ? <p role="alert" className="form-error">{blocked||error}</p> :
+        !result ? <p role="status">در حال بررسی اسناد…</p> : <>
+          <small>فیلترهای گردش اعمال شده‌اند · {filters.from||filters.to ? <>از {filters.from?formatBusinessDate(filters.from):'ابتدا'} تا {filters.to?formatBusinessDate(filters.to):'انتها'}</> : 'همهٔ تاریخ‌ها'}</small>
+          {!result.movements.length && <p role="status">در این محدوده گردش بدون پیوندی پیدا نشد.</p>}
+          {result.movements.map(m=><div className="unlinked-record" key={m.id}>
+            <div><strong>{m.referenceNo?"سند":m.invoiceNo?"فاکتور":"بدون شمارهٔ سند · شناسهٔ گردش"} <bdi dir="ltr">{m.referenceNo||m.invoiceNo||m.id}</bdi></strong>
+              <span>{m.itemName} · سری <bdi dir="ltr">{m.lotNumber||'ثبت نشده'}</bdi></span></div>
+            <div><span>تاریخ گردش {formatBusinessDate(m.movementDate)}</span>
+              <span>ثبت <time dateTime={m.createdAt||undefined}>{formatEventTime(m.createdAt)}</time></span></div>
+            <div><strong><bdi dir="ltr">{m.signedQuantity>0?'+':m.signedQuantity<0?'−':''}{formatNumber(Math.abs(m.signedQuantity))}</bdi> {m.unit}</strong>
+              <span>{m.linkIssue==='missing'?'شناسهٔ ردیف ثبت نشده':'شناسهٔ ردیف نامعتبر است'}{m.candidateCount>1 && ' · '+formatNumber(m.candidateCount)+' ردیف مشابه'}</span></div>
+          </div>)}
+          {(result.total>pageSize||page>0) && <div className="unlinked-pages">
+            <button type="button" className="secondary" disabled={!page} onClick={()=>show(page-1)}>صفحهٔ قبل</button>
+            <span aria-live="polite">صفحهٔ {formatNumber(page+1)} از {formatNumber(Math.ceil(result.total/pageSize))}</span>
+            <button type="button" className="secondary" disabled={(page+1)*pageSize>=result.total} onClick={()=>show(page+1)}>صفحهٔ بعد</button>
+          </div>}
+        </>}
+    </section>}
+  </div>;
+}
 
 export function WarehouseView({
   currentUser,
@@ -2609,7 +2681,12 @@ export function WarehouseView({
       </article>}
       {(activeSection === "stock" || activeSection === "history") && cardex && cardexSubject && (
         <article className="panel table-panel inventory-cardex-panel" data-output-scope="warehouse:history">
-          {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{cardex.catalogItem&&permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
+          {(cardex.reconciliation||[]).map(row=><UnlinkedReview
+            key={JSON.stringify([currentUser.id,historyScopeKey,historyFilters,historyFilterError,row.id,row.difference])}
+            row={row} warehouseId={cardex.warehouseId} filters={historyFilters} filterError={historyFilterError}>
+            {cardex.catalogItem&&permissions.canManage&&userCan(currentUser,'warehouse','approve')&&
+              <button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}
+          </UnlinkedReview>)}
 
           {Boolean(cardex.reconciliationDifference)&&<p className="form-error" role="alert">ماندهٔ اسناد ({formatNumber(cardex.ledgerBalance||0)}) با موجودی فعلی ({formatNumber(cardex.balance)}) برابر نیست؛ اختلاف {formatNumber(cardex.reconciliationDifference||0)} {cardexSubject.baseUnit}. سند موجودی اول دوره یا اصلاحی نیازمند بررسی مسئول است؛ هیچ سند تاریخی حدسی ساخته نشده است.</p>}
           <div className="panel-head">

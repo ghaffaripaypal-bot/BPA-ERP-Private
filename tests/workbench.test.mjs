@@ -82,6 +82,9 @@ test('warehouse work for the renamed materials keeper follows active warehouse a
   let result=await loadWorkbench(state.adapter,actor,can('transfer:view'),{now});assert.equal(result.totalTasks,0);
   result=await loadWorkbench(state.adapter,actor,can('transfer:view','transfer:approve'),{now});assert.equal(result.totalTasks,2);
   assert.deepEqual(result.groups.find(group=>group.id==='transfer-dispatch').tasks.map(task=>task.id).sort(),['ACCESS','OWN']);
+  state.db.exec("UPDATE warehouse_transfers SET status='returning' WHERE id IN ('OWN','ACCESS')");
+  result=await loadWorkbench(state.adapter,actor,can('transfer:view','transfer:approve'),{now});
+  assert.deepEqual(result.groups.find(group=>group.id==='transfer-return').tasks.map(task=>task.id),['OWN']);
   state.db.exec("UPDATE warehouse_user_access SET can_view=0 WHERE id='A'");
   assert.equal((await loadWorkbench(state.adapter,actor,can('transfer:view','transfer:approve'),{now})).totalTasks,1);
   assert.equal(state.writes,0);state.db.close();

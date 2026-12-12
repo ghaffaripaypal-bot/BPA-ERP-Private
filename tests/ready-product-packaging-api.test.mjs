@@ -13,6 +13,7 @@ import * as stockGuard from '../app/lib/stock-transaction-guard.mjs';
 import * as integrity from '../app/lib/factory-integrity.mjs';
 import * as processing from '../app/lib/component-processing-ledger.mjs';
 import * as warehouseTransferExact from '../app/lib/warehouse-transfer-exact.mjs';
+import * as transferReturn from '../app/lib/warehouse-transfer-return.mjs';
 import * as injectionOutputStock from '../app/lib/injection-output-stock.mjs';
 import * as injectionReturnStockOriginGuards from '../app/lib/injection-return-stock-origin-guards.mjs';
 import * as warehouseSettings from '../app/lib/warehouse-settings.mjs';
@@ -90,6 +91,7 @@ test('ready transfer count mismatch still blocks but rejected QC permits one phy
 
 function api(f,name,actor=user,denied=new Set()){
  const mod={exports:{}},mocks={'../../lib/locale-format.mjs':localeFormat,'../../lib/system-alerts-read.mjs':alertRead,'../../lib/warehouse-transfer-exact.mjs':warehouseTransferExact,'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>actor,hasRolePermission:async(_u,v,a='view')=>!denied.has(v+':'+a),requireRolePermission:async(_u,v,a='view')=>{if(denied.has(v+':'+a))throw Error('ROLE_PERMISSION_DENIED');},isProductionManager:()=>actor.id==='usr-milad-zamani'},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_u,id)=>(['usr-danesh','delegate'].includes(actor.id)&&id==='P')||(actor.id==='usr-ghavamzadeh'&&id==='F')||(actor.id==='usr-vahedi'&&id==='CR'),transferCapabilities:async()=>({recordWarehouseIds:actor.id==='usr-vahedi'?['CR']:[],approveWarehouseIds:[],canQc:actor.id==='usr-milad-zamani'})},'../../lib/physical-packaging.mjs':physical,'../../lib/ready-product-packaging.mjs':ready,'../../lib/qc-receipt-policy.mjs':qcPolicy,'../../lib/operation-guard.mjs':operations,'../../lib/stock-transaction-guard.mjs':stockGuard,'../../lib/factory-integrity.mjs':integrity,'../../lib/component-processing-ledger.mjs':processing};
+ mocks['../../lib/warehouse-transfer-return.mjs']=transferReturn;
  mocks['../../lib/injection-output-stock.mjs']=injectionOutputStock;
  mocks['../../lib/outbound-stock-quantity.mjs']=outboundStockQuantity;
  mocks['../../lib/injection-return-stock-origin-guards.mjs']=injectionReturnStockOriginGuards;

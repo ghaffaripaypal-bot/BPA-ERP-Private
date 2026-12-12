@@ -516,6 +516,7 @@ export type InventoryCardex = {
 };
 
 export type TransferPermissions = {
+  returnWarehouseIds?: string[];
   recordWarehouseIds: string[];
   approveWarehouseIds: string[];
   canQc: boolean;
@@ -789,7 +790,12 @@ export type WarehouseTransfer = {
   isRawPartsRequest?: boolean;
   id: string;
   transferNo: string;
-  status: "requested" | "dispatched" | "received";
+  status: "requested" | "dispatched" | "received" | "returning" | "returned";
+  returnReason?: string;
+  rejectedByName?: string;
+  rejectedAt?: string;
+  returnedByName?: string;
+  returnedAt?: string;
   qcStatus: "pending" | "approved" | "rejected" | "not_required";
   qcByName: string;
   qcComment: string;

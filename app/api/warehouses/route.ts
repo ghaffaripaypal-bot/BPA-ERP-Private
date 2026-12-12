@@ -81,6 +81,54 @@ const historySortColumns = {
   requester: "m.requester_name", deliverer: "m.deliverer_name", keeper: "m.keeper_name",
 } as const;
 
+function movementReadScope(user: AuthUser) {
+  const manager = isWarehouseManager(user) || isFactoryManager(user);
+  const historical = existingWarehouseReadIds(user);
+  const scope = manager ? "1=1" : `(w.keeper_user_id = ? OR EXISTS (
+    SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id = m.warehouse_id
+      AND a.user_id = ? AND a.can_view = 1)${historical.length ? ` OR w.id IN (${historical.map(()=>'?').join(',')})` : ''})`;
+  const scopeArgs = manager ? [] : [user.id, user.id,...historical];
+  return {scope,scopeArgs};
+}
+
+// Similar stock rows are search context only. Never join these results into
+// the signed ledger, opening balances or the ordinary movement export.
+async function reviewUnlinkedMovements(d1:D1Database,user:AuthUser,params:URLSearchParams) {
+  const {filters}=readWarehouseLedgerFilters(params);
+  const reviewId=params.get('reviewItemId');
+  if(!filters.warehouseId || !reviewId || params.getAll('reviewItemId').length!==1)
+    return Response.json({error:'انبار و ردیف بررسی را مشخص کنید.'},{status:400});
+
+  const page=Math.min(100000,Math.max(0,parseInt(params.get('page')||'0',10)||0));
+  const pageSize=Math.min(100,Math.max(1,parseInt(params.get('pageSize')||'10',10)||10));
+  const {scope,scopeArgs}=movementReadScope(user);
+  // A catalog filter can constrain the reviewed stock row only. The document
+  // has no reliable stock id, even when there is just one possible match.
+  const catalog=await canonicalConsolidatedCatalogId(d1,filters.catalogItemId);
+  const {where,args}=warehouseLedgerPredicate({...filters,catalogItemId:''},scope,scopeArgs);
+  const similar=`i.warehouse_id=m.warehouse_id AND i.unit=m.unit
+    AND i.lot_number=m.lot_number AND i.item_name=m.item_name`;
+  const source=`FROM inventory_movements m JOIN warehouses w ON w.id=m.warehouse_id
+    JOIN inventory_items i ON i.id=? AND ${similar}
+    ${where} AND (?='' OR i.catalog_item_id=?)
+    AND NOT EXISTS (SELECT 1 FROM inventory_items linked WHERE linked.id=m.item_id)`;
+  const bindings=[reviewId,...args,catalog,catalog];
+  const order=filters.sort==='date'?warehouseLedgerSortDateSql:filters.sort==='type'?warehouseLedgerTypeSql:historySortColumns[filters.sort];
+  const dir=filters.direction==='asc'?'ASC':'DESC';
+  const [count,rows]=await d1.batch<Record<string,unknown>>([
+    d1.prepare(`SELECT COUNT(*) AS total ${source}`).bind(...bindings),
+    d1.prepare(`SELECT m.id,m.reference_no AS referenceNo,m.invoice_no AS invoiceNo,
+      m.movement_date AS movementDate,m.created_at AS createdAt,m.lot_number AS lotNumber,
+      m.unit,m.item_name AS itemName,${ledgerSignedSql('m.')} AS signedQuantity,
+      CASE WHEN trim(coalesce(m.item_id,''))='' THEN 'missing' ELSE 'invalid' END AS linkIssue,
+      (SELECT COUNT(*) FROM inventory_items i WHERE ${similar}) AS candidateCount
+      ${source} ORDER BY ${order} ${dir},m.created_at ${dir},m.id ${dir} LIMIT ? OFFSET ?`)
+      .bind(...bindings,pageSize,page*pageSize),
+  ]);
+  return Response.json({movements:reportWireRows(rows.results,['createdAt']),total:Number(count.results[0].total),page,pageSize},
+    {headers:{'Cache-Control':'private, no-store'}});
+}
+
 async function readMovementHistory(d1: D1Database, user: AuthUser, url: URL) {
   const revisionBefore=await d1.prepare('SELECT revision FROM operation_revision WHERE id=1').first<{revision:number}>();
   const page = Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("page") || "0", 10) || 0));
@@ -90,12 +138,7 @@ async function readMovementHistory(d1: D1Database, user: AuthUser, url: URL) {
   const direction = url.searchParams.get("direction") === "asc" ? "ASC" : "DESC";
   const {filters} = readWarehouseLedgerFilters(url.searchParams);
   filters.catalogItemId = await canonicalConsolidatedCatalogId(d1,filters.catalogItemId);
-  const manager = isWarehouseManager(user) || isFactoryManager(user);
-  const historical = existingWarehouseReadIds(user);
-  const scope = manager ? "1=1" : `(w.keeper_user_id = ? OR EXISTS (
-    SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id = m.warehouse_id
-      AND a.user_id = ? AND a.can_view = 1)${historical.length ? ` OR w.id IN (${historical.map(()=>'?').join(',')})` : ''})`;
-  const scopeArgs = manager ? [] : [user.id, user.id,...historical];
+  const {scope,scopeArgs}=movementReadScope(user);
   const {where,args} = warehouseLedgerPredicate(filters,scope,scopeArgs);
   const total = await d1.prepare(`SELECT COUNT(*) as total FROM (SELECT 1 FROM inventory_movements m JOIN warehouses w ON w.id = m.warehouse_id ${where} GROUP BY ${moduleDocumentKey})`)
     .bind(...args).first<{ total: number }>();
@@ -456,10 +499,11 @@ export async function GET(request: Request) {
       return Response.json({warehouses,items:results.filter(row=>row.id!==null)},{headers:{'Cache-Control':'private, no-store'}});
     }
     if(url.searchParams.get('alerts')==='1')return Response.json(await readWarehouseAlerts(d1,{manager:isWarehouseManager(user)||isFactoryManager(user),userId:user.id,existingWarehouseIds:existingWarehouseReadIds(user)}),{headers:{'Cache-Control':'private, no-store'}});
-    if (url.searchParams.get("action") === "movement-history") {
+    if (["movement-history","unlinked-movements"].includes(url.searchParams.get("action")||"")) {
       await requireRolePermission(user,'warehouse:history','view');
       const {error} = readWarehouseLedgerFilters(url.searchParams);
       if(error)return Response.json({error},{status:400});
+      if(url.searchParams.get("action")==="unlinked-movements")return await reviewUnlinkedMovements(d1,user,url.searchParams);
       const history=await readMovementHistory(d1,user,url);
       return Response.json(url.searchParams.get('report')==='1'?{...history,movements:reportWireRows(history.movements,['createdAt'])}:history);
     }
@@ -860,7 +904,7 @@ export async function POST(request: Request) {
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) as onHand,
           (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') as reserved`)
           .bind(warehouseId, itemName, warehouseId, itemName).first<{ onHand: number; reserved: number }>();
-        if (Number(totals?.onHand || 0) - Number(totals?.reserved || 0) < requiredOutboundQty) return withWarehouseDiagnostic(Response.json({ error: "بخشی از موجودی برای درخواست مونتاژ رزرو شده و قابل خروج آزاد نیست." }, { status: 409 }), 'warehouse:out', 'free-stock');
+        if (Number(totals?.onHand || 0) - Number(totals?.reserved || 0) < requiredOutboundQty) return withWarehouseDiagnostic(Response.json({ error: "بخشی از موجودی برای درخواست مونتاژ رزرو شده و قابل خروج آزاد نیست.", code: 'STOCK_TRANSACTION_CONFLICT' }, { status: 409 }), 'warehouse:out', 'free-stock');
       }
       if (!item) {
         if (movementType === "out") return Response.json({ error: "کالای انتخاب‌شده در این انبار وجود ندارد." }, { status: 400 });

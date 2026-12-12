@@ -101,6 +101,10 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
       `n.id,n.ncr_no AS label,n.product_name AS detail,n.status,n.created_at AS createdAt,n.due_date AS dueDate`);
   }
   if(tables.has('warehouse_transfers')&&tables.has('warehouses')&&can('transfer')&&can('transfer','approve')) {
+    add('transfer-return','برگشت‌های منتظر وصول در مبدأ','transfer','','',
+      'warehouse_transfers t JOIN warehouses w ON w.id=t.source_warehouse_id',
+      `t.status='returning' AND w.is_active=1 AND w.keeper_user_id=? AND ${warehouseScope}`,[user.id,...warehouseArgs],
+      `t.id,t.transfer_no AS label,t.item_name||' · '||w.name AS detail,t.status,t.requested_at AS createdAt,'' AS dueDate`);
     for(const [id,status,column,title] of [['transfer-dispatch','requested','source_warehouse_id','حواله‌های منتظر ارسال'],['transfer-receive','dispatched','target_warehouse_id','حواله‌های منتظر دریافت']]) {
       add(id,title,'transfer','','',`warehouse_transfers t JOIN warehouses w ON w.id=t.${column}`,
         `t.status=? AND w.is_active=1 AND ${warehouseScope}`,[status,...warehouseArgs],

@@ -37,7 +37,8 @@ export function writeWarehouseLedgerFilters(params,filters,prefix='') {
 export const warehouseTransferEvidenceSql=`EXISTS (SELECT 1 FROM warehouse_transfers t
  WHERE t.transfer_no=m.reference_no AND m.reference_no<>'' AND t.quantity=m.quantity
  AND t.unit=m.unit AND t.lot_number=m.lot_number
- AND ((m.movement_type='out' AND t.status IN ('dispatched','received') AND t.dispatched_at<>''
+ AND ((((m.movement_type='out' AND t.status IN ('dispatched','received','returning','returned'))
+   OR (m.movement_type='return' AND t.status='returned' AND m.id='MOV-RETURN-'||t.id)) AND t.dispatched_at<>''
    AND t.source_warehouse_id=m.warehouse_id AND t.item_id=m.item_id
    AND EXISTS (SELECT 1 FROM inventory_items source WHERE source.id=t.item_id
      AND source.warehouse_id=t.source_warehouse_id AND source.unit=t.unit AND source.lot_number=t.lot_number))
@@ -80,7 +81,7 @@ export function warehouseLedgerPredicate(filters,scope,scopeArgs) {
  }
  const query=latinDigits(filters.q).toLocaleLowerCase('fa').replace(/[ييى]/g,'ی').replace(/ك/g,'ک').replace(/\u200c/g,' ').trim();
  const fields=['m.movement_date','w.name','m.item_name','m.quantity','m.lot_number','m.requester_name','m.deliverer_name','m.keeper_name','m.reference_no','m.notes','m.created_by_name',
-  `CASE WHEN ${warehouseTransferEvidenceSql} THEN 'انتقال — ' || CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' END ELSE CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' WHEN 'return' THEN 'برگشت' WHEN 'initial_import' THEN 'موجودی اولیه' WHEN 'count_adjustment_in' THEN 'اصلاح افزایشی انبارگردانی' WHEN 'count_adjustment_out' THEN 'اصلاح کاهشی انبارگردانی' WHEN 'processing_scrap' THEN 'ضایعات عملیات پیش از کلین‌روم' WHEN 'production_consume' THEN CASE WHEN m.quantity>0 THEN '${productionConsumptionMovementLabel(1)}' ELSE '${productionConsumptionMovementLabel(-1)}' END ELSE m.movement_type END END`];
+  `CASE WHEN ${warehouseTransferEvidenceSql} THEN 'انتقال — ' || CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' WHEN 'return' THEN 'برگشت' END ELSE CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج' WHEN 'return' THEN 'برگشت' WHEN 'initial_import' THEN 'موجودی اولیه' WHEN 'count_adjustment_in' THEN 'اصلاح افزایشی انبارگردانی' WHEN 'count_adjustment_out' THEN 'اصلاح کاهشی انبارگردانی' WHEN 'processing_scrap' THEN 'ضایعات عملیات پیش از کلین‌روم' WHEN 'production_consume' THEN CASE WHEN m.quantity>0 THEN '${productionConsumptionMovementLabel(1)}' ELSE '${productionConsumptionMovementLabel(-1)}' END ELSE m.movement_type END END`];
  if(query){terms.push('('+fields.map(field=>`instr(lower(replace(replace(replace(replace(coalesce(cast(${field} as text),''),'ي','ی'),'ى','ی'),'ك','ک'),char(8204),' ')),?)>0`).join(' OR ')+')');args.push(...fields.map(()=>query));}
  return {where:'WHERE '+terms.join(' AND '),args};
 }

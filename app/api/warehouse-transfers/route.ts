@@ -1,3 +1,4 @@
+import {transferReturnStatements,withReturnHistory} from '../../lib/warehouse-transfer-return.mjs';
 import {hasInjectionReturnStockOrigins, ordinaryInventoryOriginSql, isUnknownInjectionReturnStock, injectionReturnStockOriginGuards} from '../../lib/injection-return-stock-origin-guards.mjs';
 import {warehouseGuardSql, withWarehouseDiagnostic} from '../../lib/warehouse-diagnostics.mjs';
 import {canonicalNumericText,latinDigits} from '../../lib/locale-format.mjs';
@@ -100,7 +101,8 @@ const warehouseCapabilities=async(d1:D1Database,user:AuthUser)=>{
     ? requestRoutes.map(({source}) => ({code:source.code,name:source.name})) : [];
   const rawPartsDeliveryWarehouseIds = deliveryRoutes.length && await hasRolePermission(user,"transfer","record")
     ? deliveryRoutes.map(({source}) => source.id) : [];
-  return { ...result,
+  const own=await d1.prepare("SELECT id FROM warehouses WHERE keeper_user_id=? AND is_active=1").bind(user.id).all<{id:string}>();
+  return { ...result, returnWarehouseIds:own.results.map(row=>row.id).filter(id=>result.approveWarehouseIds.includes(id)),
     canRequestRawParts: rawPartsSources.length > 0,
     canDeliverRawParts: rawPartsDeliveryWarehouseIds.length > 0,
     rawPartsSources, rawPartsDeliveryWarehouseIds,
@@ -108,6 +110,7 @@ const warehouseCapabilities=async(d1:D1Database,user:AuthUser)=>{
 };
 
 async function markTransferKinds(d1:D1Database,rows:Record<string,unknown>[]){
+  rows = await withReturnHistory(d1,rows);
   rows = rows.map(row => String(row.transferNo).startsWith(rawPartsTransferPrefix) ? {...row,isRawPartsRequest:true} : row);
   if(!rows.length||!await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='purchase_cleanroom_handoffs'").first())return rows;
   const ids=rows.map(r=>String(r.id));
@@ -175,18 +178,20 @@ export async function POST(request: Request) {
     const action = text(payload, "action");
     if (action === "request-raw-parts" || action === "deliver-raw-parts")
       return await handleRawParts(request, user, action, payload);
-    if (!["create","dispatch","receive","qc-approve","qc-reject"].includes(action)) return Response.json({error:"عملیات حواله شناخته نشد."},{status:400});
-    await requireRolePermission(user, "transfer", action === "qc-approve" || action === "qc-reject" || action === "receive" ? "approve" : "record");
+    const returning=action==="reject-delivery"||action==="confirm-return";
+    if (!returning && !["create","dispatch","receive","qc-approve","qc-reject"].includes(action)) return Response.json({error:"عملیات حواله شناخته نشد."},{status:400});
+    if(returning)await requireRolePermission(user,"transfer","view");
+    await requireRolePermission(user, "transfer", returning || action === "qc-approve" || action === "qc-reject" || action === "receive" ? "approve" : "record");
     if (action === "qc-approve" || action === "qc-reject") return Response.json({error:"تأیید یا رد مرحله QC غیرفعال است؛ نتیجه واقعی را در فرم بازرسی ثبت کنید. QC مانع عملیات نیست."},{status:409});
     if (action === "create") amount(payload, "quantity");
     const d1 = await ensureSchema();
     const existingTransfer = action === "create" ? null : await d1.prepare(`${transferFields} WHERE t.id = ?`).bind(text(payload,"id")).first<{ status: string; qcStatus: string; sourceWarehouseId: string; targetWarehouseId: string; itemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; supplier: string; transferNo: string; requestedByName: string; dispatchedByName: string; notes: string }>();
     if(action!=="create" && !existingTransfer)return Response.json({error:"حواله انتقال پیدا نشد."},{status:404});
     // Replays must pass today's role and warehouse scope before reading the receipt.
-    const warehouseId=action==="create"?text(payload,"sourceWarehouseId"):action==="receive"?existingTransfer!.targetWarehouseId:existingTransfer!.sourceWarehouseId;
-    const grant=action==='receive'?'approve':'record';
+    const warehouseId=action==="create"?text(payload,"sourceWarehouseId"):(action==="receive"||action==="reject-delivery")?existingTransfer!.targetWarehouseId:existingTransfer!.sourceWarehouseId;
+    const grant=returning||action==='receive'?'approve':'record';
     const legacy=await historicalAssemblyActionAllowed(d1,user,warehouseId,grant);
-    if(!await hasWarehouseAccess(d1,user,warehouseId,action==="receive"))return Response.json({error:"مجوز عملیات در این انبار فعال نیست."},{status:403});
+    if((returning&&(await warehouse(d1,warehouseId))?.keeperUserId!==user.id)||!await hasWarehouseAccess(d1,user,warehouseId,grant==="approve"))return Response.json({error:"مجوز عملیات در این انبار فعال نیست."},{status:403});
     if (existingTransfer?.transferNo.startsWith(rawPartsTransferPrefix))
       return Response.json({error:"تحویل این درخواست از دکمهٔ «ثبت تحویل به کلین‌روم» انجام می‌شود."},{status:409});
     const sourceStockId=action==='create'?text(payload,'itemId'):existingTransfer!.itemId;
@@ -228,7 +233,16 @@ export async function POST(request: Request) {
       const current = existingTransfer;
       if (!current) return Response.json({ error: "حواله انتقال پیدا نشد." }, { status: 404 });
       const movementDate = text(payload, "movementDate") || new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
-      if (action === "dispatch") {
+      if (returning) {
+        try {
+          const statements=await transferReturnStatements(d1,user,action,id,current,payload);
+          await commit([injectionStockGuard,...sourceOriginGuards,...statements],{id});
+        } catch(error) {
+          const response=operationErrorResponse(error);
+          if(response)return response;
+          throw error;
+        }
+      } else if (action === "dispatch") {
         const source = await warehouse(d1, current.sourceWarehouseId);
         if (!await hasWarehouseAccess(d1, user, current.sourceWarehouseId)) return Response.json({ error: "برای ارسال از انبار مبدا مجوز ثبت لازم است." }, { status: 403 });
         if (current.status !== "requested") return Response.json({ error: "این حواله قبلا ارسال یا تعیین تکلیف شده است." }, { status: 400 });

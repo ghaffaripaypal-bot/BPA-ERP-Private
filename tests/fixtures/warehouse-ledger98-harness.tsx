@@ -11,7 +11,7 @@ const warehouses=[{id:'W1',name:'انبار اول',code:'W1',isActive:1,keeperU
 const items=[['A1','W1','CA','L1'],['A2','W1','CA','L2'],['A3','W2','CA','L1'],['B1','W1','CB','L1']].filter(r=>!limited||r[1]==='W1').map(([id,warehouseId,catalogItemId,lotNumber])=>({id,warehouseId,catalogItemId,lotNumber,itemName:'عنوان تاریخی مشترک',unit:'عدد',currentQty:100,minQty:0,reorderQty:0}));
 const catalogItems=[{id:'CA',name:'قطعه مرکزی الف',code:'CA',baseUnit:'عدد',isActive:1},{id:'CB',name:'قطعه مرکزی ب',code:'CB',baseUnit:'عدد',isActive:1}];
 if(refundSample){
- items.push({id:'T1',warehouseId:'W1',catalogItemId:'CT',lotNumber:'L1',itemName:'قطعه آزمون',unit:'عدد',currentQty:193,minQty:0,reorderQty:0});
+ items.push({id:'T1',warehouseId:'W1',catalogItemId:'CT',lotNumber:'L1',itemName:'قطعه آزمون',unit:'عدد',currentQty:params.has('unlinked')?100:193,minQty:0,reorderQty:0});
  catalogItems.push({id:'CT',name:'قطعه آزمون',code:'CT',baseUnit:'عدد',isActive:1});
 }
 createRoot(document.getElementById('root')!).render(<main dir="rtl" style={{padding:12}}><div className={"warehouse-workspace warehouse-mode-"+activeSection}><WarehouseView {...({currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canCreate:false,canMove:false,recordWarehouseIds:[]},activeSection,onChanged:()=>{}} as unknown as Parameters<typeof WarehouseView>[0])}/></div></main>);

@@ -144,3 +144,24 @@ test('warehouse, item class, active master, unit and stage link are mandatory',a
  console.log('changed lot between preview and write',r.status);
  assert.equal(r.status,409);assert.equal(qty(),2);assert.deepEqual(moves(),[]);
 });
+
+for(const allocated of [true,false])test('partial production hold during cancellation, allocated='+allocated,async t=>{
+ const {f,sql,payload,qty,moves}=await counted(t);
+ sql.exec("UPDATE inventory_items SET current_qty=3 WHERE id='COUNTED'");
+ reserve(sql,'O2');
+ sql.exec("UPDATE stock_reservations SET quantity=2,fulfilled_qty=1 WHERE id='H'");
+ if(!allocated)sql.exec("DELETE FROM production_stock_allocations WHERE reservation_id='H'");
+ const hold=()=>Object.values(sql.prepare("SELECT quantity,fulfilled_qty,status FROM stock_reservations WHERE id='H'").get());
+ const response=await f.post(payload,{actor:azizi});
+ assert.equal(response.status,201,await response.clone().text());
+ assert.equal(qty(),1);
+ const id=(await response.json()).record.id;
+ const cancel={action:'cancel-own-registration',id,expectedRevision:0,reason};
+ for(const status of [200,409]){
+  const r=await f.post(cancel,{actor:azizi});
+  assert.equal(r.status,status,await r.text());
+  assert.equal(qty(),3);
+  assert.deepEqual(hold(),[2,1,'active']);
+  assert.deepEqual(moves(),[['COUNTED','عدد',-2,'LOT-A'],['COUNTED','عدد',2,'LOT-A']]);
+ }
+});

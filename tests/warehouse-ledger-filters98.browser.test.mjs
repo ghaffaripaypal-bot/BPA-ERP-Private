@@ -111,3 +111,110 @@ test('actual warehouse cardex shows production refunds as incoming and exports t
  assert.deepEqual(returned.map(row=>[row['ورود'],row['خروج'],row['مانده']]),[[9,0,193],[21,0,184],[120,0,163]]);
  assert.ok(returned.every(row=>row['زمان ثبت'].endsWith('۰۳:۳۰:۰۰')));
 });
+
+test('filtered print and workbook contain the same three documents as the ledger at both widths',{timeout:120000},async t=>{
+ const f=await warehouseLedgerFixture();
+ t.after(()=>f.close());
+ f.db.exec("DELETE FROM inventory_movements; UPDATE inventory_items SET current_qty=CASE WHEN id='A1' THEN 90 ELSE 0 END");
+ for(const [id,type,quantity,date] of [['OPEN','in',100,'1405/07/30'],['PLUS','in',20,'1405/08/01'],['MINUS','out',35,'1405/08/02'],['BACK','return',5,'1405/08/03']])
+  f.movement(id,{type,quantity,date,reference:id});
+ f.movement('OUTSIDE',{warehouse:'W2',item:'A3',quantity:444,reference:'OUTSIDE'});
+ const card=(await (await f.raw('catalogItemId=CA&warehouseId=W1')).json()).cardex;
+ assert.deepEqual(card.entries.map(e=>e.runningBalance),[90,85,120,100]);
+ assert.equal(card.reconciliationDifference,0);
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']});
+ t.after(()=>server.close());
+ const browser=await chromium.launch({headless:true});
+ t.after(()=>browser.close());
+ for(const width of [1440,390]){
+  const p=await browser.newPage({viewport:{width,height:1000}});
+  p.setDefaultTimeout(12000);
+  await p.route('**/api/access-operation**',route=>route.fulfill({json:{ok:true}}));
+  await p.route('**/api/warehouses?**',async route=>{
+   const r=await f.raw(new URL(route.request().url()).searchParams.toString());
+   await route.fulfill({status:r.status,json:await r.json()});
+  });
+  await p.goto(server.url+'/tests/fixtures/warehouse-ledger98.html?ledgerWarehouseId=W1&ledgerCatalogItemId=CA&ledgerFrom=1405/08/01&ledgerTo=1405/08/03');
+  const selector='.warehouse-history tbody tr[data-movement-id]';
+  await p.waitForFunction(s=>document.querySelectorAll(s).length===3,selector);
+  const ids=await p.locator(selector).evaluateAll(rows=>rows.map(r=>r.dataset.movementId));
+  assert.deepEqual([...ids].sort(),['BACK','MINUS','PLUS']);
+  const file=p.waitForEvent('download');
+  await p.getByRole('button',{name:'اکسل همه نتایج',exact:true}).click();
+  const workbook=XLSX.read(await fs.readFile(await (await file).path()),{type:'buffer'});
+  const data=XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{header:1});
+  const rows=data.filter(row=>row[5]==='عدد');
+  assert.deepEqual(rows.map(row=>row[10]),ids);
+  assert.deepEqual(rows.map(row=>Number(row[4])),ids.map(id=>({PLUS:20,MINUS:35,BACK:5})[id]));
+  const opened=p.waitForEvent('popup');
+  await p.getByRole('button',{name:'چاپ همه نتایج',exact:true}).click();
+  const popup=await opened;
+  await popup.locator('tbody tr').first().waitFor();
+  assert.deepEqual(await popup.locator('tbody tr td:nth-child(11)').allTextContents(),ids);
+  assert.deepEqual(await popup.locator('tbody tr td:nth-child(5)').allTextContents(),rows.map(row=>String(row[4])));
+  await popup.close();await p.close();
+ }
+});
+
+test('unlinked review keeps cardex and workbook separate at desktop and mobile widths',{timeout:120000},async t=>{
+ const f=await warehouseLedgerFixture();t.after(()=>f.close());
+ seedWarehouseRefundCardex(f);f.state.manager=false;
+ f.db.exec("DELETE FROM inventory_movements; UPDATE inventory_items SET current_qty=CASE WHEN id='T1' THEN 100 ELSE 0 END");
+ f.movement('linked',{item:'T1',quantity:60,reference:'LINKED'});
+ f.movement('old',{item:'',quantity:40,reference:'LEGACY'});
+ f.movement('elsewhere',{item:'',warehouse:'W2',reference:'SECRET'});
+ const server=await startPushFixtureServer({stableRun:true,dependencyEntries:['react','react-dom/client','react/jsx-runtime','xlsx-js-style','qrcode']});
+ t.after(()=>server.close());
+ const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+ const dir='output/warehouse-ledger-filters98/screenshots';await fs.mkdir(dir,{recursive:true});
+ for(const width of [1440,390]){
+  const p=await browser.newPage({viewport:{width,height:960}});p.setDefaultTimeout(12000);
+  await p.route('**/api/access-operation**',route=>route.fulfill({json:{ok:true}}));
+  await p.route('**/api/warehouses?**',async route=>{
+   assert.equal(route.request().method(),'GET');
+   const r=await f.raw(new URL(route.request().url()).searchParams.toString());
+   await route.fulfill({status:r.status,json:await r.json()});
+  });
+  const url=server.url+'/tests/fixtures/warehouse-ledger98.html?refundSample=1&unlinked=1&ledgerWarehouseId=W1&ledgerFrom=1405/08/01&ledgerTo=1405/08/01';
+  const panel=p.locator('.inventory-cardex-panel');
+  const review=panel.getByRole('region',{name:'گردش‌های بدون پیوند'});
+  const open=async query=>{
+   await p.goto(url+query);
+   await p.getByRole('button',{name:'قطعه آزمون',exact:true}).click();
+   await panel.getByRole('button',{name:'بررسی گردش‌های بدون پیوند'}).click();
+  };
+  const exportRows=async button=>{
+   const downloading=p.waitForEvent('download');await button.click();
+   const wb=XLSX.readFile(await (await downloading).path());
+   return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});
+  };
+  await open('&ledgerQ=LEGACY');
+  await review.getByText(/LEGACY/).waitFor();
+  assert.match(await panel.getByRole('alert').innerText(),/۶۰.*۱۰۰.*۴۰/);
+  const text=await review.innerText();
+  for(const part of ['+۴۰','عدد','L1','شناسهٔ ردیف ثبت نشده','ردیف مشابه','۱۴۰۵/۰۸/۰۱'])assert.ok(text.includes(part),text);
+  assert.doesNotMatch(text,/SECRET|LINKED|نامشخص/);
+  assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1));
+  await panel.locator('.cardex-review').screenshot({path:dir+'/review-'+width+'.png'});
+  const rows=await exportRows(panel.getByRole('button',{name:'خروجی Excel',exact:true}));
+  assert.match(JSON.stringify(rows),/LINKED/);assert.doesNotMatch(JSON.stringify(rows),/LEGACY/);
+  await p.goto(server.url+'/tests/fixtures/warehouse-ledger98.html?ledgerWarehouseId=W1');
+  await p.waitForFunction(()=>document.querySelectorAll('.warehouse-history tbody tr[data-movement-id]').length===2);
+  const general=await exportRows(p.getByRole('button',{name:'اکسل همه نتایج',exact:true}));
+  assert.deepEqual(general.filter(r=>r[5]==='عدد').map(r=>r[4]).sort(),[40,60]);
+  for(let i=0;i<11;i++)f.movement('extra'+i,{item:'gone',type:'out',quantity:7,reference:'OLD-'+i});
+  await open('&ledgerType=out');
+  await review.getByRole('button',{name:'صفحهٔ بعد'}).click();
+  await review.getByText(/OLD-0$/).waitFor();
+  assert.equal(await review.locator('.unlinked-record').count(),1);
+  assert.match(await review.innerText(),/−۷/);assert.match(await review.innerText(),/شناسهٔ ردیف نامعتبر است/);
+  await review.screenshot({path:dir+'/page2-'+width+'.png'});
+  await review.getByRole('button',{name:'صفحهٔ قبل'}).click();
+  await review.getByText(/OLD-9$/).waitFor();
+  assert.equal(await review.locator('.unlinked-record').count(),10);
+  await panel.getByRole('button',{name:'بستن بررسی'}).click();
+  assert.equal(await review.count(),0);
+  f.db.exec("DELETE FROM inventory_movements WHERE id LIKE 'extra%'");
+  await p.close();
+ }
+});

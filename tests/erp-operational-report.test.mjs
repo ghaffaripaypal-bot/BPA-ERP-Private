@@ -192,6 +192,12 @@ test('transfer-only accounts read either authorized endpoint and current QC acce
     ['TR-OUT','WH-VISIBLE','WH-HIDDEN'],['TR-IN','WH-HIDDEN','WH-VISIBLE'],
   ]);
   assert.deepEqual(await normalNumbers(), ['TR-IN','TR-OUT']);
+  for(const status of ['returning','returned']){
+    f.sql.prepare("UPDATE warehouse_transfers SET status=? WHERE id IN ('TRANSFER-1','TRANSFER-3')").run(status);
+    const report=await f.read('warehouse-transfers',{...dates,status});
+    assert.deepEqual(report.preview.rows.map(row=>[row.transferNo,row.status,row.quantity]),[['TR-OUT',status,2]]);
+    assert.doesNotMatch(JSON.stringify(report.preview),/PRIVATE|TR-OTHER/);
+  }
   assert.doesNotMatch(JSON.stringify(visible.preview), /PRIVATE|TRANSFER-[12]|visible-wh/);
   const incoming = await f.read('warehouse-transfers', {...dates,sourceWarehouseCode:'wh-hidden'});
   assert.deepEqual(incoming.preview.rows.map(row => row.transferNo), ['TR-IN']);

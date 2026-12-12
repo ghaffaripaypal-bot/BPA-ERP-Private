@@ -37,7 +37,7 @@ import {
 
 
 import type {FactoryUser,Warehouse,InventoryItem,TransferPermissions,WarehouseTransfer,QualityRelease} from './WorkspaceTypes';
-import {formatNumber,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
+import {useActionDialog,formatNumber,toJalaliString,normalizeJalaliDate,JalaliDatePicker} from "./WorkspaceShared";
 import {ComponentProcessing,formatJalaliDateTime} from './WorkspacePrivate';
 
 
@@ -283,10 +283,18 @@ export function TransfersView({
   }, []);
   useEffect(() => setTransferVisibleCount(transferPageSize), [transferQuery,transferPageSize]);
   useEffect(() => setReleaseVisibleCount(transferPageSize), [releaseQuery,transferPageSize]);
+  const statusLabel: Record<WarehouseTransfer["status"], string> = {
+    requested: "در انتظار ارسال مبدا",
+    dispatched: "ارسال شد - منتظر تایید مقصد",
+    returning: "در حال برگشت به مبدأ",
+    returned: "برگشت در مبدأ تحویل شد",
+    received: "دریافت و تکمیل شد",
+  };
+  const {openDialog,dialogNode}=useActionDialog();
   const transferNeedle = normalizeSelectSearch(transferQuery);
   const filteredTransfers = transfers.filter(row => focusedOnlyId ? row.id === focusedOnlyId : !transferNeedle || normalizeSelectSearch(
     [row.transferNo,row.sourceWarehouseName,row.targetWarehouseName,row.itemName,row.lotNumber,
-      row.requestedByName,row.status,row.qcStatus,row.requestedAt].join(" "),
+      row.requestedByName,row.status,statusLabel[row.status],row.returnReason,row.rejectedByName,row.returnedByName,row.qcStatus,row.requestedAt].join(" "),
   ).includes(transferNeedle));
   const displayedTransfers = filteredTransfers.slice(0,transferVisibleCount);
   useEffect(() => {
@@ -367,12 +375,27 @@ export function TransfersView({
   };
   const act = async (
     transfer: WarehouseTransfer,
-    action: "dispatch" | "receive" | "deliver-raw-parts",
+    action: "dispatch" | "receive" | "deliver-raw-parts" | "reject-delivery" | "confirm-return",
     submittedForm?: HTMLFormElement,
   ) => {
     if(operationBusy.current)return;operationBusy.current=true;
     setError("");setMessage("");setSaving(true);
     try {
+    const rejecting=action==="reject-delivery";
+    let decision:Record<string,string>|null=null;
+    if(rejecting||action==="confirm-return"){
+      decision=await openDialog({
+        title:rejecting?"رد کل حواله در مقصد":"تأیید وصول فیزیکی در مبدأ",
+        description:rejecting?"دریافت مقصد بسته می‌شود. تا وصول در مبدأ، کالا در هیچ‌یک از دو انبار قابل برداشت نیست.":"فقط پس از تحویل گرفتن تمام کالا تأیید کنید. کل مقدار به همان ردیف مبدأ برمی‌گردد.",
+        details:<p>{transfer.transferNo} · {transfer.itemName} · {formatNumber(transfer.quantity)} {transfer.unit} · سری <bdi>{transfer.lotNumber||"ثبت نشده"}</bdi></p>,
+        confirmLabel:rejecting?"ثبت رد و برگشت":"کل کالا را تحویل گرفتم",
+        ...(rejecting?{draftId:`warehouse:reject-delivery:${transfer.id}`,tone:"danger",fields:[{
+          type:"textarea",name:"reason",label:"علت رد حواله",required:true,
+          validate:(value:string)=>!value.trim()?"علت رد را بنویسید.":value.trim().length>500?"حداکثر ۵۰۰ نویسه مجاز است.":"",
+        }]}:{}),
+      });
+      if(!decision)return;
+    }
     const invoiceNo=submittedForm?String(new FormData(submittedForm).get("invoiceNo")??"").trim():"";
     const response = await operationFetch("/api/warehouse-transfers", {
       method: "POST",
@@ -380,6 +403,7 @@ export function TransfersView({
       body: JSON.stringify({
         action,
         id: transfer.id,
+        ...(rejecting?{reason:decision?.reason.trim()}:{}),
         movementDate: toJalaliString(new Date()),
         ...(invoiceNo?{invoiceNo}:{}),
       }),
@@ -387,10 +411,12 @@ export function TransfersView({
     const data = (await response.json()) as { error?: string };
     if (!response.ok) {
       setError(data.error || "عملیات حواله انجام نشد.", response);
+      if(response.status===409&&(rejecting||action==="confirm-return"||action==="receive"))await refreshCommittedRecord(onChanged);
       return;
     }
     if(submittedForm){markFormCommitted(submittedForm);submittedForm.reset();markFormSaved(submittedForm);}
-    setMessage(action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"تحویل ثبت شد؛ موجودی مواد اولیه و کلین‌روم به‌روز شد.");
+    if(decision&&rejecting)markFormCommitted(decision);
+    setMessage(rejecting?"رد مقصد ثبت شد. کالا در حال برگشت به مبدأ است.":action==="confirm-return"?"وصول در مبدأ ثبت شد و موجودی همان سری به‌روز شد.":action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"تحویل ثبت شد؛ موجودی مواد اولیه و کلین‌روم به‌روز شد.");
     const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
     finally {operationBusy.current=false;setSaving(false);}
@@ -427,11 +453,6 @@ export function TransfersView({
     }catch(error){setError(error instanceof Error?error.message:"ثبت ورود بچ انجام نشد.");}
     finally{operationBusy.current=false;setSaving(false);}
   };
-  const statusLabel: Record<WarehouseTransfer["status"], string> = {
-    requested: "در انتظار ارسال مبدا",
-    dispatched: "ارسال شد - منتظر تایید مقصد",
-    received: "دریافت و تکمیل شد",
-  };
   const quickRoutes = [
     ["WH-CLEAN", "WH-PACK", "کلین‌روم → بسته‌بندی"],
     ["WH-PACK", "WH-FP", "بسته‌بندی → محصول نهایی"],
@@ -441,6 +462,7 @@ export function TransfersView({
   ] as const;
   return (
     <section>
+      {dialogNode}
       <ComponentProcessing />
       {["usr-ghavamzadeh","usr-vahedi"].includes(currentUser.id)&&<PurchaseCleanroomCustody currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>}
       <div className="welcome-row compact">
@@ -458,6 +480,8 @@ export function TransfersView({
       {([
         ["create","نتیجه ایجاد حواله قبلی",recordWarehouses.length>0],
         ["dispatch","نتیجه ارسال قبلی حواله",permissions.recordWarehouseIds.length>0],
+        ["reject-delivery","نتیجهٔ رد قبلی حواله",Boolean(permissions.returnWarehouseIds?.length)],
+        ["confirm-return","نتیجهٔ وصول قبلی برگشت",Boolean(permissions.returnWarehouseIds?.length)],
         ["receive","نتیجه دریافت قبلی حواله",permissions.approveWarehouseIds.length>0],
         ["request-raw-parts","نتیجهٔ درخواست قبلی قطعه",Boolean(permissions.canRequestRawParts)],
         ["deliver-raw-parts","نتیجهٔ تحویل قبلی قطعه",Boolean(permissions.canDeliverRawParts)],
@@ -721,7 +745,7 @@ export function TransfersView({
           <div>
             <h3>کارپوشه حواله‌های انبار</h3>
             <p>
-              پس از ارسال مبدا، مسئول مقصد دریافت را مستقل از نتیجه QC ثبت می‌کند.
+              مسئول مقصد می‌تواند حواله را دریافت یا با ثبت علت رد کند. پس از رد، مسئول مبدأ وصول فیزیکی کالا را تأیید می‌کند.
             </p>
           </div>
           <span className="badge blue">
@@ -729,7 +753,7 @@ export function TransfersView({
           </span>
         </div>
         <div className="responsive-table">
-          <SortableTable>
+          <SortableTable className="mobile-card-table">
             <thead>
               <tr>
                 <th>حواله</th>
@@ -752,51 +776,57 @@ export function TransfersView({
                     permissions.approveWarehouseIds.includes(transfer.targetWarehouseId);
                   return (
                     <tr key={transfer.id} id={`transfer-${transfer.id}`} tabIndex={-1} className={transfer.id === focusTransferId ? "notification-target-row" : undefined}>
-                      <td>
+                      <td data-label="حواله">
                         <b>{transfer.transferNo}</b>
                         <small className="table-subline">
                           {displayDigits(normalizeJalaliDate(transfer.requestedAt))}
                         </small>
                       </td>
-                      <td>
+                      <td data-label="مسیر">
                         {transfer.sourceWarehouseName} →{" "}
                         {transfer.targetWarehouseName}
                       </td>
-                      <td>
+                      <td data-label="کالا / Lot">
                         <b>{transfer.itemName}</b>
                         <small className="table-subline">
                           Lot: {transfer.lotNumber?.trim() || (transfer.isRawPartsRequest?"سری ساخت ثبت نشده":"—")}
                         </small>
                       </td>
-                      <td>
+                      <td data-label="مقدار">
                         {formatNumber(transfer.quantity)} {transfer.unit}
                       </td>
-                      <td>{transfer.requestedByName}
+                      <td data-label="ثبت‌کننده">{transfer.requestedByName}
                         {transfer.isRawPartsRequest&&transfer.notes&&<small className="table-subline">{transfer.notes}</small>}
                       </td>
-                      <td>
-                        <span
-                          className={`status ${transfer.status === "received" ? "done" : "active"}`}
-                        >
-                          {transfer.isRawPartsRequest
-                            ? transfer.status==="received"?"تحویل به کلین‌روم ثبت شد":"منتظر تحویل از مواد اولیه"
-                            : statusLabel[transfer.status]}
-                        </span>
-                        {transfer.isRawPartsRequest&&transfer.receivedByName&&<small className="table-subline">
-                          {transfer.receivedByName} · {displayDigits(normalizeJalaliDate(transfer.receivedAt))}
-                        </small>}
-                        {transfer.qcStatus !== "not_required" && (
-                          <small className="table-subline">
-                            سابقه QC (اطلاعاتی):{" "}
-                            {transfer.qcStatus === "pending"
-                              ? "نتیجه ثبت نشده"
-                              : transfer.qcStatus === "approved"
-                                ? `تأیید ${transfer.qcByName}`
-                                : `رد ${transfer.qcByName}`}
-                          </small>
-                        )}
+                      <td data-label="وضعیت / QC">
+                        <div style={{whiteSpace:"normal",overflowWrap:"anywhere"}}>
+                          <span
+                            className={`status ${(transfer.status === "received" || transfer.status === "returned") ? "done" : "active"}`}
+                          >
+                            {transfer.isRawPartsRequest
+                              ? transfer.status==="received"?"تحویل به کلین‌روم ثبت شد":"منتظر تحویل از مواد اولیه"
+                              : statusLabel[transfer.status]}
+                          </span>
+                          {transfer.rejectedAt&&<small className="table-subline">
+                            رد مقصد · {transfer.rejectedByName} · {formatJalaliDateTime(transfer.rejectedAt)}<br/>{transfer.returnReason}
+                          </small>}
+                          {transfer.returnedAt&&<small className="table-subline">وصول مبدأ · {transfer.returnedByName} · {formatJalaliDateTime(transfer.returnedAt)}</small>}
+                          {transfer.isRawPartsRequest&&transfer.receivedByName&&<small className="table-subline">
+                            {transfer.receivedByName} · {displayDigits(normalizeJalaliDate(transfer.receivedAt))}
+                          </small>}
+                          {transfer.qcStatus !== "not_required" && (
+                            <small className="table-subline">
+                              سابقه QC (اطلاعاتی):{" "}
+                              {transfer.qcStatus === "pending"
+                                ? "نتیجه ثبت نشده"
+                                : transfer.qcStatus === "approved"
+                                  ? `تأیید ${transfer.qcByName}`
+                                  : `رد ${transfer.qcByName}`}
+                            </small>
+                          )}
+                        </div>
                       </td>
-                      <td>
+                      <td data-label="عملیات">
                         <div className="row-actions">
                           {transfer.isPurchaseCleanroom&&<small>دریافت شمارش‌شده از بخش «تحویل خرید به کلین‌روم» بالای صفحه</small>}
                           {transfer.isRawPartsRequest&&transfer.status==="requested"&&permissions.rawPartsDeliveryWarehouseIds?.includes(transfer.sourceWarehouseId)&&(
@@ -810,6 +840,12 @@ export function TransfersView({
                             >
                               ارسال از مبدا
                             </button>
+                          )}
+                          {transfer.status==="returning"&&permissions.returnWarehouseIds?.includes(transfer.sourceWarehouseId)&&(
+                            <button type="button" className="row-edit" disabled={saving} onClick={()=>void act(transfer,"confirm-return")}>تأیید وصول برگشت</button>
+                          )}
+                          {transfer.status==="dispatched"&&!transfer.isPurchaseCleanroom&&!transfer.isRawPartsRequest&&permissions.returnWarehouseIds?.includes(transfer.targetWarehouseId)&&(
+                            <button type="button" className="secondary" disabled={saving} onClick={()=>void act(transfer,"reject-delivery")}>رد در مقصد</button>
                           )}
                           {transfer.status === "dispatched" && canReceive && !transfer.isPurchaseCleanroom && !transfer.isRawPartsRequest && (
                             transfer.targetIsFinished ? (

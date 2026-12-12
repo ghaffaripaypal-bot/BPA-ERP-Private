@@ -117,3 +117,37 @@
     white-space: normal;
   }
 }
+
+.inventory-cardex-panel .cardex-review .notice,
+.inventory-cardex-panel .unlinked-pages {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap: .6rem;
+}
+.inventory-cardex-panel .unlinked-review {
+  display:block;
+  padding:1rem;
+  margin-block:.5rem 1rem;
+  border:1px solid var(--border, #cbd5e1);
+  border-radius:12px;
+  overflow-wrap:anywhere;
+  line-height:1.9;
+}
+.inventory-cardex-panel .unlinked-record {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, 15rem),1fr));
+  gap:.5rem;
+  border-top:1px solid var(--border, #cbd5e1);
+  padding-block:.8rem;
+  margin-top:.5rem;
+}
+.inventory-cardex-panel .unlinked-record > div {
+  display:grid;
+  align-content:start;
+  min-width:0;
+}
+@media print {
+  .inventory-cardex-panel .unlinked-review,
+  .inventory-cardex-panel .cardex-review button { display:none !important; }
+}

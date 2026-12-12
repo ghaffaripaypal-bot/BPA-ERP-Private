@@ -61,6 +61,8 @@ const operationActions = {
     return:{scope:'count:return',view:'inventory-counts',permission:'approve'},
   },
   '/api/warehouse-transfers': {
+    'reject-delivery':{scope:'transfer:reject-delivery',view:'transfer',permission:'approve'},
+    'confirm-return':{scope:'transfer:confirm-return',view:'transfer',permission:'approve'},
     dispatch:{scope:'transfer:dispatch',view:'transfer'},
     receive:{scope:'transfer:receive',view:'transfer',permission:'approve'},
     'request-raw-parts':{scope:'transfer:request-raw-parts',view:'transfer',permission:'approve'},

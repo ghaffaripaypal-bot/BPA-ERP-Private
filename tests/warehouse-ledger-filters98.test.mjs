@@ -221,3 +221,97 @@ test('split rivet inventory and cardex project only traced legacy rows into the 
   assert.equal(retained.find(i=>i.id==='A2').rivetDisplayCatalogItemId,undefined);
  }finally{f.close();}
 });
+
+test('unlinked or broken references stay in history without crediting either same-name candidate',async t=>{
+ const f=await warehouseLedgerFixture();t.after(()=>f.close());
+ f.db.exec("DELETE FROM inventory_movements; UPDATE inventory_items SET current_qty=CASE WHEN id='A1' THEN 100 ELSE 0 END");
+ f.movement('linked',{quantity:60});
+ f.movement('old',{quantity:40,item:''});
+ for(const item of ['','gone']){
+  f.db.prepare("UPDATE inventory_movements SET item_id=? WHERE id='old'").run(item);
+  const history=await (await f.get('warehouseId=W1')).json();
+  assert.equal(history.total,2);
+  assert.equal(history.movements.reduce((sum,m)=>sum+m.quantity,0),100);
+  for(const catalog of ['CA','CB']){
+   const {cardex}=await (await f.raw('warehouseId=W1&catalogItemId='+catalog)).json();
+   assert.deepEqual(cardex.entries.map(e=>e.id),catalog==='CA'?['linked']:[]);
+   assert.deepEqual([cardex.balance,cardex.ledgerBalance,cardex.reconciliationDifference],catalog==='CA'?[100,60,40]:[0,0,0]);
+  }
+ }
+});
+
+test('changing work date across midnight never moves or duplicates the saved stock documents',async t=>{
+ const f=await warehouseLedgerFixture();t.after(()=>f.close());
+ f.db.exec(`DELETE FROM inventory_movements;
+ INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes)
+ VALUES('M10','1405/09/09','آزمون','آزمون','آزمون','',600,600,'23:30','23:59',29)`);
+ for(const [id,item,quantity,date] of [['H','A1',-700,'1405/09/10'],['BLADE','A2',-350,'1405/09/10'],['OUTPUT','B1',600,'1405/09/16']])
+  f.movement(id,{item,quantity,date,reference:'M10',type:quantity<0?'production_consume':'production_output',lot:item==='A2'?'L2':'L1'});
+ for(const day of ['09','17']){
+  f.db.prepare("UPDATE module_records SET work_date=? WHERE id='M10'").run('1405/09/'+day);
+  for(const [date,expected] of [['09',[]],['10',[-700,-350]],['16',[600]],['17',[]]]){
+   const data=await (await f.get('warehouseId=W1&from=1405/09/'+date+'&to=1405/09/'+date)).json();
+   assert.deepEqual(data.movements.map(m=>m.quantity).sort((a,b)=>a-b),expected);
+  }
+  for(const [catalog,balance] of [['CA',-1050],['CB',600]]){
+   const {cardex}=await (await f.raw('warehouseId=W1&catalogItemId='+catalog)).json();
+   assert.equal(cardex.ledgerBalance,balance);
+  }
+ }
+});
+
+test('unlinked review is scoped, signed, paginated and never credits a candidate',async t=>{
+ const f=await warehouseLedgerFixture();t.after(()=>f.close());
+ f.state.manager=false;
+ f.db.exec("DELETE FROM inventory_movements; UPDATE inventory_items SET current_qty=CASE WHEN id='A1' THEN 100 ELSE 0 END");
+ f.movement('linked',{quantity:60});
+ f.movement('old',{quantity:40,item:'',reference:'DOC-40'});
+ const query='action=unlinked-movements&warehouseId=W1&reviewItemId=A1';
+ const review=async(extra='')=>{const r=await f.raw(query+extra);assert.equal(r.status,200);return r.json();};
+ const before=await(await f.raw('warehouseId=W1&catalogItemId=CA')).json();
+ const initial=await review('&catalogItemId=CA');
+ assert.equal(initial.total,1);
+ const [row]=initial.movements;
+ assert.deepEqual([row.id,row.referenceNo,row.signedQuantity,row.unit,row.lotNumber,row.linkIssue,row.candidateCount],
+  ['old','DOC-40',40,'عدد','L1','missing',3]);
+ assert.ok(row.movementDate&&row.createdAt);
+ assert.deepEqual(await(await f.raw('warehouseId=W1&catalogItemId=CA')).json(),before);
+ assert.equal(before.cardex.ledgerBalance,60);
+ assert.equal(before.cardex.balance,100);
+ assert.equal((await(await f.get('warehouseId=W1')).json()).movements.reduce((s,v)=>s+v.quantity,0),100);
+ f.movement('hidden',{item:'',warehouse:'W2',reference:'SECRET'});
+ f.movement('broken',{item:'gone',type:'out',quantity:7,reference:'DOC-7'});
+ f.movement('wrong-lot',{item:'',lot:'L2'});
+ f.movement('wrong-unit',{item:''});
+ f.db.exec("UPDATE inventory_movements SET unit='کیلو' WHERE id='wrong-unit'");
+ f.movement('wrong-name',{item:''});
+ f.db.exec("UPDATE inventory_movements SET item_name='کالای دیگر' WHERE id='wrong-name'");
+ f.movement('earlier',{item:'',date:'1405/07/30'});
+ f.movement('opening',{item:'A1',quantity:11,date:'1405/07/30',reference:'OPEN'});
+ const snapshot=async()=> (await (await f.raw('warehouseId=W1&catalogItemId=CA')).json()).cardex;
+ const original=await snapshot();
+ assert.deepEqual(original.entries.map(m=>[m.id,m.runningBalance]),[['linked',71],['opening',11]]);
+ const change=f.db.prepare('select total_changes() n').get().n;
+ const range='&from=1405/08/01&to=1405/08/01&sort=quantity&direction=asc&pageSize=1';
+ const first=await review(range);
+ assert.equal(first.total,2);
+ assert.deepEqual(first.movements.map(m=>[m.id,m.linkIssue,m.signedQuantity]),[['broken','invalid',-7]]);
+ assert.deepEqual((await review(range+'&page=1')).movements.map(m=>m.id),['old']);
+ assert.equal((await review(range+'&page=2')).movements.length,0);
+ assert.equal((await review(range+'&type=in&q=DOC-40')).total,1);
+ assert.equal((await review(range+'&type=out&q=DOC-40')).total,0);
+ assert.equal((await review('&catalogItemId=CB')).total,0);
+ assert.equal((await review('&q=SECRET')).total,0);
+ assert.equal((await review('&to=1405/07/30')).total,1);
+ const single=await(await f.raw('action=unlinked-movements&warehouseId=W1&reviewItemId=A2')).json();
+ assert.deepEqual(single.movements.map(m=>[m.id,m.candidateCount]),[['wrong-lot',1]]);
+ assert.deepEqual(await snapshot(),original);
+ assert.equal((await(await f.get('warehouseId=W1&catalogItemId=CA')).json()).total,2);
+ assert.equal((await(await f.raw('action=unlinked-movements&warehouseId=W2&reviewItemId=A3')).json()).total,0);
+ for(const extra of ['&warehouseId=W2','&reviewItemId=A3','&from=bad'])assert.equal((await f.raw(query+extra)).status,400);
+ assert.equal((await f.raw('action=unlinked-movements')).status,400);
+ for(const permission of ['warehouse:history:view','warehouse:view']){
+  f.state.denied.add(permission);assert.equal((await f.raw(query)).status,403);f.state.denied.clear();
+ }
+ assert.equal(f.db.prepare('select total_changes() n').get().n,change);
+});
